@@ -22,6 +22,8 @@ class AdapterTests(unittest.TestCase):
                              invocation_id=f.review["invocation_id"])
         self.capture = dict(base, jobs=[], selected_attempts=f.plan["selected_attempts"], review=f.ref("review.json", f.review))
         self.runtime = dict(f.runtime, candidate=f.target, completed=True)
+        self.runtime.pop("raw_observation")
+        self.runtime["rollout"] = f.ref("rollout.jsonl", rollout(self.dispatch))
         self.semantic = dict(base, cards=copy.deepcopy(f.tests["cards"]))
         self.collections = {}
         for job in f.tests["jobs"]:
@@ -126,3 +128,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(actual["model_id"], context["model"])
         with self.assertRaises(ValueError):
             adapter.observe_codex(map(json.dumps, rows[:-1]), self.dispatch)
+
+
+def rollout(dispatch):
+    import json
+    context = dict(model="gpt-6.3-astra", effort="medium", turn_id=dispatch["invocation_id"])
+    rows = [dict(type="session_meta", payload={"id": dispatch["agent_id"]}),
+            dict(type="turn_context", payload=context),
+            dict(type="token_usage_record", payload=dict(context, thread_id=dispatch["agent_id"])),
+            dict(type="event_msg", payload=dict(type="task_complete", turn_id=context["turn_id"]))]
+    return b"".join(json.dumps(row).encode() + b"\n" for row in rows)

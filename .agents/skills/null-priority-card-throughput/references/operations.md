@@ -24,6 +24,14 @@ Use the worktree-local CPython 3.12 environment and repository readiness procedu
 
 Stop obsolete task-owned jobs when a candidate is known invalid. A repair gets a new candidate identity; do not keep expensive scans running merely to complete a checklist.
 
+Before dispatch, map the upcoming verification obligations to supported report
+producers and actual runtime collectors. Complete-manifest shard parsing does not
+supply evidence for an arbitrary focused selection. Preserve collected IDs, raw
+runtime source, candidate-local discovery and ledger-wide execution identities.
+Qualify unsupported lanes through the [state contract](campaign-state.md#qualify-each-evidence-lane-before-dispatch)
+before relying on their results. Keep this check at wave preparation, not as a
+repeated full-suite requirement for every card.
+
 ## Map and seal the queue
 
 Preserve the authoritative queue. Reconcile by Oracle ID and current snapshot; skip only valid accepted evidence or an active disjoint claim. Failed, stale, unknown, missing and incomplete work retains priority and an explicit next action. Prioritize P1 imported/saved decks, P2 Commander precons newest first, then P3 legal catalog gaps. Higher-tier prerequisites retain that tier. Record why outstanding higher-tier work is non-actionable before lower-tier dispatch.

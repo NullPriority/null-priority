@@ -2,7 +2,7 @@
 title: "Audit duplication and behavior ownership"
 status: "current"
 authoritative_source: "scripts/code_health_audit.py, tools/code-health/audit.json, and platform/architecture-policy.json"
-verified: "2026-12-21"
+verified: "2026-12-23"
 audience: "maintainers and coding agents"
 maintenance: "hand-maintained"
 ---
@@ -36,6 +36,33 @@ library and Git, does not import application modules, install tools, rewrite
 source or update existing reports. It needs Linux or WSL for no-follow file
 descriptor operations. Native Windows users run it inside the project's WSL
 checkout and environment. Keep the source stable during a scan.
+
+## Prepare a queryable owner map
+
+For campaign preparation or repeated owner analysis, reuse or build a disposable
+external projection of existing piece IDs and implementation
+owners for the queued mechanic families. Reuse the reusable-piece matrix, card
+relations, interaction evidence, architecture policy and impact planner. Do not
+make a second capability or ownership registry or hand-catalog every method in
+the repository. Deterministic source inventories and compiler indexes supply
+coordinates; semantic review concentrates on the relevant owner groups.
+
+Each inspected owner records its path/symbol and content identity, source commit
+and local delta, indexed revision/query evidence (or explicit unknowns), known
+callers and registration
+entry points, material contract differences, existing witness IDs, matched impact
+rules and their policy fingerprint. Keep unknown dynamic/FFI edges explicit.
+The projection may answer owner, consumer, reuse-candidate and test-impact lookups;
+its rows do not grant support, trust or acceptance. Invalidate affected rows when
+source, graph, policy or dependencies change.
+
+Produce short worker packets from that projection, with the existing interface,
+examples, exclusions, shared prerequisite and write ownership. Store full scans
+and filled candidate records outside Git. Rank a bounded consolidation shortlist
+by relevance to the queued work, repeated repair/conflict cost and independent
+owner reuse. Report measured source categories and honest scope/caps; candidate
+lines and predicted savings are not verified removable lines. Preserve the first
+wave's working interfaces while evaluating broader changes separately.
 
 ## Run the source census
 

@@ -1,0 +1,145 @@
+"""Synthetic candidate integration through the real subprocess boundary."""
+import shutil
+import venv
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import hub_evidence as hub
+from test_campaign_guard import Fixture
+from test_report_adapter import rollout
+
+
+class HubTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.repo).decode().strip()
+        git("init", "-q")
+        (self.repo / "sample.py").write_text(
+            "import unittest\nclass Cases(unittest.TestCase):\n"
+            " def test_a(self): pass\n def test_b(self): pass\n"
+            " def test_gate(self): pass\n def test_bad(self): self.fail()\n")
+        venv.EnvBuilder(with_pip=False).create(self.repo / ".venv")
+        (self.repo / ".gitignore").write_text(".venv/\n")
+        scripts = Path(hub.__file__).resolve().parent
+        source = scripts.parents[3]
+        for path in [scripts / name for name in ("campaign_guard.py", "report_adapter.py", "hub_evidence.py")] + [
+                source / "scripts" / name for name in ("test_shards.py", "shard_result_validation.py")]:
+            dest = self.repo / path.relative_to(source)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+        git("add", ".")
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-qm", "Synthetic fixture")
+        self.base = git("rev-parse", "HEAD")
+        self.inputs = self.root / "inputs"
+        self.inputs.write_text("fixture")
+        self.target = self.observe()
+
+    def observe(self):
+        return hub.snapshot(self.repo, self.base, {"fixture": self.inputs})
+
+    def spec(self, key, selectors):
+        spec = dict(job_id=key, execution_id="run-" + key, candidate=self.target,
+                    required_selectors=selectors, backend="focused-unittest",
+                    suite=key, platform=sys.platform)
+        spec["command"] = hub.command(self.repo, self.root, spec)
+        return spec
+
+    def run_candidate(self, full):
+        f = Fixture(self.root)
+        f.target.update(self.target)
+        if full:
+            f.assignment["batches"].pop()
+            f.plan["cards"].pop()
+            f.submissions["cards"].pop()
+            del f.submissions["current_attempts"]["batch-b"]
+        ids = ["sample.Cases.test_a", "sample.Cases.test_b"]
+        f.plan["cards"][0]["required_tests"] = ids
+        f.plan["jobs"][0]["required_selectors"] = ids
+        f.plan["jobs"][1]["required_selectors"] = ["sample.Cases.test_gate"]
+        f.assignment["shared_jobs"] = [f.plan["jobs"][1]]
+        f.assignment["cards"] = f.plan["cards"]
+        f.dispatch()
+        f.review.update(candidate=self.target, full_diff_sha256=self.target["diff_sha256"])
+        f.seal()
+        base = dict(f.base, cohort_id=f.plan["cohort_id"], plan_sha256=f.plan_ref["sha256"])
+        specs = {j["job_id"]: self.spec(j["job_id"], j["required_selectors"]) for j in f.plan["jobs"]}
+        card = f.tests["cards"][0]
+        for clause, selector in zip(card["clauses"].values(), ids):
+            clause["witnesses"] = [selector]
+        for name in card["gates"]:
+            card["gates"][name] = dict(job_id="shared", selector="sample.Cases.test_gate")
+        semantic = hub.save(self.root, dict(base, cards=[card]))
+        dispatch = dict(base, jobs=specs, semantic_sha256=semantic["sha256"],
+                        agent_id="reviewer", invocation_id=f.review["invocation_id"])
+        dispatch_ref = hub.save(self.root, dispatch)
+        jobs = []
+        for spec in specs.values():
+            handle = hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+            handle[0].wait(timeout=30)
+            jobs.append(hub.finish(handle, self.root, spec, self.observe))
+            with self.assertRaises(FileExistsError):
+                hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+        raw = rollout(dispatch)
+        runtime = hub.adapter.observe_codex(raw.splitlines(), dispatch)
+        runtime["rollout"] = hub.save(self.root, raw)
+        capture = dict(base, jobs=jobs, selected_attempts=f.plan["selected_attempts"],
+                       semantic_receipts=semantic, review=hub.save(self.root, f.review),
+                       runtime=hub.save(self.root, runtime))
+        swapped = hub.save(self.root, dict(dispatch, invocation_id="replacement"))
+        with self.assertRaisesRegex(ValueError, "post-launch dispatch change"):
+            hub.reconcile(self.repo, self.root, f.plan_ref, f.assignment_ref, f.submissions,
+                          capture, swapped, self.observe())
+        result = hub.reconcile(self.repo, self.root, f.plan_ref, f.assignment_ref, f.submissions,
+                               capture, dispatch_ref, self.observe())
+        self.assertTrue(result["cohort_complete_current_target"])
+        self.assertEqual(result["complete"], full)
+
+    def test_full(self):
+        self.run_candidate(True)
+
+    def test_partial(self):
+        self.run_candidate(False)
+
+    def test_failure(self):
+        spec = self.spec("failed", ["sample.Cases.test_bad"])
+        dispatch_ref = hub.save(self.root, {"jobs": {"failed": spec}})
+        handle = hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+        handle[0].wait(timeout=30)
+        with self.assertRaises(ValueError):
+            hub.finish(handle, self.root, spec, self.observe)
+
+    def test_input_drift(self):
+        spec = self.spec("drift", ["sample.Cases.test_a"])
+        dispatch_ref = hub.save(self.root, {"jobs": {"drift": spec}})
+        self.inputs.write_text("changed")
+        with self.assertRaises(ValueError):
+            hub.launch(self.repo, self.root, dispatch_ref, spec["job_id"], self.observe)
+
+    def test_accounting(self):
+        usage = dict(phase="usage", response_id="one",
+                     usage=dict(input_tokens=12, cached_input_tokens=9, output_tokens=4, total_tokens=16))
+        job = dict(phase="verification_end", execution_id="one", selectors=["a"], duration_ns=100)
+        events = [usage, usage, job, job, dict(phase="accepted", attempt_id="x",
+                  oracle_ids=["existing", "new"]), dict(phase="invalidated", oracle_ids=["lost"])]
+        result = hub.summarize(events, ["existing", "lost"], 3600)
+        self.assertEqual(result["net"], 0)
+        self.assertEqual(result["observed_usage"]["uncached_input_tokens"], 3)
+        self.assertEqual(result["repeated_selectors"], 0)
+        self.assertIsNone(hub.summarize(events, None, 3600)["per_hour"])
+
+    def test_rollout_rejections(self):
+        dispatch = dict(invocation_id="turn", agent_id="reviewer")
+        raw = rollout(dispatch).splitlines()
+        for rows in (raw[:-1], raw + raw[-1:], [line.replace(b"reviewer", b"foreign") for line in raw],
+                     [line.replace(b"turn", b"other") for line in raw]):
+            with self.assertRaises(ValueError):
+                hub.adapter.observe_codex(rows, dispatch)

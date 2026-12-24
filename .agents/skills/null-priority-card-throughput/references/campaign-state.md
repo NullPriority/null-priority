@@ -102,7 +102,7 @@ Old C receipts remain C history when D is current. No target means no current cl
 
 ## Runtime readiness and measurement
 
-**Automatic production acceptance remains blocked until the trusted real-report normalizer is implemented and verified.** Connect existing report readers and actual runtime/process receipts; exercise contradictory/negative fixtures. This guard cannot authenticate the controller, parse every framework, detect omitted pre-dispatch obligations or prove card behavior. Shared writable evidence files are not tamper resistance. The skill and fixture tests do not install a running orchestration service.
+**The report bridge is implemented for the supported v3 shard format; automatic production acceptance still requires verified controller integration, semantic mappings and actual host telemetry.** The hub owns launch, snapshots and execution reservations. Preserve raw runtime sources. Unknown job formats remain unsupported, not failed cards or evidence of zero coverage. The guard cannot authenticate the controller, discover omitted obligations or prove behavior from hashes. Shared writable evidence files are not tamper resistance; fixture success does not establish a running campaign.
 
 Record queued, runnable, assigned, actual-start, submitted, integrated, verification-start/end, review-start/end, accepted/invalidated and cleanup events per ID/batch. Launchers record start before application imports and end/exit afterward, with command, candidate, inputs, job identity and retry cause. Separate process/import startup, useful testing, review, queue wait and repair. Deduplicate shared job duration and usage; overlapping summed time is not elapsed time or utilization. Keep unobserved timing/usage unknown. Include support-role consumption and final-wave revalidation in throughput measurements.
 
@@ -127,7 +127,57 @@ runtime refs. For Codex use `observe_codex` on the trusted reviewer rollout. Pre
 the raw records privately. Call `normalize(root, plan_ref, capture_ref, dispatch_ref)`
 with independently pinned refs, then reconcile its result with the assignment,
 current submissions and current target. Exceptions withhold the entire candidate.
-The reader supports repository v3 unittest and pytest-xdist shard reports only.
+The complete-shard reader supports repository v3 unittest and pytest-xdist reports. The focused producer uses a separate v1 contract.
 Keep automatic acceptance disabled for unsupported jobs, unverified semantic mappings,
 untrusted evidence stores or missing host telemetry. Never qualify historical receipts
 as current by rewriting their envelope.
+
+## Qualify each evidence lane before dispatch
+
+Inventory the actual required jobs, report producer/schema, selectors, platform,
+backend and input configuration for the coming wave. The current v3 reader checks
+a complete manifest-defined shard. An arbitrary focused selection or CLI gate
+needs its own explicitly supported evidence path; do not expand every local check
+to a full shard merely to satisfy the adapter, or invent a passing report format.
+Preserve the canonical collected IDs at execution alongside the raw report, not
+only a count or fingerprint. Reuse existing collection and shard producers.
+
+Qualify the launch-to-reconciliation path with synthetic subprocess and temporary
+Git fixtures. Cover an unsupported report, wrong selection, source drift, omitted
+IDs, stale attempts, foreign runtime turn, failed/unfinished process, reused
+execution identity, plus valid partial-cohort success with the wave still incomplete.
+Store the immutable raw rollout or
+digest-bound host source reference tied to the worker/reviewer and invocation
+alongside the normalized runtime observation. Implement and
+verify the selected provider's collector before that lane can authorize acceptance.
+
+Normalize in the frozen candidate's environment. A suite-name cache and imported
+test modules from another candidate must not define current collection. A fresh
+normalization subprocess is a simple isolation option; share artifacts only through
+explicit source/input identity checks. Join phase events and usage by real execution
+and invocation IDs, preserving unknown values. A ledger reducer must distinguish
+queue wait, actual test work, review, repairs and net accepted IDs from historical
+set differences. These integrations extend the existing hub, not a second scheduler.
+
+## Focused hub invocation
+
+Use [hub_evidence.py](../scripts/hub_evidence.py) under the existing single writer
+lease. Keep one private evidence root across cohorts. Use snapshot with the reviewed
+base SHA and all authoritative input files. Seal command, platform, backend
+`focused-unittest`, candidate, logical suite, job and execution IDs, and exact
+canonical unittest method IDs. Pin the dispatch before launch. Pass that same
+reference to launch and reconcile. Poll the returned process through the existing
+monitor and call finish after termination. A failed job retains its execution
+directory. Use a new ID on every retry. Verification and normalization use the
+frozen worktree's interpreter. Preserve its virtual environment and source until
+completion. Keep standalone CLI checks separate and blocked for automatic promotion.
+The OpenAI runtime document must include the digest-bound rollout reference.
+Other providers require independent qualification.
+
+Append record events to the private phase ledger with run, wave, cohort, batch,
+attempt and role. Include execution IDs for jobs and response IDs for usage.
+Record queued, assigned, started, submitted, integrated, verification_start,
+verification_end, review, accepted, invalidated, repair and cleanup. Pass measured
+duration_ns for review, test, import, repair and observed idle intervals only.
+Use summarize on one ordered wave with a verified baseline and elapsed wall time.
+An absent baseline leaves net gain unknown. Preserve missing observations.

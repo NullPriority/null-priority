@@ -49,6 +49,18 @@ def normalize_job(root, receipt, spec, target):
     require(type(start) is type(end) is int and 0 < start <= end, "bad process clock")
     artifact(root, receipt["log"])
     report = artifact(root, receipt["raw_report"], True)
+    if spec["backend"] == "focused-unittest":
+        ids = receipt["collected"]
+        guard.strings(ids, "focused collection")
+        require(ids == sorted(spec["required_selectors"]), "selection changed")
+        require(artifact(root, report["sidecar"], True) == {"ids": ids}, "sidecar mismatch")
+        expected = dict(schema_version=1, backend="focused-unittest", suite=spec["suite"],
+                        platform=spec["platform"], execution_id=spec["execution_id"],
+                        candidate=target, sidecar=report["sidecar"], passed=ids)
+        require(type(report["schema_version"]) is int and report == expected,
+                "invalid focused result")
+        return dict(receipt, requested_selectors=spec["required_selectors"],
+                    outcomes={key: "passed" for key in ids})
     require(type(report["schema_version"]) is int, "bad shard schema")
     validate_result_document(report, expected_suite=spec["suite"],
                              expected_backend=spec["backend"], expected_platform=spec["platform"])
@@ -88,6 +100,10 @@ def normalize(root, plan_ref, capture_ref, dispatch_ref):
         jobs.append(normalize_job(root, receipt, spec, plan["candidate"]))
     review = artifact(root, capture["review"], True)
     raw = artifact(root, capture["runtime"], True)
+    require(plan["reviewer_route"]["provider"] == "openai", "unsupported runtime source")
+    rollout = artifact(root, raw["rollout"])
+    observed = observe_codex(rollout.splitlines(), dispatch)
+    require(raw == dict(observed, rollout=raw["rollout"]), "runtime source mismatch")
     for record in (raw, review):
         guard.envelope(record, plan)
         require(record["plan_sha256"] == plan_ref["sha256"] and
@@ -162,8 +178,11 @@ def observe_codex(stream, dispatch):
     for line in stream:
         row = guard.decode(line)
         data = row["payload"]
+        if row["type"] == "session_meta":
+            require(data["id"] == agent, "foreign session")
         if data.get("turn_id") != turn:
             continue
+        require(not completed, "records after completion")
         if row["type"] == "turn_context":
             contexts.add((data["model"], data["effort"]))
         elif row["type"] == "token_usage_record":

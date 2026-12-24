@@ -1,13 +1,13 @@
 ---
-title: "Codex project instructions"
+title: "Agent project instructions"
 status: "current"
 authoritative_source: "repository-wide agent boundaries and navigation"
-verified: "2026-12-22"
+verified: "2026-12-23"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
 
-# Codex project instructions
+# Agent project instructions
 
 Check the actual worktree, branch, local edits and relevant CI state. Read
 the applicable scoped instructions. Use the [architecture map](ARCHITECTURE.md)
@@ -18,15 +18,17 @@ generated evidence for changing measurements.
 
 ## Code navigation
 
-For code questions, debugging and change impact, start with one bounded
-`spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
+For code questions, debugging and change impact, reuse a valid source/index-bound
+owner lookup or start with one bounded `spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
 `NullPriority/null-priority` and the absolute worktree path as `projectPath`
 when required. Ask one focused question or group related symbols and a
 filename. For a flow, name both endpoints. Start with `maxFiles` of 1–3 and
 widen only for a missing dependency. Skip discovery for a known line, literal
 lookup, log or configuration value.
 
-Use the returned source, paths, callers and dependents directly. Avoid
+Use the returned source, paths, callers and dependents directly. For a named
+relationship, confirm that the answer contains the requested owner/caller path;
+a symbol count or successful tool response alone does not establish it. Avoid
 rereading unchanged code or dumping entire responses, inventories or logs.
 Keep only relevant excerpts and file locations. Compare the indexed SHA
 with HEAD and check staged, unstaged and untracked files. For changed or
@@ -43,6 +45,30 @@ proves code is unused. If MCP is unavailable, proceed locally.
 | Generators, CI, or certification | [Tooling instructions](scripts/AGENTS.md) |
 | Documentation or claims | [Documentation instructions](docs/AGENTS.md) |
 | Shared work, exact-source finalization, or CI recovery | [Agent development workflow](docs/development/agent-workflow.md) |
+
+## Implementation pattern
+
+For card and rules changes, follow [Implement a card](docs/extension/card-implementation.md).
+For campaign work, record the source identity, existing piece/owner, intended
+route, exact write claims and required evidence in the bounded assignment.
+Apply these implementation principles to every card and rules change:
+
+1. Extend an existing compiler production when the typed runtime already owns
+   the behavior. Compose existing pieces when their contracts cover the clause.
+2. Create a new typed owner only for a demonstrated missing contract. Record
+   why current owners cannot express it; give shared changes one owner before
+   dependent consumers expand. Keep reviewed card-specific overrides narrow.
+3. Reuse existing fixtures, builders and parameterized witnesses. Do not create
+   per-card helper files, wrappers or copied tests merely to separate workers.
+4. Preserve every assigned ID, face and material clause. Unknown or unfinished
+   behavior remains explicit; a status flag or one working ability cannot close it.
+
+For campaigns, submit exact changed paths/symbols, owner decisions, all card dispositions,
+shared registration intent, affected selectors and unresolved obligations.
+The hub checks actual writes against claims and runs combined verification;
+independent review and the canonical acceptance contract decide completion.
+Use the [code-health guide](docs/development/code-health.md) for competing owners,
+with a bounded external shortlist rather than a new registry or deletion quota.
 
 ## Repository boundaries
 
@@ -98,8 +124,9 @@ containing local work to make it match a graph or remote.
   owner or the verified Codex connector bot. Verify repository and author IDs.
   Codex acting under the owner's credentials counts as the owner. Ignore
   forks, labels, names in commit text and branch naming conventions.
-- Prefer an explicit eligible PR pin, then the current eligible PR, then a sole
-  eligible PR. Stop on an invalid pin or multiple ambiguous candidates.
+- Honor an explicit eligible operator pin and stop on an invalid pin. In
+  automatic mode follow the highest-numbered eligible open PR authored by
+  the repository owner. With no owner PR follow the default branch.
   Drafts may be indexed. With no eligible PR, track the default branch.
   Re-evaluate after merge or closure, including squash merges. Never push
   consolidation work to the default branch. A task's explicit target governs
@@ -111,6 +138,9 @@ containing local work to make it match a graph or remote.
   ref. Stop on divergence, a renamed head, dirty files, unrecorded commits,
   an unfinished Git operation or unavailable metadata. Never reset or stash
   another task's work.
+- On an ancestry refusal after merge or closure, inspect the effective installed
+  controller, recorded source, selected target and pin. Use a supported verified
+  target-change transition; do not weaken same-target divergence checks.
 
 ### Consolidate, publish and cut over
 
@@ -146,8 +176,13 @@ The watcher updates only the clean detached checkout and local Omni.
 During a hold the graph stays at the last verified revision. The controller
 verifies the loopback backend, repo ID, indexed commit and sample queries.
 The scheduled refresh interval is an attempt cadence, not guaranteed freshness.
-Report the last verified graph SHA and age. While a candidate is frozen in the
-controller checkout, assemble its successor in a different worktree. Refresh
+Report selected source, checkout/candidate and indexed full SHA separately,
+with the last attempt/result, skip reason, successful verification time and actual
+index-build time where observed; otherwise record unknown or unavailable.
+Source selection or a new verification timestamp alone does not prove that the
+graph was rebuilt. Changing `projectPath` does not index that tree. While a
+candidate is frozen in the controller checkout, assemble its successor in a
+different worktree. Refresh
 at clean accepted checkpoints through the controller; local indexing during a
 hold requires an explicitly supported checkpoint operation. Keep its indexed
 local source identity distinct from the remote publication identity.
