@@ -26,6 +26,10 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_lo
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_parts_query,
+    shared_effective_card_data_query,
+)
 
 
 # === p2_b3_01_runtime ===
@@ -83,14 +87,7 @@ P2_B3_01_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_types(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    data = host._effective_card_data(card)
-    type_line = str(data.get("type_line") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return (
-        {str(t).casefold() for t in types},
-        {str(s).casefold() for s in subtypes},
-        {str(s).casefold() for s in supertypes},
-    )
+    return shared_card_type_parts_query(host, card, type_line_fn=lambda h, c: str(h._effective_card_data(c).get("type_line") or ""))
 
 
 def is_battlefield_creature(host: Any, card: Any) -> bool:
@@ -642,45 +639,7 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    getter = getattr(host_or_query, "_effective_card_data", None)
-    if callable(getter):
-        data = getter(card)
-        if isinstance(data, Mapping):
-            return dict(data)
-    card_db = getattr(host_or_query, "card_db", None)
-    name = str(getattr(card, "printed_name", "") or "")
-    if card_db is not None and name:
-        try:
-            rec = card_db.lookup(name)
-        except Exception:
-            rec = None
-        if rec is not None:
-            return {
-                "name": rec.name,
-                "type_line": rec.type_line or "",
-                "power": rec.power,
-                "toughness": rec.toughness,
-                "mana_cost": rec.mana_cost or "",
-                "mana_value": rec.mana_value,
-                "keywords": list(getattr(rec, "keywords", ()) or ()),
-                "colors": list(getattr(rec, "colors", ()) or ()),
-            }
-    annotations = getattr(card, "annotations", None)
-    ann_map = annotations if isinstance(annotations, Mapping) else {}
-    return {
-        "name": name,
-        "type_line": str(
-            ann_map.get("effective_type_line")
-            or getattr(card, "type_line", "")
-            or ""
-        ),
-        "power": ann_map.get("base_power", getattr(card, "printed_power", None)),
-        "toughness": ann_map.get("base_toughness", getattr(card, "printed_toughness", None)),
-        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
-        "mana_value": getattr(card, "mana_value", None),
-        "keywords": list(getattr(card, "keywords", ()) or ()),
-        "colors": list(getattr(card, "colors", ()) or ()),
-    }
+    return shared_effective_card_data_query(host_or_query, card, ann_effective_fallback=True)
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:

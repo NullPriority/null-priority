@@ -44,6 +44,7 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from stack_item_support import make_engine_stack_item as _build_engine_stack_item
+from session_fixture_support import create_deck_spec_engine
 
 PINNED_DB = Path(
     os.environ.get(
@@ -58,17 +59,15 @@ def _db() -> CardDatabase:
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "DeckA",
-        [DeckEntry(EMERGENT_WOODWURM_NAME, 1, "commander"), DeckEntry("Forest", 40)],
-        [EMERGENT_WOODWURM_NAME],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "DeckA", EMERGENT_WOODWURM_NAME, (("Forest", 40),)),
+            ("B", "DeckB", "Isamaru, Hound of Konda", (("Plains", 40),)),
+        ],
+        seed=81,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "DeckB",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=81))
 
 
 def _put_card_on_battlefield(

@@ -13,6 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_b24_spell_util to p2_wire_specs/sb_1.json.
 from types import SimpleNamespace as _SimpleNamespace
+from capability_registry_support import build_cap_entry
 
 FRESH_MEAT_NAME = "Fresh Meat"
 ILLUSIONISTS_GAMBIT_NAME = "Illusionist's Gambit"
@@ -95,33 +96,25 @@ _ALL_CAPS = (
 
 
 def _overlay_entry(cap_id: str) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": [PROFILE],
-        "dependencies": [],
-        "official_rules": ["608.2"],
-        "implementation_components": ["quorune.rules.p2_b24_spell_util"],
-        "required_evidence": ["positive", "negative", "replay"],
-        "positive_tests": ["test_p2_wire_b24_spell_util_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_b24_spell_util_fail_closed_without_cap_or_none"],
-        "interaction_tests": [],
-        "multiplayer_tests": [],
-        "privacy_tests": [],
-        "replay_tests": ["test_p2_wire_b24_spell_util_generated_programs_safe"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Test overlay registry.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Test overlay registry.",
-        "applicability": {
-            "summary": f"Overlay entry for {cap_id}.",
-            "inputs": ["card"],
-            "outputs": ["ir"],
-            "exclusions": [],
-        },
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["608.2"],
+        implementation_components=["quorune.rules.p2_b24_spell_util"],
+        summary=f"Overlay entry for {cap_id}.",
+        inputs=["card"],
+        outputs=["ir"],
+        exclusions=[],
+        positive_tests=["test_p2_wire_b24_spell_util_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_b24_spell_util_fail_closed_without_cap_or_none"],
+        interaction_tests=[],
+        multiplayer_tests=[],
+        privacy_tests=[],
+        replay_tests=["test_p2_wire_b24_spell_util_generated_programs_safe"],
+        dependency_fail_closed_rationale="Test overlay registry.",
+        implementation_mutation_rationale="Test overlay registry.",
+        supported_profiles=[PROFILE],
+        required_evidence=["positive", "negative", "replay"],
+    )
 
 
 def _make_registry(tmpdir: Path, *, exclude: str | None = None) -> CapabilityRegistry:

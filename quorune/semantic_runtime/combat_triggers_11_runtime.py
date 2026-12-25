@@ -548,6 +548,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_08 import shared_log_event_custom_id
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -579,32 +580,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(
-                    getattr(state, "active_player", "")
-                    or getattr(state, "active_seat", "")
-                    or actor
-                ),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_custom_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="or_active_seat_or_actor",
+        default_phase="",
+        default_step="",
+    )
 
 
 def _move_card_zone_fallback(

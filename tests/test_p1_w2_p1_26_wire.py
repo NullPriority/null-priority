@@ -40,6 +40,7 @@ from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoic
 from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_without_cap_transitive
 
 PINNED_DB = resolve_pinned_card_db()
 _BASE_PROFILES = ["traditional", "commander_duel", "commander_review"]
@@ -125,19 +126,7 @@ def _staged_capability_entries() -> list[dict]:
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    reg = CapabilityRegistry(raw, _owns_document=True)
-    reg.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return reg
+    return registry_without_cap_transitive(ROOT / "quorune" / "rules" / "capability-registry.json", cap_id)
 
 
 def _augmented_registry() -> CapabilityRegistry:

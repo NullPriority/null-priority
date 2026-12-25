@@ -10,8 +10,9 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import clean_effect, validate_resolving_trigger, validate_trigger_program
+from .rdup_2_common import clean_effect, validate_resolving_trigger
 from .source_references import SourceReferenceSpec
 
 
@@ -63,20 +64,16 @@ def matches_clause(text: str, *, card_name: str) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "Sacrifice reveal creature Demon damage requires its exact combat damage trigger"
-    deps = validate_trigger_program(
+    return validate_effect_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error=error,
+        error_message="Sacrifice reveal creature Demon damage requires its exact combat damage trigger",
+        require_int_field=True,
     )
-    if type(program.effects[0].get(FIELD)) is not int:
-        raise ValueError(error)
-    return deps
 
 
 def apply_sacrifice_reveal_creature_demon(host, effect: Mapping, *, actor: str, operation: str, reason: str):

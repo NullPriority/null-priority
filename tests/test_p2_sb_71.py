@@ -44,6 +44,7 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     execute_p2_b3_11_intent,
 )
 from quorune.semantic_runtime.context import SemanticSourceContext, semantic_source_context
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_11.json"
@@ -52,15 +53,7 @@ _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_71.json
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB71 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=7101)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config)
-    return engine
+    return create_uniform_commander_engine(db, deck_name="P2 SB71 Test", fillers=(("Island", 40),), seats=seats, seed=7101)
 
 
 def _place_card_on_battlefield(

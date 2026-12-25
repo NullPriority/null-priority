@@ -72,6 +72,7 @@ from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
     psionic_ritual_replicate_trigger_items,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -118,13 +119,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 10101,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB101 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
+    engine = create_uniform_commander_engine(db, deck_name="P2 SB101 Test", seats=seats, seed=seed)
     engine.capability_registry = _cloned_registry_with_sb101_trusted()
     return engine
 

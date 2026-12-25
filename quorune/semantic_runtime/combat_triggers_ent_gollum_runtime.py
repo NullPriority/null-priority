@@ -24,6 +24,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,13 +93,9 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_battlefield_creature(
+        host_or_query, card, card_data_fn=lambda h, c: {"type_line": _card_type_line(h, c)}
+    )
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:

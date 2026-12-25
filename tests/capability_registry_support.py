@@ -169,14 +169,41 @@ def registry_appending_fragment(
     fragment_path: Path | str,
     *,
     registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    replace_existing: bool = False,
+    exclude: str | None = None,
+    strip_dependents: bool = False,
+    mark_verified: bool = False,
+    skip_missing_fragment: bool = False,
+    verify_evidence: bool = True,
 ) -> CapabilityRegistry:
     raw_base = read_capability_registry_document(Path(registry_path))
-    raw_frag = json.loads(Path(fragment_path).read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
+    frag_p = Path(fragment_path)
+    caps = list(raw_base["capabilities"])
+    if not (skip_missing_fragment and not frag_p.exists()):
+        raw_frag = json.loads(frag_p.read_text(encoding="utf-8"))
+        by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
+        for entry in raw_frag["capabilities"]:
+            cid = entry["id"]
+            if cid in by_id:
+                if replace_existing:
+                    caps[by_id[cid]] = entry
+            else:
+                caps.append(entry)
+                by_id[cid] = len(caps) - 1
+    if exclude is not None:
+        if strip_dependents:
+            caps = _strip_transitive_dependents(caps, exclude)
+        else:
+            caps = [entry for entry in caps if entry["id"] != exclude]
+    raw_base["capabilities"] = caps
     reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
+    if verify_evidence:
+        fp = load_default_capability_registry().evidence_fingerprint
+        if mark_verified:
+            if fp is not None:
+                reg.mark_evidence_verified(fp)
+        else:
+            reg._evidence_fingerprint = fp
     return reg
 
 
@@ -356,6 +383,7 @@ def extend_registry_with_templates(
     demote: str | None = None,
     deep_copy: bool = False,
     owns_document: bool = False,
+    verify_evidence: bool = True,
 ) -> CapabilityRegistry:
     """Clone named template capabilities with per-id overrides and verify evidence."""
     raw = read_capability_registry_document(Path(registry_path))
@@ -378,9 +406,10 @@ def extend_registry_with_templates(
         caps.append(row)
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=owns_document)
-    registry.mark_evidence_verified(
-        evidence_fingerprint if evidence_fingerprint is not None else load_default_capability_registry()._evidence_fingerprint
-    )
+    if verify_evidence:
+        registry.mark_evidence_verified(
+            evidence_fingerprint if evidence_fingerprint is not None else load_default_capability_registry()._evidence_fingerprint
+        )
     return registry
 
 
@@ -461,4 +490,133 @@ def registry_with_promoted_fragment_without_cap(
     out = registry_type(raw)
     out.mark_evidence_verified(base.evidence_fingerprint)
     return out
+
+
+def build_filtered_spec_registry(
+    base_data: dict[str, Any],
+    all_new_cap_ids: Iterable[str],
+    specs: Iterable[dict[str, Any]],
+    row_builder: Callable[[dict[str, Any]], dict[str, Any]],
+    *,
+    include_ids: tuple[str, ...],
+    omit_id: str | None = None,
+    evidence_fingerprint: str | None = None,
+    strip_dependents: bool = False,
+) -> CapabilityRegistry:
+    """Build a registry filtering all_new_cap_ids/omit_id and appending row_builder(spec) for include_ids."""
+    payload = json.loads(json.dumps(base_data))
+    caps = list(payload["capabilities"])
+    drop = set(all_new_cap_ids) if omit_id is None else {omit_id}
+    if include_ids:
+        drop = {omit_id} if omit_id is not None else set()
+    if drop and strip_dependents:
+        changed = True
+        while changed:
+            changed = False
+            for row in caps:
+                cid = row["id"]
+                if cid not in drop and drop.intersection(row.get("dependencies", ())):
+                    drop.add(cid)
+                    changed = True
+    caps = [row for row in caps if row["id"] not in drop]
+    existing = {row["id"] for row in caps}
+    for spec in specs:
+        cid = str(spec["id"])
+        if cid in include_ids and cid != omit_id and cid not in existing:
+            caps.append(row_builder(spec))
+    payload["capabilities"] = caps
+    registry = CapabilityRegistry(payload)
+    if evidence_fingerprint is not None:
+        registry._evidence_fingerprint = evidence_fingerprint
+    return registry
+
+
+def promote_fragment_entries_registry(
+    fragment_path: Path | str,
+    entry_builder: Callable[[dict[str, Any]], dict[str, Any]],
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    replace_existing: bool = True,
+    exclude: str | None = None,
+    strip_dependents: bool = False,
+    verify_evidence: bool = True,
+    owns_document: bool = False,
+    evidence_fingerprint: str | None = None,
+) -> CapabilityRegistry:
+    """Build a registry by promoting fragment entries through entry_builder."""
+    raw = read_capability_registry_document(Path(registry_path))
+    caps = list(raw.get("capabilities", []))
+    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
+    fragment = json.loads(Path(fragment_path).read_text(encoding="utf-8"))
+    for entry in fragment["capabilities"]:
+        cid = entry["id"]
+        if exclude is not None and cid == exclude:
+            continue
+        if cid in by_id:
+            if replace_existing:
+                caps[by_id[cid]] = entry_builder(entry)
+        else:
+            caps.append(entry_builder(entry))
+            by_id[cid] = len(caps) - 1
+    if exclude is not None:
+        if strip_dependents:
+            caps = _strip_transitive_dependents(caps, exclude)
+        else:
+            caps = [entry for entry in caps if entry["id"] != exclude]
+    raw["capabilities"] = caps
+    reg = CapabilityRegistry(raw, _owns_document=owns_document)
+    if verify_evidence:
+        fp = (
+            evidence_fingerprint
+            if evidence_fingerprint is not None
+            else load_default_capability_registry().evidence_fingerprint
+        )
+        if fp is not None:
+            reg.mark_evidence_verified(fp)
+    return reg
+
+
+def build_registry_from_entries(
+    entries: Iterable[dict[str, Any]],
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    replace_existing: bool = True,
+    exclude: str | None = None,
+    strip_dependents: bool = False,
+    sort_by_id: bool = False,
+    verify_evidence: bool = True,
+    evidence_fingerprint: str | None = None,
+) -> CapabilityRegistry:
+    """Build a registry by merging explicit capability entry dicts onto registry_path."""
+    raw = read_capability_registry_document(Path(registry_path))
+    caps = list(raw.get("capabilities", []))
+    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
+    for entry in entries:
+        cid = entry["id"]
+        if exclude is not None and cid == exclude:
+            continue
+        if cid in by_id:
+            if replace_existing:
+                caps[by_id[cid]] = entry
+        else:
+            caps.append(entry)
+            by_id[cid] = len(caps) - 1
+    if exclude is not None:
+        if strip_dependents:
+            caps = _strip_transitive_dependents(caps, exclude)
+        else:
+            caps = [entry for entry in caps if entry["id"] != exclude]
+    if sort_by_id:
+        caps = sorted(caps, key=lambda item: item["id"])
+    raw["capabilities"] = caps
+    reg = CapabilityRegistry(raw)
+    if verify_evidence:
+        fp = (
+            evidence_fingerprint
+            if evidence_fingerprint is not None
+            else load_default_capability_registry().evidence_fingerprint
+        )
+        if fp is not None:
+            reg.mark_evidence_verified(fp)
+    return reg
 

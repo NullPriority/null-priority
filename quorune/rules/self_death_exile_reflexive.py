@@ -8,8 +8,8 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..reflexive_trigger_model import BOUND_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
 from .source_references import SourceReferenceSpec
 
 
@@ -87,18 +87,15 @@ def matches_clause(text: str, *, card_name: str) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "Self-death optional exile reflexive requires its exact dies trigger"
-    if program.event_condition is not None:
-        raise ValueError(error)
-    return validate_trigger_program(
+    return validate_effect_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition={},
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error=error,
+        error_message="Self-death optional exile reflexive requires its exact dies trigger",
+        require_none_condition=True,
     )
 
 

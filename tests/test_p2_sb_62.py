@@ -56,6 +56,7 @@ from quorune.semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     toymakers_trap_chosen_numbers,
 )
 from quorune.characteristic_evaluation import type_parts
+from session_fixture_support import create_uniform_commander_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_02.json"
@@ -74,19 +75,16 @@ def _db_path() -> str:
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B"), *, game_id: str = "p2-sb-62-game", seed: int = 6201) -> CommanderEngine:
     db = CardDatabase(_db_path())
-    deck = DeckDefinition(
-        "P2 SB62 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)],
-        ["Isamaru, Hound of Konda"],
+    return create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB62 Test",
+        fillers=(("Swamp", 40),),
+        seats=seats,
+        seed=seed,
+        game_id=game_id,
+        starting_life=40,
+        clear_hands=True,
     )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
-    engine.state.game_id = game_id
-    for seat in seats:
-        player = engine.state.players[seat]
-        player.life = 40
-        player.zones["hand"].clear()
-    return engine
 
 
 def _place_permanent(engine: CommanderEngine, seat: str, name: str, *, oracle_id: str | None = None) -> CardInstance:

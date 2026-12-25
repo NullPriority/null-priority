@@ -69,6 +69,7 @@ from quorune.semantic_runtime.draw_library_08_runtime import (
     willowdusk_counter_amount,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -100,13 +101,7 @@ def _cloned_registry_with_sb143_trusted() -> CapabilityRegistry:
 
 def _make_engine(seed: int = 143) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB143 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {"P1": deck, "P2": deck}
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB143 Test", seats=("P1", "P2"), seed=seed)
 
 
 def _place_permanent_on_battlefield(

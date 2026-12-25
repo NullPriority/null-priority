@@ -1109,9 +1109,6 @@ def _try_host_power(
                         v = _parse_int_opt(fn(str(oid)), allow_float=allow_float)
                 else:
                     v = _parse_int_opt(fn(str(oid)), allow_float=allow_float)
-            elif source == "char_eval_power":
-                from ..characteristic_evaluation import effective_power
-                v = _parse_int_opt(effective_power(obj, card, _maximum_layer=None), allow_float=allow_float)
             elif source == "public_query" and callable(fn := getattr(obj, "_public_object_query_result", None)):
                 v = _parse_int_opt(getattr(fn(card, _maximum_layer=None), "effective_power", None), allow_float=allow_float)
             elif source == "effective_data" and callable(fn := getattr(obj, "_effective_card_data", None)):

@@ -50,6 +50,7 @@ from quorune.semantic_runtime.damage_removal_goblin_runtime import (
     GoblinKaboomistUpkeepIntent,
     bind_p2_b3_54_effect,
 )
+from session_fixture_support import create_seeded_engine
 
 
 def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
@@ -80,13 +81,7 @@ def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 114) -> CommanderEngine:
-    decks = _make_decks(db)
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, _make_decks(db), seed=seed, first_player="p1")
 
 
 def _place_permanent(

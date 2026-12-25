@@ -52,6 +52,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.stack_counter import counter_stack_item
 from native_database_fixture import native_database_teardown
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 
 CAP_MENTORS = "trigger.event.creature.mentors"
 CAP_TRAINS = "trigger.event.creature.trains"
@@ -59,93 +60,65 @@ CAP_TRAINS = "trigger.event.creature.trains"
 
 def _augmented_registry() -> CapabilityRegistry:
     """Return an in-memory registry adding ready-to-wire Mentor/Training event caps."""
-    reg_path = (
-        Path(__file__).resolve().parents[1]
-        / "quorune"
-        / "rules"
-        / "capability-registry.json"
-    )
-    raw = read_capability_registry_document(reg_path)
-    for cap_id, rules, summary, components, test_ids in (
-        (
-            CAP_MENTORS,
-            ["603.2", "603.3", "702.134", "702.134a", "702.134c"],
-            "Generic listeners observing a resolving Mentor triggered ability.",
-            [
-                "quorune.mentor.MENTOR_RESOLVED_EVENT",
-                "quorune.mentor.dispatch_resolved_mentor",
-                "quorune.compiler.keyword_event_effect_nodes._completion_listener",
-            ],
-            [
-                "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_normal_solemnity_departure_fizzle_countered",
-                "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_copy_control_change_privacy_and_replay",
-            ],
-        ),
-        (
-            CAP_TRAINS,
-            ["603.2", "603.3", "702.149", "702.149a", "702.149c"],
-            "Generic listeners observing a resolving Training ability that puts +1/+1 counters.",
-            [
-                "quorune.attack_counter_triggers.TRAINING_RESOLVED_EVENT",
-                "quorune.attack_counter_triggers.dispatch_resolved_training",
-                "quorune.attack_counter_triggers.training_self_listener_condition",
-                "quorune.compiler.keyword_event_effect_nodes._completion_listener",
-            ],
-            [
-                "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_normal_doubling_solemnity_departure_countered",
-                "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_copy_control_change_privacy_and_replay",
-            ],
-        ),
-    ):
-        if any(c["id"] == cap_id for c in raw["capabilities"]):
-            continue
-        raw["capabilities"].append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": rules,
-                "supported_profiles": [
-                    "traditional",
-                    "commander_duel",
-                    "commander_review",
-                ],
-                "dependencies": ["trigger.placement.apnap"],
-                "implementation_components": components,
-                "applicability": {
-                    "summary": summary,
-                    "inputs": ["Resolved Mentor or Training stack occurrence"],
-                    "outputs": ["Normalized semantic trigger batch"],
-                    "exclusions": ["Countered or fizzled abilities"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": list(test_ids),
-                "negative_tests": list(test_ids),
-                "interaction_tests": list(test_ids),
-                "multiplayer_tests": list(test_ids),
-                "privacy_tests": list(test_ids),
-                "replay_tests": list(test_ids),
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "In-memory test registry fixture.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "In-memory test registry fixture.",
-                "blockers": [],
-            }
+    reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=["trigger.placement.apnap"],
+            implementation_components=components,
+            summary=summary,
+            inputs=["Resolved Mentor or Training stack occurrence"],
+            outputs=["Normalized semantic trigger batch"],
+            exclusions=["Countered or fizzled abilities"],
+            positive_tests=test_ids,
+            negative_tests=test_ids,
+            interaction_tests=test_ids,
+            multiplayer_tests=test_ids,
+            privacy_tests=test_ids,
+            replay_tests=test_ids,
+            dependency_fail_closed_rationale="In-memory test registry fixture.",
+            implementation_mutation_rationale="In-memory test registry fixture.",
         )
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(
-        hashlib.sha256(
-            json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        for cap_id, rules, summary, components, test_ids in (
+            (
+                CAP_MENTORS,
+                ["603.2", "603.3", "702.134", "702.134a", "702.134c"],
+                "Generic listeners observing a resolving Mentor triggered ability.",
+                [
+                    "quorune.mentor.MENTOR_RESOLVED_EVENT",
+                    "quorune.mentor.dispatch_resolved_mentor",
+                    "quorune.compiler.keyword_event_effect_nodes._completion_listener",
+                ],
+                [
+                    "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_normal_solemnity_departure_fizzle_countered",
+                    "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_copy_control_change_privacy_and_replay",
+                ],
+            ),
+            (
+                CAP_TRAINS,
+                ["603.2", "603.3", "702.149", "702.149a", "702.149c"],
+                "Generic listeners observing a resolving Training ability that puts +1/+1 counters.",
+                [
+                    "quorune.attack_counter_triggers.TRAINING_RESOLVED_EVENT",
+                    "quorune.attack_counter_triggers.dispatch_resolved_training",
+                    "quorune.attack_counter_triggers.training_self_listener_condition",
+                    "quorune.compiler.keyword_event_effect_nodes._completion_listener",
+                ],
+                [
+                    "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_normal_doubling_solemnity_departure_countered",
+                    "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_copy_control_change_privacy_and_replay",
+                ],
+            ),
+        )
+    ]
+    raw = read_capability_registry_document(reg_path)
+    return build_registry_from_entries(
+        entries,
+        registry_path=reg_path,
+        replace_existing=False,
+        evidence_fingerprint=hashlib.sha256(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
     )
-    return registry
 
 
 def _record(

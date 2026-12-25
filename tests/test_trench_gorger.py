@@ -27,6 +27,7 @@ from quorune.semantic_runtime.trench_gorger import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
 
 TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
@@ -125,34 +126,10 @@ def _make_stack_item(source_ref: str, controller: str) -> StackItem:
 
 
 def _cloned_registry(include_fragment: bool) -> CapabilityRegistry:
-    rules_dir = Path(__file__).resolve().parents[1] / "quorune" / "rules"
-    manifest = json.loads((rules_dir / "capability-registry.json").read_text(encoding="utf-8"))
-    all_caps: list[dict] = []
-    existing_ids: set[str] = set()
-    for shard in manifest["shards"]:
-        sdata = json.loads((rules_dir / shard["path"]).read_text(encoding="utf-8"))
-        for entry in sdata["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    if include_fragment:
-        frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-        for entry in frag["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    doc = {
-        "schema_version": manifest["schema_version"],
-        "registry_version": manifest["registry_version"],
-        "effective_date": manifest["effective_date"],
-        "source_sha256": manifest["source_sha256"],
-        "profiles": manifest["profiles"],
-        "aggregates": manifest.get("aggregates", []),
-        "capabilities": all_caps,
-    }
-    return CapabilityRegistry(doc)
+    if not include_fragment:
+        from quorune.rules.capabilities import read_capability_registry_document
+        return CapabilityRegistry(read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"))
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 def _populate_library(state: GameState) -> dict[str, CardInstance]:

@@ -20,7 +20,12 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
-from .semantic_runtime_helpers_09 import shared_card_type_line_query, shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import (
+    shared_card_colors_extended,
+    shared_card_type_line_query,
+    shared_is_battlefield_creature,
+    shared_lookup_card_record,
+)
 
 
 # === p2_b4_47_runtime ===
@@ -179,39 +184,18 @@ def _card_has_indestructible(card: Any, db: Any = None) -> bool:
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
     """Return canonical distinct WUBRG colors of ``card`` in WUBRG order."""
-    raw: list[str] = []
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        ann_colors = anns.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            raw.extend(str(c) for c in ann_colors)
-    colors_attr = getattr(card, "colors", None)
-    if colors_attr:
-        raw.extend(str(c) for c in colors_attr)
-    if not raw and db is not None:
-        name = getattr(card, "printed_name", None)
-        if name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-                if rec is not None:
-                    rc = getattr(rec, "colors", None)
-                    if rc:
-                        raw.extend(str(c) for c in rc)
-            except Exception:
-                pass
-    if not raw:
-        mana_cost = _card_mana_cost(card, db)
-        if mana_cost:
-            for token in _MANA_TOKEN_RE.findall(mana_cost):
-                for ch in token.upper():
-                    if ch in WUBRG_COLORS:
-                        raw.append(ch)
-    found: set[str] = set()
-    for item in raw:
-        norm = _COLOR_ALIASES.get(str(item).strip().upper())
-        if norm is not None:
-            found.add(norm)
-    return tuple(c for c in WUBRG_COLORS if c in found)
+    return shared_card_colors_extended(
+        db,
+        card,
+        sources=("ann", "card", "rec"),
+        record_for_fn=lambda d, c: shared_lookup_card_record(d, c, db_is_direct=True, lookup_order=(("lookup", "printed_name"),)),
+        wubrg_order=True,
+        color_aliases=_COLOR_ALIASES,
+        check_mana_cost=True,
+        combine_ann_and_card=True,
+        mana_cost_fn=lambda d, c: _card_mana_cost(c, d),
+        return_tuple=True,
+    )
 
 
 def _card_mana_cost(card: Any, db: Any = None) -> str:

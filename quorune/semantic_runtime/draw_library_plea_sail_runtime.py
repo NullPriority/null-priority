@@ -26,6 +26,7 @@ from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
 from .zone_move_intent import ZoneMoveIntent
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
+from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -114,10 +115,7 @@ def sail_outcome(ballots: Sequence[tuple[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+    return shared_card_by_ref(sink, ref, unwrap_state=True)
 
 
 def _draw_n_cards(sink: Any, player: str, count: int, *, reason: str) -> int:

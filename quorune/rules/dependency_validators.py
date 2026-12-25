@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -131,3 +131,80 @@ def activation_matches_program(program: Any, ability: Any) -> bool:
         and program.ability_id == f"ability:{ability.ability_id}"
         and FrozenMap(activated_ability_cost(ability)) == FrozenMap(program.cost_schema)
     )
+
+
+def require_native_closed_turn_result(
+    program: Any,
+    shape: tuple[str, str, str],
+    spec: tuple[Any, Any, Any],
+    coverage: Collection[str],
+    template_id: str | None,
+    error_message: str,
+) -> None:
+    """Fail closed unless a program matches its exact native closed turn result."""
+    from _quorune_rules_native import native_closed_turn_result
+
+    if not native_closed_turn_result(program, shape, spec, coverage, template_id):
+        raise ValueError(error_message)
+
+
+def require_resolving_stack_node_capabilities(
+    program: Any,
+    node_capabilities_fn: Callable[..., tuple[str, ...]],
+    error_message: str,
+    *,
+    forbid_cost_schema: bool = False,
+    forbid_event_condition: bool = True,
+) -> tuple[str, ...]:
+    """Fail closed unless a handlerless resolving stack spell yields node capabilities."""
+    required = node_capabilities_fn(
+        effects=program.effects,
+        target_schema=program.target_schema,
+        mechanic_ids=program.coverage,
+    )
+    if (
+        not required
+        or (program.event, program.active_zone) != ("resolve", "stack")
+        or program.handlers
+        or (forbid_cost_schema and program.cost_schema is not None)
+        or (forbid_event_condition and program.event_condition is not None)
+    ):
+        raise ValueError(error_message)
+    return required
+
+
+def validate_effect_field_trigger_program(
+    program: Any,
+    *,
+    field: str,
+    event: str,
+    event_condition: Mapping[str, Any],
+    expected_effects: Sequence[Mapping[str, Any]],
+    dependencies: tuple[str, ...],
+    error_message: str,
+    require_none_condition: bool = False,
+    require_int_field: bool = False,
+    required_coverage: Collection[str] = (),
+) -> tuple[str, ...]:
+    """Validate an effect-field-gated untargeted battlefield trigger program."""
+    from .effect_shape_walkers import nested_effects
+    from .rdup_2_common import validate_trigger_program
+
+    if not any(field in effect for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    if require_none_condition and program.event_condition is not None:
+        raise ValueError(error_message)
+    deps = validate_trigger_program(
+        program,
+        event=event,
+        event_condition=event_condition,
+        expected_effects=expected_effects,
+        dependencies=dependencies,
+        error=error_message,
+    )
+    if (
+        (require_int_field and type(program.effects[0].get(field)) is not int)
+        or (required_coverage and not set(required_coverage) <= set(program.coverage))
+    ):
+        raise ValueError(error_message)
+    return deps

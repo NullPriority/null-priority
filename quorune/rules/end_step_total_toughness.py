@@ -15,8 +15,8 @@ from ..object_predicate import ObjectQuerySpec
 from ..public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 
 
@@ -114,23 +114,17 @@ def current_total_toughness_holds(host, source, raw_condition) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "End-step total toughness thresholds require their exact own end-step trigger"
-    deps = validate_trigger_program(
+    return validate_effect_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition=event_condition(10),
         expected_effects=(instruction(),),
         dependencies=CAPABILITIES,
-        error=error,
+        error_message="End-step total toughness thresholds require their exact own end-step trigger",
+        require_int_field=True,
+        required_coverage=("intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE),
     )
-    if (
-        not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
-        or type(program.effects[0].get(FIELD)) is not int
-    ):
-        raise ValueError(error)
-    return deps
 
 
 def bind_end_step_total_toughness(host, item, effects):

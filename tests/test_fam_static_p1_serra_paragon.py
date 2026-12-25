@@ -42,27 +42,25 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.turn_cast_grants import death_exile_life_turn_grant_handler
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 def _synthetic_serra_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_row = deepcopy(
-        next(r for r in raw["capabilities"] if r["id"] == "casting.permission.source_graveyard_permanent_types")
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(
+            TURN_CAST_SERRA_CAPABILITY,
+            "casting.permission.source_graveyard_permanent_types",
+            {
+                "status": "trusted",
+                "official_rules": ["113.6", "118.8", "305.1", "305.2", "400.7", "601.2", "603.3a", "603.10a", "707.2"],
+                "dependencies": ["casting.permission.source_once_per_turn"],
+                "blockers": [],
+            },
+        )],
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+        deep_copy=True,
     )
-    template_row.update(
-        {
-            "id": TURN_CAST_SERRA_CAPABILITY,
-            "status": "trusted",
-            "official_rules": ["113.6", "118.8", "305.1", "305.2", "400.7", "601.2", "603.3a", "603.10a", "707.2"],
-            "dependencies": ["casting.permission.source_once_per_turn"],
-            "blockers": [],
-        }
-    )
-    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != TURN_CAST_SERRA_CAPABILITY]
-    raw["capabilities"].append(template_row)
-    synth = CapabilityRegistry(raw)
-    synth.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return synth
 
 
 @contextmanager

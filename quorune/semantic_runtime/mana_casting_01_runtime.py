@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as 
 from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 
 # === p2_b3_08_runtime ===
@@ -393,17 +394,7 @@ def _strip_reminder_text(text: str) -> str:
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    if card is None:
-        return False
-    if card.zone != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    owner_or_ctrl = card.controller or card.owner
-    player = state.players.get(owner_or_ctrl)
-    if player is None:
-        return False
-    return card.object_id in player.zones.get("battlefield", ())
+    return shared_is_on_battlefield_in_state(state, card, check_phased_out=True, fallback_owner=True)
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:

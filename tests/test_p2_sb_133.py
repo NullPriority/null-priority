@@ -67,6 +67,7 @@ from quorune.semantic_runtime.draw_library_danse_diviner_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from stack_item_support import make_stack_item
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -75,23 +76,9 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_13.j
 
 def _make_engine(seed: int = 13301) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = {
-        seat: DeckDefinition(
-            f"Deck {seat}",
-            tuple(
-                [
-                    DeckEntry("Swamp", 30, "mainboard"),
-                    DeckEntry("Island", 30, "mainboard"),
-                    DeckEntry("Forest", 38, "mainboard"),
-                    DeckEntry("Sol Ring", 1, "mainboard"),
-                    DeckEntry("Grizzly Bears", 1, "commander"),
-                ]
-            ),
-            ("Grizzly Bears",),
-        )
-        for seat in ("P1", "P2", "P3")
-    }
-    engine = CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    fillers = (("Swamp", 30), ("Island", 30), ("Forest", 38), ("Sol Ring", 1))
+    specs = [(seat, f"Deck {seat}", "Grizzly Bears", fillers) for seat in ("P1", "P2", "P3")]
+    engine = create_deck_spec_engine(db, specs, seed=seed, first_player="P1", commander_first=False)
     return db, engine
 
 

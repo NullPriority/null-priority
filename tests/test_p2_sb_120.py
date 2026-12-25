@@ -56,6 +56,7 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     kosei_condition_status,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,38 +86,15 @@ def _cloned_registry_with_sb120_trusted() -> CapabilityRegistry:
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 20261220) -> CommanderEngine:
-    decks = {
-        "p1": DeckDefinition(
-            "P2 SB120 P1",
-            [
-                DeckEntry(KAIMA_NAME, 1, "commander"),
-                DeckEntry(KOSEI_NAME, 1, "mainboard"),
-                DeckEntry("Forest", 98, "mainboard"),
-            ],
-            (KAIMA_NAME,),
-        ),
-        "p2": DeckDefinition(
-            "P2 SB120 P2",
-            [
-                DeckEntry(KOSEI_NAME, 1, "commander"),
-                DeckEntry("Forest", 99, "mainboard"),
-            ],
-            (KOSEI_NAME,),
-        ),
-        "p3": DeckDefinition(
-            "P2 SB120 P3",
-            [
-                DeckEntry(KAIMA_NAME, 1, "commander"),
-                DeckEntry("Forest", 99, "mainboard"),
-            ],
-            (KAIMA_NAME,),
-        ),
-    }
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        decks,
+        [
+            ("p1", "P2 SB120 P1", KAIMA_NAME, ((KOSEI_NAME, 1), ("Forest", 98))),
+            ("p2", "P2 SB120 P2", KOSEI_NAME, (("Forest", 99),)),
+            ("p3", "P2 SB120 P3", KAIMA_NAME, (("Forest", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 

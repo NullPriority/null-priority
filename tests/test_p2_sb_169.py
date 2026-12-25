@@ -40,6 +40,7 @@ from quorune.semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_opponents,
     legal_own_nonland_targets,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _build_deck(name: str, commander: str, fillers: list[str]) -> DeckDefinition:
@@ -76,23 +77,20 @@ def _place_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
+    return place_state_card(
+        engine.state,
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller or owner,
+        annotations=annotations,
+        zone_owner_mode="owner",
+        zone_storage="zones_setdefault",
+        dedup_zone=True,
     )
-    engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
 
 
 class TestP2Sb169WireAndRegistration(unittest.TestCase):

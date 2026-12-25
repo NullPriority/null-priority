@@ -57,6 +57,7 @@ from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -93,24 +94,19 @@ def _place_card(
     state = engine.state
     oid = f"obj_{len(state.cards) + 1}"
     ref = f"c{len(state.cards) + 1}"
-    ctrl = controller or owner
-    card = CardInstance(
+    return place_state_card(
+        state,
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        counters=counters,
+        zone_owner_mode="bf_controller",
+        zone_storage="zones_strict" if zone in {"library", "graveyard", "hand", "exile", "battlefield"} else "none",
     )
-    if counters:
-        card.counters.update(counters)
-    state.cards[oid] = card
-    if zone in {"library", "graveyard", "hand", "exile"}:
-        state.players[owner].zones[zone].append(oid)
-    elif zone == "battlefield":
-        state.players[ctrl].zones["battlefield"].append(oid)
-    return card
 
 
 class _FakeQueryRow:

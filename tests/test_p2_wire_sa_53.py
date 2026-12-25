@@ -13,6 +13,7 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_53 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 PIA_NAALAR_CAPABILITY = 'p2.sa_53.pia_nalaar_energy_combat_vehicle'
@@ -99,75 +100,28 @@ _CAP_SPECS = (
 
 
 def _registry_with_sa_53_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    payload = read_capability_registry_document(REGISTRY_PATH)
-    entries = list(payload["capabilities"])
-    existing_ids = {entry["id"] for entry in entries}
-    for cap_id, deps, rules, summary, comp in _CAP_SPECS:
-        if cap_id == exclude or cap_id in existing_ids:
-            continue
-        entries.append(
-            {
-                "applicability": {
-                    "exclusions": ["unsupported variants"],
-                    "inputs": ["printed card oracle text"],
-                    "outputs": ["exact IR node with fail-closed capability gate"],
-                    "summary": summary,
-                },
-                "blockers": [],
-                "dependencies": list(deps),
-                "dependency_fail_closed_rationale": "Fail-closed verified with missing capability and None registry.",
-                "dependency_fail_closed_status": "passed",
-                "id": cap_id,
-                "implementation_components": [comp],
-                "implementation_mutation_rationale": "Verified via direct helper and compiler IR assertions.",
-                "implementation_mutation_status": "killed",
-                "interaction_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_all_six_cards_exact",
-                ],
-                "multiplayer_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53RulingsTests.test_p2_wire_sa_53_rot_hulk_rulings",
-                ],
-                "negative_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_fail_closed_missing_cap_and_none",
-                ],
-                "official_rules": list(rules),
-                "positive_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_all_six_cards_exact",
-                ],
-                "privacy_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_generated_programs",
-                ],
-                "replay_tests": [
-                    "tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_generated_programs",
-                ],
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "status": "trusted",
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "version": 1,
-            }
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=deps,
+            implementation_components=[comp],
+            summary=summary,
+            inputs=["printed card oracle text"],
+            outputs=["exact IR node with fail-closed capability gate"],
+            exclusions=["unsupported variants"],
+            positive_tests=["tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_all_six_cards_exact"],
+            negative_tests=["tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_fail_closed_missing_cap_and_none"],
+            interaction_tests=["tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_all_six_cards_exact"],
+            multiplayer_tests=["tests.test_p2_wire_sa_53.P2WireSa53RulingsTests.test_p2_wire_sa_53_rot_hulk_rulings"],
+            privacy_tests=["tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_generated_programs"],
+            replay_tests=["tests.test_p2_wire_sa_53.P2WireSa53CatalogTests.test_p2_wire_sa_53_generated_programs"],
+            dependency_fail_closed_rationale="Fail-closed verified with missing capability and None registry.",
+            implementation_mutation_rationale="Verified via direct helper and compiler IR assertions.",
         )
-    if exclude is not None:
-        removed = {exclude}
-        changed = True
-        while changed:
-            changed = False
-            for entry in entries:
-                if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                    removed.add(entry["id"])
-                    changed = True
-        entries = [entry for entry in entries if entry["id"] not in removed]
-    reg = CapabilityRegistry({**payload, "capabilities": entries})
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+        for cap_id, deps, rules, summary, comp in _CAP_SPECS
+    ]
+    return build_registry_from_entries(entries, registry_path=REGISTRY_PATH, replace_existing=False, exclude=exclude, strip_dependents=True)
 
 
 class P2WireSa53CatalogTests(unittest.TestCase):

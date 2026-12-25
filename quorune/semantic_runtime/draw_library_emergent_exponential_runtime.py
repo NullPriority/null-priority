@@ -157,6 +157,7 @@ def _ensure_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
+from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
 
 
 def _move_card_to_battlefield_tapped(
@@ -194,23 +195,15 @@ def _move_card_to_battlefield_tapped(
 
 
 def _shuffle_library(sink: Any, controller: str) -> None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or len(library) <= 1:
-        return
-    rng = getattr(sink, "rng", None)
-    if rng is None:
-        engine = getattr(sink, "engine", None)
-        rng = getattr(engine, "rng", None) if engine is not None else None
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(library)
-        return
-    seed = f"{getattr(state, 'game_id', 'game')}:{controller}:{_current_turn_sequence(sink)}:{len(library)}"
-    random.Random(seed).shuffle(library)
+    shared_shuffle_library_in_place(
+        sink,
+        controller,
+        skip_if_len_le_one=True,
+        rng_order="sink_then_engine",
+        seed_fn=lambda state, lib: (
+            f"{getattr(state, 'game_id', 'game')}:{controller}:{_current_turn_sequence(sink)}:{len(lib)}"
+        ),
+    )
 
 
 def _lands_entered_this_turn_count(

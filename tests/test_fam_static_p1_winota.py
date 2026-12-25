@@ -32,31 +32,29 @@ from quorune.rules.winota_attack_trigger import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 def _synthetic_winota_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_row = deepcopy(
-        next(r for r in raw["capabilities"] if r["id"] == "library.select.creature_up_to_controlled_lands")
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(
+            WINOTA_CAPABILITY,
+            "library.select.creature_up_to_controlled_lands",
+            {
+                "status": "trusted",
+                "official_rules": ["508.4", "603.2", "611.2a", "613.1f", "701.20"],
+                "dependencies": [
+                    "library.select.fixed_controller",
+                    "library.select.battlefield_controller",
+                    "combat.entry.selected_card_attacking",
+                ],
+                "blockers": [],
+            },
+        )],
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+        deep_copy=True,
     )
-    template_row.update(
-        {
-            "id": WINOTA_CAPABILITY,
-            "status": "trusted",
-            "official_rules": ["508.4", "603.2", "611.2a", "613.1f", "701.20"],
-            "dependencies": [
-                "library.select.fixed_controller",
-                "library.select.battlefield_controller",
-                "combat.entry.selected_card_attacking",
-            ],
-            "blockers": [],
-        }
-    )
-    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != WINOTA_CAPABILITY]
-    raw["capabilities"].append(template_row)
-    synth = CapabilityRegistry(raw)
-    synth.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return synth
 
 
 @contextmanager

@@ -20,6 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -277,7 +278,6 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
 ) -> None:
     """Move ``card`` using ``ZoneTransitionOwner`` when available, else mutate state."""
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or controller or "")
     dest_controller = str(controller or owner)
@@ -299,36 +299,19 @@ def _move_card_to_zone(
             )
         return
 
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-
-    card.zone = dest_zone
-    if dest_zone == "battlefield":
-        card.controller = dest_controller
-        card.tapped = False
-        card.marked_damage = 0
-        if hasattr(card, "entered_battlefield_turn_sequence"):
-            card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
-    else:
-        card.controller = owner
-        card.tapped = False
-
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        zone_list = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in zone_list:
-            zone_list.append(oid)
+    shared_apply_card_zone_fallback(
+        sink,
+        card,
+        dest_zone,
+        owner_seat=owner,
+        dest_controller=dest_controller,
+        remove_mode="old_ctrl_else_scan",
+        dest_zone_owner_outside_bf=True,
+        set_controller_mode="bf_else_owner",
+        tapped=False,
+        reset_battlefield_damage=True,
+        turn_sequence=_current_turn_sequence(sink) if dest_zone == "battlefield" else None,
+    )
 
 
 # ---------------------------------------------------------------------------

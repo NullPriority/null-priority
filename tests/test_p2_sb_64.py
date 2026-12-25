@@ -62,6 +62,7 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -72,24 +73,13 @@ _TARGET_ORACLE_IDS = (
 
 
 def _cloned_registry_with_sb64_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "damage.batch.fixed_set")
-    for cap_id, deps in (
-        (THE_WAR_DOCTOR_TIME_COUNTER_CAPABILITY, list(THE_WAR_DOCTOR_TIME_COUNTER_DEPS)),
-        (THE_WAR_DOCTOR_ATTACK_CAPABILITY, list(THE_WAR_DOCTOR_ATTACK_DEPS)),
-        (THIS_IS_HOW_IT_ENDS_CAPABILITY, list(THIS_IS_HOW_IT_ENDS_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+    overrides = {"dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    specs = [
+        (THE_WAR_DOCTOR_TIME_COUNTER_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THE_WAR_DOCTOR_TIME_COUNTER_DEPS)}),
+        (THE_WAR_DOCTOR_ATTACK_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THE_WAR_DOCTOR_ATTACK_DEPS)}),
+        (THIS_IS_HOW_IT_ENDS_CAPABILITY, "damage.batch.fixed_set", {**overrides, "dependencies": list(THIS_IS_HOW_IT_ENDS_DEPS)}),
+    ]
+    return extend_registry_with_templates(_REGISTRY_PATH, specs, deep_copy=True, verify_evidence=False)
 
 
 def _is_sb64_program(prog) -> bool:

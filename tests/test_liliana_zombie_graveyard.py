@@ -45,6 +45,11 @@ from quorune.semantic_runtime.loyalty_zombie_graveyard import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from capability_registry_support import (
+    build_cap_entry,
+    promote_fragment_entries_registry,
+    registry_excluding_caps,
+)
 
 LILIANA_NAME = "Liliana, Untouched by Death"
 LILIANA_ORACLE_ID = "4f66489c-5a19-40ad-9126-461fa8231f1b"
@@ -84,65 +89,37 @@ def _open_card_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    caps = list(raw.get("capabilities", []))
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for entry in fragment["capabilities"]:
-        tests = list(entry.get("tests", []))
-        short_tests = [t.rsplit(".", 1)[-1] for t in tests]
+    def _entry(entry: dict) -> dict:
+        short_tests = [t.rsplit(".", 1)[-1] for t in entry.get("tests", [])]
         pos_tests = [t for t in short_tests if "exact" in t or "allows" in t or "mills" in t] or short_tests[:1]
         neg_tests = [t for t in short_tests if "fail_closed" in t or "reject" in t or "no_zombie" in t] or short_tests[:1]
-        promoted = {
-            "applicability": {
-                "summary": f"Liliana loyalty capability {entry['id']}",
-                "inputs": ["Loyalty activation and canonical GameState"],
-                "outputs": ["Deterministic state mutation or exact compiler-wired OracleNode"],
-                "exclusions": ["Abilities outside the declared loyalty capability"],
-            },
-            "blockers": [],
-            "dependencies": list(entry.get("dependencies", [])),
-            "dependency_fail_closed_rationale": "Fails closed via explicit_capabilities_gate when capability is missing or untrusted.",
-            "dependency_fail_closed_status": "passed",
-            "id": entry["id"],
-            "implementation_components": list(entry.get("implementation_components", [])),
-            "implementation_mutation_rationale": "Removing the capability blocks exact compilation.",
-            "implementation_mutation_status": "killed",
-            "interaction_tests": short_tests,
-            "multiplayer_tests": short_tests,
-            "negative_tests": neg_tests,
-            "official_rules": list(entry.get("official_rules", [])),
-            "positive_tests": pos_tests,
-            "privacy_tests": short_tests,
-            "replay_tests": short_tests,
-            "required_evidence": ["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
-            "status": "trusted",
-            "supported_profiles": list(
-                entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"])
-            ),
-            "version": entry.get("version", 1),
-        }
-        if entry["id"] in by_id:
-            caps[by_id[entry["id"]]] = promoted
-        else:
-            caps.append(promoted)
-    default_reg = load_default_capability_registry()
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+        return build_cap_entry(
+            cap_id=entry["id"],
+            version=entry.get("version", 1),
+            official_rules=entry.get("official_rules", []),
+            dependencies=entry.get("dependencies", []),
+            implementation_components=entry.get("implementation_components", []),
+            summary=f"Liliana loyalty capability {entry['id']}",
+            inputs=["Loyalty activation and canonical GameState"],
+            outputs=["Deterministic state mutation or exact compiler-wired OracleNode"],
+            exclusions=["Abilities outside the declared loyalty capability"],
+            positive_tests=pos_tests,
+            negative_tests=neg_tests,
+            interaction_tests=short_tests,
+            multiplayer_tests=short_tests,
+            privacy_tests=short_tests,
+            replay_tests=short_tests,
+            dependency_fail_closed_rationale="Fails closed via explicit_capabilities_gate when capability is missing or untrusted.",
+            implementation_mutation_rationale="Removing the capability blocks exact compilation.",
+            supported_profiles=entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"]),
+            required_evidence=["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
+        )
+
+    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=_REGISTRY_PATH)
 
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    excluded = {MILL_ZOMBIE_DRAIN_CAPABILITY, TURN_SUBTYPE_GY_CAST_CAPABILITY}
-    raw["capabilities"] = [
-        entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded
-    ]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(MILL_ZOMBIE_DRAIN_CAPABILITY, TURN_SUBTYPE_GY_CAST_CAPABILITY, registry_path=_REGISTRY_PATH, use_default_fingerprint=True)
 
 
 class _TestSink:

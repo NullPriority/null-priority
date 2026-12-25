@@ -54,23 +54,22 @@ from quorune.semantic_runtime.static_control_twelfth_valeyard_runtime import (
     valeyard_extra_vote_bonus,
     valeyard_vote_counts,
 )
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_63.json"
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "SeatA",
-        [DeckEntry(TWELFTH_DOCTOR_NAME, 1, "commander"), DeckEntry(VALEYARD_NAME, 1), DeckEntry("Island", 40)],
-        [TWELFTH_DOCTOR_NAME],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "SeatA", TWELFTH_DOCTOR_NAME, ((VALEYARD_NAME, 1), ("Island", 40))),
+            ("B", "SeatB", VALEYARD_NAME, (("Swamp", 40),)),
+        ],
+        seed=63,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "SeatB",
-        [DeckEntry(VALEYARD_NAME, 1, "commander"), DeckEntry("Swamp", 40)],
-        [VALEYARD_NAME],
-    )
-    return CommanderEngine.create(db, {"A": deck_a, "B": deck_b}, first_player="A", config=GameConfig(seed=63))
 
 
 def _put_on_battlefield(

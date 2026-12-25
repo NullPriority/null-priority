@@ -22,6 +22,7 @@ from quorune.reflexive_trigger_model import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 CARD = "Caesar, Legion's Emperor"
@@ -29,13 +30,11 @@ PROFILE = "commander_review"
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    tpl = next(e for e in raw["capabilities"] if e["id"] == "trigger.reflexive.selected_sacrifice")
-    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != MODAL_REFLEXIVE_SACRIFICE_CAPABILITY]
-    raw["capabilities"].append(dict(tpl, id=MODAL_REFLEXIVE_SACRIFICE_CAPABILITY, status="trusted"))
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base_registry.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(MODAL_REFLEXIVE_SACRIFICE_CAPABILITY, "trigger.reflexive.selected_sacrifice", {"status": "trusted"})],
+        evidence_fingerprint=base_registry.evidence_fingerprint,
+    )
 
 
 class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):

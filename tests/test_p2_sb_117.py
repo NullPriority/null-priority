@@ -62,6 +62,7 @@ from quorune.semantic_runtime.static_control_mogg_planar_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from session_fixture_support import create_uniform_commander_engine
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -70,26 +71,13 @@ _TARGET_ORACLE_IDS = (MOGG_ASSASSIN_ORACLE_ID, PLANAR_CHAOS_ORACLE_ID)
 
 
 def _cloned_registry_with_sb117_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (MOGG_ASSASSIN_CAPABILITY, PLANAR_CHAOS_UPKEEP_CAPABILITY, PLANAR_CHAOS_CAST_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (
-        MOGG_ASSASSIN_CAPABILITY,
-        PLANAR_CHAOS_UPKEEP_CAPABILITY,
-        PLANAR_CHAOS_CAST_CAPABILITY,
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _build_engine(

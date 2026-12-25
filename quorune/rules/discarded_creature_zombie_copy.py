@@ -1,5 +1,6 @@
 """Optional payment and copy of the exact committed discarded card incarnation."""
-from _quorune_rules_native import native_closed_turn_result, native_discard_copy_commit
+from _quorune_rules_native import native_discard_copy_commit
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..token_copy_recipes import TokenCopyExceptionSpec,TokenCopyRecipeSpec
@@ -17,9 +18,11 @@ def condition():return {'all':[{'field':'previous_controller','op':'eq','value':
 def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 def runtime_dependencies(program):
     if not any(row.get('op')==OPERATION for row in program.effects):return ()
-    if not native_closed_turn_result(program, ('trigger:', 'card.discarded', 'battlefield'),
-            ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE):
-        raise ValueError('Discard copy needs its original controlled creature-card discard')
+    require_native_closed_turn_result(
+        program, ('trigger:', 'card.discarded', 'battlefield'),
+        ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE,
+        'Discard copy needs its original controlled creature-card discard',
+    )
     return DEPENDENCIES
 
 def bind(host,item,raw):

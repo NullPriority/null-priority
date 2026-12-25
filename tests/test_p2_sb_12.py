@@ -84,6 +84,7 @@ from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     create_uniform_commander_session,
 )
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -185,33 +186,16 @@ def _attach_card(
     ref: str | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb12_seq", 0) + 1
-    engine._p2_sb12_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb12-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb12_seq",
+        id_format="sb12-obj-{seq:06d}",
+        ref=ref,
         tapped=tapped,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=(
-            max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else 0
-        ),
-        zone_timestamp=engine._next_zone_timestamp(),
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _move_card_zone_raw(engine: CommanderEngine, card: CardInstance, destination: str) -> None:

@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -182,24 +183,17 @@ def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "graveyard"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            gy_zone = zones.get("graveyard")
-            if isinstance(gy_zone, list) and oid and oid not in gy_zone:
-                gy_zone.append(oid)
-        gy_attr = getattr(pstate, "graveyard", None)
-        if isinstance(gy_attr, list) and oid and oid not in gy_attr:
-            gy_attr.append(oid)
-    global_gy = getattr(state, "graveyard", None)
-    if isinstance(global_gy, list) and oid and oid not in global_gy:
-        global_gy.append(oid)
+    shared_move_card_state_only(
+        state,
+        card,
+        "graveyard",
+        seat=_card_owner(card),
+        token=str(getattr(card, "object_id", "") or ""),
+        remove_from_all_fn=_remove_from_all_zones,
+        append_player_zones=True,
+        append_player_attr=True,
+        append_global_attr=True,
+    )
 
 
 def controlled_creature_refs_for(

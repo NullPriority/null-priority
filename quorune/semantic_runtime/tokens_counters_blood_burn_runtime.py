@@ -27,6 +27,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -224,34 +225,19 @@ def _move_card_zone(
             move_fn(oid, destination)
             return
 
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    old_ctrl = getattr(card, "controller", None)
-    old_owner = getattr(card, "owner", None)
-    players = getattr(state, "players", None) or {}
-    if old_zone:
-        for seat in (old_ctrl, old_owner):
-            if seat and seat in players:
-                zlist = players[seat].zones.get(old_zone)
-                if isinstance(zlist, list) and oid in zlist:
-                    zlist.remove(oid)
-    dest_seat = target_controller if destination == "battlefield" else (old_owner or target_controller)
-    if dest_seat and dest_seat in players:
-        zmap = players[dest_seat].zones
-        if destination not in zmap:
-            zmap[destination] = []
-        if oid not in zmap[destination]:
-            zmap[destination].append(oid)
-    card.zone = destination
-    if dest_seat is not None:
-        card.controller = dest_seat
-    if tapped is not None and hasattr(card, "tapped"):
-        card.tapped = tapped
-    if destination == "battlefield":
-        if hasattr(card, "marked_damage"):
-            card.marked_damage = 0
-        if hasattr(card, "entered_battlefield_turn_sequence"):
-            card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
+    shared_apply_card_zone_fallback(
+        sink,
+        card,
+        destination,
+        dest_controller=str(target_controller or ""),
+        remove_mode="old_ctrl_and_owner",
+        dest_zone_owner_outside_bf=True,
+        set_controller_mode="always",
+        tapped=tapped,
+        require_tapped_attr=True,
+        reset_battlefield_damage=True,
+        turn_sequence=_current_turn_sequence(sink) if destination == "battlefield" else None,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

@@ -40,6 +40,7 @@ from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -114,35 +115,7 @@ def _make_stack_item(
 
 
 def _clone_registry_with_fragment():
-    from quorune.rules.capabilities import CapabilityRegistry
-
-    base = load_default_capability_registry()
-    reg_meta = json.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "quorune"
-            / "rules"
-            / "capability-registry.json"
-        ).read_text(encoding="utf-8")
-    )
-    raw = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = list(base.capabilities())
-    existing = {c["id"] for c in caps}
-    for c in raw["capabilities"]:
-        if c["id"] not in existing:
-            caps.append(c)
-            existing.add(c["id"])
-    return CapabilityRegistry(
-        {
-            "schema_version": reg_meta["schema_version"],
-            "registry_version": reg_meta["registry_version"],
-            "effective_date": reg_meta["effective_date"],
-            "source_sha256": reg_meta["source_sha256"],
-            "profiles": reg_meta["profiles"],
-            "aggregates": reg_meta["aggregates"],
-            "capabilities": caps,
-        }
-    )
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 class MassSacrificeAndSpellRegrowthTests(unittest.TestCase):

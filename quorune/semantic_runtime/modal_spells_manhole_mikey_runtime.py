@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import shared_card_type_parts_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -105,10 +106,13 @@ from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
     if card is None:
         return set()
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return set(types)
+    return shared_card_type_parts_query(
+        host_or_query,
+        card,
+        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
+        lowercase=False,
+        drop_supertypes=True,
+    )[0]
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

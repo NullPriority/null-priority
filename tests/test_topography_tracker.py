@@ -30,6 +30,7 @@ from quorune.semantic_runtime.explore_replacements import (
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import keep_all, resolve_pinned_card_db
+from capability_registry_support import registry_appending_fragment
 
 _ROOT = Path(__file__).resolve().parent.parent
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "topography_tracker.json"
@@ -39,14 +40,7 @@ _TRACKER_ORACLE_ID = "0171861e-98d5-4e58-834f-899d8ad7acea"
 
 
 def _load_fragment_registry(default_reg: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw["capabilities"]}
-    extra = [entry for entry in frag["capabilities"] if entry["id"] not in existing_ids]
-    raw["capabilities"] = [*raw["capabilities"], *extra]
-    reg = CapabilityRegistry(raw)
-    reg._evidence_fingerprint = default_reg.evidence_fingerprint
-    return reg
+    return registry_appending_fragment(_FRAGMENT_PATH, registry_path=_REGISTRY_PATH)
 
 
 def _register_card_with_registry(

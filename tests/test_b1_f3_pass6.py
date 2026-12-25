@@ -38,6 +38,7 @@ from quorune.semantic_runtime.draw_exile_play import (
 )
 from quorune.semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
 from test_controller_creature_keyword_absence import register_card
+from capability_registry_support import extend_registry_with_templates
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -46,36 +47,36 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def _uba_mask_test_registry(default_reg: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    base = dict(
-        next(row for row in raw["capabilities"] if row["id"] == "zone.draw.replacement.exile_top_turn_play")
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        [(
+            LINKED_DRAW_EXILE_PLAY_CAPABILITY,
+            "zone.draw.replacement.exile_top_turn_play",
+            {
+                "applicability": {
+                    "summary": "Replace any player draw with face-up linked exile playable by that player this turn.",
+                    "inputs": ["One permitted draw for any player", "Active battlefield source with linked draw-exile pair"],
+                    "outputs": ["Face-up linked exile movement", "Same-turn normal play for the exiling player only", "No actual draw event"],
+                    "exclusions": ["Cards exiled by other sources or on prior turns", "Free casts or cross-player play permissions"],
+                },
+                "dependencies": [
+                    "zone.draw.result_generated_ordering",
+                    "zone.exile.linked_ability_pair",
+                    "zone.exile.linked_landfall_play",
+                    "zone.change.destination_replacement",
+                ],
+                "implementation_components": [
+                    "quorune.compiler.linked_exile_play_templates.paired_linked_exile_play",
+                    "quorune.semantic_runtime.draw_exile_play.LinkedDrawExilePlayReplacementHandler",
+                    "quorune.replacement.application._apply_draw_operation",
+                    "quorune.drawing.transaction.commit_prepared_draw_result",
+                    "quorune.semantic_runtime.linked_exile_play.controller_linked_exile_play_permissions",
+                ],
+                "official_rules": ["121.2", "121.7", "400.7", "601.2", "607.2a", "614.1a", "614.6", "616.1"],
+            },
+        )],
+        evidence_fingerprint=default_reg.evidence_fingerprint,
     )
-    base["id"] = LINKED_DRAW_EXILE_PLAY_CAPABILITY
-    base["applicability"] = {
-        "summary": "Replace any player draw with face-up linked exile playable by that player this turn.",
-        "inputs": ["One permitted draw for any player", "Active battlefield source with linked draw-exile pair"],
-        "outputs": ["Face-up linked exile movement", "Same-turn normal play for the exiling player only", "No actual draw event"],
-        "exclusions": ["Cards exiled by other sources or on prior turns", "Free casts or cross-player play permissions"],
-    }
-    base["dependencies"] = [
-        "zone.draw.result_generated_ordering",
-        "zone.exile.linked_ability_pair",
-        "zone.exile.linked_landfall_play",
-        "zone.change.destination_replacement",
-    ]
-    base["implementation_components"] = [
-        "quorune.compiler.linked_exile_play_templates.paired_linked_exile_play",
-        "quorune.semantic_runtime.draw_exile_play.LinkedDrawExilePlayReplacementHandler",
-        "quorune.replacement.application._apply_draw_operation",
-        "quorune.drawing.transaction.commit_prepared_draw_result",
-        "quorune.semantic_runtime.linked_exile_play.controller_linked_exile_play_permissions",
-    ]
-    base["official_rules"] = ["121.2", "121.7", "400.7", "601.2", "607.2a", "614.1a", "614.6", "616.1"]
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
-    raw["capabilities"].append(base)
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return registry
 
 
 class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):

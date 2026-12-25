@@ -54,6 +54,7 @@ from quorune.semantic_runtime.draw_library_03_runtime import (
     bind_p2_b4_03_effect,
     greatest_owned_commander_mv,
 )
+from session_fixture_support import create_seeded_engine
 
 
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -84,18 +85,10 @@ def _make_engine(
                 ("Grizzly Bears", 27),
             ],
         ),
-        "p2": _make_deck(
-            "d2",
-            p2_cmd,
-            [("Forest", 50), ("Grizzly Bears", 49)],
-        ),
-        "p3": _make_deck(
-            "d3",
-            p3_cmd,
-            [("Mountain", 50), ("Hill Giant", 49)],
-        ),
+        "p2": _make_deck("d2", p2_cmd, [("Forest", 50), ("Grizzly Bears", 49)]),
+        "p3": _make_deck("d3", p3_cmd, [("Mountain", 50), ("Hill Giant", 49)]),
     }
-    return CommanderEngine.create(db, decks, first_player="p1", config=GameConfig(seed=seed))
+    return create_seeded_engine(db, decks, seed=seed, first_player="p1")
 
 
 def _place_on_top_of_library(engine: CommanderEngine, seat: str, card_name: str, db: CardDatabase) -> CardInstance:

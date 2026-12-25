@@ -191,6 +191,10 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 
 
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .semantic_runtime_helpers_08 import (
+    shared_draw_one_card_top_via_move,
+    shared_log_event_custom_id,
+)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -222,30 +226,20 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    payload = dict(details)
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, payload)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", len(events) + 1) or len(events) + 1),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", actor),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=payload,
-            )
-        )
+    shared_log_event_custom_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        revision_default_next_id=True,
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="sink",
+        active_player_mode="or_actor",
+        default_phase="",
+        default_step="",
+    )
 
 
 def _move_card_zone(
@@ -625,26 +619,17 @@ def _execute_channeled_force_additional_cost(
 
 
 def _draw_one_card(sink: Any, player_id: str) -> str | None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_id)
-    if pstate is None:
-        return None
-    library = pstate.zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    top_oid = library[-1]
-    card = state.cards.get(top_oid)
-    if card is None:
-        return None
-    _move_card_zone(
+    return shared_draw_one_card_top_via_move(
         sink,
-        card,
-        "hand",
-        owner_seat=player_id,
-        controller_seat=player_id,
+        player_id,
+        lambda s, card: _move_card_zone(
+            s,
+            card,
+            "hand",
+            owner_seat=player_id,
+            controller_seat=player_id,
+        ),
     )
-    return str(card.ref)
 
 
 def _execute_channeled_force_resolve(

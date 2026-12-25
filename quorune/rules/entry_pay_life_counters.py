@@ -9,8 +9,8 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
 
 
 OPERATION = "lose_life"
@@ -73,16 +73,17 @@ def matches_clause(text: str) -> bool:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    deps = validate_trigger_program(
+    deps = validate_effect_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition=EVENT_CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error="Entry pay-life-equal-power counters requires its exact creature-entry trigger",
+        error_message="Entry pay-life-equal-power counters requires its exact creature-entry trigger",
     )
+    if not deps:
+        return ()
     try:
         validate_child(program.effects[0]["effects"][0])
     except (KeyError, IndexError, TypeError, ValueError) as exc:

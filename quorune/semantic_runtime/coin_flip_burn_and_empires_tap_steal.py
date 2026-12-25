@@ -23,7 +23,10 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_is_on_battlefield,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -199,10 +202,7 @@ def _seed_for_sink(sink: Any, state: Any) -> Any:
 
 
 def _is_creature(host: Any, card: Any) -> bool:
-    if not _is_on_battlefield(card):
-        return False
-    types, _, _ = _effective_type_parts(host, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
 
 
 def _is_any_target_permanent(host: Any, card: Any) -> bool:

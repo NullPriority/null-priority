@@ -629,29 +629,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_custom_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="raw",
+        default_phase="",
+        default_step="",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -716,6 +706,7 @@ def validate_teamwork_payment(
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_03 import shared_pay_teamwork_if_needed
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_08 import shared_log_event_custom_id
 
 
 # ---------------------------------------------------------------------------

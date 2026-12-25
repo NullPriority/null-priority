@@ -46,6 +46,7 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_55.json"
@@ -81,22 +82,21 @@ def _place_card(
 ) -> CardInstance:
     del oid
     rec = db.lookup(name)
-    ctrl = controller or owner
-    inst = CardInstance(
+    return place_state_card(
+        engine.state,
         object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
         zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        annotations={"type_line": rec.type_line},
+        assign_annotations_after=True,
+        zone_owner_mode="controller",
+        zone_storage="zones_if_present",
+        dedup_zone=True,
     )
-    inst.annotations = {"type_line": rec.type_line}
-    engine.state.cards[inst.object_id] = inst
-    p_zones = engine.state.players[ctrl].zones
-    if zone in p_zones and inst.object_id not in p_zones[zone]:
-        p_zones[zone].append(inst.object_id)
-    return inst
 
 
 class TestP2Sb115(unittest.TestCase):

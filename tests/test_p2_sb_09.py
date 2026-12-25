@@ -73,6 +73,7 @@ from session_fixture_support import (
     add_engine_card,
     create_uniform_commander_session,
 )
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -146,55 +147,17 @@ def _attach_card(
     face_down: bool = False,
     face_down_method: str | None = None,
 ) -> CardInstance:
-    seq = getattr(engine, "_p2_sb09_seq", 0) + 1
-    engine._p2_sb09_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb09-obj-{seq:06d}"
-    slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{slug}-{seq:06d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"} and not face_down
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb09_seq",
+        id_format="sb09-obj-{seq:06d}",
+        ref=ref,
         face_down=face_down,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        face_down_method=face_down_method,
     )
-    if face_down and face_down_method:
-        from quorune.compiled_morph import compiled_fixed_mana_face_down_method_spec
-        from quorune.manifest import CLOAK_MARKER, MANIFEST_MARKER
-        from quorune.morph import (
-            MORPH_FACE_DOWN_ANNOTATION,
-            MORPH_METHOD_ANNOTATION,
-            face_down_characteristics,
-            morph_face_down_annotation,
-        )
-
-        if face_down_method == "manifest":
-            card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-        elif face_down_method == "cloak":
-            card.annotations[CLOAK_MARKER] = {"schema_version": 1}
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("cloak")
-        else:
-            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics(face_down_method)
-            engine.state.cards[object_id] = card
-            spec = compiled_fixed_mana_face_down_method_spec(engine, card, method=face_down_method)
-            if spec is not None:
-                card.annotations[MORPH_METHOD_ANNOTATION] = morph_face_down_annotation(spec)
-            else:
-                card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
-                card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _restore_state(engine: CommanderEngine, saved_state: Any) -> None:

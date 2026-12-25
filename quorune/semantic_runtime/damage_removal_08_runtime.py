@@ -779,16 +779,6 @@ def _parse_int(val: Any) -> int | None:
 
 def _creature_toughness(host_or_query: Any, card: Any) -> int:
     """Resolve current effective toughness of a creature on the battlefield."""
-    try:
-        from ..characteristic_evaluation import effective_toughness
-
-        val = effective_toughness(host_or_query, card, _maximum_layer=None)
-        parsed = _parse_int(val)
-        if parsed is not None:
-            return parsed
-    except Exception:
-        pass
-
     base = _parse_int(getattr(card, "toughness", None))
     if base is None:
         annotations = getattr(card, "annotations", None)

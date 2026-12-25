@@ -384,6 +384,43 @@ def create_seeded_engine(
     return engine
 
 
+def create_deck_spec_engine(
+    db: CardDatabase,
+    specs: Sequence[tuple[str, str, str | None, Sequence[tuple[str, int]]]],
+    *,
+    seed: int,
+    first_player: str | None = None,
+    commander_first: bool = True,
+    semantics: SemanticRegistry | None = None,
+    game_id: str | None = None,
+    starting_life: int | None = None,
+    clear_hands: bool = False,
+) -> CommanderEngine:
+    from quorune.deck import DeckDefinition, DeckEntry
+
+    decks: dict[str, DeckDefinition] = {}
+    for seat, deck_name, commander, fillers in specs:
+        main = [DeckEntry(name, qty, "mainboard") for name, qty in fillers]
+        if commander is not None:
+            cmd_entry = DeckEntry(commander, 1, "commander")
+            entries = (cmd_entry, *main) if commander_first else (*main, cmd_entry)
+            commanders: tuple[str, ...] = (commander,)
+        else:
+            entries = tuple(main)
+            commanders = ()
+        decks[seat] = DeckDefinition(name=deck_name, entries=entries, commanders=commanders)
+    return create_seeded_engine(
+        db,
+        decks,
+        seed=seed,
+        first_player=first_player,
+        semantics=semantics,
+        game_id=game_id,
+        starting_life=starting_life,
+        clear_hands=clear_hands,
+    )
+
+
 def create_uniform_commander_engine(
     db: CardDatabase,
     *,

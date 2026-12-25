@@ -34,6 +34,7 @@ from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -147,21 +148,7 @@ def _add_counter(sink: Any, card: Any, kind: str, amount: int = 1) -> int:
 
 
 def _log_event(sink: Any, actor: str, kind: str, message: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, kind, message, details)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            {
-                "kind": kind,
-                "actor": actor,
-                "message": message,
-                "details": dict(details),
-            }
-        )
+    shared_log_event_dict_fallback(sink, actor, kind, message, details, log_method="_log")
 
 
 def _move_card(

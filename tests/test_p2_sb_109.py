@@ -54,6 +54,7 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     execute_p2_b3_49_intent,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_seeded_engine
 
 
 class _DummyContinuation:
@@ -77,12 +78,7 @@ def _create_engine(db: CardDatabase) -> CommanderEngine:
         "p1": _make_deck("P1", PARNESSE_NAME, "Island"),
         "p2": _make_deck("P2", "Isamaru, Hound of Konda", "Plains"),
     }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=109),
-    )
+    return create_seeded_engine(db, decks, seed=109, first_player="p1")
 
 
 def _add_card(

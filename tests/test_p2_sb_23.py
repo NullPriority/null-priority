@@ -82,6 +82,7 @@ from session_fixture_support import (
     add_engine_card,
     create_uniform_commander_session,
 )
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_23.json"
@@ -124,31 +125,18 @@ def _attach_card(
     owner: str | None = None,
     ref: str | None = None,
 ) -> CardInstance:
-    seq = int(getattr(engine, "_p2_sb23_seq", 0)) + 1
-    engine._p2_sb23_seq = seq  # type: ignore[attr-defined]
-    object_id = f"sb23-{seq:08d}"
-    card_owner = owner or seat
-    slug = record.name.lower().replace(" ", "-").replace(",", "").replace("'", "")
-    card_ref = ref or f"{seat}-{slug}-{seq:04d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=card_owner,
-        controller=seat,
-        zone=zone,
-        known_to=list(engine.seats) if is_public else [card_owner],
-        revealed_to=list(engine.seats) if is_public else [],
-        zone_timestamp=engine._next_zone_timestamp() if zone == "battlefield" else 0,
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb23_seq",
+        id_format="sb23-{seq:08d}",
+        ref_slug_mode="simple",
+        ref_suffix_mode="seq4",
+        owner=owner,
+        ref=ref,
     )
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:

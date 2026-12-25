@@ -20,6 +20,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_line_query,
+    shared_is_creature_predicate,
+)
 
 
 # === p2_b3_59_runtime ===
@@ -444,31 +448,17 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
         lookup = getattr(db, "by_oracle_id", None)
         rec = lookup(oracle_id) if callable(lookup) else None
         if rec is not None:
-            tl = getattr(rec, "type_line", "") or ""
             from ..characteristic_evaluation import type_parts
 
-            types, _subtypes, _supertypes = type_parts(tl)
-            if "creature" in types:
-                return True
+            types, _subtypes, _supertypes = type_parts(getattr(rec, "type_line", "") or "")
             if types:
-                return False
-    tl_attr = getattr(card, "type_line", None)
-    if isinstance(tl_attr, str) and tl_attr:
-        from ..characteristic_evaluation import type_parts
-
-        types, _subtypes, _supertypes = type_parts(tl_attr)
-        return "creature" in types
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            from ..characteristic_evaluation import type_parts
-
-            types, _subtypes, _supertypes = type_parts(ann_tl)
-            return "creature" in types
-        if annotations.get("is_creature") is True:
-            return True
-    return False
+                return "creature" in types
+    return shared_is_creature_predicate(
+        host_or_query,
+        card,
+        type_line_fn=lambda h, c: shared_card_type_line_query(h, c, sources=("card", "ann")),
+        check_ann_is_creature=True,
+    )
 
 
 def _move_card_via_owner_or_direct(

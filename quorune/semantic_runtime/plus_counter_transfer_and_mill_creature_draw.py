@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -134,17 +135,12 @@ def _is_legal_battlefield_creature(
     card: Any | None,
     caster: str,
 ) -> bool:
-    if card is None:
+    if not shared_is_battlefield_creature(
+        host_or_query, card, check_phased_out=True, is_creature_fn=is_creature_card
+    ):
         return False
-    if getattr(card, "phased_out", False):
+    if hasattr(host_or_query, "_combat_keywords") and not _is_targetable_by(host_or_query, card, caster):
         return False
-    if not _on_battlefield(card):
-        return False
-    if not is_creature_card(host_or_query, card):
-        return False
-    if hasattr(host_or_query, "_combat_keywords"):
-        if not _is_targetable_by(host_or_query, card, caster):
-            return False
     return True
 
 

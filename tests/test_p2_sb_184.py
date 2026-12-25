@@ -40,6 +40,7 @@ from quorune.semantic_runtime.bounce_exile_genesis_70_runtime import (
     legal_targets_for_light_years,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_deck_spec_engine
 
 
 def _repo_root() -> Path:
@@ -48,28 +49,14 @@ def _repo_root() -> Path:
 
 def _make_engine(seed: int = 184) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Alpha",
-        entries=(
-            DeckEntry(name="Arahbo, Roar of the World", quantity=1, board="commander"),
-            DeckEntry(name="Forest", quantity=50, board="mainboard"),
-            DeckEntry(name="Plains", quantity=49, board="mainboard"),
-        ),
-        commanders=("Arahbo, Roar of the World",),
-    )
-    deck_b = DeckDefinition(
-        name="Beta",
-        entries=(
-            DeckEntry(name="Talrand, Sky Summoner", quantity=1, board="commander"),
-            DeckEntry(name="Island", quantity=99, board="mainboard"),
-        ),
-        commanders=("Talrand, Sky Summoner",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "Alpha", "Arahbo, Roar of the World", (("Forest", 50), ("Plains", 49))),
+            ("p2", "Beta", "Talrand, Sky Summoner", (("Island", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 

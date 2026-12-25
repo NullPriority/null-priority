@@ -33,6 +33,7 @@ from ..continuous_effect_state import (
 from ..declaration_fragments import DeclarationRequirementTemplate
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -156,27 +157,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        lookup = getattr(db, "lookup", None)
-        if callable(lookup):
-            rec = lookup(getattr(card, "printed_name", ""))
-            tl = getattr(rec, "type_line", None) if rec is not None else None
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    return ""
+    return shared_card_type_line_query(host_or_query, card, sources=("eff", "ann", "db_either"), check_lookup=True)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

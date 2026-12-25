@@ -100,12 +100,11 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in types
+    return shared_is_creature_predicate(
+        host_or_query,
+        card,
+        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
@@ -143,7 +142,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_09 import shared_effective_card_data_query
+from .semantic_runtime_helpers_09 import (
+    shared_effective_card_data_query,
+    shared_is_creature_predicate,
+)
 
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:

@@ -212,10 +212,7 @@ def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_type_parts(host_or_query, card)[0]
 
 
 def _has_untargetable_keyword(card: Any, controller: str) -> bool:

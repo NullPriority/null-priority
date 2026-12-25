@@ -1,5 +1,6 @@
 """Two grouped direct-player attack triggers with separate participant roles."""
-from _quorune_rules_native import native_attack_pair_choice, native_closed_turn_result, native_karazikar_recipients
+from _quorune_rules_native import native_attack_pair_choice, native_karazikar_recipients
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT,DIRECT_PLAYER_ATTACK_CAPABILITY,direct_player_attack_condition
 from ..replacement.immutable import FrozenMap
@@ -28,9 +29,11 @@ def runtime_dependencies(program):
         raise ValueError('Direct-attack result requires its original source and separate roles')
     cond,effects,schema,deps=(first_condition(),first_effects(),first_target(),FIRST_DEPS) if first else (
         second_condition(),second_effects(),None,SECOND_DEPS)
-    if not native_closed_turn_result(program, ('trigger:', DIRECT_PLAYER_ATTACK_EVENT, 'battlefield'),
-            (effects, schema, cond), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
-        raise ValueError('Direct-attack result lost an original participant or effect')
+    require_native_closed_turn_result(
+        program, ('trigger:', DIRECT_PLAYER_ATTACK_EVENT, 'battlefield'),
+        (effects, schema, cond), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None,
+        'Direct-attack result lost an original participant or effect',
+    )
     return deps
 
 def bind(host,item,raw):

@@ -154,10 +154,7 @@ def _card_type_parts_lower(
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _, _ = _card_type_parts_lower(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_type_parts_lower(host_or_query, card)[0]
 
 
 def _is_detective(host_or_query: Any, card: Any) -> bool:

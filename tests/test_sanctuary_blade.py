@@ -49,6 +49,7 @@ from quorune.semantic_runtime.equipment_attach_chosen_color_protection import (
 )
 
 import os
+from capability_registry_support import registry_appending_fragment
 PINNED_DB = resolve_pinned_card_db()
 if not Path(PINNED_DB).is_file():
     _env_db = os.environ.get("QUORUNE_CARD_DB") or os.environ.get("NULL_PRIORITY_CARD_DB")
@@ -60,21 +61,7 @@ PROFILE = "commander_review"
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = list(raw["capabilities"])
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    for entry in fragment["capabilities"]:
-        if entry["id"] in by_id:
-            caps[by_id[entry["id"]]] = entry
-        else:
-            caps.append(entry)
-    raw = dict(raw)
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=REGISTRY_PATH, replace_existing=True, mark_verified=True)
 
 
 def _make_card(

@@ -70,6 +70,7 @@ from session_fixture_support import (
     build_registered_semantics,
     create_uniform_commander_session,
 )
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_18.json"
@@ -122,41 +123,18 @@ def _attach_card(
     counters: dict[str, int] | None = None,
     to_top: bool = False,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb18_seq"):
-        engine._p2_sb18_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb18_seq += 1  # type: ignore[attr-defined]
-    seq = engine._p2_sb18_seq  # type: ignore[attr-defined]
-    oid = f"sb18obj{seq:08d}"
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    ref = f"{seat}-{safe_name}-{seq:04d}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    inst = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=oid,
-        ref=ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb18_seq",
+        id_format="sb18obj{seq:08d}",
+        ref_suffix_mode="seq4",
         tapped=tapped,
-        counters=dict(counters or {}),
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=(
-            max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None
-        ),
+        counters=counters,
+        library_to_top=to_top,
     )
-    engine.state.cards[oid] = inst
-    if zone in engine.state.players[seat].zones:
-        z = engine.state.players[seat].zones[zone]
-        if zone == "library" and to_top:
-            z.append(oid)
-        elif zone == "library":
-            z.insert(0, oid)
-        else:
-            z.append(oid)
-    return inst
 
 
 def _put_spell_on_stack(

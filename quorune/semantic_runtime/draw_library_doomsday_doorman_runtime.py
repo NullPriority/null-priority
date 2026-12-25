@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_is_legal_battlefield_creature_by_fn,
 )
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,10 +88,11 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_creature_predicate(
+        host_or_query,
+        card,
+        type_line_fn=lambda h, c: " ".join(_card_type_parts(h, c)[0]),
+    )
 
 
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power

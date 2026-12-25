@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,10 +97,7 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
 
 
 def _is_equipment_on_battlefield(host_or_query: Any, card: Any | None) -> bool:

@@ -56,6 +56,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from quorune.spell_mana_counts import SpellManaSpentCounts
 from quorune.umbra_armor import current_umbra_armor_protections
 from tests.engine_card_fixture_support import attach_engine_record_card
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_08.json"
@@ -72,27 +73,17 @@ _WASTES_OID = "05d24b0c-904a-46b6-b42a-96a4d91a0dd4"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB68 Test",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry(UMBRA_MYSTIC_NAME, 1),
-            DeckEntry(DESECRATE_REALITY_NAME, 1),
-            DeckEntry("Plains", 40),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
-    deck_other = DeckDefinition(
-        "P2 SB68 Other",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 40),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
     all_seats = ("A", "B", "C", "D")
-    decks = {seat: (deck if seat == "A" else deck_other) for seat in all_seats}
-    return CommanderEngine.create(db, decks, first_player="A", config=GameConfig(seed=6801))
+    specs = [
+        (
+            seat,
+            "P2 SB68 Test" if seat == "A" else "P2 SB68 Other",
+            "Isamaru, Hound of Konda",
+            ((UMBRA_MYSTIC_NAME, 1), (DESECRATE_REALITY_NAME, 1), ("Plains", 40)) if seat == "A" else (("Plains", 40),),
+        )
+        for seat in all_seats
+    ]
+    return create_deck_spec_engine(db, specs, seed=6801, first_player="A")
 
 
 def _place_card(

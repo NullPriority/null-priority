@@ -1,6 +1,7 @@
 """The actual cast spell, current or last known, deals a turn-counted damage batch."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_closed_turn_result, native_controller_instant_sorcery_cast_count
+from _quorune_rules_native import native_controller_instant_sorcery_cast_count
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_source import DamageSourceSnapshot
 from ..replacement.immutable import FrozenMap
@@ -18,9 +19,11 @@ def condition():return {'all':[{'field':'controller','op':'eq','value':'$source.
 def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 def runtime_dependencies(program):
     if not any(e.get('op')==OPERATION for e in program.effects):return ()
-    if not native_closed_turn_result(program, ('trigger:', 'spell.cast', 'battlefield'),
-            ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE):
-        raise ValueError('Spell-count damage requires its original instant/sorcery cast trigger')
+    require_native_closed_turn_result(
+        program, ('trigger:', 'spell.cast', 'battlefield'),
+        ((effect(),), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), TEMPLATE,
+        'Spell-count damage requires its original instant/sorcery cast trigger',
+    )
     return DEPENDENCIES
 
 def capture(host,program,event,context):

@@ -131,34 +131,22 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            log_fn(str(details.get("controller") or details.get("actor") or ""), code, summary, dict(details))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=code,
-                    summary=summary,
-                    details=dict(details),
-                    turn_sequence=int(details.get("turn_sequence") or _current_turn_sequence(sink)),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": code, "summary": summary, "details": dict(details)})
+    shared_emit_event_safe_log_or_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor_keys=("controller", "actor"),
+        turn_sequence_fn=_current_turn_sequence,
+        read_turn_sequence_from_details=True,
+    )
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
+from .semantic_runtime_helpers_08 import (
+    shared_emit_event_safe_log_or_event,
+    shared_shuffle_library_in_place,
+)
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -277,31 +265,13 @@ def _move_cards_simultaneously_to_graveyard(sink: Any, object_ids: list[str]) ->
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, Mapping):
-        return False
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return False
-    engine = getattr(sink, "engine", None)
-    shuffle_fn = getattr(engine, "shuffle_library", None) if engine is not None else getattr(sink, "shuffle_library", None)
-    if callable(shuffle_fn):
-        try:
-            shuffle_fn(seat)
-            return True
-        except Exception:
-            pass
-    rng = getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(library)
-    else:
-        random.Random(f"p2-b4-51:{seat}:{_current_turn_sequence(sink)}").shuffle(library)
-    return True
+    return shared_shuffle_library_in_place(
+        sink,
+        seat,
+        seed_fn=lambda _state, _lib: f"p2-b4-51:{seat}:{_current_turn_sequence(sink)}",
+        try_engine_or_sink_method=True,
+        rng_order="state",
+    )
 
 
 def _effective_creature_power(host_or_query: Any, card: Any) -> int:

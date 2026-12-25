@@ -70,6 +70,7 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     resolve_familys_favor_combat_damage,
     trigger_identity_thief_end_step_returns,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,13 +86,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 10601,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB106 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB106 Test", seats=seats, seed=seed)
 
 
 def _place_on_battlefield(

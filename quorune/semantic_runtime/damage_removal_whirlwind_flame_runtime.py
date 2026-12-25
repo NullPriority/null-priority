@@ -125,14 +125,6 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _effective_toughness(host_or_query: Any, card: Any) -> int:
-    try:
-        from ..characteristic_evaluation import effective_toughness as _eff_t
-
-        val = _eff_t(host_or_query, card, _maximum_layer=None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    except Exception:
-        pass
     base: int | None = None
     raw = getattr(card, "toughness", None)
     if isinstance(raw, int) and not isinstance(raw, bool):

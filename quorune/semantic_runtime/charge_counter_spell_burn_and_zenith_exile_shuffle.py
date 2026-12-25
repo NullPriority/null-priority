@@ -35,6 +35,7 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -200,10 +201,7 @@ def _is_legal_damage_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if not _is_on_battlefield_active(card):
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:

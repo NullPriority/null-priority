@@ -70,6 +70,7 @@ from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     sigardian_zealot_eligible_creatures,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -111,36 +112,26 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 130,
 ) -> CommanderEngine:
-    decks = {}
-    for seat in seats:
-        if seat == "A":
-            cmd_name, cmd_qty = SIGARDIAN_ZEALOT_NAME, 1
-            entries = (
-                DeckEntry(cmd_name, cmd_qty, "commander"),
-                DeckEntry(UNDEAD_ALCHEMIST_NAME, 1, "mainboard"),
-                DeckEntry("Walking Corpse", 1, "mainboard"),
-                DeckEntry("Gravecrawler", 1, "mainboard"),
-                DeckEntry("Grizzly Bears", 1, "mainboard"),
-                DeckEntry("Craw Wurm", 1, "mainboard"),
-                DeckEntry("Forest", 50, "mainboard"),
-                DeckEntry("Island", 44, "mainboard"),
+    specs = [
+        (
+            seat,
+            f"Deck {seat}",
+            SIGARDIAN_ZEALOT_NAME if seat == "A" else "Isamaru, Hound of Konda",
+            (
+                (UNDEAD_ALCHEMIST_NAME, 1),
+                ("Walking Corpse", 1),
+                ("Gravecrawler", 1),
+                ("Grizzly Bears", 1),
+                ("Craw Wurm", 1),
+                ("Forest", 50),
+                ("Island", 44),
             )
-            decks[seat] = DeckDefinition(f"Deck {seat}", entries, (cmd_name,))
-        else:
-            cmd_name, cmd_qty = "Isamaru, Hound of Konda", 1
-            entries = (
-                DeckEntry(cmd_name, cmd_qty, "commander"),
-                DeckEntry("Grizzly Bears", 1, "mainboard"),
-                DeckEntry("Craw Wurm", 1, "mainboard"),
-                DeckEntry("Plains", 97, "mainboard"),
-            )
-            decks[seat] = DeckDefinition(f"Deck {seat}", entries, (cmd_name,))
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+            if seat == "A"
+            else (("Grizzly Bears", 1), ("Craw Wurm", 1), ("Plains", 97)),
+        )
+        for seat in seats
+    ]
+    return create_deck_spec_engine(db, specs, seed=seed, first_player=seats[0])
 
 
 def _place_on_battlefield(

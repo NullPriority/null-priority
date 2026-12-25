@@ -42,6 +42,7 @@ from quorune.semantic_runtime.scaled_counters_and_multi_bounce import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from capability_registry_support import registry_appending_fragment
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = (
@@ -149,17 +150,7 @@ def _make_stack_item(
 
 
 def _cloned_capability_registry() -> CapabilityRegistry:
-    doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    doc = dict(doc)
-    caps = list(doc.get("capabilities", ()))
-    existing = {str(cap["id"]) for cap in caps}
-    frag = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for cap in frag["capabilities"]:
-        if str(cap["id"]) not in existing:
-            caps.append(cap)
-            existing.add(str(cap["id"]))
-    doc["capabilities"] = caps
-    return CapabilityRegistry(doc)
+    return registry_appending_fragment(CAP_FRAGMENT_PATH, registry_path=DEFAULT_CAPABILITY_REGISTRY, verify_evidence=False)
 
 
 class TestScaledCountersAndMultiBounce(unittest.TestCase):

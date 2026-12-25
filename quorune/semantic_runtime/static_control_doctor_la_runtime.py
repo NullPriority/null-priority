@@ -132,9 +132,6 @@ from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _car
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
-
-
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
@@ -259,27 +256,7 @@ def _parse_int_stat(value: Any) -> int | None:
 
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
-    """Compute a creature's effective power using the characteristic engine
-    when available, falling back cleanly to base power + counters + bonuses."""
-    db = _resolve_card_db(host_or_query)
-    if db is not None:
-        try:
-            from ..characteristic_evaluation import effective_power
-
-            rec = _lookup_card_record(host_or_query, card)
-            if rec is not None:
-                val = effective_power(card, rec, _maximum_layer=None)
-                parsed = _parse_int_stat(val)
-                if parsed is not None:
-                    ann = getattr(card, "annotations", None)
-                    temp_bonus = 0
-                    if isinstance(ann, Mapping):
-                        temp_bonus += int(ann.get("temp_power_bonus") or 0)
-                        temp_bonus += int(ann.get("power_bonus") or 0)
-                    return parsed + temp_bonus
-        except Exception:
-            pass
-
+    """Compute a creature's effective power from base power + counters + bonuses."""
     base = _parse_int_stat(getattr(card, "power", None))
     if base is None:
         ann = getattr(card, "annotations", None)
@@ -310,25 +287,6 @@ def _creature_effective_power(host_or_query: Any, card: Any) -> int:
 
 def _creature_effective_toughness(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective toughness with Layer 7c temp bonus."""
-    db = _resolve_card_db(host_or_query)
-    if db is not None:
-        try:
-            from ..characteristic_evaluation import effective_toughness
-
-            rec = _lookup_card_record(host_or_query, card)
-            if rec is not None:
-                val = effective_toughness(card, rec, _maximum_layer=None)
-                parsed = _parse_int_stat(val)
-                if parsed is not None:
-                    ann = getattr(card, "annotations", None)
-                    temp_bonus = 0
-                    if isinstance(ann, Mapping):
-                        temp_bonus += int(ann.get("temp_toughness_bonus") or 0)
-                        temp_bonus += int(ann.get("toughness_bonus") or 0)
-                    return parsed + temp_bonus
-        except Exception:
-            pass
-
     base = _parse_int_stat(getattr(card, "toughness", None))
     if base is None:
         ann = getattr(card, "annotations", None)

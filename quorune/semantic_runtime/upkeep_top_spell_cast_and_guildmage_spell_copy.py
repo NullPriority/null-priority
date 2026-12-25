@@ -26,6 +26,10 @@ from .semantic_runtime_helpers_02 import (
     shared_top_library_refs_d623cc8d as _top_library_refs,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import (
+    shared_card_name_query,
+    shared_card_types_normalized,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,14 +122,10 @@ UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES: tuple[type[Any], ..
 def _card_name(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    for attr in ("printed_name", "name"):
-        val = getattr(card, attr, None)
-        if val:
-            return str(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None and getattr(rec, "name", None):
-        return str(rec.name)
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+    return (
+        shared_card_name_query(host_or_query, card, sources=("printed_or_name", "rec"), record_for_fn=_card_record_for)
+        or str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+    )
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:
@@ -159,20 +159,9 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    if card is None:
-        return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if not type_line:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return frozenset(str(t).casefold() for t in types if t)
+    return shared_card_types_normalized(
+        host_or_query, card, type_line_fn=_card_type_line, record_for_fn=_card_record_for, check_ann_types=False
+    )
 
 
 def is_instant_or_sorcery_card(host_or_query: Any, card: Any) -> bool:

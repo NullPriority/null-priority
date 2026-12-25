@@ -25,6 +25,11 @@ from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_08 import shared_build_and_append_event
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_line_query,
+    shared_card_type_parts_query,
+    shared_is_on_battlefield_in_state,
+)
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -129,38 +134,13 @@ def _find_card_by_ref(state: Any, ref: str | None) -> Any | None:
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    annotations = getattr(card, "annotations", None) or {}
-    type_line = str(annotations.get("type_line") or "")
-    if not type_line and hasattr(host, "card_db") and host.card_db is not None:
-        record = None
-        if hasattr(host.card_db, "lookup_oracle_id") and getattr(card, "oracle_id", None):
-            try:
-                record = host.card_db.lookup_oracle_id(card.oracle_id)
-            except Exception:
-                record = None
-        if record is None and hasattr(host.card_db, "lookup") and getattr(card, "printed_name", None):
-            try:
-                record = host.card_db.lookup(card.printed_name)
-            except Exception:
-                record = None
-        if record is not None:
-            type_line = str(getattr(record, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return (
-        {str(t).lower() for t in types},
-        {str(s).lower() for s in subtypes},
-        {str(s).lower() for s in supertypes},
+    return shared_card_type_parts_query(
+        host, card, type_line_fn=lambda h, c: shared_card_type_line_query(h, c, sources=("ann", "db"), check_lookup=True)
     )
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    controller = getattr(card, "controller", None)
-    if not controller or controller not in state.players:
-        return False
-    bf = state.players[controller].zones.get("battlefield", ())
-    return card.object_id in bf or card.ref in bf
+    return shared_is_on_battlefield_in_state(state, card, match_ref=True)
 
 
 def card_mana_value(host: Any, card: Any) -> int:

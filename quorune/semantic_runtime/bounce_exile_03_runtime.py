@@ -325,6 +325,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .semantic_runtime_helpers_08 import shared_log_event_custom_id
 
 
 def bind_steamboat_etb_exile(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -835,29 +836,19 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=getattr(state, "revision", 0) if isinstance(getattr(state, "revision", 0), int) else 0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main") or "main"),
-                step=str(getattr(state, "step", "main") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_custom_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="int",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="state",
+        active_player_mode="or_actor",
+        default_phase="main",
+        default_step="main",
+    )
 
 
 def _deterministic_rng(host_or_query: Any, salt: str) -> random.Random:

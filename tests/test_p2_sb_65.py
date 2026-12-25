@@ -68,6 +68,7 @@ from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import find_program_key as _shared_find_program_key
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -128,32 +129,17 @@ def _attach_card(
     ref: str | None = None,
     controller: str | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb65_seq"):
-        engine._p2_sb65_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb65_seq += 1  # type: ignore[attr-defined]
-    seq = engine._p2_sb65_seq  # type: ignore[attr-defined]
-    object_id = f"sb65obj{seq:08d}"
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    known_to = list(engine.seats) if is_public else [seat]
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
+    return attach_engine_record_card(
+        engine,
+        record,
+        controller or seat,
+        zone,
+        seq_attr="_p2_sb65_seq",
+        id_format="sb65obj{seq:08d}",
+        ref_suffix_mode="id_suffix6",
         owner=seat,
-        controller=controller or seat,
-        zone=zone,
-        zone_timestamp=engine._next_zone_timestamp(),
-        known_to=known_to,
-        revealed_to=list(known_to) if is_public else [],
+        ref=ref,
     )
-    engine.state.cards[card.object_id] = card
-    if zone in engine.state.players[seat].zones:
-        engine.state.players[seat].zones[zone].append(card.object_id)
-    return card
 
 
 def _place_permanent(engine: CommanderEngine, seat: str, oid: str) -> CardInstance:

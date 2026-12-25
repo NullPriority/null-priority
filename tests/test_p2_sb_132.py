@@ -60,6 +60,7 @@ from quorune.semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     chaos_channeler_roll,
     execute_p2_b4_12_intent,
 )
+from session_fixture_support import create_seeded_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,16 +102,8 @@ def _build_engine(
         DeckEntry(BERSERKERS_FRENZY_NAME, 1, "mainboard"),
         DeckEntry(CHAOS_CHANNELER_NAME, 1, "mainboard"),
     )
-    decks = {
-        seat: DeckDefinition(f"P2 SB132 {seat}", entries, ("Mountain",))
-        for seat in seats
-    }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+    decks = {seat: DeckDefinition(f"P2 SB132 {seat}", entries, ("Mountain",)) for seat in seats}
+    return create_seeded_engine(db, decks, seed=seed, first_player=seats[0])
 
 
 def _put_card_on_battlefield(

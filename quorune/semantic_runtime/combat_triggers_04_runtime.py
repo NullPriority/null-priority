@@ -15,6 +15,10 @@ from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import (
+    shared_card_by_ref,
+    shared_is_on_battlefield_in_state,
+)
 
 
 # === p2_b2_31_runtime ===
@@ -601,13 +605,7 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(host_or_sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host_or_sink, "state", host_or_sink)
-    cards = getattr(state, "cards", None)
-    if not isinstance(cards, Mapping):
-        return None
-    return next((card for card in cards.values() if getattr(card, "ref", None) == ref), None)
+    return shared_card_by_ref(host_or_sink, ref, unwrap_state=True, require_mapping=True)
 
 
 def _card_type_line(host_or_sink: Any, card: Any) -> str:
@@ -718,15 +716,7 @@ def _is_in_zone(state: Any, card: Any, player_id: str, zone_name: str) -> bool:
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) == "battlefield":
-        return True
-    for player in getattr(state, "players", {}).values():
-        bf = player.zones.get("battlefield")
-        if bf is not None and card.object_id in bf:
-            return True
-    return False
+    return shared_is_on_battlefield_in_state(state, card, zone_is_sufficient=True, scan_all_players=True)
 
 
 def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:

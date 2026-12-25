@@ -23,6 +23,11 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
+from .semantic_runtime_helpers_09 import (
+    shared_card_colors_extended,
+    shared_card_type_parts_query,
+    shared_lookup_card_record,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -97,11 +102,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return set()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return set(types)
+    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -117,39 +118,14 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase mana color symbols (e.g. 'B', 'G') for a card."""
-    if card is None:
-        return frozenset()
-    result: set[str] = set()
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_colors = annotations.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            for c in ann_colors:
-                if isinstance(c, str) and c.strip():
-                    result.add(c.strip().upper())
-            if result or "colors" in annotations:
-                return frozenset(result)
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                if entry is not None:
-                    entry_colors = getattr(entry, "colors", None)
-                    if isinstance(entry_colors, (list, tuple, set, frozenset)):
-                        for c in entry_colors:
-                            if isinstance(c, str) and c.strip():
-                                result.add(c.strip().upper())
-                    mana_cost = str(getattr(entry, "mana_cost", "") or "")
-                    if not result and mana_cost:
-                        for sym in ("W", "U", "B", "R", "G"):
-                            if sym in mana_cost:
-                                result.add(sym)
-            except Exception:
-                pass
-    return frozenset(result)
+    return shared_card_colors_extended(
+        host_or_query,
+        card,
+        sources=("ann", "rec"),
+        record_for_fn=lambda h, c: shared_lookup_card_record(h, c, lookup_order=(("by_oracle_id", "oracle_id_raw"),)),
+        empty_ann_returns_empty=True,
+        check_mana_cost=True,
+    )
 
 
 def _card_has_color(

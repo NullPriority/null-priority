@@ -48,6 +48,7 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 TAHNGARTH_NAME = "Tahngarth, First Mate"
 TAHNGARTH_TEMPLATE_ID = "tahngarth-first-mate-attack-hand-off-v1"
@@ -128,11 +129,7 @@ def _resolve_source_card(
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if (
-        card is None
-        or getattr(card, "zone", None) != "battlefield"
-        or getattr(card, "phased_out", False)
-    ):
+    if not shared_is_on_battlefield(card):
         return False
     types, _subtypes, _supertypes = type_parts(_card_type_line(host_or_query, card))
     return "creature" in types and "battle" not in types

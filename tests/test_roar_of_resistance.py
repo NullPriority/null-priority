@@ -46,6 +46,11 @@ from quorune.semantic_runtime.roar_of_resistance import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from capability_registry_support import (
+    build_cap_entry,
+    promote_fragment_entries_registry,
+    registry_excluding_caps,
+)
 
 ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
@@ -160,96 +165,45 @@ def _make_stack_item(
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {c["id"] for c in raw["capabilities"]}
-    for entry in frag["capabilities"]:
-        if entry["id"] not in existing:
-            promoted = {
-                "applicability": {
-                    "summary": (
-                        "Triggered ability on any player declaring one or more "
-                        "attackers: optional {1}{R} payment on resolution gives "
-                        "creatures attacking opponents and/or planeswalkers they "
-                        "control +2/+0 until end of turn."
-                    ),
-                    "inputs": [
-                        "declare-attackers event, controller mana pool, attacking creatures and their defenders"
-                    ],
-                    "outputs": [
-                        "optional {1}{R} spent, +2/+0 until end of turn applied to qualifying attacking creatures"
-                    ],
-                    "exclusions": [
-                        "creatures attacking the controller, creatures attacking planeswalkers the controller controls, non-attacking creatures"
-                    ],
-                },
-                "blockers": list(entry.get("blockers") or []),
-                "dependencies": list(entry.get("dependencies") or []),
-                "dependency_fail_closed_rationale": (
-                    "Rejects invalid pay_cost submissions, paying without {1}{R}, "
-                    "and excludes creatures attacking the controller, own planeswalkers, "
-                    "ambiguous defenders, phased-out, or off-battlefield creatures."
-                ),
-                "dependency_fail_closed_status": "passed",
-                "id": entry["id"],
-                "implementation_components": list(
-                    entry.get("implementation_components") or []
-                ),
-                "implementation_mutation_rationale": (
-                    "Verified by tests.test_roar_of_resistance."
-                ),
-                "implementation_mutation_status": "killed",
-                "interaction_tests": [
-                    "test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap"
-                ],
-                "multiplayer_tests": [
-                    "test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers"
-                ],
-                "negative_tests": [
-                    "test_excludes_creatures_attacking_controller_or_own_planeswalker"
-                ],
-                "official_rules": list(entry.get("official_rules") or []),
-                "positive_tests": [
-                    "test_trigger_fires_for_any_player_attacking_and_once_per_step"
-                ],
-                "privacy_tests": [
-                    "test_decline_and_insufficient_mana_spend_nothing_and_pump_nothing"
-                ],
-                "replay_tests": [
-                    "test_stacking_eot_expiry_and_deterministic_hash"
-                ],
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "status": "trusted",
-                "supported_profiles": list(
-                    entry.get("supported_profiles")
-                    or ["traditional", "commander_duel", "commander_review"]
-                ),
-                "version": int(entry.get("version", 1)),
-            }
-            raw["capabilities"].append(promoted)
-            existing.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    def _entry(entry: dict) -> dict:
+        row = build_cap_entry(
+            cap_id=entry["id"],
+            version=int(entry.get("version", 1)),
+            official_rules=entry.get("official_rules") or [],
+            dependencies=entry.get("dependencies") or [],
+            implementation_components=entry.get("implementation_components") or [],
+            summary=(
+                "Triggered ability on any player declaring one or more "
+                "attackers: optional {1}{R} payment on resolution gives "
+                "creatures attacking opponents and/or planeswalkers they "
+                "control +2/+0 until end of turn."
+            ),
+            inputs=["declare-attackers event, controller mana pool, attacking creatures and their defenders"],
+            outputs=["optional {1}{R} spent, +2/+0 until end of turn applied to qualifying attacking creatures"],
+            exclusions=["creatures attacking the controller, creatures attacking planeswalkers the controller controls, non-attacking creatures"],
+            positive_tests=["test_trigger_fires_for_any_player_attacking_and_once_per_step"],
+            negative_tests=["test_excludes_creatures_attacking_controller_or_own_planeswalker"],
+            interaction_tests=["test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap"],
+            multiplayer_tests=["test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers"],
+            privacy_tests=["test_decline_and_insufficient_mana_spend_nothing_and_pump_nothing"],
+            replay_tests=["test_stacking_eot_expiry_and_deterministic_hash"],
+            dependency_fail_closed_rationale=(
+                "Rejects invalid pay_cost submissions, paying without {1}{R}, "
+                "and excludes creatures attacking the controller, own planeswalkers, "
+                "ambiguous defenders, phased-out, or off-battlefield creatures."
+            ),
+            implementation_mutation_rationale="Verified by tests.test_roar_of_resistance.",
+            supported_profiles=entry.get("supported_profiles") or ["traditional", "commander_duel", "commander_review"],
+            required_evidence=["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+        )
+        row["blockers"] = list(entry.get("blockers") or [])
+        return row
+
+    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=DEFAULT_CAPABILITY_REGISTRY, replace_existing=False)
 
 
 def _registry_without_fragment() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    raw["capabilities"] = [
-        c for c in raw["capabilities"] if c["id"] != ROAR_OF_RESISTANCE_CAPABILITY
-    ]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(ROAR_OF_RESISTANCE_CAPABILITY, registry_path=DEFAULT_CAPABILITY_REGISTRY, use_default_fingerprint=True)
 
 
 class RoarOfResistanceTests(unittest.TestCase):

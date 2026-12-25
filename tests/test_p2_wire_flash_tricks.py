@@ -10,6 +10,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 # Constants migrated from retired quorune.compiler.p2_wire_flash_tricks to p2_wire_specs/sb_3.json.
 ABOLETH_SPAWN_DEPENDENCIES = ('trigger.copy.opponent_entering_creature_etb', 'trigger.effect.fixed_event', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 ABOLETH_SPAWN_NAME = 'Aboleth Spawn'
@@ -56,112 +57,44 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _make_trusted_registry(tmpdir: Path) -> CapabilityRegistry:
-    base = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    by_id = {entry["id"]: entry for entry in base["capabilities"]}
-
+def _flash_tricks_entries(exclude: str | None = None) -> list[dict]:
     additions = [
         (ABOLETH_SPAWN_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
         (ALMS_COLLECTOR_CAPABILITY, []),
         (SEHTS_TIGER_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
     ]
-    for cap_id, deps in additions:
-        entry = {
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": [PROFILE],
-            "dependencies": deps,
-            "official_rules": ["603.2"],
-            "implementation_components": ["quorune.rules.p2_flash_tricks"],
-            "required_evidence": ["positive", "negative", "replay"],
-            "positive_tests": ["test_p2_wire_flash_tricks_all_cards_exact_with_caps"],
-            "negative_tests": ["test_p2_wire_flash_tricks_fail_closed_without_cap_or_none"],
-            "interaction_tests": [],
-            "multiplayer_tests": [],
-            "privacy_tests": [],
-            "replay_tests": ["test_p2_wire_flash_tricks_generated_programs_safe"],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Test overlay registry.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Test overlay registry.",
-            "applicability": {
-                "summary": f"Overlay entry for {cap_id}.",
-                "inputs": ["card"],
-                "outputs": ["ir"],
-                "exclusions": [],
-            },
-            "blockers": [],
-        }
-        if cap_id in by_id:
-            by_id[cap_id] = entry
-        else:
-            base["capabilities"].append(entry)
-            by_id[cap_id] = entry
+    return [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=["603.2"],
+            dependencies=deps,
+            implementation_components=["quorune.rules.p2_flash_tricks"],
+            summary=f"Overlay entry for {cap_id}.",
+            inputs=["card"],
+            outputs=["ir"],
+            exclusions=[],
+            positive_tests=["test_p2_wire_flash_tricks_all_cards_exact_with_caps"],
+            negative_tests=["test_p2_wire_flash_tricks_fail_closed_without_cap_or_none"],
+            interaction_tests=[],
+            multiplayer_tests=[],
+            privacy_tests=[],
+            replay_tests=["test_p2_wire_flash_tricks_generated_programs_safe"],
+            dependency_fail_closed_rationale="Test overlay registry.",
+            implementation_mutation_rationale="Test overlay registry.",
+            supported_profiles=[PROFILE],
+            required_evidence=["positive", "negative", "replay"],
+        )
+        for cap_id, deps in additions
+        if cap_id != exclude
+    ]
 
-    registry = CapabilityRegistry(base)
-    default_fp = load_default_capability_registry().evidence_fingerprint
-    if default_fp is not None:
-        registry.mark_evidence_verified(default_fp)
-    return registry
+
+def _make_trusted_registry(tmpdir: Path) -> CapabilityRegistry:
+    return build_registry_from_entries(_flash_tricks_entries())
 
 
 def _make_registry_without(tmpdir: Path, removed_cap: str) -> CapabilityRegistry:
-    base = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    additions = [
-        (ABOLETH_SPAWN_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
-        (ALMS_COLLECTOR_CAPABILITY, []),
-        (SEHTS_TIGER_CAPABILITY, ["trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.effect.fixed_event"]),
-    ]
-    existing = {entry["id"] for entry in base["capabilities"]}
-    for cap_id, deps in additions:
-        if cap_id == removed_cap:
-            continue
-        if cap_id not in existing:
-            base["capabilities"].append(
-                {
-                    "id": cap_id,
-                    "version": 1,
-                    "status": "trusted",
-                    "supported_profiles": [PROFILE],
-                    "dependencies": deps,
-                    "official_rules": ["603.2"],
-                    "implementation_components": ["quorune.rules.p2_flash_tricks"],
-                    "required_evidence": ["positive", "negative", "replay"],
-                    "positive_tests": ["test_p2_wire_flash_tricks_all_cards_exact_with_caps"],
-                    "negative_tests": ["test_p2_wire_flash_tricks_fail_closed_without_cap_or_none"],
-                    "interaction_tests": [],
-                    "multiplayer_tests": [],
-                    "privacy_tests": [],
-                    "replay_tests": ["test_p2_wire_flash_tricks_generated_programs_safe"],
-                    "dependency_fail_closed_status": "passed",
-                    "dependency_fail_closed_rationale": "Test overlay registry.",
-                    "implementation_mutation_status": "killed",
-                    "implementation_mutation_rationale": "Test overlay registry.",
-                    "applicability": {
-                        "summary": f"Overlay entry for {cap_id}.",
-                        "inputs": ["card"],
-                        "outputs": ["ir"],
-                        "exclusions": [],
-                    },
-                    "blockers": [],
-                }
-            )
-    to_remove = {removed_cap}
-    queue = [removed_cap]
-    while queue:
-        cur = queue.pop()
-        for entry in base["capabilities"]:
-            entry_id = entry["id"]
-            if entry_id not in to_remove and cur in entry.get("dependencies", ()):
-                to_remove.add(entry_id)
-                queue.append(entry_id)
-    base["capabilities"] = [c for c in base["capabilities"] if c["id"] not in to_remove]
-    registry = CapabilityRegistry(base)
-    default_fp = load_default_capability_registry().evidence_fingerprint
-    if default_fp is not None:
-        registry.mark_evidence_verified(default_fp)
-    return registry
+    return build_registry_from_entries(_flash_tricks_entries(exclude=removed_cap), replace_existing=False, exclude=removed_cap, strip_dependents=True)
 
 
 class P2WireFlashTricksTests(unittest.TestCase):

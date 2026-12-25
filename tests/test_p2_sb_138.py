@@ -68,6 +68,7 @@ from quorune.semantic_runtime.damage_removal_valiant_vrondiss_runtime import (
     roll_valiant_endeavor_dice,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -100,13 +101,7 @@ def _cloned_registry_with_sb138_trusted() -> CapabilityRegistry:
 
 def _make_engine(seed: int = 138) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB138 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {"P1": deck, "P2": deck}
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB138 Test", seats=("P1", "P2"), seed=seed)
 
 
 def _place_creature_on_battlefield(

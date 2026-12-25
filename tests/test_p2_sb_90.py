@@ -61,6 +61,7 @@ from quorune.semantic_runtime.bounce_exile_kayla_muzzio_runtime import (
     kayla_playable_exiled_cards,
 )
 from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_30.json"
@@ -86,21 +87,18 @@ def _place_card(
     tapped: bool = False,
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
-    oid = oracle_id or rec.oracle_id
-    obj_id = f"obj:{ref}"
-    card = CardInstance(
+    return place_state_card(
+        engine.state,
+        object_id=f"obj:{ref}",
         ref=ref,
-        object_id=obj_id,
-        owner=seat,
-        controller=seat,
-        oracle_id=oid,
+        oracle_id=oracle_id or rec.oracle_id,
         printed_name=rec.name,
         zone=zone,
+        owner=seat,
         tapped=tapped,
+        zone_owner_mode="owner",
+        zone_storage="zones_strict",
     )
-    engine.state.cards[obj_id] = card
-    engine.state.players[seat].zones[zone].append(obj_id)
-    return card
 
 
 def _choice_ctx(engine: CommanderEngine, actor: str) -> SimpleNamespace:

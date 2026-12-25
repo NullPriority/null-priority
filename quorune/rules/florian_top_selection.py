@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from _quorune_rules_native import native_opponent_life_lost_total
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 
 CAPABILITY='library.select.opponent_life_loss_top_exile_play'
@@ -23,12 +24,10 @@ def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 def runtime_dependencies(program):
     marked=(CAPABILITY in getattr(program,'capability_dependencies',()) or any(e.get('op')==OPERATION for e in program.effects))
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('step.begin','battlefield') or not program.ability_id.startswith('trigger:')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or tuple(FrozenMap(e) for e in program.effects)!=(FrozenMap(effect()),)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Life-loss top selection requires its original postcombat trigger')
+    require_exact_trigger_effects(
+        program, 'step.begin', condition(), (effect(),),
+        'Life-loss top selection requires its original postcombat trigger',
+    )
     return DEPENDENCIES
 
 

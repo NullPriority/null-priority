@@ -13,6 +13,7 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_44 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import build_registry_from_entries
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 WIRED_CAPABILITIES = ('p2.sa_44.lux_artillery_sunburst_and_end_step_damage', 'p2.sa_44.moxite_refinery_remove_x_modal_counters', 'p2.sa_44.planetary_annihilation_keep_six_lands_and_damage', 'p2.sa_44.solar_array_mana_next_artifact_sunburst', 'p2.sa_44.soul_of_windgrace_etb_or_attack_land_return', 'p2.sa_44.tekuthal_proliferate_twice_and_indestructible')
@@ -175,11 +176,7 @@ def _synthetic_cap_entry(
 
 
 def _build_verified_registry(doc: dict) -> CapabilityRegistry:
-    reg = CapabilityRegistry(doc)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return build_registry_from_entries(doc["capabilities"], verify_evidence=True)
 
 
 def _registry_with_caps() -> CapabilityRegistry:

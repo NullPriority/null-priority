@@ -17,6 +17,11 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_parts_query,
+    shared_is_creature_predicate,
+    shared_lookup_card_record,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,29 +97,13 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is not None:
-        return rec
-    db = _resolve_card_db(host_or_query)
-    if db is None:
-        return None
-    oracle_id = str(getattr(card, "oracle_id", "") or "")
-    if oracle_id and hasattr(db, "by_oracle_id"):
-        try:
-            found = db.by_oracle_id(oracle_id)
-            if found is not None:
-                return found
-        except Exception:
-            pass
-    name = str(getattr(card, "printed_name", "") or "")
-    if name and hasattr(db, "lookup"):
-        try:
-            found = db.lookup(name)
-            if found is not None:
-                return found
-        except Exception:
-            pass
-    return None
+    return shared_lookup_card_record(
+        host_or_query,
+        card,
+        resolve_db_fn=_resolve_card_db,
+        check_card_record_attr=True,
+        lookup_order=(("by_oracle_id", "oracle_id"), ("lookup", "printed_name")),
+    )
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -122,19 +111,13 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        return set(type_parts(tl)[0])
-    return set()
+    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    if "creature" in _card_types(host_or_query, card):
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    return "creature" in _card_types(host_or_query, card) or shared_is_creature_predicate(
+        host_or_query, card, check_ann_is_creature=True
+    )
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:

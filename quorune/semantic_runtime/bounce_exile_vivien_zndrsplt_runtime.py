@@ -26,6 +26,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,13 +87,7 @@ from .semantic_runtime_helpers_01 import (
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    if getattr(card, "zone", None) == "battlefield":
-        return True
-    ctrl = getattr(card, "controller", None)
-    if isinstance(ctrl, str) and ctrl in sink.state.players:
-        bf = sink.state.players[ctrl].zones.get("battlefield", ())
-        return card.object_id in bf
-    return False
+    return shared_is_on_battlefield_in_state(sink.state, card, zone_is_sufficient=True)
 
 
 def _card_type_line(host: Any, card: Any) -> str:

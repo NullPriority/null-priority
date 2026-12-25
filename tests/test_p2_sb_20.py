@@ -82,6 +82,7 @@ from session_fixture_support import (
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -155,27 +156,17 @@ def _attach_card(
     ref: str | None = None,
 ) -> CardInstance:
     card_seq = engine._next_ref("TC")
-    card_ref = ref or f"{seat}-{record.name.lower().replace(' ', '-').replace(',', '')}-{card_seq}"
+    slug = record.name.lower().replace(" ", "-").replace(",", "")
+    card_ref = ref or f"{seat}-{slug}-{card_seq}"
     object_id = engine._stable_runtime_id("p2_sb20_card", card_ref)
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
         object_id=object_id,
         ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        zone_timestamp=engine._next_zone_timestamp(),
-        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
-    engine.state.cards[object_id] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(

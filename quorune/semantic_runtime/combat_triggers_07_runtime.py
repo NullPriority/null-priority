@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_set_query,
+    shared_lookup_card_record,
+)
 
 
 # === p2_b3_25_runtime ===
@@ -67,44 +71,10 @@ P2_B3_25_OPS: frozenset[str] = frozenset({
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return any(str(t).casefold() == "creature" for t in types)
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return any(str(t).casefold() == "creature" for t in raw_types)
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return any(str(t).casefold() == "creature" for t in types)
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        rec = None
-        if hasattr(card_db, "lookup_by_oracle_id"):
-            rec = card_db.lookup_by_oracle_id(getattr(card, "oracle_id", ""))
-        if rec is None and hasattr(card_db, "lookup"):
-            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-            if name:
-                try:
-                    rec = card_db.lookup(str(name))
-                except Exception:
-                    rec = None
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "")
-            if tl:
-                types, _, _ = type_parts(tl)
-                return any(str(t).casefold() == "creature" for t in types)
-    return False
+    rec_fn = lambda h, c: shared_lookup_card_record(
+        h, c, skip_tokens=True, lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name"))
+    )
+    return "creature" in shared_card_type_set_query(host, card, kind="types", record_for_fn=rec_fn)
 
 
 def _player_poison_count(state: Any, seat: str) -> int:

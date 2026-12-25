@@ -50,6 +50,7 @@ from quorune.semantic_runtime import default_semantic_interpreter
 from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
 from native_database_fixture import native_database_teardown
 from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
+from tests.engine_card_fixture_support import place_state_card
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -117,25 +118,22 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"p129:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    return place_state_card(
+        engine.state,
+        object_id=f"p129:{ref}",
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
+        owner=seat,
         is_token=is_token,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
         known_to=list(engine.seats) if zone in {"battlefield", "graveyard", "exile"} else [seat],
         revealed_to=list(engine.seats) if zone == "battlefield" else [],
+        zone_owner_mode="owner",
+        zone_storage="non_stack_strict",
     )
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
 
 
 def _damage_event(

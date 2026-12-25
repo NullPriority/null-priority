@@ -43,6 +43,7 @@ from quorune.rules.kellan_the_kid import (
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
 from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from tests.engine_card_fixture_support import place_state_card
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -127,25 +128,22 @@ def _place_card(
 ) -> CardInstance:
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
-    oid = f"b1w14:{ref}"
-    card = CardInstance(
-        object_id=oid,
+    return place_state_card(
+        engine.state,
+        object_id=f"b1w14:{ref}",
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
-        owner=seat,
-        controller=seat,
         zone=zone,
+        owner=seat,
         zone_timestamp=engine._next_zone_timestamp(),
         phased_out=phased_out,
         face_down=face_down,
         known_to=list(engine.seats) if zone in {"battlefield", "graveyard", "exile"} and not face_down else [seat],
         revealed_to=list(engine.seats) if zone == "battlefield" and not face_down else [],
+        zone_owner_mode="owner",
+        zone_storage="non_stack_strict",
     )
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[seat].zones[zone].append(oid)
-    return card
 
 
 def _empty_costs() -> _AdditionalCostCommit:

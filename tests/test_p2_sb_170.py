@@ -74,6 +74,7 @@ from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
+from session_fixture_support import create_seeded_engine
 
 
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -87,13 +88,7 @@ def _build_engine(seed: int = 170) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
     d1 = _make_deck("P1", "Grizzly Bears", [("Mountain", 99)])
     d2 = _make_deck("P2", "Hill Giant", [("Plains", 99)])
-    engine = CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    return db, create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _place_permanent(

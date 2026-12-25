@@ -42,6 +42,7 @@ from quorune.semantic_runtime.combat_triggers_10_runtime import (
     bind_p2_b4_01_effect,
     is_eligible_donal_spell,
 )
+from session_fixture_support import create_seeded_engine
 
 
 def _make_deck(name: str, commander_name: str, filler_names: list[str]) -> DeckDefinition:
@@ -56,17 +57,9 @@ def _make_deck(name: str, commander_name: str, filler_names: list[str]) -> DeckD
 
 def _make_engine(seed: int = 121) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    d1_filler = ["Island"] * 49 + ["Mountain"] * 50
-    d2_filler = ["Plains"] * 50 + ["Mountain"] * 49
-    d1 = _make_deck("P1", DONAL_NAME, d1_filler)
-    d2 = _make_deck("P2", "Isamaru, Hound of Konda", d2_filler)
-    engine = CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    d1 = _make_deck("P1", DONAL_NAME, ["Island"] * 49 + ["Mountain"] * 50)
+    d2 = _make_deck("P2", "Isamaru, Hound of Konda", ["Plains"] * 50 + ["Mountain"] * 49)
+    return db, create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str = "battlefield"):
