@@ -29,26 +29,20 @@ def source_threshold_cast_counter_node(
         SOURCE_THRESHOLD_CAST_COVERAGE, SOURCE_THRESHOLD_CAST_DEPENDENCIES, SOURCE_THRESHOLD_CAST_TEMPLATE,
     )
     from . import regex_working_set as re
-    from .dependency_gate import explicit_capabilities_gate
     from .fixed_numbers import fixed_number
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
     from .public_event_binding_spec import public_event_source_subject
 
     parsed = native_source_threshold_grammar(material_line, card_name, re, public_event_source_subject, fixed_number)
     if parsed is None:
         return None
     condition, effect = parsed
-    gate = explicit_capabilities_gate(
-        SOURCE_THRESHOLD_CAST_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    rejected = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=SOURCE_THRESHOLD_CAST_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast",
         reason="A source counter threshold needs its original cast and source placement authority",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=condition, lowerable=True, exact=not rejected,
-        template_id=SOURCE_THRESHOLD_CAST_TEMPLATE, effects=(effect,), runtime_coverage=SOURCE_THRESHOLD_CAST_COVERAGE,
-        mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters"), residual_ids=rejected,
-        **gate.node_capabilities(),
+        template_id=SOURCE_THRESHOLD_CAST_TEMPLATE, effects=(effect,), event_condition=condition,
+        mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters"),
+        runtime_coverage=SOURCE_THRESHOLD_CAST_COVERAGE,
     )

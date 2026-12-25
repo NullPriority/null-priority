@@ -25,6 +25,7 @@ from .class_context_nodes import (
     _semantic_key as _class_semantic_key,
     _unsupported_dynamic_child as _class_unsupported_dynamic_child,
     _uses_cycle_sensitive_fragment,
+    class_compilation_rows as leveler_compilation_rows,
 )
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
@@ -70,20 +71,6 @@ class ParsedLevelerContext:
             for band in self.bands
             for row in (band.header_row, band.power_toughness_row)
         )
-
-
-def leveler_compilation_rows(
-    context: ParsedLevelerContext | None,
-    rows: Sequence[tuple[str, str, SourceSpan]],
-) -> Iterable[tuple[int, tuple[str, str, SourceSpan]]]:
-    """Preserve source numbering while withholding represented band rows."""
-
-    consumed = context.consumed_rows if context is not None else frozenset()
-    return (
-        (index, row)
-        for index, row in enumerate(rows, 1)
-        if index - 1 not in consumed
-    )
 
 
 def parse_leveler_context(

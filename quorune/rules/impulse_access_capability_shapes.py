@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Protocol
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..combat_damage_library_exile import (
     is_combat_damage_cast_exile, is_combat_damage_color_cast_exile, is_combat_damage_exile,
@@ -103,9 +104,7 @@ def shuffled_top_free_play_runtime_dependencies(program):
     if (SHUFFLED_TOP_FREE_SPELL_CAPABILITY in program.capability_dependencies
             or any(_is_shuffled_top_free_spell(effect) for effect in nested_effects((program.effects, program.handlers)))):
         if (not _shuffled_top_free_play_is_closed(program.effects, program.target_schema, spell=True)
-                or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+                or not is_unconditional_direct_spell_program(program) or program.trigger_limit is not None):
             raise ValueError("Shuffled top free play requires the complete ordered resolving spell")
         return SHUFFLED_TOP_FREE_SPELL_CAPABILITIES
     if (

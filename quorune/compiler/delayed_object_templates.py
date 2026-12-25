@@ -122,13 +122,11 @@ def _delayed_source_counter_result(binding,body,*,card_name):
 
 def controlled_death_delayed_return_node(*, node_id, line, material_line, span, card_name,
         capability_registry, capability_profile, residuals):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..delayed_object_model import (
         CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES, CONTROLLED_DEATH_DELAYED_RETURN_EVENT,
         controlled_death_delayed_return_condition, controlled_death_delayed_return_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
 
     from ..rules.source_death_delayed_hand_return import (
         MULTICOLOR_DEATH_HAND_DEPENDENCIES, MULTICOLOR_DEATH_HAND_TEMPLATE, multicolor_death_hand_condition,
@@ -157,19 +155,19 @@ def controlled_death_delayed_return_node(*, node_id, line, material_line, span, 
         condition = controlled_death_delayed_return_condition()
         effect = controlled_death_delayed_return_effect()
         dependencies = CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT,
         reason="Delayed death return requires the original observer, graveyard arrivals and next-end-step owners",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT, lowerable=True, exact=not gate.blockers,
         template_id=template,
-        effects=(effect,), target_schema=None,
+        effects=(effect,),
+        target_schema=None,
         event_condition=condition,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(DELAYED_OBJECT_MECHANIC, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )

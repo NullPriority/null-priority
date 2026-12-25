@@ -87,6 +87,7 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
+from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 
 
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
@@ -240,39 +241,12 @@ def cleanup_serene_master_eoc_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove Serene Master end-of-combat power exchanges."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    removed = 0
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, dict):
-            continue
-        exchanges = stats.get(SERENE_MASTER_STATS_KEY)
-        if not isinstance(exchanges, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for entry in exchanges:
-            if not isinstance(entry, Mapping):
-                removed += 1
-                continue
-            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
-                removed += 1
-            else:
-                kept.append(dict(entry))
-        stats[SERENE_MASTER_STATS_KEY] = kept
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        kept_anns = []
-        for ann in anns:
-            if (
-                isinstance(ann, Mapping)
-                and ann.get("kind") == SERENE_MASTER_ANNOTATION
-                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
-            ):
-                continue
-            kept_anns.append(ann)
-        state.annotations = kept_anns
-    return removed
+    return shared_cleanup_stats_riders_and_annotations(
+        host_or_query,
+        stats_key=SERENE_MASTER_STATS_KEY,
+        annotation_kind=SERENE_MASTER_ANNOTATION,
+        turn_sequence=turn_sequence,
+    )
 
 
 def cleanup_reincarnation_riders(
@@ -281,39 +255,12 @@ def cleanup_reincarnation_riders(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Reincarnation delayed-trigger riders at end of turn."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    removed = 0
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, dict):
-            continue
-        riders = stats.get(REINCARNATION_STATS_KEY)
-        if not isinstance(riders, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for entry in riders:
-            if not isinstance(entry, Mapping):
-                removed += 1
-                continue
-            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
-                removed += 1
-            else:
-                kept.append(dict(entry))
-        stats[REINCARNATION_STATS_KEY] = kept
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        kept_anns = []
-        for ann in anns:
-            if (
-                isinstance(ann, Mapping)
-                and ann.get("kind") == REINCARNATION_ANNOTATION
-                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
-            ):
-                continue
-            kept_anns.append(ann)
-        state.annotations = kept_anns
-    return removed
+    return shared_cleanup_stats_riders_and_annotations(
+        host_or_query,
+        stats_key=REINCARNATION_STATS_KEY,
+        annotation_kind=REINCARNATION_ANNOTATION,
+        turn_sequence=turn_sequence,
+    )
 
 
 # ---------------------------------------------------------------------------

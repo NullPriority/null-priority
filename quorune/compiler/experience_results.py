@@ -1,6 +1,5 @@
 """Source-spanned optional discard experience and ordinary experience modifiers."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.experience_results import (
     EXPERIENCE_ATTACK_TEMPLATE, EXPERIENCE_MECHANIC, EXPERIENCE_PUMP_TEMPLATE,
     experience_attack_condition, experience_attack_dependencies, experience_attack_effects, experience_pump_effect,
@@ -9,7 +8,7 @@ from ..rules.experience_results import (
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 def experience_static_modifier(text, *, source_name):
@@ -97,19 +96,15 @@ def experience_cast_trigger_node(*, node_id, line, material_line, span,
         " ".join(material_line.split()), re.I,
     ) is None:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-                               reason="The cast threshold requires its original experience and cast facts",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        event="spell.cast", active_zone="battlefield", event_condition=thaw_value(CONDITION),
-        effects=(thaw_value(RESULT),), lowerable=True, exact=not blocked,
-        template_id=TEMPLATE, residual_ids=blocked, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast",
+        reason="The cast threshold requires its original experience and cast facts",
+        template_id=TEMPLATE, event_condition=thaw_value(CONDITION),
+        effects=(thaw_value(RESULT),),
         mechanics=("cr-122-counters", "cr-603-handling-triggered-abilities"),
-        **gate.node_capabilities(),
     )
 
 
@@ -128,21 +123,16 @@ def experience_attack_node(*, node_id, line, material_line, span, source_name,
         " ".join(material_line.split()), re.I,
     ):
         return None
-    gate = explicit_capabilities_gate(
-        experience_attack_loot_dependencies() if loot else experience_attack_dependencies(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=experience_attack_loot_dependencies() if loot else experience_attack_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-                               reason="Attack experience requires its completed discard choice and current history authority",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, event="creature.attacks",
-        active_zone="battlefield", event_condition=experience_attack_condition(),
+        residuals=residuals, event="creature.attacks",
+        reason="Attack experience requires its completed discard choice and current history authority",
+        template_id="self-attack-optional-experience-loot-v1" if loot else EXPERIENCE_ATTACK_TEMPLATE,
+        event_condition=experience_attack_condition(),
         effects=experience_attack_loot_effects() if loot else experience_attack_effects(),
-        lowerable=True, exact=not blocked,
-        template_id="self-attack-optional-experience-loot-v1" if loot else EXPERIENCE_ATTACK_TEMPLATE, residual_ids=blocked,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=(EXPERIENCE_MECHANIC, "cr-122-counters"),
-        **gate.node_capabilities(),
+        mechanics=(EXPERIENCE_MECHANIC, "cr-122-counters"),
     )
 
 

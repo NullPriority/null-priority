@@ -1,8 +1,7 @@
 """Compile the God upkeep voyage and the Vehicle combat land access."""
 
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 _UPKEEP = re.compile(
@@ -36,15 +35,12 @@ def voyage_or_vehicle_land_nodes(*, node_id, line, material_line, span, source_n
         condition = owner.damage_condition()
     else:
         return None
-    gate = explicit_capabilities_gate(owner.DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    missing = gate.blocked_residuals(residuals, text=line, span=span,
-                  reason="This complete result needs its registered exile and trigger owners",)
-    closure = gate.closure
-    return (OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=owner.EVENT, lowerable=True, exact=not missing,
-        template_id=owner.TEMPLATE, event_condition=condition, effects=effects,
-        mechanics=(owner.MECHANIC, "cr-603-handling-triggered-abilities"), residual_ids=missing,
-        **gate.node_capabilities(),
+    return (build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=owner.DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=owner.EVENT,
+        reason="This complete result needs its registered exile and trigger owners",
+        template_id=owner.TEMPLATE, effects=effects, event_condition=condition,
+        mechanics=(owner.MECHANIC, "cr-603-handling-triggered-abilities"),
+        runtime_coverage=(),
     ),)

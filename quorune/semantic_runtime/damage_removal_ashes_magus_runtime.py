@@ -77,6 +77,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
 def _active_player_seat(host_or_query: Any, fallback: str = "") -> str:
@@ -448,22 +449,13 @@ def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, .
     """Return refs of all creatures on the battlefield controlled by ``seat``.
     Tapped creatures are legal targets for Magus of the Arena (ruling 2007-02-01).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if not _is_creature_card(host_or_query, card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref and ref not in seen:
-            seen.add(ref)
-            refs.append(ref)
-    return tuple(refs)
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature_card,
+    )
 
 
 def legal_opponents_for(host_or_query: Any, controller: str) -> tuple[str, ...]:

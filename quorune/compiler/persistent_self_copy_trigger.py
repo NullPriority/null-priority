@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Compile a targeted upkeep trigger that copies its own permanent."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..native_rules import native
 from ..replacement.face_status_copy import upkeep_refacing_condition
 from ..rules.persistent_self_copy_trigger import (
@@ -13,8 +12,7 @@ from ..rules.persistent_self_copy_trigger import (
 )
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_pattern
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
 
 
@@ -52,17 +50,12 @@ def _persistent_self_copy_trigger_node(*, node_id, line, material_line, span,
         material_line.strip(), re.IGNORECASE,
     ):
         return None
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Persistent self-copy requires its exact trigger and copiable ability grant",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=event, event_condition=condition, target_schema=target,
-        effects=(effect,), lowerable=True, exact=not blocked, template_id=template, residual_ids=blocked,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=event,
+        reason="Persistent self-copy requires its exact trigger and copiable ability grant",
+        template_id=template, effects=(effect,), event_condition=condition, target_schema=target,
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-707-copying-objects",
                    FIXED_OPTIONAL_EFFECT_MECHANIC),
-        **gate.node_capabilities(),
     )

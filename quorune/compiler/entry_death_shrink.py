@@ -1,11 +1,9 @@
 """Lower an own-entry stat modification and its same-turn creature-death trigger."""
 
 from . import regex_working_set as re
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.entry_death_shrink import CAPABILITY, DEPENDS_ON, MECHANICS, EntryDeathShrink
 from ..rules.source_references import SourceReferenceSpec
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 _BODY = re.compile(
@@ -27,18 +25,17 @@ def entry_death_shrink_node(*, node_id, line, material_line, span, card_name,
                for word in (match["source"], match["excluded"])):
         return None
     shrink = EntryDeathShrink(int(match["p"]), int(match["t"]))
-    gate = explicit_capabilities_gate(
-        (CAPABILITY, *DEPENDS_ON), capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(CAPABILITY, *DEPENDS_ON),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event="permanent.enter.self",
         reason="Own-entry shrink needs fixed creature recipients and a repeating same-turn death trigger",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="permanent.enter.self", lowerable=True, exact=not blocked,
-        template_id="own-entry-repeating-creature-death-shrink-v1", effects=(shrink.effect("entry"),),
-        mechanics=MECHANICS, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
+        template_id="own-entry-repeating-creature-death-shrink-v1",
+        effects=(shrink.effect("entry"),),
+        mechanics=MECHANICS,
     )

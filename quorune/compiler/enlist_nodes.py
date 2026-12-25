@@ -5,6 +5,7 @@ from ..enlist_model import EnlistSpec,ENLIST_CAPABILITY,ENLIST_HANDLER
 from .static_runtime_nodes import runtime_handler_node
 from .ir_model import OracleNode
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .descriptor_template_common import descriptor_envelope
 from ..scalar_effect_amount_model import ScalarEffectAmountSpec,ScalarAmountOrigin
 from ..rules.enlist_shapes import ENLIST_REFLEXIVE_CAPABILITIES
@@ -37,18 +38,18 @@ def enlist_scry_node(*, node_id, line, span, material_line, capability_registry,
     if count is None:
         return None
     _, effects, _, mechanics = FixedScryEffectTemplate(count).compiled()
-    gate = explicit_capabilities_gate(ENLIST_SCRY_DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=ENLIST_SCRY_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=ENLIST_OBSERVER_EVENT,
         reason="Enlist requires a paid attack cost, a separate trigger and private scry authority",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=ENLIST_OBSERVER_EVENT, event_condition=enlist_source_condition(), lowerable=True, exact=not blocked,
-        template_id=ENLIST_SCRY_TEMPLATE, effects=effects, residual_ids=blocked,
+        template_id=ENLIST_SCRY_TEMPLATE,
+        event_condition=enlist_source_condition(),
+        effects=effects,
         mechanics=(*mechanics, "cr-603-handling-triggered-abilities", "trigger-event-normalized-public-action"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
     )

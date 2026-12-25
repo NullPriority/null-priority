@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -416,19 +417,14 @@ def legal_doomfall_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
 
 def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_creature_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature_card,
+        sort=True,
+    )
 
 
 def hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

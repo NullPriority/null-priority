@@ -88,6 +88,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
@@ -281,18 +282,13 @@ def legal_creatures_controlled_by(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref and _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_controlled_creature_refs_unsorted(
+        host_or_query,
+        controller,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:

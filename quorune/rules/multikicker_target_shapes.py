@@ -7,6 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..target_cardinality import AnnouncedTargetCardinality, bind_announced_target_schema, resolve_selected_target_count, selected_target_count_descriptor
 from .effect_shape_walkers import contains_nested_key
 from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 TARGET_FIELD = "multikicker_target_cost"
@@ -58,9 +59,8 @@ def program_dependencies(program):
             and CAPABILITY not in getattr(program, "capability_dependencies", ())):
         return ()
     required = node_dependencies(effects, schema)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+    if (not required or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None):
         raise ValueError("Multikicker targets require one closed original spell result")
     return required
 

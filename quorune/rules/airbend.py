@@ -15,6 +15,7 @@ from ..temporary_cast_rule_model import MECHANIC as CAST_RULE_MECHANIC, opponent
 from ..util import mana_cost_to_vector
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "airbend_other_creatures"
@@ -282,9 +283,7 @@ def _modal_controlled_airbend_branch(program):
         return None
     if (len(marked) != 1 or set(schema) != {"mode_count", "modes"} or type(schema["mode_count"]) is not int
             or schema["mode_count"] != 1 or len(modes) != 2
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.effects or program.handlers
-            or program.cost_schema is not None or program.event_condition is not None):
+            or program.effects or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Controlled modal Airbend requires one ordinary choose-one spell branch")
     mode, branch = marked[0]
     target = {key: value for key, value in branch.items() if key not in {"effects", "mechanics"}}
@@ -305,11 +304,7 @@ def airbend_creature_set_program_dependencies(program):
         if (
             len(program.effects) == 1
             and program.effects[0].get(TARGETED_FIELD) == SOUL_PARTITION_VERSION
-            and (program.event, program.active_zone) == ("resolve", "stack")
-            and program.ability_id.startswith("spell:")
-            and not program.handlers
-            and program.cost_schema is None
-            and program.event_condition is None
+            and is_unconditional_direct_spell_program(program)
         ):
             return required
         return owner_program_dependencies(program, required)

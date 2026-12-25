@@ -2,8 +2,7 @@
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import nonhand_cast_entry_haste as haste, resolved_graveyard_creature_cast as graveyard
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 def once_discard_graveyard_creature_template(ability, text):
@@ -20,17 +19,13 @@ def nonhand_cast_entry_haste_node(*, node_id, line, material_line, span, capabil
     if normalized != ("whenever a nontoken creature you control enters, "
                        "if you didn't cast it from your hand, it gains haste until your next turn."):
         return None
-    gate = explicit_capabilities_gate(haste.DEPS, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The entry haste needs the committed cast receipt and ordinary continuous owner",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="permanent.enter",
-        event_condition=haste.entry_haste_condition(), effects=(haste.entry_haste_effect(),),
-        lowerable=True, exact=not blocked, template_id=haste.TEMPLATE, residual_ids=blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=haste.DEPS,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter",
+        reason="The entry haste needs the committed cast receipt and ordinary continuous owner",
+        template_id=haste.TEMPLATE, event_condition=haste.entry_haste_condition(),
+        effects=(haste.entry_haste_effect(),),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", haste.COVERAGE),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", "haste"),
-        **gate.node_capabilities(),
     )

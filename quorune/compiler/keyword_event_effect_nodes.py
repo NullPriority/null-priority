@@ -352,25 +352,20 @@ def fixed_keyword_event_effect_node(
     from ..rules import graveyard_mobilize
 
     if listener := _completion_listener(material_line):
+        from .gated_node import build_gated_triggered_node
+
         capability = "trigger.event." + listener.event
-        gate = explicit_capabilities_gate(
-            (capability, "trigger.placement.apnap", "zone.draw.library_to_hand"),
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span,
+            dependencies=(capability, "trigger.placement.apnap", "zone.draw.library_to_hand"),
             capability_registry=capability_registry, capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        residual_ids = gate.blocked_residuals(
-            residuals, text=line, span=span,
-            reason="Keyword completion observer requires reviewed event ownership",
-        )
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span,
-            active_zone="battlefield", event=listener.event,
+            residuals=residuals, event=listener.event,
             event_condition=listener.event_condition,
-            lowerable=True, exact=not residual_ids, template_id=listener.template_id,
+            reason="Keyword completion observer requires reviewed event ownership",
+            template_id=listener.template_id,
             effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
-            target_schema=None, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            target_schema=None,
             mechanics=(capability, "cr-603-handling-triggered-abilities"),
-            residual_ids=residual_ids, **gate.node_capabilities(),
         )
 
     mobilize_scaled = mechanics == (graveyard_mobilize.MECHANIC,)

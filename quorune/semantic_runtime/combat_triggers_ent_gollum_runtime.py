@@ -78,6 +78,8 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -246,29 +248,19 @@ def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and _is_battlefield_creature(host_or_query, card)
-        and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_own_creature_refs(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and _is_battlefield_creature(host_or_query, card)
-        and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_opponent_creatures(
+        host_or_query,
+        controller,
+        is_legal_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def top_two_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -18,8 +18,8 @@ from ..source_maintenance import SourceMaintenanceSpec, SOURCE_MAINTENANCE_MECHA
 from ..fixed_effect_payment import ENTRY_PERMANENT_TAP_PAYMENT_VERSION, FIXED_EFFECT_PAYMENT_MECHANIC, FixedEffectPaymentSpec
 from ..object_predicate import ObjectQuerySpec
 from .fixed_effect_payment_templates import fixed_effect_payment_spec
-from .dependency_gate import explicit_capabilities_gate
 from .fixed_counter_trigger_nodes import FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .public_history_conditions import fixed_public_history_condition
 
@@ -136,13 +136,13 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
         dependencies = (*dependencies, FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY,
                         *public_history_query_dependencies(template.history_condition.to_dict()))
         coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE)
-    gate = explicit_capabilities_gate(dependencies,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(residuals, text=line,
-        span=span, reason="source maintenance requires verified fixed payment and default-result owners")
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=template.event, event_condition=template.condition,
-        lowerable=True, exact=not residual_ids, template_id="fixed-source-maintenance-v1",
-        effects=(template.spec.effect(),), runtime_coverage=coverage, mechanics=(SOURCE_MAINTENANCE_MECHANIC,
-            FIXED_EFFECT_PAYMENT_MECHANIC, *template.extra_mechanics, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, **gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=template.event,
+        reason="source maintenance requires verified fixed payment and default-result owners",
+        template_id="fixed-source-maintenance-v1", effects=(template.spec.effect(),),
+        event_condition=template.condition, runtime_coverage=coverage,
+        mechanics=(SOURCE_MAINTENANCE_MECHANIC, FIXED_EFFECT_PAYMENT_MECHANIC,
+                   *template.extra_mechanics, "cr-603-handling-triggered-abilities"),
+    )

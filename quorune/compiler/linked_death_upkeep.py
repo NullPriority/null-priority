@@ -11,6 +11,7 @@ from ..rules.linked_death_upkeep import (
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleNode, append_residual
 
 _DEATH = re.compile(r"Whenever a nontoken creature you control dies, exile it\.", re.I)
@@ -96,18 +97,16 @@ def linked_death_upkeep_compiler(fallback, *, material_rows, card_name, permanen
             source_pattern = exile_graveyard if phase == "exile" else combat_return
             if not source_pattern.fullmatch(values.get("material_line") or values["line"]):
                 return fallback(**values)
-        gate = explicit_capabilities_gate(capabilities, capability_registry=values["capability_registry"],
-                                          capability_profile=values["capability_profile"])
-        closure = gate.closure
-        line = values["line"]
-        blocked = gate.blocked_residuals(values["residuals"], text=line, span=span,
-            reason="The linked death and upkeep trigger requires its original exile source and controlled entry",)
-        return OracleNode(node_id=values["node_id"], kind="triggered_ability", text=line, span=span,
-            active_zone="battlefield", event=event, event_condition=condition, lowerable=True, exact=not blocked,
+        return build_gated_triggered_node(
+            node_id=values["node_id"], line=values["line"], span=span,
+            dependencies=capabilities, capability_registry=values["capability_registry"],
+            capability_profile=values["capability_profile"], residuals=values["residuals"],
+            event=event, event_condition=condition,
+            reason="The linked death and upkeep trigger requires its original exile source and controlled entry",
             template_id=(f"linked-death-upkeep-{phase}-v18" if version == VERSION
                          else f"linked-graveyard-combat-{phase}-v19"),
             effects=(instruction(pair, phase, version=version),), target_schema=targets,
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=("cr-603-handling-triggered-abilities",),
-            residual_ids=blocked, **gate.node_capabilities(),)
+            mechanics=("cr-603-handling-triggered-abilities",),
+        )
 
     return compile_trigger

@@ -8,6 +8,7 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import controller_upkeep_condition
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "tempt_draw_token_version"
@@ -129,9 +130,7 @@ def offer_runtime_dependencies(program):
                 or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
             raise ValueError("The Treasure offer requires its original current-controller upkeep trigger")
         return (*required, "trigger.placement.apnap")
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.cost_schema is not None or program.event_condition is not None
-            or not program.ability_id.startswith("spell:")):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("Tempting offer requires the complete ordered resolving spell")
     return required
 

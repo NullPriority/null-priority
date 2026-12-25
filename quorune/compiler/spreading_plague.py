@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..rules.spreading_plague import CAPABILITY, DEPENDENCIES, MECHANIC, effect_spec
+from ..rules.spreading_plague import DEPENDENCIES, MECHANIC, effect_spec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 _PATTERN = re.compile(
@@ -30,34 +28,20 @@ def spreading_plague_node(
     normalized = " ".join(material_line.split())
     if _PATTERN.fullmatch(normalized) is None:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals,
-        text=line,
-        span=span,
+        residuals=residuals,
+        event="creature.enter",
         reason=(
             "Color-sharing entry destruction requires sealed entering-creature "
             "color matching and non-regenerable mass destruction authority."
         ),
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="creature.enter",
-        lowerable=True,
-        exact=not blocked,
         template_id="destroy-other-creatures-sharing-color-no-regen-v1",
         effects=(effect_spec(),),
         mechanics=(MECHANIC, "cr-105-colors", "cr-701-8-destroy"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked,
-        **gate.node_capabilities(),
     )

@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from ..increment_model import CAPABILITY,CONDITION_FIELD
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from . import regex_working_set as re
 from ..rules.source_references import SourceReferenceSpec
 
@@ -24,20 +23,15 @@ def paid_cast_power_counter_node(
         rf"{source}['’]s power, put a \+1/\+1 counter on {source}\.", material_line, re.I,
     ):
         return None
-    gate = explicit_capabilities_gate(
-        PAID_CAST_POWER_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=PAID_CAST_POWER_DEPENDENCIES, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, event="spell.cast",
         reason="Paid mana and current source power require the closed intervening condition",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event="spell.cast",
-        lowerable=True, exact=not residual_ids, template_id=PAID_CAST_POWER_TEMPLATE,
-        effects=(paid_cast_power_effect(),), event_condition=paid_cast_power_condition(),
+        template_id=PAID_CAST_POWER_TEMPLATE, effects=(paid_cast_power_effect(),),
+        event_condition=paid_cast_power_condition(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
         mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast", "cr-122-counters"),
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 
@@ -45,11 +39,14 @@ def increment_keyword_node(*,node_id,line,material_line,span,mechanics,capabilit
     instances=tuple(part.strip().casefold() for part in material_line.rstrip('.').split(','))
     if not instances or any(part!='increment' for part in instances) or set(mechanics)!={'increment'}:
         return None
-    gate=explicit_capabilities_gate((CAPABILITY,'counter.producer.fixed_effect','trigger.event.normalized_spell_cast','trigger.placement.apnap'),capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Increment requires committed cast mana and current-size intervening checks',)
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',event='spell.cast',
-        lowerable=True,exact=not ids,template_id='increment-paid-cast-counter-v1',
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=(CAPABILITY,'counter.producer.fixed_effect','trigger.event.normalized_spell_cast','trigger.placement.apnap'),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast', reason='Increment requires committed cast mana and current-size intervening checks',
+        template_id='increment-paid-cast-counter-v1',
         effects=({'op':'place_counters','card':'$source.zone_object','counter':'+1/+1','amount':1,'source':'$source'},),
-        event_condition={'field':CONDITION_FIELD,'op':'truthy'},runtime_coverage=('intervening_condition',CURRENT_ABILITY_FRAGMENT_COVERAGE),
-        mechanics=tuple('increment' for _ in instances),residual_ids=ids,**gate.node_capabilities(),)
+        event_condition={'field':CONDITION_FIELD,'op':'truthy'},
+        runtime_coverage=('intervening_condition',CURRENT_ABILITY_FRAGMENT_COVERAGE),
+        mechanics=tuple('increment' for _ in instances),
+    )

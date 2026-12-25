@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import etb_mana_spent_return as rules
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 def etb_mana_spent_return_node(
@@ -21,33 +19,19 @@ def etb_mana_spent_return_node(
 ):
     if not rules.matches_clause(material_line, card_name=card_name):
         return None
-    gate = explicit_capabilities_gate(
-        rules.DEPENDENCIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=rules.DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blockers = gate.blocked_residuals(
-        residuals,
-        text=line,
-        span=span,
-        reason="ETB mana-spent graveyard return requires its dedicated capability",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
         event=rules.EVENT,
+        reason="ETB mana-spent graveyard return requires its dedicated capability",
+        template_id=rules.TEMPLATE,
         event_condition=None,
         effects=(rules.instruction(),),
         target_schema=rules.target_schema(),
-        lowerable=True,
-        exact=not blockers,
-        template_id=rules.TEMPLATE,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-115-targets", "cr-400-7-object-identity"),
-        residual_ids=blockers,
-        **gate.node_capabilities(),
     )

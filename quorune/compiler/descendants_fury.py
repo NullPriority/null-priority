@@ -5,8 +5,8 @@ from __future__ import annotations
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.descendants_fury import DEPENDENCIES, MECHANIC, effect_spec, event_condition
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _TEXT = re.compile(
@@ -32,34 +32,21 @@ def compile_descendants_fury_faces(faces, *, material_line_for, capability_regis
         span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text = face.oracle_text[span.start:span.end]
         residuals: list = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        node = build_gated_triggered_node(
+            node_id=f"{face.face_id}:n1",
+            line=text,
+            span=span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason="Descendants' Fury requires combat damage batch participant binding and shared-type reveal-until.",
-        )
-        closure = gate.closure
-        node = OracleNode(
-            node_id=f"{face.face_id}:n1",
-            kind="triggered_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
+            residuals=residuals,
             event="damage.dealt",
-            event_condition=event_condition(),
-            lowerable=True,
-            exact=not blocked,
+            reason="Descendants' Fury requires combat damage batch participant binding and shared-type reveal-until.",
             template_id="descendants-fury-combat-sacrifice-reveal-v1",
+            event_condition=event_condition(),
             effects=(effect_spec(),),
             runtime_coverage=("one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE),
             mechanics=(MECHANIC, "cr-603-handling-triggered-abilities", "cr-701-17a-sacrifice", "cr-701-20-reveal"),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

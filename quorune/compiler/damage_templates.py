@@ -39,20 +39,24 @@ def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_
     from ..rules.spell_cast_events import (
         OFF_TURN_CAST_DAMAGE_DEPENDENCIES, OFF_TURN_CAST_DAMAGE_TEMPLATE, off_turn_cast_condition, off_turn_cast_damage_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(OFF_TURN_CAST_DAMAGE_DEPENDENCIES, capability_registry=capability_registry,
-                                    capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=OFF_TURN_CAST_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event="spell.cast",
         reason="Off-turn caster damage needs the committed cast and original source damage",
-    )
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_damage_effect(),),
-        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
+        template_id=OFF_TURN_CAST_DAMAGE_TEMPLATE,
+        event_condition=off_turn_cast_condition(),
+        effects=(off_turn_cast_damage_effect(),),
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), **gate.node_capabilities(),)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+    )
 
 
 def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -63,26 +67,23 @@ def off_turn_cast_draw_node(*, node_id, line, material_line, span, capability_re
     from ..rules.spell_cast_events import (
         OFF_TURN_CAST_DRAW_DEPENDENCIES, OFF_TURN_CAST_DRAW_TEMPLATE, off_turn_cast_condition, off_turn_cast_draw_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(
-        OFF_TURN_CAST_DRAW_DEPENDENCIES,
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=OFF_TURN_CAST_DRAW_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+        residuals=residuals,
+        event="spell.cast",
         reason="Off-turn caster draw needs the committed cast and intervening-if recheck",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=off_turn_cast_condition(), effects=(off_turn_cast_draw_effect(),),
-        lowerable=True, exact=not blocked, residual_ids=blocked, template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
+        template_id=OFF_TURN_CAST_DRAW_TEMPLATE,
+        event_condition=off_turn_cast_condition(),
+        effects=(off_turn_cast_draw_effect(),),
         mechanics=("cr-121-drawing-a-card", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        **gate.node_capabilities(),
     )
 
 

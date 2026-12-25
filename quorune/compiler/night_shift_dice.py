@@ -5,8 +5,7 @@ from ..rules.night_shift_dice import (
     ADJUSTMENT_CAPABILITY, ADJUSTMENT_EVENT, FINAL_SIX_EVENT, TOKEN_DEPENDENCIES,
     adjustment_descriptor, final_six_token_effect, final_six_trigger_condition,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from .static_runtime_nodes import runtime_handler_node
 from .token_templates import fixed_token_creation_effect_template
 
@@ -35,19 +34,12 @@ def night_shift_token_node(*, node_id, line, material_line, span, capability_reg
     template = fixed_token_creation_effect_template(_TOKEN)
     if template is None or template.effect != final_six_token_effect():
         return None
-    gate = explicit_capabilities_gate(
-        TOKEN_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=TOKEN_DEPENDENCIES, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+        event=FINAL_SIX_EVENT, event_condition=final_six_trigger_condition(),
         reason="The final-six occurrence requires ordinary fixed token creation and trigger placement",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=FINAL_SIX_EVENT, event_condition=final_six_trigger_condition(), effects=(template.effect,),
-        lowerable=True, exact=not residual_ids, template_id="controller-final-six-fixed-token-v1",
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        template_id="controller-final-six-fixed-token-v1", effects=(template.effect,),
         mechanics=("cr-603-handling-triggered-abilities", *template.mechanics),
-        **gate.node_capabilities(), residual_ids=residual_ids,
     )

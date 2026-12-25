@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_creature_toughness
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -145,17 +146,12 @@ def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_graveyard_creature_refs(host_or_query: Any, owner: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``owner``'s graveyard."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_graveyard_creature_owned_by(host_or_query, card, owner):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        owner,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=is_graveyard_creature_owned_by,
+    )
 
 
 def _parse_int_or_none(raw: Any) -> int | None:

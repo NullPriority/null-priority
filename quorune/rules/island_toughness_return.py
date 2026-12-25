@@ -11,6 +11,7 @@ from ..public_zone_moves import (
     PublicZoneDestination, PublicZoneMoveSetSpec, PublicZoneOrigin, PublicZoneSeatRelation,
 )
 from ..replacement.immutable import FrozenMap
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
 
@@ -49,10 +50,8 @@ def bind(host, effect, item, *, resolve_source):
     program = host.semantics.get(item.semantic_key)
     if (item.kind not in {"spell", "spell_copy"} or program is None
             or not host.semantic_program_is_current_trusted(program)
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.target_schema is not None or program.cost_schema is not None
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")
+            or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None
             or tuple(map(FrozenMap, program.effects)) != (FrozenMap(instruction()),)
             or not set(required) <= set(program.capability_dependencies)):
         raise ValueError("Island-toughness return requires its original untargeted resolving spell")

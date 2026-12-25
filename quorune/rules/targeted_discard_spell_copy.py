@@ -9,6 +9,7 @@ from .affected_player_discard_capability_shapes import (
     FIXED_AFFECTED_PLAYER_DISCARD_MECHANIC, fixed_affected_player_discard_node_capabilities,
 )
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MECHANIC = "targeted-discard-resolving-copy"
@@ -60,9 +61,7 @@ def targeted_discard_copy_runtime_dependencies(program):
     if not any(COPY_OFFER_FIELD in effect or RESOLVING_COPY_FIELD in effect for effect in instructions):
         return ()
     required = _operand_dependencies(program.effects, program.target_schema)
-    if (not required or program.handlers or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("A resolving spell copy needs its exact targeted private discard and affected player")
     return required
 

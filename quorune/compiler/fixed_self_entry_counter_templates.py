@@ -46,23 +46,21 @@ def other_subtype_entry_counter_node(*, node_id, line, material_line, span, capa
 
     if not native.is_other_squirrel_or_food_entry_counters_text(" ".join(material_line.split())):
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.entry_permanent_results import (
         OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE, other_subtype_entry_counter_dependencies, other_subtype_entry_counter_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(other_subtype_entry_counter_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The self-entry counter needs the controlled subtype union and current source",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="permanent.enter.self", effects=(other_subtype_entry_counter_effect(),), lowerable=True, exact=not blocked,
-        template_id=OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE, residual_ids=blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=other_subtype_entry_counter_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="permanent.enter.self",
+        reason="The self-entry counter needs the controlled subtype union and current source",
+        template_id=OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE,
+        effects=(other_subtype_entry_counter_effect(),),
         mechanics=("cr-122-counters", "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)
+    )
 
 
 FIXED_SELF_ENTRY_COUNTER_CAPABILITY = "counter.producer.fixed_self_entry"

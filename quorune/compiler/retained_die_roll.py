@@ -8,8 +8,7 @@ from ..rules.retained_die_roll import (
     CLASS_DICE_TARGET_MECHANICS, CLASS_DICE_TARGET_TEMPLATE, class_dice_target_dependencies, class_dice_target_result,
 )
 from ..rules.source_references import SourceReferenceSpec
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from .static_runtime_nodes import runtime_handler_node
 
 
@@ -44,18 +43,11 @@ def retained_dice_counter_node(*, node_id, line, material_line, span, card_name,
         target_schema, effects = class_dice_target_result()
         mechanics = ("cr-603-handling-triggered-abilities", *CLASS_DICE_TARGET_MECHANICS)
         required = class_dice_target_dependencies()
-    gate = explicit_capabilities_gate(
-        required,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required,
         capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Retained dice require their exact occurrence and counter-placement authorities",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=RETAINED_EVENT, event_condition=source_counter_condition(), effects=effects,
-        target_schema=target_schema, lowerable=True, exact=not residual_ids, template_id=template,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        mechanics=mechanics,
-        **gate.node_capabilities(),
+        residuals=residuals, event=RETAINED_EVENT,
+        reason="Retained dice require their exact occurrence and counter-placement authorities",
+        template_id=template, effects=effects, event_condition=source_counter_condition(),
+        target_schema=target_schema, mechanics=mechanics,
     )

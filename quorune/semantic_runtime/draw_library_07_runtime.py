@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
 # === p2_b3_05_runtime ===
@@ -487,19 +488,14 @@ def tale_of_katara_and_toph_on_battlefield(
     seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of Tale of Katara and Toph controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if card_has_semantic_capability(card, KATARA_TOPH_CAPABILITY):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=lambda _host, card: card_has_semantic_capability(card, KATARA_TOPH_CAPABILITY),
+        sort=True,
+    )
 
 
 def creature_has_katara_toph_trigger(

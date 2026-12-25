@@ -29,6 +29,8 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
 # === p2_b5_06_runtime ===
@@ -276,20 +278,13 @@ def legal_nontoken_artifacts_or_enchantments(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of nontoken artifacts or enchantments controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_nontoken_artifact_or_enchantment(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_controlled_creature_refs_unsorted(
+        host_or_query,
+        controller,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_nontoken_artifact_or_enchantment,
+    )
 
 
 def dathon_temba_pt_bonus(
@@ -383,39 +378,12 @@ def cleanup_dathon_temba_eot_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Temba end-of-turn riders."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    removed = 0
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, dict):
-            continue
-        riders = stats.get(DATHON_TEMBA_STATS_KEY)
-        if not isinstance(riders, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for entry in riders:
-            if not isinstance(entry, Mapping):
-                removed += 1
-                continue
-            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
-                removed += 1
-            else:
-                kept.append(dict(entry))
-        stats[DATHON_TEMBA_STATS_KEY] = kept
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        kept_anns = []
-        for ann in anns:
-            if (
-                isinstance(ann, Mapping)
-                and ann.get("kind") == DATHON_TEMBA_ANNOTATION
-                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
-            ):
-                continue
-            kept_anns.append(ann)
-        state.annotations = kept_anns
-    return removed
+    return shared_cleanup_stats_riders_and_annotations(
+        host_or_query,
+        stats_key=DATHON_TEMBA_STATS_KEY,
+        annotation_kind=DATHON_TEMBA_ANNOTATION,
+        turn_sequence=turn_sequence,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -936,19 +904,14 @@ def bison_whistle_legal_destinations(
 
 def legal_chong_and_lily_sagas(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of Sagas on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_saga(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_saga,
+        sort=True,
+    )
 
 
 def total_lore_counters_among_sagas(host_or_query: Any, seat: str) -> int:

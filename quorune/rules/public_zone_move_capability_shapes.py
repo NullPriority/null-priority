@@ -5,6 +5,7 @@ from .rdup_5_common import is_closed_native_program
 
 from typing import Any, Iterable, Mapping, Sequence
 from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program, require_single_direct_spell_program
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_CAPABILITY, LINKED_EXILE_RETURN_MECHANIC
 
 from ..affected_permanents import (
@@ -537,10 +538,8 @@ def artifact_haste_return_program_dependencies(program):
     if not values and ARTIFACT_HASTE_RETURN_CAPABILITY not in program.capability_dependencies:
         return ()
     if (len(values) != 1 or tuple(program.effects) != values
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.target_schema is not None
-            or program.cost_schema is not None or program.event_condition is not None
-            or program.handlers or program.trigger_limit is not None):
+            or not is_unconditional_direct_spell_program(program)
+            or program.target_schema is not None or program.trigger_limit is not None):
         raise ValueError("Artifact haste return requires its original complete untargeted spell")
     return public_zone_move_set_payload_dependencies(values[0])
 
@@ -769,12 +768,9 @@ def chosen_type_tap_state_runtime_dependencies(program):
         program.provenance.get("template_id") != CHOSEN_TYPE_TAP_STATE_TEMPLATE
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:")
-        or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
-    ):
-        raise ValueError("A chosen type tap-state set requires one complete resolving spell instruction")
+    require_single_direct_spell_program(
+        program, "A chosen type tap-state set requires one complete resolving spell instruction",
+    )
     required = chosen_type_tap_state_capabilities(program.effects[0], program.target_schema, program.coverage)
     if not required:
         raise ValueError("A chosen type tap-state set requires six exact results and the original target player")

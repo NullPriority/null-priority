@@ -5,6 +5,7 @@ from ..errors import GameRuleError
 from ..native_rules import native
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAPABILITY = "counter.producer.time_travel"
 DEPENDENCIES = (
@@ -58,12 +59,7 @@ def time_travel_program_dependencies(program):
             required = (*first, "zone.draw.library_to_hand")
     if not required or program.event_condition is not None and program.event != "damage.dealt.self":
         raise ValueError("Expected a complete time travel instruction and its original target schema")
-    is_spell = (
-        (program.event, program.active_zone) == ("resolve", "stack")
-        and program.cost_schema is None
-        and not program.handlers
-        and program.ability_id.startswith("spell:")
-    )
+    is_spell = is_unconditional_direct_spell_program(program)
     is_activation = (
         (program.event, program.active_zone) == ("activate", "battlefield")
         and program.target_schema is None

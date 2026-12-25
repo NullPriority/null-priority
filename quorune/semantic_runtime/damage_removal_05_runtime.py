@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_05 import shared_player_zone_matching_refs_sorted
 
 
 # === p2_b4_14_runtime ===
@@ -776,21 +777,13 @@ def _draw_cards(sink: Any, seat: str, count: int) -> tuple[str, ...]:
 
 def legal_artifacts_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all artifacts on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("battlefield", ()):
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if getattr(card, "controller", None) != seat:
-            continue
-        if _card_is_artifact(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_player_zone_matching_refs_sorted(
+        host_or_query,
+        seat,
+        "battlefield",
+        predicate_fn=_card_is_artifact,
+        require_controller=True,
+    )
 
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

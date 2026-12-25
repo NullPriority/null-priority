@@ -29,6 +29,7 @@ from ..library_search_model import (
     SEARCH_NONCREATURE_SUBTYPES,
     SEARCH_SUBTYPES,
 )
+from .direct_target import _split_direct_or_terms as _or_terms
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .descriptor_template_common import player_target_schema
 
@@ -120,14 +121,6 @@ def dragon_graveyard_copy_search_template(text, *, source_name):
     return (
         "dragon-graveyard-search-and-self-copy-v1", (dragon_graveyard_copy_search_effect(),), None,
         (DRAGON_GRAVEYARD_COPY_SEARCH_MECHANIC,),
-    )
-
-
-def _or_terms(value: str) -> tuple[str, ...]:
-    return tuple(
-        part.strip()
-        for part in re.split(r",\s*(?:or\s+)?|\s+or\s+", value)
-        if part.strip()
     )
 
 

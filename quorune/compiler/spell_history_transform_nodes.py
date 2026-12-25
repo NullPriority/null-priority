@@ -125,20 +125,15 @@ def paid_noncreature_counter_transform_node(
         material_line, re.IGNORECASE,
     ) is None:
         return None
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    rejected = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    from .gated_node import build_gated_triggered_node
+
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="spell.cast",
         reason="The paid noncreature cast requires the committed occurrence and its ordered transform",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="spell.cast", lowerable=True, exact=not rejected,
         template_id=TEMPLATE, effects=ordered_effects(), event_condition=event_condition(),
-        runtime_coverage=COVERAGE, mechanics=(MECHANIC,), residual_ids=rejected,
-        **gate.node_capabilities(),
+        mechanics=(MECHANIC,), runtime_coverage=COVERAGE,
     )
 
 

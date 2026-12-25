@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..landwalk_vocabulary import BASIC_LAND_TYPES
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -204,19 +205,14 @@ def apply_basic_land_type_text_change(text: str, from_type: str, to_type: str) -
 
 def legal_blight_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_creature,
+        sort=True,
+    )
 
 
 def legal_requiting_hex_targets(
