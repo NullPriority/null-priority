@@ -130,6 +130,7 @@ def _attach_card(
         owner=owner,
         is_token=is_token,
         require_zone=True,
+        zone_seat_is_controller_on_bf=True,
     )
 
 

@@ -132,6 +132,7 @@ def _attach_card(
         owner=seat,
         ref=ref,
         library_to_top=True,
+        zone_seat_is_controller_on_bf=True,
     )
 
 

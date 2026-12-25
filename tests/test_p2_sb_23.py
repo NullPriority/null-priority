@@ -105,6 +105,17 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         pre_promote=ensure_clavileno_demon_dies_program,
         pass_trust_keys=False,
     )
+    engine = session.engine
+    engine._p2_sb23_synth = {}  # type: ignore[attr-defined]
+    orig_record = engine.card_record
+
+    def _card_record(card_or_oid):
+        oid = card_or_oid.oracle_id if hasattr(card_or_oid, "oracle_id") else card_or_oid
+        if oid in engine._p2_sb23_synth:  # type: ignore[attr-defined]
+            return engine._p2_sb23_synth[oid]  # type: ignore[attr-defined]
+        return orig_record(card_or_oid)
+
+    engine.card_record = _card_record  # type: ignore[method-assign]
     return session, cap_reg
 
 
@@ -128,6 +139,7 @@ def _attach_card(
         ref_suffix_mode="seq4",
         owner=owner,
         ref=ref,
+        zone_seat_is_controller_on_bf=True,
     )
 
 

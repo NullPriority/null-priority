@@ -162,6 +162,7 @@ def _attach_card(
         owner=owner,
         ref=ref,
         is_token=is_token,
+        zone_seat_is_controller_on_bf=True,
     )
 
 

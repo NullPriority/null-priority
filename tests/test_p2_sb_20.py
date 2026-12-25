@@ -79,6 +79,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
+    build_registered_semantics,
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -106,23 +107,37 @@ def _build_session(
     default_reg = load_default_capability_registry()
     target_records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     helper_records = [db.lookup(name) for name in _HELPER_CARD_NAMES]
-    session = build_promoted_uniform_session(
+    sem, target_keys = build_registered_semantics(
         db,
         target_records,
-        deck_name="P2 SB20 Test",
-        fillers=(("Island", 40),),
-        seats=seats,
-        seed=seed,
         capability_registry=cap_reg,
-        pre_promote=lambda sem: register_generated_programs(
+        capability_profile="commander_review",
+        trust_level="provisional",
+        pre_promote=lambda s: register_generated_programs(
             db,
-            sem,
+            s,
             helper_records,
             trust_level="provisional",
             capability_registry=default_reg,
             capability_profile="commander_review",
         ),
         promote_predicate=lambda _prog: True,
+    )
+    for rec in helper_records:
+        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
+            closure = dict(prog.capability_closure or {})
+            closure["trusted"] = True
+            closure["blockers"] = []
+            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
+            target_keys.add(prog.key)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB20 Test",
+        fillers=(("Island", 40),),
+        seats=seats,
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
         max_opening_steps=20,
     )
     return session, cap_reg

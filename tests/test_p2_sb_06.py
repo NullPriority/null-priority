@@ -160,6 +160,30 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_registry=cap_reg,
         promote_predicate=lambda prog: prog.ability_id in want_by_oid.get(prog.oracle_id, ()),
     )
+    engine = session.engine
+    engine._p2_sb06_synth = {}  # type: ignore[attr-defined]
+    synth_map = engine._p2_sb06_synth  # type: ignore[attr-defined]
+
+    class _SynthCardDbProxy:
+        def __init__(self, inner: CardDatabase, extra: dict[str, CardRecord]) -> None:
+            self._inner = inner
+            self._extra = extra
+
+        def by_oracle_id(self, oracle_id: str) -> CardRecord:
+            rec = self._extra.get(oracle_id)
+            if rec is not None:
+                return rec
+            return self._inner.by_oracle_id(oracle_id)
+
+        def require_oracle_id(self, oracle_id: str) -> None:
+            if oracle_id in self._extra:
+                return None
+            return self._inner.require_oracle_id(oracle_id)
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+    engine.card_db = _SynthCardDbProxy(engine.card_db, synth_map)  # type: ignore[assignment]
     return session, cap_reg
 
 
