@@ -27,7 +27,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .semantic_choice_helpers_01 import (
+    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_extract_optional_ref_for_keys,
+)
 from ..rules.p2_b1_w06 import (
     MIRKO_END_STEP_HANDLER_ID,
     MIRKO_END_STEP_OP,
@@ -885,32 +888,11 @@ P2_B4_22_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_24_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "discard_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "discard_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_teamwork_refs(raw: Any) -> tuple[str, ...]:

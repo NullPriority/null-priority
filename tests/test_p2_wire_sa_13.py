@@ -7,7 +7,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -46,6 +45,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
+from session_fixture_support import fetch_rulings
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
@@ -88,16 +88,7 @@ def _all_blockers(ir: object) -> set[str]:
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):

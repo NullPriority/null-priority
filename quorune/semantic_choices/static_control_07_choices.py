@@ -89,6 +89,7 @@ from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_attacking_or_blocking_creatures,
     legal_creatures_with_counters,
 )
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
 
 
 # === p2_b3_31_choices ===
@@ -882,32 +883,11 @@ P2_B4_02_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_16_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "creature_ref",
-            "card_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "creature_ref", "card_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_mode(response: Any) -> str:

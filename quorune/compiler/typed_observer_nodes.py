@@ -83,9 +83,7 @@ def _optional_equipment_set_node(*, node_id, line, material_line, span, capabili
     from ..rules.attachment_actions import equipment_set_effect
     from ..rules.attachment_action_capability_shapes import equipment_set_dependencies
     from .fixed_attachment_templates import optional_equipment_set_schema
-    from .dependency_gate import explicit_capabilities_gate
     from .fixed_public_multi_event_bindings import _source_pair_spec
-    from .ir_model import OracleNode, append_residual
 
     lead, _, body = material_line.partition(", ")
     if lead.casefold() != "whenever this creature enters or attacks":
@@ -99,22 +97,15 @@ def _optional_equipment_set_node(*, node_id, line, material_line, span, capabili
     required = equipment_set_dependencies(effects=effects, target_schema=target, mechanic_ids=mechanics)
     if not required:
         return None
-    gate = explicit_capabilities_gate(
-        (*binding.capabilities, *required, "trigger.event.normalized_zone_change",
-         "trigger.effect.fixed_event", "trigger.placement.apnap"),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Optional Equipment set requires its original event and complete target group",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=binding.event, event_condition=binding.condition, effects=effects, target_schema=target,
-        template_id="optional-equipment-set-v1", lowerable=True, exact=not blocked,
-        residual_ids=blocked, mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=(*binding.capabilities, *required, 'trigger.event.normalized_zone_change', 'trigger.effect.fixed_event', 'trigger.placement.apnap'),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=binding.event,
+        reason='Optional Equipment set requires its original event and complete target group',
+        template_id='optional-equipment-set-v1', effects=effects, event_condition=binding.condition,
+        target_schema=target, mechanics=mechanics,
     )
 
 
@@ -124,9 +115,7 @@ def _slime_counter_entry_attack_node(*, node_id, line, material_line, span, capa
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..native_rules import native
     from ..rules.node_capability_shapes import fixed_counter_placement_target_set_node_capabilities
-    from .dependency_gate import explicit_capabilities_gate
     from .fixed_public_multi_event_bindings import _source_pair_spec
-    from .ir_model import OracleNode, append_residual
 
     if not native.is_slime_counter_entry_attack_text(material_line):
         return None
@@ -136,23 +125,15 @@ def _slime_counter_entry_attack_node(*, node_id, line, material_line, span, capa
     effects = ({"op": "place_counters_on_targets", "cards": "$targets", "maximum_targets": 1,
                 "counter": "slime", "amount": 1, "source": "$source"},)
     mechanics = ("cr-603-handling-triggered-abilities", "cr-122-counters", "cr-115-targets")
-    gate = explicit_capabilities_gate(
-        (*binding.capabilities, *fixed_counter_placement_target_set_node_capabilities(
-            effects=effects, target_schema=target, mechanic_ids=mechanics,
-        ), "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap"),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Slime counter placement requires its source entry or attack and optional other-creature target",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=binding.event, event_condition=binding.condition, effects=effects, target_schema=target,
-        template_id="source-entry-or-attack-slime-counter-v1", lowerable=True, exact=not blocked,
-        residual_ids=blocked, mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=(*binding.capabilities, *fixed_counter_placement_target_set_node_capabilities(effects=effects, target_schema=target, mechanic_ids=mechanics), 'trigger.event.normalized_zone_change', 'trigger.effect.fixed_event', 'trigger.placement.apnap'),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=binding.event,
+        reason='Slime counter placement requires its source entry or attack and optional other-creature target',
+        template_id='source-entry-or-attack-slime-counter-v1', effects=effects,
+        event_condition=binding.condition, target_schema=target, mechanics=mechanics,
     )
 
 
@@ -161,25 +142,18 @@ def _noncast_illusion_copy_node(*, node_id, line, material_line, span, capabilit
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..native_rules import native
     from ..rules.noncast_entry_illusion_copy import DEPENDENCIES, TEMPLATE, condition, instruction
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     if not native.TokenCopyCompiler.is_noncast_illusion_entry_copy_text(material_line):
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Illusion copying requires the original uncast creature and copiable values",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="creature.enter", event_condition=condition(), effects=(instruction(),), template_id=TEMPLATE,
-        lowerable=True, exact=not blocked, residual_ids=blocked,
-        mechanics=("cr-603-handling-triggered-abilities", "cr-707-copying-objects", "cr-111-tokens", "fixed-token-copy"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='creature.enter',
+        reason='Illusion copying requires the original uncast creature and copiable values',
+        template_id=TEMPLATE, effects=(instruction(),), event_condition=condition(),
+        mechanics=('cr-603-handling-triggered-abilities', 'cr-707-copying-objects', 'cr-111-tokens', 'fixed-token-copy'),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition'),
     )
 
 
@@ -191,23 +165,19 @@ def _deathtouch_combat_poison_node(*, node_id, line, material_line, span, capabi
         DEATHTOUCH_COMBAT_POISON_DEPENDENCIES, DEATHTOUCH_COMBAT_POISON_TEMPLATE,
         deathtouch_combat_poison_condition, deathtouch_combat_poison_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     text = " ".join(material_line.split())
     if not native.DamageEventBindings.is_controlled_deathtouch_combat_poison_text(text):
         return None
-    gate = explicit_capabilities_gate(DEATHTOUCH_COMBAT_POISON_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The poison result requires the original deathtouch combat dealer and damaged player",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="damage.dealt", event_condition=deathtouch_combat_poison_condition(),
-        effects=(deathtouch_combat_poison_effect(),), template_id=DEATHTOUCH_COMBAT_POISON_TEMPLATE,
-        lowerable=True, exact=not blocked, residual_ids=blocked, mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEATHTOUCH_COMBAT_POISON_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='damage.dealt',
+        reason='The poison result requires the original deathtouch combat dealer and damaged player',
+        template_id=DEATHTOUCH_COMBAT_POISON_TEMPLATE, effects=(deathtouch_combat_poison_effect(),),
+        event_condition=deathtouch_combat_poison_condition(),
+        mechanics=('cr-603-handling-triggered-abilities',),
     )
 
 
@@ -216,23 +186,16 @@ def _chosen_opponent_hand_surplus_node(*, node_id, line, material_line, span, ca
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..native_rules import native
     from ..rules.chosen_opponent_hand_surplus import DEPENDENCIES, TEMPLATE, instruction
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     if not native.is_entry_chosen_opponent_hand_surplus_text(material_line):
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="The source entry needs its untargeted opponent choice and public hand comparison",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="permanent.enter.self", effects=(instruction(),), template_id=TEMPLATE,
-        lowerable=True, exact=not blocked, residual_ids=blocked, mechanics=("cr-603-handling-triggered-abilities",),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='permanent.enter.self',
+        reason='The source entry needs its untargeted opponent choice and public hand comparison',
+        template_id=TEMPLATE, effects=(instruction(),), mechanics=('cr-603-handling-triggered-abilities',),
     )
 
 
@@ -285,24 +248,17 @@ def _equipped_death_reveal_node(*, node_id, line, material_line, span, capabilit
     from ..native_rules import native
     from ..reveal_until_library_selection_model import REVEAL_UNTIL_MECHANIC
     from ..rules.equipped_death_reveal import DEPENDENCIES, TEMPLATE, condition, instruction
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     if not native.is_equipped_death_shared_type_reveal_text(material_line):
         return None
-    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='creature.dies',
         reason="Equipped death reveal requires the attached creature's committed creature types",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="creature.dies", event_condition=condition(), effects=(instruction(),), template_id=TEMPLATE,
-        lowerable=True, exact=not blocked, residual_ids=blocked,
-        mechanics=("cr-603-handling-triggered-abilities", REVEAL_UNTIL_MECHANIC),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),
+        template_id=TEMPLATE, effects=(instruction(),), event_condition=condition(),
+        mechanics=('cr-603-handling-triggered-abilities', REVEAL_UNTIL_MECHANIC),
     )
 
 
@@ -344,28 +300,21 @@ def _optional_second_cast_token_attachment_node(*, node_id, line, material_line,
         validate_created_token_attachment,
     )
     from ..rules.cast_spell_suspend import second_controller_cast_condition
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
 
     if not native.is_second_cast_prowess_attachment_text(material_line):
         return None
     effect = optional_created_token_attachment_effect()
     if effect is None:
         return None
-    gate = explicit_capabilities_gate(validate_created_token_attachment(effect),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Prowess token attachment requires the original second cast and actual created creature",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=second_controller_cast_condition(), effects=(effect,),
-        template_id=OPTIONAL_CREATED_TOKEN_ATTACHMENT_TEMPLATE, lowerable=True, exact=not blocked,
-        residual_ids=blocked, mechanics=("cr-603-handling-triggered-abilities", "cr-701-3-attach",
-                                        *effect["token_mechanics"]),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=validate_created_token_attachment(effect),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast',
+        reason='Prowess token attachment requires the original second cast and actual created creature',
+        template_id=OPTIONAL_CREATED_TOKEN_ATTACHMENT_TEMPLATE, effects=(effect,),
+        event_condition=second_controller_cast_condition(),
+        mechanics=('cr-603-handling-triggered-abilities', 'cr-701-3-attach', *effect['token_mechanics']),
     )
 
 
@@ -375,8 +324,6 @@ def _historic_cast_source_untap_node(*, card_name, node_id, line, material_line,
     from ..native_rules import native
     from ..rules.source_references import SourceReferenceSpec
     from ..rules.tap_state_capability_shapes import targeted_tap_state_node_capabilities
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode, append_residual
     from .spell_cast_predicates import fixed_spell_cast_binding_spec
 
     name = native.EntryCharacteristicPlans.historic_source_untap_subject(material_line)
@@ -387,20 +334,13 @@ def _historic_cast_source_untap_node(*, card_name, node_id, line, material_line,
         return None
     effects = ({"op": "untap", "card": "$source.zone_object"},)
     mechanics = ("cr-603-handling-triggered-abilities", "tap-and-untap")
-    gate = explicit_capabilities_gate(
-        (*targeted_tap_state_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics),
-         "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event", "trigger.placement.apnap"),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    from .gated_node import build_gated_triggered_node
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=(*targeted_tap_state_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics), 'trigger.event.normalized_spell_cast', 'trigger.effect.fixed_event', 'trigger.placement.apnap'),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast',
         reason="Historic source untap requires the original controller's cast and untap rule",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=cast.subject.event_condition, effects=effects,
-        template_id="historic-cast-source-untap-v1", lowerable=True, exact=not blocked, residual_ids=blocked,
-        mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),
+        template_id='historic-cast-source-untap-v1', effects=effects,
+        event_condition=cast.subject.event_condition, mechanics=mechanics,
     )

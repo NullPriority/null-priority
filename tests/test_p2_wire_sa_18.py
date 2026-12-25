@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 AGE_OF_ULTRON_CAPABILITY = 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff'
 AGE_OF_ULTRON_CAPS: tuple[str, ...] = ('combat.damage.assignment.deathtouch', 'counter.producer.saga_lore', 'damage.result.deathtouch', 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff', 'state_based.saga_final_chapter', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 ANCESTRAL_COMMUNION_CAPABILITY = 'trigger.cast.while_control_commander_copy_spell'
@@ -111,14 +112,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSA18CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -208,7 +201,7 @@ class P2WireSA18CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

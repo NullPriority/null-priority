@@ -10,6 +10,7 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
+from capability_registry_support import registry_with_fragment_caps_from_path
 # Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
 _SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
@@ -40,7 +41,6 @@ from quorune.rules.p2_b23_combat_util import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_fixture import (
-    promote_fragment_capabilities,
     without_capabilities_preserving_missing_dependencies,
 )
 from native_database_fixture import native_database_teardown
@@ -52,14 +52,6 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -96,7 +88,7 @@ class P2WireB23CombatUtilTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 

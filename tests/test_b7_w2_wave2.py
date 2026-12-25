@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -29,26 +28,14 @@ from quorune.record import checkpoint_envelope
 from quorune.resolution_conditions import controller_damage_result_is_fixed
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading
 
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class Batch7Wave2Tests(unittest.TestCase):
@@ -192,7 +179,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Chandra's Outrage")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Chandra's Outrage", _registry_downgrading("damage.batch.fixed_target_and_controller"),
+            "Chandra's Outrage", registry_downgrading("damage.batch.fixed_target_and_controller"),
         )
         self.assertFalse(ok_missing)
 
@@ -245,7 +232,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Gloom Sower")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Gloom Sower", _registry_downgrading("trigger.event.block_pair_counterpart"),
+            "Gloom Sower", registry_downgrading("trigger.event.block_pair_counterpart"),
         )
         self.assertFalse(ok_missing)
 
@@ -310,7 +297,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Sarkhan's Rage")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Sarkhan's Rage", _registry_downgrading("damage.amount.positive"),
+            "Sarkhan's Rage", registry_downgrading("damage.amount.positive"),
         )
         self.assertFalse(ok_missing)
 
@@ -359,7 +346,7 @@ class Batch7Wave2Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Vodalian Wave-Knight")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Vodalian Wave-Knight", _registry_downgrading("counter.producer.fixed_effect"),
+            "Vodalian Wave-Knight", registry_downgrading("counter.producer.fixed_effect"),
         )
         self.assertFalse(ok_missing)
 

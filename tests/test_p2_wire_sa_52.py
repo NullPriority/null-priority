@@ -6,7 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -45,6 +44,7 @@ from quorune.rules.p2_sa_52 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from session_fixture_support import fetch_rulings
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -115,16 +115,7 @@ def _all_blockers(ir) -> set[str]:
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireSa52Tests(unittest.TestCase):

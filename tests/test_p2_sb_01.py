@@ -67,6 +67,7 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -200,26 +201,6 @@ def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
     if "choice" in payload and "legal_refs" in payload["choice"]:
         return list(payload["choice"]["legal_refs"])
     raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
-
-
-def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 40):
-    for _ in range(max_steps):
-        if not session.state.stack and not session.state.pending_trigger_batches:
-            dec = session.state.pending_decision
-            if dec is None or dec.kind != "semantic.choice":
-                return None
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return dec
-        if not session.state.stack:
-            return None
-        principals = session.pending_principals()
-        if not principals:
-            return None
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-    raise AssertionError("Exceeded max steps resolving stack")
 
 
 def _fixture_database(cls: type[unittest.TestCase]) -> CardDatabase:

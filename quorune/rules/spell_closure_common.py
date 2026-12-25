@@ -27,14 +27,19 @@ def fixed_any_spell_target_schema() -> dict[str, object]:
     }
 
 
-def is_unconditional_direct_spell_program(program: Any) -> bool:
-    """Return True for a resolving spell with no handlers, cost schema, or event condition."""
+def is_unconditional_direct_spell_program(
+    program: Any,
+    *,
+    check_cost_schema: bool = True,
+    check_event_condition: bool = True,
+) -> bool:
+    """Return True for a resolving spell with no handlers and optional cost/condition checks."""
     return (
         (program.event, program.active_zone) == ("resolve", "stack")
         and program.ability_id.startswith("spell:")
         and not program.handlers
-        and program.cost_schema is None
-        and program.event_condition is None
+        and (not check_cost_schema or program.cost_schema is None)
+        and (not check_event_condition or program.event_condition is None)
     )
 
 

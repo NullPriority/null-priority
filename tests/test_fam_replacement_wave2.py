@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -25,7 +24,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.self_graveyard_exile_model import (
@@ -35,21 +33,10 @@ from quorune.self_graveyard_exile_model import (
 from quorune.semantic_runtime.self_graveyard_exile import SelfDeathLibraryHandler
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading
 
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class ReplacementFamilyWave2Tests(unittest.TestCase):
@@ -199,7 +186,7 @@ class ReplacementFamilyWave2Tests(unittest.TestCase):
         for name in ("Gravebane Zombie", "Nissa's Chosen"):
             ok, blockers = self._strict_bind_ok(name)
             self.assertTrue(ok, (name, blockers))
-            ok_missing, _ = self._strict_bind_ok(name, _registry_downgrading("zone.change.destination_replacement"))
+            ok_missing, _ = self._strict_bind_ok(name, registry_downgrading("zone.change.destination_replacement"))
             self.assertFalse(ok_missing, name)
 
         with self.assertRaises(ValueError):

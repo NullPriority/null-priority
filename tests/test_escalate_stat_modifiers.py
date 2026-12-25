@@ -56,6 +56,7 @@ from quorune.semantic_runtime.escalate_stat_modifiers import (
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from session_fixture_support import add_state_card as _add_card
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -107,36 +108,6 @@ def _make_state(seats: tuple[str, ...] = ("p1", "p2"), active_player: str = "p1"
     state.active_player = active_player
     state.turn_sequence = 1
     return state
-
-
-def _add_card(
-    state: GameState,
-    *,
-    object_id: str,
-    ref: str,
-    oracle_id: str,
-    printed_name: str,
-    zone: str,
-    owner: str,
-    controller: str | None = None,
-    annotations: dict | None = None,
-) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-    )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_frame(controller: str = "p1", stack_object: str = "stack:1") -> SemanticChoiceFrame:

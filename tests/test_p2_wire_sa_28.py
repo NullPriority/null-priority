@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 FANTASTICAR_ANIMATE_CAPABILITY = 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot'
 FANTASTICAR_CAPS: tuple[str, ...] = ('continuous.resolution.target_vehicle_animation', 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SILVER_SURFER_CAPS: tuple[str, ...] = ('trigger.combat_damage_player.force_target_attack_player_until_next_turn', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -108,14 +109,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

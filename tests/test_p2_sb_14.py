@@ -81,6 +81,7 @@ from quorune.token_creation import create_tokens
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from session_fixture_support import resolve_until_choice_or_clear as _resolve_until_choice_or_clear
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -236,34 +237,6 @@ def _goad_creature(engine: CommanderEngine, card: CardInstance, goader: str) -> 
             created_turn_sequence=engine.state.turn_sequence,
         )
     )
-
-
-def _resolve_until_choice_or_clear(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _resolve_test_method(dotted: str):

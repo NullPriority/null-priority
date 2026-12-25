@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_b49 to p2_wire_specs/sb_3.json.
 ABANDONED_SARCOPHAGUS_CAST_CAPABILITY = 'static.graveyard.cast_cycling_spells'
 ABANDONED_SARCOPHAGUS_CAST_CAPS = ('activation.cycling.hand', 'activation.typecycling.hand', 'casting.permission.command_owned_graveyard', 'static.graveyard.cast_cycling_spells')
@@ -131,22 +132,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

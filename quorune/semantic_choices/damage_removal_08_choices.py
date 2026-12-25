@@ -40,7 +40,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_01 import (
+    shared_extract_str_01e289f5 as _extract_str,
+    shared_extract_single_for_keys,
+)
 from ..semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     FERTILIDS_FAVOR_CAPABILITY,
     FERTILIDS_FAVOR_COUNTERS_HANDLER_ID,
@@ -674,26 +677,12 @@ P2_B5_44_CHOICE_HANDLERS = (
 
 # === p2_b6_39_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_player",
-            "counter_target_ref",
-            "land_ref",
-            "target_ref",
-            "incubator_ref",
-            "mode",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_player", "counter_target_ref", "land_ref", "target_ref", "incubator_ref", "mode", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)

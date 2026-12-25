@@ -27,6 +27,7 @@ from ..replacement.immutable import FrozenMap
 from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
 from .effect_shape_walkers import nested_effect_operations
 from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 EACH_OPPONENT_TOP_EXILE_MECHANIC = "fixed-each-opponent-library-top-exile"
@@ -199,9 +200,9 @@ def library_exile_trigger_runtime_dependencies(program):
             effects=program.effects, target_schema=program.target_schema,
             mechanic_ids=program.coverage, cost_schema=program.cost_schema,
         )
-        if (required != _TARGET_PRIVATE_REQUIREMENTS or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.handlers or program.trigger_limit is not None):
+        if (required != _TARGET_PRIVATE_REQUIREMENTS
+                or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
+                or program.trigger_limit is not None):
             raise ValueError("Private targeted top exile requires its original ordinary aimed spell")
         return required
     top = EACH_OPPONENT_TOP_EXILE_OPERATION in operations

@@ -20,7 +20,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
-from .semantic_runtime_helpers_05 import shared_sorted_oid_battlefield_target_refs
+from .semantic_runtime_helpers_05 import (
+    shared_is_targetable_by_keywords_and_protections,
+    shared_sorted_oid_battlefield_target_refs,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -201,25 +204,14 @@ def _is_targetable_by_im_a_doctor(
 ) -> bool:
     """Respect shroud and protection from green / instants / everything.
     Hexproof does not prevent targeting a creature you control."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    if (
-        "protection from green" in kws
-        or "protection from instants" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"green", "g", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        keywords_fn=_card_keywords,
+        blocked_keywords=("protection from green", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("green", "g", "instant", "instants", "everything"),
+        check_hexproof=False,
+    )
 
 
 def _is_targetable_by_laan(
@@ -229,30 +221,15 @@ def _is_targetable_by_laan(
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from red /
     creatures / everything."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if (
-        "protection from red" in kws
-        or "protection from creatures" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"red", "r", "creature", "creatures", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from red", "protection from creatures", "protection from everything"),
+        blocked_protection_tokens=("red", "r", "creature", "creatures", "everything"),
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list

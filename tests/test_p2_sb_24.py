@@ -96,6 +96,10 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from session_fixture_support import (
+    add_engine_card,
+    resolve_until_choice_or_clear as _resolve_all_stack,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -208,8 +212,9 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(engine, record, seat, zone, ref=ref)
+    return add_engine_card(
+        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
+    )
 
 
 def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
@@ -234,34 +239,6 @@ def _choose_schema(dec, seat: str) -> dict:
         if action.get("id") == "choose" or action.get("action") == "choose":
             return action["choice_schema"]
     return payload["legal_actions"][0]["choice_schema"]
-
-
-def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _dispatch_beginning_combat(engine: CommanderEngine, active_player: str) -> None:

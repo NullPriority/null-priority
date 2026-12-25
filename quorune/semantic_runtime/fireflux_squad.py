@@ -36,6 +36,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_by_seat
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -71,13 +72,6 @@ class FirefluxSquadAttackIntent:
 
 
 FIREFLUX_SQUAD_INTENT_TYPES: tuple[type[Any], ...] = (FirefluxSquadAttackIntent,)
-
-
-def _player_by_seat(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _zone_list(state: Any, seat: str, zone_name: str) -> list[str]:

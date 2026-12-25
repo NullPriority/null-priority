@@ -13,6 +13,7 @@ from ..spell_cast_name_model import (
 )
 from ..spell_resolution_names import stack_spell_rules_names
 from .upkeep_game_win import PLAYER_WIN_CAPABILITY
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 NAMED_CAST_WIN_FIELD = "named_cast_win"
@@ -69,8 +70,7 @@ def named_cast_win_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
         mechanic_ids=program.coverage,
     )
-    if (not owned or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.event_condition is not None or not program.ability_id.startswith("spell:")
+    if (not owned or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
             or program.provenance.get("template_id") != NAMED_CAST_WIN_TEMPLATE):
         raise ValueError("A named cast result requires its complete resolving spell")
     return owned

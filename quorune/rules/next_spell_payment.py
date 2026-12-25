@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from ..casting_payment_keywords import PAYMENT_GRANT_SCOPE_FIELD
 from .rdup_5_common import single_effect_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..target_source import (
     TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,
     TURN_SPELL_SOURCE_COLOR_PROTECTION_OPERATION, TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW,
@@ -88,9 +89,7 @@ def turn_color_spell_protection_runtime_dependencies(program):
                for effect in nested_effects((program.effects, program.handlers))):
         return ()
     result = _turn_color_spell_protection_pair(program.effects, program.target_schema)
-    if (not result or program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")):
+    if (not result or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Turn-long color protection requires its ordered unconditional spell body")
     return result
 
@@ -124,8 +123,7 @@ def turn_spell_source_color_protection_runtime_dependencies(program):
         effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=(TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,),
     )
-    if (not required or program.event != "resolve" or program.active_zone != "stack"
-            or program.event_condition is not None or program.handlers or not program.ability_id.startswith("spell:")):
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Turn-long spell-source protection requires the complete non-targeted spell result")
     return required
 

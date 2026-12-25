@@ -87,7 +87,11 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_05 import shared_sorted_oid_battlefield_target_refs
+from .semantic_runtime_helpers_05 import (
+    shared_is_player_targetable_by_protections,
+    shared_is_targetable_by_keywords_and_protections,
+    shared_sorted_oid_battlefield_target_refs,
+)
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
@@ -123,30 +127,15 @@ def _is_targetable_by_gnashing(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from black/sorceries."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if (
-        "protection from black" in kws
-        or "protection from sorceries" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"black", "b", "sorcery", "sorceries", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from black", "protection from sorceries", "protection from everything"),
+        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
+    )
 
 
 def _is_player_targetable_by_gnashing(
@@ -154,23 +143,12 @@ def _is_player_targetable_by_gnashing(
     seat: str,
     actor: str,
 ) -> bool:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None or not bool(getattr(pstate, "in_game", True)):
-        return False
-    stats = getattr(pstate, "stats", None) or {}
-    if isinstance(stats, Mapping):
-        if stats.get("shroud") is True:
-            return False
-        if seat != actor and stats.get("hexproof") is True:
-            return False
-        prot = stats.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"black", "b", "sorcery", "sorceries", "everything"}:
-                return False
-    return True
+    return shared_is_player_targetable_by_protections(
+        host_or_query,
+        seat,
+        actor,
+        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
+    )
 
 
 from .semantic_runtime_helpers_02 import shared_active_players_de2d3fa3 as _active_players

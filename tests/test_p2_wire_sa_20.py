@@ -38,10 +38,10 @@ from quorune.rules.p2_sa_20 import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_fixture import (
-    promote_fragment_capabilities,
     without_capabilities_preserving_missing_dependencies,
 )
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_20_capabilities.json")
@@ -50,14 +50,6 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -94,7 +86,7 @@ class P2WireSa20Tests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 

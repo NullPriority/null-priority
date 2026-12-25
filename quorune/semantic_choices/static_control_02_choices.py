@@ -39,7 +39,10 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .semantic_choice_helpers_01 import (
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_extract_optional_ref_for_keys,
+)
 from ..semantic_runtime.static_control_10_runtime import (
     FIRES_FREE_CAST_CAPABILITY,
     FIRES_FREE_CAST_HANDLER_ID,
@@ -109,29 +112,11 @@ def _extract_direction(response: Any) -> str:
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids

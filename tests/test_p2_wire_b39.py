@@ -9,6 +9,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_b39 handlers to p2_wire_specs/sb_2.json.
 OONA_CAPABILITY = 'activation.x_hybrid.choose_color_exile_top_faerie_tokens'
 OONA_CAPS = ('activation.mana_cost.announced_x', 'activation.x_hybrid.choose_color_exile_top_faerie_tokens', 'token.creation.fixed_definition', 'zone.change.destination_replacement')
@@ -116,22 +117,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry
@@ -341,7 +326,7 @@ class P2WireB39CompilerTests(unittest.TestCase):
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = _registry_without_cap(cap_id)
+                reg_without = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_without,

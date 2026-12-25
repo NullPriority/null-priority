@@ -7,6 +7,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effect_operations
 from .rdup_4_common import is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 ORDERED_TYPE_SACRIFICE_OPERATION = "choose_sacrifice_type_order"
@@ -60,9 +61,7 @@ def ordered_type_sacrifice_program_dependencies(program):
     required = ordered_type_sacrifice_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
     )
-    if (not required or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("The fixed sacrifice order requires its exact original non-targeted spell")
     return required
 

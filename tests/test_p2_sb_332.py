@@ -31,6 +31,7 @@ from quorune.semantic_runtime.reanimate_graveyard_03_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import add_state_card as _add_card
 
 GRUESOME_MENAGERIE_OID = "f95fda8c-0737-447f-9212-1c459062b9e7"
 ENGULF_THE_SHORE_OID = "a3d4ed7c-c586-4581-96dc-977636d27583"
@@ -85,36 +86,6 @@ def _make_state(
     state.active_player = active_player
     state.turn_sequence = 1
     return state
-
-
-def _add_card(
-    state: GameState,
-    *,
-    object_id: str,
-    ref: str,
-    oracle_id: str,
-    printed_name: str,
-    zone: str,
-    owner: str,
-    controller: str | None = None,
-    annotations: dict | None = None,
-) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-    )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 class TestP2Sb332(unittest.TestCase):

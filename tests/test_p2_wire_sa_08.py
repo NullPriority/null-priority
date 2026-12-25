@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BOTANY_BAY_EXILE_CAPABILITY = 'activation.linked_graveyard_exile_each_opponent_and_optional_self'
 BOTANY_BAY_EXILE_CAPS = ('activation.linked_graveyard_exile_each_opponent_and_optional_self', 'card.exile.public_graveyard')
@@ -84,22 +85,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
 )
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa08CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -145,7 +130,7 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_b40 handlers to p2_wire_specs/sb_2.json.
 PRIMORDIAL_MIST_CAPABILITY = 'permanent.manifest.end_step_optional_and_exile_play'
 PRIMORDIAL_MIST_CAPS = ('keyword_action.manifest.card', 'permanent.exile.effect', 'permanent.manifest.end_step_optional_and_exile_play', 'trigger.placement.apnap', 'zone.change.destination_replacement')
@@ -94,22 +95,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = [dict(entry) for entry in raw["capabilities"]]
@@ -190,7 +175,7 @@ class P2WireB40CompilerTests(unittest.TestCase):
 
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", f"{card_name} should fail closed without cap")

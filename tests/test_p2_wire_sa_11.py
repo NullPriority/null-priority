@@ -9,6 +9,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 UNIFICATION_CH1_CAPABILITY = 'saga.chapter.target_owner_draws_two_then_shuffles_into_library'
 UNIFICATION_CH1_CAPS = ('counter.producer.saga_lore', 'saga.chapter.target_owner_draws_two_then_shuffles_into_library', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -117,14 +118,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

@@ -9,6 +9,7 @@ from ..replacement.immutable import thaw_value
 from .committed_quantity_followups import fixed_followup_capabilities, fixed_quantity_effect, quantity_followup_from_count
 from .effect_shape_walkers import nested_effects
 from .rdup_4_common import is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 MILLED_CREATURE_TOKEN_CAPABILITY = "zone.mill.committed_creature_graveyard_tokens"
@@ -98,9 +99,8 @@ def milled_creature_token_program_dependencies(program):
     if not marked and MILLED_CREATURE_TOKEN_CAPABILITY not in program.capability_dependencies:
         return ()
     required = milled_creature_token_node_capabilities(program.effects, program.target_schema)
-    if (not required or marked != tuple(program.effects) or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (not required or marked != tuple(program.effects)
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Committed creature Mill requires the exact original declared-X spell")
     return required
 

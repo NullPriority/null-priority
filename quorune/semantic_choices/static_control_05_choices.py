@@ -87,7 +87,10 @@ from ..semantic_runtime.static_control_bruenor_choose_runtime import (
     _legal_flying_creature_target_refs,
     bruenor_first_equip_used_this_turn,
 )
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_single_ref_da9b516e as _extract_single_ref,
+    shared_extract_optional_ref_for_keys,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 
@@ -494,32 +497,11 @@ P2_B3_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_13_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "card_ref",
-            "equipment_ref",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "target_ref", "card_ref", "equipment_ref", "chosen_ref", "object_ref", "selected_ref"),
+    )
 
 
 def _extract_mode(response: Any) -> str:

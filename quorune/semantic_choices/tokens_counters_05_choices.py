@@ -32,7 +32,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .semantic_choice_helpers_01 import (
+    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_extract_optional_ref_for_keys,
+)
 from ..semantic_runtime.tokens_counters_01_runtime import (
     CURSE_OF_FENRIC_CH1_HANDLER_ID,
     CURSE_OF_FENRIC_CH1_OP,
@@ -536,31 +539,10 @@ def _extract_nonneg_int(response: Any, field_name: str = "amount") -> int:
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "chosen_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("chosen_ref", "selected_refs", "target_refs", "refs", "target_ref", "object_ref", "selected_ref"),
     )
 
 

@@ -49,41 +49,9 @@ from quorune.rules.unbound_flourishing import (
 from quorune.semantic_runtime import default_semantic_interpreter
 from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
 from native_database_fixture import native_database_teardown
+from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _install_pinned_db_lookup(engine, db: CardDatabase) -> None:
-    orig_db = engine.card_db
-    orig_record = engine.card_record
-
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
-        try:
-            return orig_record(card)
-        except KeyError:
-            return db.by_oracle_id(card.oracle_id)
-
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
-    engine.card_record = _record
 
 
 def _make_deck(name: str) -> DeckDefinition:

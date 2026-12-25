@@ -50,7 +50,10 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_mode_c8f0ab1d as _extract_mode
+from .semantic_choice_helpers_01 import (
+    shared_extract_mode_c8f0ab1d as _extract_mode,
+    shared_extract_single_for_keys,
+)
 from ..semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_CAPABILITY,
     NIMBLE_HOBBIT_HANDLER_ID,
@@ -699,28 +702,12 @@ P2_B4_48_CHOICE_HANDLERS = (
 
 # === p2_b6_32_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "cost_choice",
-            "food_choice",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("cost_choice", "food_choice", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)

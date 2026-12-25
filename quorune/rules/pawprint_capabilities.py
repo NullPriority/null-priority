@@ -1,6 +1,7 @@
 """Close the modal body and its printed Pawprint budget independently."""
 
 from collections.abc import Mapping
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..pawprint_modes import (
     PAWPRINT_CAPABILITY, PAWPRINT_FIELD, PAWPRINT_MECHANIC, PawprintModeBudget,
@@ -48,9 +49,8 @@ def pawprint_runtime_dependencies(program):
     if owner is None:
         return ()
     field, capability, mechanic, model = owner
-    if (set(schema) != {field} or mechanic not in program.coverage or program.effects or program.handlers
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None):
+    if (set(schema) != {field} or mechanic not in program.coverage or program.effects
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("A repeatable mode selection requires its complete resolving spell")
     model.from_dict(schema[field]).validate_schema(program.target_schema)
     return (capability,)

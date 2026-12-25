@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import dataclass, field
 import json
@@ -14,6 +13,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
 BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
@@ -101,21 +101,6 @@ def _cap_entry(cap_id: str) -> dict[str, Any]:
     }
 
 
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
-
-
 # ---------------------------------------------------------------------------
 # Lightweight state harness for Scryfall rulings behavioral tests
 # ---------------------------------------------------------------------------
@@ -161,7 +146,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(str(_DB_PATH))
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     def test_p2_wire_sa_09_all_handlers_autodiscovered(self) -> None:
         handlers = discover_p2_face_handlers()
@@ -204,7 +189,7 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     def test_p2_wire_sa_09_fail_closed_missing_capability(self) -> None:
         for card_name, cap_id in P2_SA_09_CAPABILITIES.items():
             rec = self.db.lookup(card_name)
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             ir = compile_oracle_card(rec, capability_registry=reg_missing)
             self.assertFalse(
                 all(f.exact for f in ir.faces),

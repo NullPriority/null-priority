@@ -11,7 +11,7 @@ from ..rules.capabilities import CapabilityRegistry
 from ..semantic_choices.attacking_tokens import (
     MYRIAD_TOKEN_DESTINATION_OPERATION,
 )
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 
 
@@ -54,50 +54,15 @@ def fixed_myriad_keyword_node(
             mechanics=mechanics,
             residual_ids=(residual_id,),
         )
-    gate = explicit_capabilities_gate(
-        (FIXED_COMBAT_ENTRY_LIFECYCLE_CAPABILITY_ID,),
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Fixed Myriad lacks trusted trigger/token closure",
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind="triggered_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="creature.attacks.self",
-        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
-        lowerable=True,
-        exact=not residual_ids,
-        template_id="fixed-myriad-trigger-v1",
-        effects=(
-            {
-                "op": MYRIAD_TOKEN_DESTINATION_OPERATION,
-                "player": "$controller",
-                "copy_of": "$source",
-                "copy_snapshot": "$context.myriad_copy_snapshot",
-                "defending_player": "$context.defending_player",
-            },
-        ),
-        runtime_coverage=(
-            "normalized_self_attack_trigger",
-            "optional_copy_per_other_opponent",
-            "public_attacking_destination_choice",
-            "replacement_aware_copy_token_creation",
-            "identity_pinned_end_combat_exile",
-            CURRENT_ABILITY_FRAGMENT_COVERAGE,
-        ),
-        mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=(FIXED_COMBAT_ENTRY_LIFECYCLE_CAPABILITY_ID,),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='creature.attacks.self', reason='Fixed Myriad lacks trusted trigger/token closure',
+        template_id='fixed-myriad-trigger-v1',
+        effects=({'op': MYRIAD_TOKEN_DESTINATION_OPERATION, 'player': '$controller', 'copy_of': '$source', 'copy_snapshot': '$context.myriad_copy_snapshot', 'defending_player': '$context.defending_player'},),
+        event_condition={'field': 'card', 'op': 'eq', 'value': '$source.ref'}, mechanics=mechanics,
+        runtime_coverage=('normalized_self_attack_trigger', 'optional_copy_per_other_opponent', 'public_attacking_destination_choice', 'replacement_aware_copy_token_creation', 'identity_pinned_end_combat_exile', CURRENT_ABILITY_FRAGMENT_COVERAGE),
+        closure_is_not_none=True,
     )
 
 

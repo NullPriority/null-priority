@@ -8,6 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 FATEHOLD_CHARM_CAPABILITY = 'spell.modal.fatehold_charm_draw_empower_bounce_pump'
 FATEHOLD_CHARM_CAPS = ('keyword_action.empower_jace.fixed', 'spell.modal.fatehold_charm_draw_empower_bounce_pump')
@@ -114,14 +115,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

@@ -11,6 +11,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
+from .semantic_runtime_helpers_05 import shared_top_n_library_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
@@ -803,17 +804,7 @@ def top_n_library_cards(
     count: int,
 ) -> tuple[Any, ...]:
     """Return up to ``count`` cards from the top of ``player``'s library, top-first."""
-    if count <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return ()
-    library = tuple(player_state.zones.get("library", ()))
-    if not library:
-        return ()
-    top_oids = list(reversed(library[-count:]))
-    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+    return shared_top_n_library_cards(host_or_query, player, count)
 
 
 def _card_effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:

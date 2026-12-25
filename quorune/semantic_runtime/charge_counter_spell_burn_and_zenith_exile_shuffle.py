@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker,
     shared_card_controller_0e92d43a as _card_controller,
@@ -295,13 +296,6 @@ def _apply_damage_to_target(
             counters["defense"] = max(0, current - amount)
         return "battle", card
     return "invalid", None
-
-
-def _player_state(state: Any, seat: str) -> Any:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _move_card_to_owner_zone(

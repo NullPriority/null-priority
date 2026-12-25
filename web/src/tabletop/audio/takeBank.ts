@@ -1,4 +1,5 @@
 import { takes, type Take } from "./takes.ts";
+import { fetchAudioBytes } from "./fetchAudioBytes.ts";
 
 // One same-origin recording. Decoding is asynchronous. No late cue is ever
 // replayed when the bank arrives. The scene uses the material fallback.
@@ -6,9 +7,9 @@ const clips = new Map<Take, AudioBuffer>();
 let pending: Promise<void> | undefined;
 export function warmTakes(ctx: BaseAudioContext) {
   return pending ??= (async () => {
-    const response = await fetch(new URL("./takes.wav", import.meta.url));
-    if (!response.ok) throw new Error("Sound bank unavailable");
-    const bank = await ctx.decodeAudioData(await response.arrayBuffer());
+    const bank = await ctx.decodeAudioData(
+      await fetchAudioBytes(new URL("./takes.wav", import.meta.url), "Sound bank unavailable"),
+    );
     const frames = (n: number) => Math.round(n * bank.sampleRate / 32000);
     const source = bank.getChannelData(0);
     const decoded = new Map<Take, AudioBuffer>();

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -26,27 +25,15 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.connive_capability_shapes import fixed_connive_node_capabilities
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading
 
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class Batch7Wave3Tests(unittest.TestCase):
@@ -176,11 +163,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Trenchpost")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Trenchpost", _registry_downgrading("quantity_expression.public_query_effect_amount"),
+            "Trenchpost", registry_downgrading("quantity_expression.public_query_effect_amount"),
         )
         self.assertFalse(ok_missing)
         ok_mill, _ = self._strict_bind_ok(
-            "Trenchpost", _registry_downgrading("zone.mill.fixed"),
+            "Trenchpost", registry_downgrading("zone.mill.fixed"),
         )
         self.assertFalse(ok_mill)
 
@@ -279,7 +266,7 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Villainous Hideout")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Villainous Hideout", _registry_downgrading("hand.connive.fixed_count"),
+            "Villainous Hideout", registry_downgrading("hand.connive.fixed_count"),
         )
         self.assertFalse(ok_missing)
 
@@ -331,11 +318,11 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Westvale Abbey // Ormendahl, Profane Prince")
         self.assertTrue(ok, blockers)
         ok_no_xform, _ = self._strict_bind_ok(
-            "Westvale Abbey // Ormendahl, Profane Prince", _registry_downgrading("permanent.transform.face_change"),
+            "Westvale Abbey // Ormendahl, Profane Prince", registry_downgrading("permanent.transform.face_change"),
         )
         self.assertFalse(ok_no_xform)
         ok_no_untap, _ = self._strict_bind_ok(
-            "Westvale Abbey // Ormendahl, Profane Prince", _registry_downgrading("permanent.untap.effect"),
+            "Westvale Abbey // Ormendahl, Profane Prince", registry_downgrading("permanent.untap.effect"),
         )
         self.assertFalse(ok_no_untap)
 
@@ -388,7 +375,7 @@ class Batch7Wave3Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Yuma, Proud Protector")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Yuma, Proud Protector", _registry_downgrading("trigger.event.normalized_anywhere_graveyard"),
+            "Yuma, Proud Protector", registry_downgrading("trigger.event.normalized_anywhere_graveyard"),
         )
         self.assertFalse(ok_missing)
 

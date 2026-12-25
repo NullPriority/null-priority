@@ -65,7 +65,10 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_ref_a51c3ee8 as _extract_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_ref_a51c3ee8 as _extract_ref,
+    shared_extract_flat_str_for_keys,
+)
 
 
 # === p2_b4_54_choices ===
@@ -577,16 +580,7 @@ P2_B4_54_CHOICE_HANDLERS = (
 
 # === p2_b6_60_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "selected"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "mode", "selected"))
 
 
 

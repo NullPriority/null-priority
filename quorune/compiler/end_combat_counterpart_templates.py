@@ -1,6 +1,5 @@
 """Exact end-of-combat results over the source's live combat counterparts."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..end_combat_counterpart_model import (
     END_COMBAT_COUNTERPART_TEMPLATE, EndCombatCounterpartResult, EndCombatCounterpartSpec,
     end_combat_counterpart_condition,
@@ -8,7 +7,7 @@ from ..end_combat_counterpart_model import (
 from ..rules.capabilities import CapabilityRegistry
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 
@@ -51,18 +50,11 @@ def end_combat_counterpart_node(
     if template is None:
         return None
     binding, spec = template
-    gate = explicit_capabilities_gate(
-        spec.capabilities, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="End-of-combat counterparts require the live combat query and simultaneous result owners",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone=binding.active_zone, event=binding.event, event_condition=binding.condition,
-        lowerable=True, exact=not residual_ids, template_id=binding.template_id,
-        effects=(spec.to_effect(),), mechanics=(binding.mechanic, "fixed-typed-event-effect-trigger"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=spec.capabilities,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=binding.event,
+        reason='End-of-combat counterparts require the live combat query and simultaneous result owners',
+        template_id=binding.template_id, effects=(spec.to_effect(),), active_zone=binding.active_zone,
+        event_condition=binding.condition, mechanics=(binding.mechanic, 'fixed-typed-event-effect-trigger'),
     )

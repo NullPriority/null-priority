@@ -99,19 +99,20 @@ ZOMBIE_ARMY_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "creature" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "creature",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_army_row(row: Any) -> bool:

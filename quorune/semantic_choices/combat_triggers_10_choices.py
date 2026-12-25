@@ -148,7 +148,10 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
     )
 
 
-from .semantic_choice_helpers_01 import shared_parse_selected_triples as _parse_selected
+from .semantic_choice_helpers_01 import (
+    shared_parse_selected_triples as _parse_selected,
+    shared_extract_flat_str_for_keys,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -686,16 +689,7 @@ P2_B4_01_CHOICE_HANDLERS = (
 
 # === p2_b6_56_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "vote", "outcome"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "vote", "outcome"))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:

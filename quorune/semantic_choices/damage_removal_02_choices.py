@@ -66,7 +66,10 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     legal_creatures_on_battlefield,
     legal_hand_card_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .semantic_choice_helpers_01 import (
+    shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
+    shared_extract_single_for_keys,
+)
 from .model import legal_refs_choice_context
 
 
@@ -533,25 +536,11 @@ P2_B3_09_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_25_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "artifact_ref",
-            "card_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "artifact_ref", "card_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs"),
+    )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:

@@ -8,6 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 ALEXANDER_CAPABILITY = 'activation.reveal_top_each_player_draw_random_opponent_max_mv_damage'
 ALEXANDER_CAPS = ('activation.reveal_top_each_player_draw_random_opponent_max_mv_damage', 'damage.result.random_opponent_creature', 'zone.draw.library_to_hand')
@@ -111,14 +112,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa01CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -164,7 +157,7 @@ class P2WireSa01CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

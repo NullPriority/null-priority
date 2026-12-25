@@ -3,9 +3,8 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.paired_kicker_triggers import TEMPLATE, paired_kicker_trigger_condition, paired_kicker_trigger_dependencies
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .exile_templates import targeted_exile_effect_template
-from .ir_model import OracleNode
 from .return_to_hand_templates import targeted_return_to_hand_effect_template
 
 
@@ -27,19 +26,12 @@ def paired_kicker_trigger_node(*, node_id, line, material_line, span, capability
     required = paired_kicker_trigger_dependencies(effects, target_schema)
     if not required:
         return None
-    gate = explicit_capabilities_gate(
-        required, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="An independently paid kicker trigger requires its source cast receipt and original target",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, event="spell.cast", active_zone="stack",
-        event_condition=paired_kicker_trigger_condition(match["price"].upper()), lowerable=True, exact=not blocked,
-        effects=effects, target_schema=target_schema, template_id=TEMPLATE,
-        mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"), residual_ids=blocked,
-        **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, event='spell.cast',
+        reason='An independently paid kicker trigger requires its source cast receipt and original target',
+        template_id=TEMPLATE, effects=effects, active_zone='stack',
+        event_condition=paired_kicker_trigger_condition(match['price'].upper()), target_schema=target_schema,
+        mechanics=('cr-603-handling-triggered-abilities', *mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition'),
     )

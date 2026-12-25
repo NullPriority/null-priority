@@ -12,8 +12,7 @@ from ..rules.opponent_discard_results import (
     opponent_discard_group_capabilities, return_discarded_source_effect,
 )
 from .damage_templates import fixed_damage_effect_template
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from .token_templates import fixed_token_creation_effect_template
 
 _SOURCE_DISCARD = re.compile(
@@ -92,18 +91,12 @@ def opponent_discard_node(*, node_id, line, material_line, span, capability_regi
     )
     if not required:
         return None
-    gate = explicit_capabilities_gate(required,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="The source discard needs its reviewed occurrence and result owners",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone=PUBLIC_DISCARD_DESTINATION_SCOPE, event=OPPONENT_DISCARD_SELF_EVENT,
-        lowerable=True, exact=not residual_ids, template_id="opponent-effect-discard-source-v1",
-        effects=effects, target_schema=target_schema, mechanics=(*mechanics, "cr-603-handling-triggered-abilities"),
-        event_condition=event_condition,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=required, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals, event=OPPONENT_DISCARD_SELF_EVENT,
+        reason='The source discard needs its reviewed occurrence and result owners',
+        template_id='opponent-effect-discard-source-v1', effects=effects,
+        active_zone=PUBLIC_DISCARD_DESTINATION_SCOPE, event_condition=event_condition,
+        target_schema=target_schema, mechanics=(*mechanics, 'cr-603-handling-triggered-abilities'),
         runtime_coverage=coverage,
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )

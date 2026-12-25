@@ -18,6 +18,7 @@ from ..continuous_effect_state import (
 from ..phasing import phase_out_permanents
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
+from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 
 
 # === p2_b3_36_runtime ===
@@ -742,23 +743,23 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "creature" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "creature",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_land_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "land" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "land",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def _parse_base_stat(value: Any) -> int | None:

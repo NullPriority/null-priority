@@ -26,6 +26,7 @@ from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
 from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .descriptor_template_common import descriptor_envelope
@@ -208,21 +209,13 @@ def treasure_paid_cast_node(*, node_id, line, material_line, span,
         mechanics = DRAW_LOSS_MECHANICS
         effects = native.paid_cast_draw_loss(amount)
         template = native.PAID_CAST_FIXED_DRAW_LOSS_TEMPLATE
-    gate = explicit_capabilities_gate(
-        dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Treasure-paid cast result requires the committed payment and result owners",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", event_condition=event_condition(), lowerable=True, exact=not blocked,
-        template_id=template, effects=effects,
-        mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=blocked, **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=dependencies,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='spell.cast', reason='Treasure-paid cast result requires the committed payment and result owners',
+        template_id=template, effects=effects, event_condition=event_condition(),
+        mechanics=('cr-603-handling-triggered-abilities', *mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition'),
     )
 
 

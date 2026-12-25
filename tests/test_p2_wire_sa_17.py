@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 ANCIENT_CORNUCOPIA_CAPABILITY = 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn'
 ANCIENT_CORNUCOPIA_CAPS: tuple[str, ...] = ('life.gain.fixed_public_scope', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'trigger.spell_cast.colored_gain_life_per_color_once_each_turn')
 GRUFF_TRIPLETS_CAPABILITY = 'trigger.etb_nontoken_copy_two_and_dies_counters_named'
@@ -111,14 +112,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSA17CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -195,7 +188,7 @@ class P2WireSA17CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, mode="missing_cap"):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

@@ -12,6 +12,7 @@ from .committed_quantity_followups import (
     fixed_followup_capabilities, fixed_quantity_effect, token_followup_from_committed_controllers,
 )
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 ANNOUNCED_DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY = "permanent.destroy.announced_targets_controller_tokens"
@@ -169,8 +170,7 @@ def announced_destruction_controller_token_program_dependencies(program):
             raise ValueError("Graveyard controller tokens require the complete optional self-entry trigger")
         return ("effect.choice.optional_fixed",
                 *optional_graveyard_controller_token_dependencies(marked[0], program.target_schema))
-    if (len(marked) != 1 or marked != tuple(program.effects) or program.handlers or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if (len(marked) != 1 or marked != tuple(program.effects)
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Selected destruction controller tokens require the original spell and target set")
     return announced_destruction_controller_token_dependencies(marked[0], program.target_schema)
