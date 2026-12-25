@@ -26,7 +26,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
-from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -256,7 +255,35 @@ def players_dealt_combat_damage_this_turn(
 
 
 def _draw_cards_for_player(sink: Any, player_id: str, count: int, reason: str) -> int:
-    return int(shared_draw_cards_for_player(sink, sink.state, player_id, count, reason=reason))
+    if count <= 0:
+        return 0
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            result = draw_fn(player_id, count, reason=reason)
+        except TypeError:
+            result = draw_fn(player_id, count)
+        if isinstance(result, int):
+            return result
+        if isinstance(result, (list, tuple)):
+            return len(result)
+        return count
+    player = sink.state.players.get(player_id)
+    if player is None:
+        return 0
+    lib = player.zones.setdefault("library", [])
+    hand = player.zones.setdefault("hand", [])
+    drawn_count = 0
+    for _ in range(count):
+        if not lib:
+            break
+        oid = lib.pop(0)
+        card = sink.state.cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+        hand.append(oid)
+        drawn_count += 1
+    return drawn_count
 
 
 def _copy_token_characteristics(host: Any, card: Any) -> dict[str, Any]:

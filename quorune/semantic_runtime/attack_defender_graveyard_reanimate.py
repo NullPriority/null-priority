@@ -95,11 +95,30 @@ def _card_zcc(card: Any) -> int | None:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> int:
-    return shared_current_turn_sequence_default_zero(host_or_query, fallback, resolve_state_fn=_resolve_state)
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return 0
+    for attr in ("turn_sequence", "turn_number"):
+        value = getattr(state, attr, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return 0
 
 
 def _current_combat_id(host_or_query: Any, fallback: str = "") -> str:
-    return shared_current_combat_id(host_or_query, fallback, turn_sequence_fn=_current_turn_sequence)
+    if fallback:
+        return str(fallback)
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return "combat-0"
+    turn_seq = _current_turn_sequence(host_or_query)
+    phase = str(getattr(state, "phase", "") or "combat")
+    combat_index = getattr(state, "combat_index", None)
+    if isinstance(combat_index, int) and not isinstance(combat_index, bool):
+        return f"t{turn_seq}-c{combat_index}"
+    return f"t{turn_seq}-{phase}"
 
 
 def _active_seat_order(host_or_query: Any) -> tuple[str, ...]:
@@ -132,10 +151,6 @@ def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
-from .semantic_runtime_helpers_05 import (
-    shared_current_combat_id,
-    shared_current_turn_sequence_default_zero,
-)
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:

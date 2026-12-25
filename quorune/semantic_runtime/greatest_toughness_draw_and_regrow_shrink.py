@@ -30,10 +30,7 @@ from .semantic_runtime_helpers_05 import (
     shared_temporary_toughness_delta,
 )
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_11 import (
-    shared_counter_toughness_delta,
-    shared_parse_int,
-)
+from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -165,7 +162,12 @@ def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -
 
 
 def _counter_toughness_delta(card: Any) -> int:
-    return shared_counter_toughness_delta(card)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, Mapping):
+        return 0
+    plus = shared_parse_int(counters.get("+1/+1", 0), coerce_str=True) or 0
+    minus = shared_parse_int(counters.get("-1/-1", 0), coerce_str=True) or 0
+    return plus - minus
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:

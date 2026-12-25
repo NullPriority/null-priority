@@ -35,7 +35,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
 from .semantic_runtime_helpers_09 import shared_card_by_ref
-from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -158,7 +157,11 @@ def legal_library_land_refs(host_or_query: Any, controller: str) -> tuple[str, .
 
 
 def _ensure_annotations(card: Any) -> dict[str, Any]:
-    return shared_ensure_card_annotations(card)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, dict):
+        ann = {}
+        setattr(card, "annotations", ann)
+    return ann
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list

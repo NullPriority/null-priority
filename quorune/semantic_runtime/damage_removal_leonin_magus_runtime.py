@@ -37,9 +37,6 @@ from typing import Any, Mapping
 from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_player
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
-from .semantic_runtime_helpers_09 import (
-    shared_card_keywords,
-)
 from ..mana import shared_deduct_generic_mana_pool
 
 
@@ -158,7 +155,29 @@ def _card_type_line(state: Any, card: Any) -> str:
 
 
 def _card_keywords(card: Any) -> set[str]:
-    return shared_card_keywords(None, card, flag_keys=("hexproof", "shroud", "indestructible"))
+    if card is None:
+        return set()
+    out: set[str] = set()
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        for k in raw:
+            if k is not None:
+                s = str(k).strip().casefold()
+                if s:
+                    out.add(s)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw_ann = ann.get("keywords")
+        if isinstance(raw_ann, (list, tuple, set, frozenset)):
+            for k in raw_ann:
+                if k is not None:
+                    s = str(k).strip().casefold()
+                    if s:
+                        out.add(s)
+        for f in ("hexproof", "shroud", "indestructible"):
+            if ann.get(f) is True:
+                out.add(f)
+    return out
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list

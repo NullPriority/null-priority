@@ -39,10 +39,7 @@ from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_has_keyword,
-)
+from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_10 import (
     shared_add_plus_one_counter,
     shared_legal_hand_cards,
@@ -745,10 +742,21 @@ def legal_flying_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by an opponent."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
-        controller_mode="opponent", sorted_refs=False, dedup=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if not ref or not ctrl or ctrl == controller or ref in seen:
+            continue
+        if _is_creature_card(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

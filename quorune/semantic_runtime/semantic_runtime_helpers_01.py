@@ -345,63 +345,6 @@ def shared_ensure_stats_list_ab9b1f3a(player_state: Any, key: str) -> list[dict[
     return bucket
 
 
-def shared_card_type_parts_49d1f2cf(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                types, subtypes, supertypes = type_parts(raw_tl)
-                t_set = {str(t).casefold() for t in types if t}
-                s_set = {str(s).casefold() for s in subtypes if s}
-                sup_set = {str(p).casefold() for p in supertypes if p}
-                if eff.get("types"):
-                    t_set |= {str(t).casefold() for t in eff["types"] if t}
-                if eff.get("subtypes"):
-                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
-                if eff.get("supertypes"):
-                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
-                if t_set or s_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
-        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
-        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set:
-            return t_set, s_set, sup_set
-
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                if rec is not None:
-                    tl = str(getattr(rec, "type_line", "") or "")
-                    if tl:
-                        types, subtypes, supertypes = type_parts(tl)
-                        return (
-                            {str(t).casefold() for t in types if t},
-                            {str(s).casefold() for s in subtypes if s},
-                            {str(p).casefold() for p in supertypes if p},
-                        )
-            except Exception:
-                pass
-    return set(), set(), set()
-
-
 def shared_on_battlefield_b40dc9a3(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "battlefield"
 
@@ -513,42 +456,6 @@ def shared_effective_card_data_08a00de1(host_or_query: Any, card: Any) -> dict[s
         "keywords": list(getattr(card, "keywords", ()) or ()),
         "colors": list(getattr(card, "colors", ()) or ()),
     }
-
-
-def shared_emit_event_404cca7f(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-    *,
-    changed_objects: list[str] | tuple[str, ...] = (),
-    changed_players: list[str] | tuple[str, ...] = (),
-    visibility: str = "public",
-) -> Event:
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
-        visibility=visibility,
-        importance=1,
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
-    )
-    state.events.append(event)
-    updater = getattr(sink, "_update_yield_change_epochs", None)
-    if callable(updater):
-        updater(event)
-    return event
 
 
 shared_emit_log_fbd20abb = shared_log_event_01936d56
@@ -691,30 +598,6 @@ def shared_card_type_line_774c7385(host_or_query: Any, card: Any) -> str:
     return ""
 
 
-def shared_emit_event_cc2a4e4c(
-    sink: Any,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-    *,
-    changed_players: list[str] | tuple[str, ...] = (),
-    actor: str | None = None,
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            importance=2,
-            changed_players=list(changed_players),
-        )
-        return
-    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
-        sink.state.annotations.append({"code": code, "actor": actor, **details})
-
-
 def shared_card_record_for_63731859(host_or_query: Any, card: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
@@ -751,28 +634,6 @@ def shared_ensure_card_annotations_dict_4c40e4e9(card: Any) -> dict[str, Any]:
     return new_anns
 
 
-def shared_card_type_line_f231ae35(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    card_db = getattr(host, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        rec = card_db.by_oracle_id(oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
-
-
 def shared_card_record_for_53d234fe(host_or_query: Any, card: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
@@ -794,27 +655,6 @@ def shared_card_record_for_53d234fe(host_or_query: Any, card: Any) -> Any | None
         return None
 
 
-def shared_emit_event_2a9fd694(
-    sink: Any,
-    kind: str,
-    message: str,
-    details: Mapping[str, Any],
-    *,
-    actor: str | None = None,
-    changed_players: list[str] | None = None,
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            kind,
-            message,
-            dict(details),
-            importance=2,
-            changed_players=changed_players or [],
-        )
-
-
 def shared_ensure_stats_dict_a85c4446(player_state: Any, key: str) -> dict[str, Any]:
     stats = getattr(player_state, "stats", None)
     if stats is None:
@@ -828,18 +668,6 @@ def shared_ensure_stats_dict_a85c4446(player_state: Any, key: str) -> dict[str, 
 
 
 shared_ensure_stats_list_1e099dcd = shared_ensure_stats_list_789c30e6
-
-
-def shared_find_card_ac293d47(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    card = host.state.cards.get(ref)
-    if card is not None:
-        return card
-    for candidate in host.state.cards.values():
-        if candidate.ref == ref:
-            return candidate
-    return None
 
 
 def shared_is_in_game_player_22edccac(state: Any, seat: str) -> bool:
@@ -878,13 +706,6 @@ def shared_log_event_45ea2672(
         sink._log(actor, code, summary, dict(details))
 
 
-def shared_turn_seed_e8fc1f29(state: Any) -> Any:
-    config = getattr(state, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    return getattr(state, "seed", 0)
-
-
 def shared_card_db_b94565c3(host_or_query: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
@@ -895,53 +716,6 @@ def shared_card_db_b94565c3(host_or_query: Any) -> Any | None:
 
 def shared_is_battlefield_permanent_dba5647e(card: Any) -> bool:
     return card is not None and getattr(card, "zone", None) == "battlefield"
-
-
-def shared_card_by_ref_b9c5f501(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
-
-
-def shared_effective_type_line_fc9c1fb1(card_db: Any, card: CardInstance) -> str:
-    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
-    tl = ann.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    if card_db is not None:
-        try:
-            rec = card_db.lookup(card.printed_name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
-
-
-def shared_find_card_by_ref_06f9170c(state: Any, ref: str | None) -> CardInstance | None:
-    if not ref:
-        return None
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref or getattr(card, "object_id", None) == ref:
-            return card
-    return None
-
-
-def shared_source_ids_from_item_272b61e2(host: Any, item: Any) -> tuple[str, str]:
-    src_oid = str(getattr(item, "source_object_id", None) or "")
-    src_lid = str(
-        getattr(item, "source_logical_object_id", None)
-        or (item.context or {}).get("source_logical_object_id")
-        or ""
-    )
-    if src_oid and not src_lid:
-        src_card = host.state.cards.get(src_oid)
-        if src_card is not None:
-            src_lid = src_card.logical_object_id
-    return src_oid, src_lid
 
 
 def shared_ensure_annotations_1c056b46(card: Any) -> dict[str, Any]:
@@ -1050,18 +824,6 @@ def shared_player_is_active(host_or_query: Any, seat: str) -> bool:
     if active_seats is not None and seat not in {str(s) for s in active_seats}:
         return False
     return True
-
-
-def shared_state_cards_sequence(host_or_query: Any) -> list[Any]:
-    state = shared_resolve_state_87928090(host_or_query)
-    if state is None:
-        return []
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, TypingMapping):
-        return list(cards.values())
-    if isinstance(cards, TypingSequence) and not isinstance(cards, (str, bytes)):
-        return list(cards)
-    return []
 
 
 def shared_active_seats(host_or_query: Any) -> tuple[str, ...]:

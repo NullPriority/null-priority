@@ -26,10 +26,7 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -237,9 +234,16 @@ def legal_creatures_controlled_by(
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and _is_creature_card(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_opponent_creatures(
@@ -247,10 +251,17 @@ def legal_opponent_creatures(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by opponents."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
-        controller_mode="opponent", sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl and ctrl != controller and _is_creature_card(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_equipment_controlled_by(

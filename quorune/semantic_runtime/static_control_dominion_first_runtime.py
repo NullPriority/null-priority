@@ -27,7 +27,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list, shared_is_permanent_card
 from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
@@ -122,7 +122,12 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list(state)
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        return anns
+    new_anns: list[dict[str, Any]] = []
+    setattr(state, "annotations", new_anns)
+    return new_anns
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:

@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_09 import shared_card_name_query
-from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
 
 
 # === p2_b7_14_runtime ===
@@ -522,14 +521,23 @@ def _apply_eot_pt_mod(
     source_ref: str,
     turn_sequence: int,
 ) -> dict[str, Any]:
-    return shared_apply_eot_pt_mod(
-        card,
-        power_delta=power_delta,
-        toughness_delta=toughness_delta,
-        source_ref=source_ref,
-        turn_sequence=turn_sequence,
-        mods_key=ROOKIE_MISTAKE_PT_MODS_KEY,
-    )
+    anns = getattr(card, "annotations", None)
+    if not isinstance(anns, dict):
+        anns = dict(anns) if isinstance(anns, Mapping) else {}
+        setattr(card, "annotations", anns)
+    mods = anns.get(ROOKIE_MISTAKE_PT_MODS_KEY)
+    if not isinstance(mods, list):
+        mods = []
+        anns[ROOKIE_MISTAKE_PT_MODS_KEY] = mods
+    entry: dict[str, Any] = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "duration": "until_end_of_turn",
+        "source_ref": source_ref,
+        "turn_sequence": int(turn_sequence),
+    }
+    mods.append(entry)
+    return entry
 
 
 # ---------------------------------------------------------------------------

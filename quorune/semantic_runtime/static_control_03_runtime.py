@@ -9,7 +9,11 @@ from typing import Any, Mapping
 import re
 
 from ..characteristic_evaluation import card_type_parts as _card_type_parts, type_parts
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item

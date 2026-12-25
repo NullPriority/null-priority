@@ -10,7 +10,11 @@ import copy
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
+def _program_has_op(program: Any, op: str) -> bool:
+    if program is None:
+        return False
+    effects = getattr(program, "effects", ()) or ()
+    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError

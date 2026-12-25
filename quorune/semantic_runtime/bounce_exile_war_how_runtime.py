@@ -41,7 +41,6 @@ from .zone_move_intent import ZoneMoveIntent
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
-    shared_is_targetable_by,
 )
 
 # ---------------------------------------------------------------------------
@@ -130,7 +129,9 @@ def is_legal_creature_target(host: Any, card: Any | None, *, actor: str) -> bool
         return False
     if "creature" not in _effective_types(host, card):
         return False
-    return shared_is_targetable_by(card, actor, keywords=_effective_keywords(host, card))
+    kws = {str(k).strip().casefold() for k in (_effective_keywords(host, card) or ())}
+    controller = getattr(card, "controller", None)
+    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 
 
 def is_legal_any_target_permanent(host: Any, card: Any | None, *, actor: str) -> bool:

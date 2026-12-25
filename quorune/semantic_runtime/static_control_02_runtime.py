@@ -37,13 +37,67 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_02 import shared_active_players_de2d3fa3 as _active_players
+def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    turn_order = tuple(getattr(state, "turn_order", None) or players.keys())
+    if not turn_order:
+        return ()
+    ordered = apnap_order(turn_order, actor if actor in turn_order else turn_order[0])
+    result: list[str] = []
+    for seat in ordered:
+        pstate = players.get(seat)
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        result.append(seat)
+    return tuple(result)
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
-from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _apply_temp_pt_mod
-from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
+def _apply_temp_pt_mod(
+    card: Any,
+    power_delta: int,
+    toughness_delta: int,
+    source_tag: str,
+    turn_seq: int,
+) -> dict[str, Any]:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        mods = list(mods) if isinstance(mods, (tuple, list)) else []
+    entry = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "layer": "7c",
+        "duration": "until_end_of_turn",
+        "source_tag": source_tag,
+        "turn_sequence": turn_seq,
+    }
+    mods.append(entry)
+    anns["pt_modifiers"] = mods
+    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
+    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
+    return entry
+
+
+def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        return 0
+    removed = [
+        m for m in mods if isinstance(m, Mapping) and m.get("source_tag") == source_tag
+    ]
+    if not removed:
+        return 0
+    remaining = [
+        m for m in mods if not (isinstance(m, Mapping) and m.get("source_tag") == source_tag)
+    ]
+    anns["pt_modifiers"] = remaining
+    for m in removed:
+        anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
+        anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
+    return len(removed)
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_06 import (
@@ -1086,11 +1140,13 @@ def _execute_terrific_team_up(
     sink: Any,
     intent: TerrificTeamUpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    _state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    _state = _resolve_state(sink)
+    _players = getattr(_state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     # Deduplicate preserving order
     seen: set[str] = set()

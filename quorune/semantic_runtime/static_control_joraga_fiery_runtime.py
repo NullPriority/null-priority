@@ -89,13 +89,34 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_3816411c as _card_types_and_subtypes
+
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset(), frozenset()
+    types, subtypes, _ = _type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+    )
+
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_de8a03b1 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
+
 
 
 def _is_equipment_permanent(host_or_query: Any, card: Any) -> bool:

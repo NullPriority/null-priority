@@ -25,9 +25,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d337
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .event_logging import log_event_dict_fallback
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_10 import (
-    shared_legal_any_target_refs,
-)
 
 
 # === p2_b3_55_runtime ===
@@ -142,9 +139,16 @@ def _is_damageable_permanent(host: Any, card: Any) -> bool:
 def legal_any_target_refs(host: Any) -> tuple[str, ...]:
     """Return legal refs for 'any target': active player seats plus battlefield
     creatures, planeswalkers, and battles."""
-    return shared_legal_any_target_refs(
-        host, seats_fn=_active_seats, card_filter_fn=_is_damageable_permanent,
-    )
+    refs: list[str] = list(_active_seats(host))
+    state = getattr(host, "state", None)
+    raw_cards = getattr(state, "cards", {}) if state is not None else {}
+    cards = raw_cards.values() if isinstance(raw_cards, Mapping) else ()
+    for card in cards:
+        if _is_damageable_permanent(host, card):
+            ref = getattr(card, "ref", "")
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+    return tuple(refs)
 
 
 def opponent_seats(host: Any, controller: str) -> tuple[str, ...]:

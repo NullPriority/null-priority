@@ -21,7 +21,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_11 import shared_gain_life
 
 
 # === p2_b2_03_runtime ===
@@ -956,13 +955,16 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:
-    return shared_gain_life(
-        sink,
-        seat,
-        amount,
-        state=_resolve_state(sink),
-        require_in_game=True,
-    )
+    if amount <= 0:
+        return 0
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None or not bool(getattr(pstate, "in_game", True)):
+        return 0
+    current = int(getattr(pstate, "life", 0) or 0)
+    pstate.life = current + amount
+    return amount
 
 
 # ---------------------------------------------------------------------------

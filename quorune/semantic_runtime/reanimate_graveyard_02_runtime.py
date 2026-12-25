@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import card_type_parts as _card_type_parts, type_parts
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from .context import (
     SemanticNodeError,
     shared_bind_actor_source,

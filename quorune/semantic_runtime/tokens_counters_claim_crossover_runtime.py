@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 from ..rules.activation_costs import FixedTapCostCandidate
 from .context import SemanticNodeError, shared_bind_versioned_actor_source, shared_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
 from .zone_move_intent import shared_move_card_to_zone
 from ..rules.p2_host_helpers import active_seat
 
@@ -274,7 +274,7 @@ def validate_and_pay_teamwork(
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``actor``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         actor,
         on_battlefield_fn=_on_battlefield,

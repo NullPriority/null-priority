@@ -38,16 +38,6 @@ def _counter_net(card: Any) -> int:
     return p_val - m_val
 
 
-def _collect_str_set(raw: Any) -> set[str]:
-    out: set[str] = set()
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        for item in raw:
-            val = str(item).strip().lower()
-            if val:
-                out.add(val)
-    return out
-
-
 def shared_card_by_ref(
     host_or_state: Any,
     ref: str | None,
@@ -431,67 +421,6 @@ def shared_card_subtypes_with_annotations(
     return tuple(ordered) if preserve_order else frozenset(seen)
 
 
-def shared_card_types_and_subtypes_query(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str] | None = None,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    ann_type_keys: tuple[str, ...] = (),
-    ann_subtype_keys: tuple[str, ...] = (),
-    split_faces: bool = False,
-    em_dash_subtypes: bool = False,
-    ann_first: bool = False,
-    ann_only_if_no_tl: bool = False,
-    return_frozenset: bool = False,
-) -> tuple[set[str] | frozenset[str], set[str] | frozenset[str]]:
-    """Return lowercase ``(types, subtypes)`` sets/frozensets with configurable layering."""
-    if card is None:
-        return (frozenset(), frozenset()) if return_frozenset else (set(), set())
-    types_out: set[str] = set()
-    subs_out: set[str] = set()
-    ann = getattr(card, "annotations", None)
-    if ann_first and isinstance(ann, Mapping):
-        for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k)))
-        for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k)))
-        tl_ann = ann.get("type_line")
-        if isinstance(tl_ann, str) and tl_ann.strip():
-            t_p, s_p, _ = type_parts(tl_ann)
-            types_out.update(t_p)
-            subs_out.update(s_p)
-    tl = type_line_fn(host_or_query, card) if type_line_fn is not None else ""
-    if not tl and record_for_fn is not None:
-        rec = record_for_fn(host_or_query, card)
-        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if tl:
-        segments = tl.split("//") if split_faces else [tl]
-        for seg in segments:
-            s = seg.strip()
-            if not s:
-                continue
-            if em_dash_subtypes:
-                left, _, right = s.partition("\u2014")
-                t_p, _, _ = type_parts(left)
-                types_out.update(str(t).strip().lower() for t in t_p if t)
-                for tok in right.replace("-", " ").split():
-                    if tok.strip():
-                        subs_out.add(tok.strip().lower())
-            else:
-                t_p, s_p, _ = type_parts(s)
-                types_out.update(t.lower() for t in t_p)
-                subs_out.update(st.lower() for st in s_p)
-    if not ann_first and isinstance(ann, Mapping) and (not ann_only_if_no_tl or not tl):
-        for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k)))
-        for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k)))
-    if return_frozenset:
-        return frozenset(types_out), frozenset(subs_out)
-    return types_out, subs_out
-
-
 def shared_card_colors_extended(
     host_or_query: Any,
     card: Any,
@@ -570,42 +499,6 @@ def shared_card_colors_extended(
         ordered = tuple(c for c in _WUBRG if c in seen)
         return ordered if return_tuple else frozenset(ordered)
     return tuple(found_list) if return_tuple else frozenset(seen)
-
-
-def shared_card_toughness_query(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-    use_public_query: bool = False,
-    add_counters: bool = False,
-    check_override: bool = False,
-) -> int:
-    """Resolve effective card toughness with optional public query and counters."""
-    if check_override:
-        ann = getattr(card, "annotations", None) or {}
-        if isinstance(ann, Mapping) and "toughness_override" in ann:
-            try:
-                return int(ann["toughness_override"])
-            except (TypeError, ValueError):
-                pass
-    if use_public_query:
-        query_fn = getattr(host_or_query, "_public_object_query_result", None)
-        if callable(query_fn):
-            try:
-                row = query_fn(card, _maximum_layer=None)
-                eff_t = getattr(row, "effective_toughness", None)
-                if eff_t is not None:
-                    return int(eff_t)
-            except Exception:
-                pass
-    raw = getattr(card, "toughness", None) if not check_override else None
-    if raw is None:
-        rec = record_for_fn(host_or_query, card)
-        raw = getattr(rec, "toughness", None) if rec is not None else None
-    parsed = _parse_int_stat(raw, strip_str=True)
-    base = parsed if parsed is not None else 0
-    return base + _counter_net(card) if add_counters else base
 
 
 def shared_effective_int_stat_with_riders(
@@ -895,69 +788,6 @@ def shared_card_mana_cost(
     return default
 
 
-def shared_card_keywords(
-    host_or_query: Any, card: Any, *,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    effective_data_fn: Callable[[Any, Any], Mapping[str, Any]] | None = None,
-    flag_keys: tuple[str, ...] = (), replace_underscores: bool = False,
-    normalize: bool = True, return_type: str = "set",
-) -> set[str] | frozenset[str] | tuple[str, ...]:
-    """Collect keywords from attributes, effective data, annotations, and record."""
-    if card is None:
-        return () if return_type == "tuple" else (frozenset() if return_type == "frozenset" else set())
-    out: list[str] = []
-    def _extend(raw: Any) -> None:
-        if isinstance(raw, (list, tuple, set, frozenset)):
-            for k in raw:
-                if k is None or (not normalize and not k):
-                    continue
-                s = str(k).strip().casefold() if normalize else str(k)
-                if not normalize or s:
-                    out.append(s)
-    if effective_data_fn is not None:
-        _extend(effective_data_fn(host_or_query, card).get("keywords"))
-    elif normalize:
-        _extend(getattr(card, "keywords", None))
-    if isinstance(ann := getattr(card, "annotations", None), Mapping):
-        _extend(ann.get("keywords"))
-        out.extend(f.replace("_", " ") if replace_underscores else f for f in flag_keys if ann.get(f) is True)
-    if record_for_fn is not None and (normalize or not out) and (rec := record_for_fn(host_or_query, card)) is not None:
-        _extend(getattr(rec, "keywords", None))
-    return tuple(out) if return_type == "tuple" else (frozenset(out) if return_type == "frozenset" else set(out))
-
-
-def shared_card_mana_value_query(
-    host_or_query: Any, card: Any, *,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    mana_value_from_cost_fn: Callable[[str], Any] | None = None,
-    check_ann: bool = False, check_chars: bool = False,
-    check_card_attr: bool = True, as_float: bool = False, clamp_nonneg: bool = False,
-) -> int | float:
-    """Resolve a card's mana value from annotations, characteristics, record, or cost."""
-    _fin = (lambda v: float(v)) if as_float else ((lambda v: max(0, int(v))) if clamp_nonneg else int)
-    if card is None:
-        return 0.0 if as_float else 0
-    ann = getattr(card, "annotations", None)
-    if check_ann and isinstance(ann, Mapping) and isinstance(raw := ann.get("mana_value"), (int, float)) and not isinstance(raw, bool):
-        return _fin(raw)
-    if check_chars and isinstance(chars := getattr(card, "characteristics", None), Mapping) and chars.get("mana_value") is not None:
-        return _fin(chars["mana_value"])
-    if check_card_attr and (mv := getattr(card, "mana_value", None)) is not None:
-        return _fin(mv)
-    if record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
-        for attr in ("mana_value", "cmc"):
-            raw = getattr(rec, attr, None)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return _fin(raw)
-        if mana_value_from_cost_fn is not None and isinstance(mc := getattr(rec, "mana_cost", None), str) and mc.strip():
-            return _fin(mana_value_from_cost_fn(mc))
-    if mana_value_from_cost_fn is not None:
-        for mc in ((ann.get("mana_cost") if check_ann and isinstance(ann, Mapping) else None), getattr(card, "mana_cost", None)):
-            if isinstance(mc, str) and mc.strip():
-                return _fin(mana_value_from_cost_fn(mc))
-    return 0.0 if as_float else 0
-
-
 def shared_legal_battlefield_creatures(
     host_or_query: Any, *,
     resolve_state_fn: Callable[[Any], Any], is_creature_fn: Callable[[Any, Any], bool],
@@ -1075,21 +905,4 @@ def shared_iter_state_cards(
     if not battlefield_only:
         return items
     return [c for c in items if (str(getattr(c, "zone", "") or "").lower() if casefold_zone else str(getattr(c, "zone", "") or "")) == "battlefield"]
-
-
-def shared_is_targetable_by(
-    card: Any, actor: str, *, keywords: Iterable[str] | None = None,
-    check_ann_has_flags: bool = False, fallback_owner: bool = False,
-) -> bool:
-    """Return True iff ``card`` is not blocked by shroud or opponent hexproof."""
-    controller = getattr(card, "controller", None) or (getattr(card, "owner", None) if fallback_owner else None)
-    if check_ann_has_flags:
-        ann = getattr(card, "annotations", None)
-        if not isinstance(ann, Mapping):
-            return True
-        if ann.get("has_shroud") is True or (ann.get("has_hexproof") is True and controller != actor):
-            return False
-        keywords = ann.get("keywords") or ()
-    kws = {str(k).strip().casefold() for k in (keywords or ())}
-    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 

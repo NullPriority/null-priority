@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_token
 from .semantic_runtime_helpers_10 import shared_zone_list
 from .revealed_library_top import shared_top_library_refs
-from .semantic_runtime_helpers_11 import shared_move_card_to_owner_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -253,20 +252,17 @@ def _move_card_to_zone(
     *,
     at_bottom: bool = False,
 ) -> None:
-    shared_move_card_to_owner_zone(
-        state,
-        card,
-        zone_name,
-        remove_from_all_zones_fn=_remove_from_all_zones,
-        owner_fn=_card_owner,
-        player_state_fn=_player_state,
-        token_fn=_card_id_token,
-        append_fn=lambda pstate, zname, oid, bottom: _append_to_zone(
-            pstate, zname, oid, at_bottom=bottom
-        ),
-        destination_seat=destination_seat,
-        at_bottom=at_bottom,
-    )
+    if state is None or card is None:
+        return
+    oid = _card_id_token(card)
+    if not oid:
+        return
+    _remove_from_all_zones(state, oid)
+    owner = _card_owner(card) or destination_seat
+    owner_pstate = _player_state(state, owner)
+    if owner_pstate is not None:
+        _append_to_zone(owner_pstate, zone_name, oid, at_bottom=at_bottom)
+    card.zone = zone_name
 
 
 def _ensure_dict(state: Any, attr_name: str) -> dict[str, Any]:

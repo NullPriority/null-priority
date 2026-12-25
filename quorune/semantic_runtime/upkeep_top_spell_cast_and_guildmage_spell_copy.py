@@ -22,9 +22,31 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_top_library_refs_d623cc8d as _top_library_refs,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+
+
+def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
+    if count <= 0:
+        return ()
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") or []
+    cards = getattr(state, "cards", None) or {}
+    take = min(count, len(library))
+    if take <= 0:
+        return ()
+    top_oids = list(reversed(library[-take:]))
+    refs: list[str] = []
+    for oid in top_oids:
+        card = cards.get(oid)
+        if card is not None:
+            refs.append(str(getattr(card, "ref", oid)))
+    return tuple(refs)
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
     shared_card_mana_cost,

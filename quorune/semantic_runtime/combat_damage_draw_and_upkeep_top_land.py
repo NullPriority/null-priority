@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import (
-    shared_is_creature_on_battlefield_unphased,
     shared_iter_card_refs_for_seat_sorted,
 )
 
@@ -119,7 +118,12 @@ from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as 
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_on_battlefield_unphased(host_or_query, card, card_type_parts_fn=_card_type_parts)
+    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
+        return False
+    if bool(getattr(card, "phased_out", False)):
+        return False
+    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
+    return "creature" in types
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:

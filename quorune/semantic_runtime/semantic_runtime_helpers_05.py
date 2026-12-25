@@ -381,18 +381,6 @@ def shared_source_identity_for_item(
     return source_oid, source_logical, source_ref
 
 
-def shared_relation_predicate(
-    relation: str,
-    source_controller: str,
-) -> Mapping[str, Any] | None:
-    """Return a filter predicate mapping for ``relation`` relative to ``source_controller``."""
-    if relation == "any":
-        return None
-    if relation == "source_controller":
-        return {"eq": source_controller}
-    return {"not_in": [source_controller, None]}
-
-
 def shared_temporary_toughness_delta(
     card: Any,
     *,
@@ -562,26 +550,6 @@ def shared_iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, A
     return riders
 
 
-def shared_current_combat_id(
-    host_or_query: Any,
-    fallback: str = "",
-    *,
-    turn_sequence_fn: Callable[[Any], int],
-) -> str:
-    """Return a deterministic combat identifier for the current turn and phase/combat index."""
-    if fallback:
-        return str(fallback)
-    state = shared_resolve_state_87928090(host_or_query)
-    if state is None:
-        return "combat-0"
-    turn_seq = turn_sequence_fn(host_or_query)
-    phase = str(getattr(state, "phase", "") or "combat")
-    combat_index = getattr(state, "combat_index", None)
-    if isinstance(combat_index, int) and not isinstance(combat_index, bool):
-        return f"t{turn_seq}-c{combat_index}"
-    return f"t{turn_seq}-{phase}"
-
-
 def shared_next_state_seq(state: Any, attr: str) -> int:
     """Increment and return a per-state integer sequence stored under ``attr``."""
     seq = int(getattr(state, attr, 0) or 0) + 1
@@ -695,22 +663,6 @@ def shared_resolve_target_ref_from_effect_or_item(
                     if isinstance(val, str) and val.strip():
                         return val.strip()
     return ""
-
-
-def shared_tally_two_way_votes(
-    ballots: Sequence[tuple[str, str]],
-    choices: tuple[str, str],
-    *,
-    label: str,
-) -> dict[str, int]:
-    """Count two-option votes from ordered ``(seat, choice)`` pairs."""
-    counts = {choices[0]: 0, choices[1]: 0}
-    for _seat, choice in ballots:
-        key = str(choice).casefold()
-        if key not in counts:
-            raise ValueError(f"Invalid {label} vote choice: {choice!r}")
-        counts[key] += 1
-    return counts
 
 
 def shared_plan_single_d20_roll(
@@ -833,27 +785,6 @@ def shared_card_types_with_added_lower_frozen(
     return frozenset(types_found)
 
 
-def shared_card_primary_types(
-    host_or_query: Any,
-    card: Any,
-    *,
-    card_type_line_fn: Callable[[Any, Any], str],
-    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
-) -> set[str]:
-    """Return primary card types across split ``//`` type lines."""
-    if card is None:
-        return set()
-    tl = card_type_line_fn(host_or_query, card)
-    if not tl:
-        return set()
-    types: set[str] = set()
-    for line in str(tl).split("//"):
-        left = line.partition("\u2014")[0].partition("--")[0]
-        card_types, _subtypes, _supertypes = type_parts_fn(left)
-        types.update(card_types)
-    return types
-
-
 def shared_is_card_type_or_annotation_flag(
     host_or_query: Any,
     card: Any,
@@ -900,40 +831,6 @@ def shared_is_legal_battlefield_creature_by_fn(
     if getattr(card, "zone", None) != "battlefield":
         return False
     return card_is_creature_fn(sink, card)
-
-
-def shared_is_creature_on_battlefield_unphased(
-    host_or_query: Any,
-    card: Any,
-    *,
-    card_type_parts_fn: Callable[[Any, Any], tuple[Any, Any, Any]],
-) -> bool:
-    """Return True iff ``card`` is a non-phased-out creature on the battlefield."""
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    types, _subtypes, _supertypes = card_type_parts_fn(host_or_query, card)
-    return "creature" in types
-
-
-def shared_current_turn_sequence_default_zero(
-    host_or_query: Any,
-    fallback: int | None = None,
-    *,
-    resolve_state_fn: Callable[[Any], Any],
-) -> int:
-    """Return explicit ``fallback`` or state's ``turn_sequence``/``turn_number``, defaulting to ``0``."""
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = resolve_state_fn(host_or_query)
-    if state is None:
-        return 0
-    for attr in ("turn_sequence", "turn_number"):
-        value = getattr(state, attr, None)
-        if isinstance(value, int) and not isinstance(value, bool):
-            return value
-    return 0
 
 
 def shared_can_pay_generic_mana(

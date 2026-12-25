@@ -32,7 +32,6 @@ from ..entity_models import StackItem
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
-    shared_card_mana_value_query,
 )
 from ..rules.p2_host_helpers import lookup_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item
@@ -229,7 +228,18 @@ def card_is_aura(card: Any, card_db: Any = None, *, host: Any = None) -> bool:
 
 def card_mana_value(card: Any, card_db: Any = None) -> int:
     """Return the integer mana value of a card (0 if none/land)."""
-    return int(shared_card_mana_value_query(card_db, card, record_for_fn=_card_record, check_chars=True, check_card_attr=False))
+    if card is None:
+        return 0
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
+        return int(chars["mana_value"])
+    rec = _card_record(card_db, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
+    return 0
 
 
 def _attached_to_matches(attachment: Any, target: Any) -> bool:

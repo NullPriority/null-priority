@@ -116,16 +116,40 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_lookup,
-    shared_draw_one_card_via_draw_cards_end,
-    shared_move_card_to_exile_zto,
-)
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to exile using ZoneTransitionOwner when available."""
-    shared_move_card_to_exile_zto(sink, card, exiling_controller=actor)
+    oid = str(getattr(card, "object_id", ""))
+    owner = str(getattr(card, "owner", None) or actor)
+    if callable(getattr(sink, "move_card", None)):
+        from ..zone_transitions import ZoneTransitionOwner
+
+        ZoneTransitionOwner(sink).move_card(oid, "exile", exiling_controller=actor)
+        return
+    state = _resolve_state(sink)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
+    players = getattr(state, "players", {}) or {}
+    if old_zone and old_controller in players:
+        src_zone = players[old_controller].zones.get(old_zone, [])
+        if oid in src_zone:
+            src_zone.remove(oid)
+    elif old_zone:
+        for p in players.values():
+            src_zone = p.zones.get(old_zone, [])
+            if oid in src_zone:
+                src_zone.remove(oid)
+                break
+    card.zone = "exile"
+    card.controller = owner
+    card.tapped = False
+    dest_player = players.get(owner)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault("exile", [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
 
 
 def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
@@ -150,7 +174,27 @@ def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw the top card of ``controller``'s library (end of library list)."""
-    return shared_draw_one_card_via_draw_cards_end(sink, controller, strict_player_lookup=True)
+    state = _resolve_state(sink)
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        before_hand = list(state.players[controller].zones.get("hand", ()))
+        draw_fn(controller, 1)
+        after_hand = list(state.players[controller].zones.get("hand", ()))
+        new_oids = [oid for oid in after_hand if oid not in before_hand]
+        return new_oids[0] if new_oids else None
+    pstate = (getattr(state, "players", {}) or {}).get(controller)
+    if pstate is None:
+        return None
+    library = pstate.zones.setdefault("library", [])
+    if not library:
+        return None
+    oid = library.pop()
+    pstate.zones.setdefault("hand", []).append(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = controller
+    return oid
 
 
 # ---------------------------------------------------------------------------

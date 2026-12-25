@@ -16,7 +16,16 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_type_parts_ab100d0e as _card_type_parts
+
+def _card_type_parts(
+    host_or_query: Any,
+    card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385
+
+    tl = shared_card_type_line_774c7385(host_or_query, card)
+    return type_parts(tl)
+
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields

@@ -20,7 +20,7 @@ from .semantic_runtime_helpers_04 import (
     shared_card_type_line_card_ann_rec,
     shared_ensure_annotations_list_bucket,
 )
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
@@ -716,7 +716,7 @@ def opponent_lost_life_last_turn(
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``controller``."""
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,

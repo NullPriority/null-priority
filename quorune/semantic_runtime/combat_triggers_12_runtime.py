@@ -18,7 +18,6 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .event_logging import log_event_with_defaults
@@ -718,7 +717,22 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_card_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

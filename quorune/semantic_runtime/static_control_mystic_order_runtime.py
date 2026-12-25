@@ -130,11 +130,11 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_06 import shared_emit_typed_event
+from .event_logging import emit_typed_event
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    shared_emit_typed_event(sink, event_type, payload)
+    emit_typed_event(sink, event_type, payload)
 
 
 def normalize_direction(value: Any) -> str | None:

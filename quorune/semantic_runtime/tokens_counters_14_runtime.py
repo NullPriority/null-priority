@@ -40,7 +40,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters_dict
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import log_event_with_defaults
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
@@ -914,11 +913,13 @@ def _execute_shields_up(
     sink: Any,
     intent: ShieldsUpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ref = intent.target_ref
     if not target_ref:

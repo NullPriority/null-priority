@@ -51,8 +51,8 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
     {error && <p role="alert" className="error-banner">{error}</p>}
     {result && <>
       <img src={result.image} alt="Card with restored source artwork behind the subtitle" />
-      <a href={result.image} download="quorune-restored-subtitle-draft.png">Download restored draft PNG</a>
-      <a href={result.overlay} download="quorune-transparent-subtitle.png">Download transparent subtitle PNG</a>
+      <a href={result.image} download="null-priority-restored-subtitle-draft.png">Download restored draft PNG</a>
+      <a href={result.overlay} download="null-priority-transparent-subtitle.png">Download transparent subtitle PNG</a>
     </>}
   </details>;
 }

@@ -25,7 +25,11 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
 from ..turn_history import current_turn_history_events

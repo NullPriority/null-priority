@@ -150,7 +150,11 @@ def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:
 from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
 
 
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
 from .event_logging import build_and_append_event
 
 

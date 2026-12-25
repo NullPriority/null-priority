@@ -97,10 +97,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_06 import (
-    shared_draw_one_card_via_draw_cards_end,
-    shared_move_card_to_exile_zto,
-)
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -242,11 +238,66 @@ def _move_card_to_library_bottom(sink: Any, card: Any, owner: str) -> None:
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_end(sink, seat)
+    state = _resolve_state(sink)
+    players = getattr(state, "players", {}) or {}
+    pstate = players.get(seat)
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        before_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
+        draw_fn(seat, 1)
+        after_hand = list(pstate.zones.get("hand", ())) if pstate is not None else []
+        new_oids = [oid for oid in after_hand if oid not in before_hand]
+        return new_oids[0] if new_oids else None
+    if pstate is None:
+        return None
+    library = pstate.zones.setdefault("library", [])
+    if not library:
+        return None
+    oid = library.pop()
+    pstate.zones.setdefault("hand", []).append(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = seat
+    return oid
 
 
 def _move_card_to_exile(sink: Any, card: Any, *, exiling_controller: str) -> None:
-    shared_move_card_to_exile_zto(sink, card, exiling_controller=exiling_controller, zto_controller_owner=True, zto_reason=NECROTIC_WOUND_NAME)
+    oid = str(getattr(card, "object_id", ""))
+    owner = str(getattr(card, "owner", None) or exiling_controller)
+    if callable(getattr(sink, "move_card", None)):
+        from ..zone_transitions import ZoneTransitionOwner
+
+        ZoneTransitionOwner(sink).move_card(
+            oid,
+            "exile",
+            exiling_controller=exiling_controller,
+            controller=owner,
+            reason=NECROTIC_WOUND_NAME,
+        )
+        return
+    state = _resolve_state(sink)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
+    players = getattr(state, "players", {}) or {}
+    if old_zone and old_controller in players:
+        src_zone = players[old_controller].zones.get(old_zone, [])
+        if oid in src_zone:
+            src_zone.remove(oid)
+    elif old_zone:
+        for p in players.values():
+            src_zone = p.zones.get(old_zone, [])
+            if oid in src_zone:
+                src_zone.remove(oid)
+                break
+    card.zone = "exile"
+    card.controller = owner
+    card.tapped = False
+    dest_player = players.get(owner)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault("exile", [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
 
 
 # ---------------------------------------------------------------------------

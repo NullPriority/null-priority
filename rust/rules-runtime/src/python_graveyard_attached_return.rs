@@ -1,8 +1,7 @@
 //! Owned graveyard attachment targets and one replacement-aware attached entry group.
 
 use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, string, truth,
-    tuple,
+    Value, attr, call, dict_copy, exact_fields, exact_int, fields, get, map, string, truth, tuple,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

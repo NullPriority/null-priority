@@ -81,7 +81,25 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("types",), ann_subtype_keys=("subtypes",))
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return types_out, subs_out
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
@@ -103,7 +121,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from ..characteristic_evaluation import type_parts
 from ..object_query import is_battlefield_creature
 
 

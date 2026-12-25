@@ -83,7 +83,17 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _car
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e62f1e85 as _card_types
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_02 import shared_card_type_line_e7000627
+
+    tl = shared_card_type_line_e7000627(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = _type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

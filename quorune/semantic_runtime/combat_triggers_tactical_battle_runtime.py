@@ -88,7 +88,6 @@ from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
 from ..public_characteristic_aggregates import controlled_creature_power_totals
 from .semantic_runtime_helpers_09 import (
-    shared_card_toughness_query,
     shared_lookup_card_record,
 )
 
@@ -121,7 +120,34 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 def _card_toughness(host_or_query: Any, card: Any) -> int:
     """Return effective toughness (Layer 7c) with graceful fallback."""
-    return shared_card_toughness_query(host_or_query, card, record_for_fn=_card_record, use_public_query=True, add_counters=True)
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_t = getattr(row, "effective_toughness", None)
+            if eff_t is not None:
+                return int(eff_t)
+        except Exception:
+            pass
+    raw = getattr(card, "toughness", None)
+    if raw is None:
+        rec = _card_record(host_or_query, card)
+        raw = getattr(rec, "toughness", None) if rec is not None else None
+    base = 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            base = int(text)
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        p_val = int(plus or 0) if not isinstance(plus, bool) else 0
+        m_val = int(minus or 0) if not isinstance(minus, bool) else 0
+        base += p_val - m_val
+    return base
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:

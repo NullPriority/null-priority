@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
-from .semantic_runtime_helpers_11 import shared_is_token_card
 
 
 # === p2_b3_59_runtime ===
@@ -66,7 +65,12 @@ P2_B3_59_OPS: frozenset[str] = frozenset(
 
 
 def _is_token_card(card: Any) -> bool:
-    return shared_is_token_card(card)
+    if bool(getattr(card, "is_token", False)):
+        return True
+    if getattr(card, "token_definition", None) is not None:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
 
 
 def _engine_seed(sink: Any) -> Any:

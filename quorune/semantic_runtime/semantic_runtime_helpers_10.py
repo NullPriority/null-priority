@@ -75,25 +75,6 @@ def shared_current_turn_sequence(
     return default
 
 
-def shared_ensure_annotations_list(
-    state: Any,
-    *,
-    suppress_setattr_errors: bool = False,
-) -> list[dict[str, Any]]:
-    """Ensure ``state.annotations`` is a mutable list and return it."""
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        return anns
-    new_anns: list[dict[str, Any]] = []
-    if suppress_setattr_errors:
-        try:
-            setattr(state, "annotations", new_anns)
-        except Exception:
-            pass
-    else:
-        setattr(state, "annotations", new_anns)
-    return new_anns
-
 
 def shared_ensure_stats_list(
     player_state: Any,
@@ -120,50 +101,6 @@ def shared_ensure_stats_list(
         stats[key] = bucket
     return bucket
 
-
-def shared_ensure_zone_list(
-    pstate: Any,
-    zone_name: str,
-    *,
-    create_zones_dict: bool = False,
-    coerce_iterables: bool = False,
-    coerce_tuple_set_only: bool = False,
-    fallback_attr: bool = False,
-    missing_zones_error: type[Exception] | None = None,
-) -> list[str]:
-    """Ensure ``pstate.zones[zone_name]`` is a mutable list and return it."""
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        if coerce_iterables:
-            if zone_name not in zones or not isinstance(zones[zone_name], list):
-                zones[zone_name] = list(zones.get(zone_name) or ())
-            return zones[zone_name]
-        zlist = zones.get(zone_name)
-        if not isinstance(zlist, list):
-            if coerce_tuple_set_only:
-                zlist = list(zlist) if isinstance(zlist, (tuple, set)) else []
-                zones[zone_name] = zlist
-                return zlist
-            bucket = zones.setdefault(zone_name, [])
-            if isinstance(bucket, list):
-                return bucket
-        else:
-            return zlist
-    elif missing_zones_error is not None:
-        raise missing_zones_error(
-            f"PlayerState for {getattr(pstate, 'seat', '?')!r} lacks mutable zones dict"
-        )
-    elif create_zones_dict:
-        zones = {}
-        setattr(pstate, "zones", zones)
-        zlist = []
-        zones[zone_name] = zlist
-        return zlist
-    if fallback_attr:
-        attr = getattr(pstate, zone_name, None)
-        if isinstance(attr, list):
-            return attr
-    return []
 
 
 def shared_is_permanent_card(
@@ -893,50 +830,3 @@ def shared_legal_opponent_creature_refs(
         refs.append(ref)
     refs.sort()
     return tuple(refs)
-
-
-def shared_legal_any_target_refs(
-    host_or_query: Any,
-    *,
-    resolve_state_fn: Callable[[Any], Any] | None = None,
-    seats_fn: Callable[[Any], Iterable[str]] | None = None,
-    sort_seats: bool = False,
-    player_filter_fn: Callable[[Any, str, Any], bool] | None = None,
-    cards_fn: Callable[[Any], Iterable[Any]] | None = None,
-    card_filter_fn: Callable[[Any, Any], bool] | None = None,
-    ref_fn: Callable[[Any], str] | None = None,
-    sort_perms: bool = False,
-    dedup_preserve_order: bool = False,
-) -> tuple[str, ...]:
-    """Return legal 'any target' refs (in-game players plus damageable permanents)."""
-    refs: list[str] = []
-    if seats_fn is not None:
-        refs.extend(seats_fn(host_or_query))
-    else:
-        state = resolve_state_fn(host_or_query) if resolve_state_fn is not None else getattr(host_or_query, "state", None)
-        if state is None:
-            return ()
-        players = getattr(state, "players", None)
-        if isinstance(players, Mapping):
-            keys = sorted(players.keys()) if sort_seats else players.keys()
-            for seat in keys:
-                if player_filter_fn is None or player_filter_fn(state, str(seat), players[seat]):
-                    refs.append(str(seat))
-    if cards_fn is not None:
-        cards = cards_fn(host_or_query)
-    else:
-        state = resolve_state_fn(host_or_query) if resolve_state_fn is not None else getattr(host_or_query, "state", None)
-        raw_cards = getattr(state, "cards", {}) if state is not None else {}
-        cards = raw_cards.values() if isinstance(raw_cards, Mapping) else ()
-    perm_refs: list[str] = []
-    for card in cards:
-        if card_filter_fn is not None and not card_filter_fn(host_or_query, card):
-            continue
-        ref = ref_fn(card) if ref_fn is not None else getattr(card, "ref", "")
-        if isinstance(ref, str) and ref:
-            perm_refs.append(ref)
-    if sort_perms:
-        refs.extend(sorted(set(perm_refs)))
-    else:
-        refs.extend(perm_refs)
-    return tuple(dict.fromkeys(refs)) if dedup_preserve_order else tuple(refs)

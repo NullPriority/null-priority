@@ -922,7 +922,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         currentArtwork={preview.src} initialTitle={editTitle || preview.card.display_name || preview.card.name}
         initialRow={validOverframeRow ? overframeRowPercent : 12} isOverartBlank={overartBlank} hasExtendedArt={overartBleed} disabled={busy}
         onReview={overartBlank && data?.full_card_verification_available ? reviewOverartComposite : undefined} />}
-      {overartBlank && <a href={preview.src} download="quorune-overart-blank.png">Download text-free blank PNG</a>}
+      {overartBlank && <a href={preview.src} download="null-priority-overart-blank.png">Download text-free blank PNG</a>}
       {data?.overart_editing_available && preview.hash && (preview.candidate || preview.selectedRevision) && !edit &&
         <details className="deck-artwork-feedback" open={overartSourcePreview || undefined}>
           <summary>{overartBlank ? "Refine the overart blank" : "Yu-Gi-Oh! overart blank"}</summary>

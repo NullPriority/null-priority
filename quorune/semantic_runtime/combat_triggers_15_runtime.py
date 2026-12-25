@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
@@ -644,25 +644,38 @@ def _log_event(
 
 def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``seat``."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
-        controller_seat=seat, controller_mode="match", sorted_refs=True, dedup=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: set[str] = set()
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl == seat and _is_legal_battlefield_creature(host_or_query, card):
+            refs.add(ref)
+    return tuple(sorted(refs))
 
 
 def legal_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by an opponent of ``seat``."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
-        controller_seat=seat, controller_mode="opponent", sorted_refs=True, dedup=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: set[str] = set()
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl and ctrl != seat and _is_legal_battlefield_creature(host_or_query, card):
+            refs.add(ref)
+    return tuple(sorted(refs))
 
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
-        sorted_refs=True, dedup=True,
+    return battlefield_creature_refs_from_cards(
+        host_or_query, is_bf_creature_fn=_is_legal_battlefield_creature,
     )
 
 

@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
-from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -531,15 +530,16 @@ def can_cast_searing_blaze(host_or_query: Any, controller: str) -> bool:
 
 def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> int:
     pstate = _player_state(sink, seat)
-    return int(
-        shared_deal_damage_to_player(
-            pstate,
-            amount,
-            check_prevention=True,
-            strict_int_life=True,
-            return_mode="int",
-        )
-    )
+    if pstate is None or amount <= 0:
+        return 0
+    stats = getattr(pstate, "stats", None)
+    if isinstance(stats, Mapping):
+        if stats.get("damage_prevention_all") or stats.get("cant_lose_life"):
+            return 0
+    cur_life = getattr(pstate, "life", 0)
+    if isinstance(cur_life, int) and not isinstance(cur_life, bool):
+        pstate.life = cur_life - amount
+    return amount
 
 
 def _deal_damage_to_planeswalker(card: Any, amount: int) -> int:

@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
-from .semantic_runtime_helpers_11 import shared_card_data
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -239,7 +238,15 @@ def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
-    return shared_card_data(host_or_query, card)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                return data
+        except Exception:
+            pass
+    return {}
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:

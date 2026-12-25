@@ -123,5 +123,5 @@ export async function downloadPrintPortrait(src: string, title: string, fit = fa
   context.drawImage(image, view.left, view.top, view.width, view.height);
   const png = await encodePrintPng(canvas, printPixelsPerMillimetre);
   const name = title.replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 80);
-  triggerBlobDownload(png, (name || "quorune-card") + "-609.6ppi.png");
+  triggerBlobDownload(png, (name || "null-priority-card") + "-609.6ppi.png");
 }

@@ -21,7 +21,7 @@ from typing import Any
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 from .revealed_library_top import shared_top_library_refs
 from .library_shuffle import deterministic_shuffle
 
@@ -144,7 +144,7 @@ def legal_adventure_awaits_creatures(
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,

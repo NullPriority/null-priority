@@ -26,9 +26,6 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .semantic_runtime_helpers_10 import shared_card_mana_value
-from .semantic_runtime_helpers_09 import (
-    shared_card_keywords,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -143,11 +140,27 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_keywords(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        flag_keys=("shroud", "hexproof", "protection_from_blue", "protection_from_sorceries"),
-        replace_underscores=True, return_type="frozenset",
-    )
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    def _extend(raw: Any) -> None:
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for k in raw:
+                if k is not None:
+                    s = str(k).strip().casefold()
+                    if s:
+                        out.append(s)
+    _extend(getattr(card, "keywords", None))
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        _extend(ann.get("keywords"))
+        for f in ("shroud", "hexproof", "protection_from_blue", "protection_from_sorceries"):
+            if ann.get(f) is True:
+                out.append(f.replace("_", " "))
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        _extend(getattr(rec, "keywords", None))
+    return frozenset(out)
 
 
 def _is_targetable_by_blatant_thievery(

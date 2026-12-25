@@ -163,7 +163,27 @@ def _library_top_card(sink: Any, player: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
+from .event_logging import emit_log_event
+
+
+def _emit_event(
+    sink: Any,
+    kind: str,
+    message: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    changed_players: list[str] | None = None,
+) -> None:
+    emit_log_event(
+        sink,
+        kind,
+        message,
+        details,
+        actor=actor,
+        changed_players=changed_players or [],
+        importance=2,
+    )
 
 
 def _move_to_zone(

@@ -33,7 +33,6 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from ..target_predicates import controlled_creature_refs_unsorted
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
@@ -764,16 +763,29 @@ P2_B5_53_OPS: frozenset[str] = frozenset(
 
 
 
+def _has_subtype_annotation_fallback(host_or_query: Any, card: Any, subtype: str) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if tl and subtype in type_parts(tl)[1]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        subtypes = annotations.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)):
+            if any(str(st).lower() == subtype for st in subtypes):
+                return True
+    return False
+
+
 def _is_bison(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "bison", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "bison")
 
 
 def _is_saga(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "saga", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "saga")
 
 
 def _is_bard(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "bard", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "bard")
 
 
 

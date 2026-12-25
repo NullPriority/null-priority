@@ -41,7 +41,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -209,16 +208,30 @@ def _return_card_to_owner_hand(sink: Any, state: Any, card: Any) -> str:
 
 
 def _draw_cards_for_player(sink: Any, state: Any, seat: str, count: int) -> list[str]:
-    result = shared_draw_cards_for_player(
-        sink,
-        state,
-        seat,
-        count,
-        return_refs=True,
-        set_controller=True,
-        dedup_hand=True,
-    )
-    return list(result) if isinstance(result, list) else []
+    if count <= 0:
+        return []
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        draw_fn(seat, count)
+        return []
+    player = state.players.get(seat)
+    if player is None:
+        return []
+    lib = player.zones.setdefault("library", [])
+    hand = player.zones.setdefault("hand", [])
+    drawn_refs: list[str] = []
+    for _ in range(count):
+        if not lib:
+            break
+        oid = lib.pop(0)
+        card = state.cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+            card.controller = seat
+        if oid not in hand:
+            hand.append(oid)
+        drawn_refs.append(str(getattr(card, "ref", oid) if card is not None else oid))
+    return drawn_refs
 
 
 # ---------------------------------------------------------------------------

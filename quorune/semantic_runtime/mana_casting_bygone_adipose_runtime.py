@@ -97,7 +97,6 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_09 import shared_card_toughness_query
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
@@ -135,7 +134,21 @@ def _card_mana_value(card: Any, card_db: Any = None) -> int:
 
 
 def _card_toughness(card: Any, card_db: Any = None) -> int:
-    return shared_card_toughness_query(card_db, card, record_for_fn=_card_record, check_override=True)
+    ann = getattr(card, "annotations", None) or {}
+    if isinstance(ann, Mapping) and "toughness_override" in ann:
+        try:
+            return int(ann["toughness_override"])
+        except (TypeError, ValueError):
+            pass
+    rec = _card_record(card_db, card)
+    raw = getattr(rec, "toughness", None) if rec is not None else None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
 def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:

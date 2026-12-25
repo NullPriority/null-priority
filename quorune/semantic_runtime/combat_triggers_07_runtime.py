@@ -21,7 +21,17 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
+
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power

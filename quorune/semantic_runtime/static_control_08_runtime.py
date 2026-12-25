@@ -19,7 +19,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
     shared_lookup_card_record,
@@ -814,9 +813,16 @@ def _is_coward(host_or_query: Any, card: Any) -> bool:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_on_battlefield, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(getattr(card, "ref", "") or "")
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and str(getattr(card, "ref", "") or "")
+        and _is_creature_on_battlefield(host_or_query, card)
+    ]
+    return tuple(sorted(refs))
 
 
 

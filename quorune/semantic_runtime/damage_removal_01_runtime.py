@@ -19,7 +19,6 @@ from ..continuous_effect_state import (
 )
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .library_shuffle import deterministic_shuffle
 from .semantic_runtime_helpers_11 import (
@@ -886,10 +885,18 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> list[Any]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=is_creature_card,
-        check_phased_out=True, sorted_refs=True, return_cards=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    results = [
+        card
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not getattr(card, "phased_out", False)
+        and str(getattr(card, "ref", "") or "")
+        and is_creature_card(host_or_query, card)
+    ]
+    results.sort(key=lambda c: str(c.ref))
+    return results
 
 
 def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:

@@ -89,7 +89,17 @@ DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_primary_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_primary_types(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    if card is None:
+        return set()
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return set()
+    types: set[str] = set()
+    for line in str(tl).split("//"):
+        left = line.partition("\u2014")[0].partition("--")[0]
+        card_types, _subtypes, _supertypes = type_parts(left)
+        types.update(card_types)
+    return types
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -119,7 +129,6 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
 
 from ..target_protection import is_legal_creature_target as _shared_is_legal_creature_target
 from .semantic_runtime_helpers_05 import (
-    shared_card_primary_types,
     shared_iter_state_cards_mapping_only,
     shared_legal_creature_target_refs,
 )

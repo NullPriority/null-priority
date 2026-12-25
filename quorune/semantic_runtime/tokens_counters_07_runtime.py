@@ -26,7 +26,17 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
+
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line

@@ -10,10 +10,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b3_18_runtime ===
@@ -619,20 +616,38 @@ def legal_graveyard_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]
 
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=lambda h, c: is_creature_card(c, h),
-        controller_seat=actor, controller_mode="match",
-        iterate_player_zones=True, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    refs: list[str] = []
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is None:
+                continue
+            ref = str(getattr(card, "ref", "") or "")
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ref and ctrl == actor and is_creature_card(card, host_or_query):
+                refs.append(ref)
+    return tuple(refs)
 
 
 def legal_battlefield_creatures(
     host_or_query: Any, *, exclude_ref: str | None = None
 ) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=lambda h, c: is_creature_card(c, h),
-        iterate_player_zones=True, exclude_ref=exclude_ref, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    refs: list[str] = []
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is None:
+                continue
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and not (exclude_ref and ref == exclude_ref) and is_creature_card(card, host_or_query):
+                refs.append(ref)
+    return tuple(refs)
 
 
 def legal_noncreature_art_or_ench(host_or_query: Any) -> tuple[str, ...]:

@@ -95,10 +95,47 @@ def _strip_reminder_text(text: str) -> str:
     return _REMINDER_RE.sub("", text or "").strip()
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_event
+from .event_logging import build_and_append_event
 
 
-from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
+def _emit_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    changed_objects: list[str] | tuple[str, ...] = (),
+    changed_players: list[str] | tuple[str, ...] = (),
+    visibility: str = "public",
+) -> Any:
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        visibility=visibility,
+        importance=1,
+        update_yield_epochs=True,
+    )
+
+
+def _effective_type_line(card_db: Any, card: CardInstance) -> str:
+    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
+    tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(card.printed_name)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
 
 
 def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) -> str:
@@ -112,7 +149,11 @@ def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) 
 from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
 
 
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:

@@ -19,7 +19,6 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -143,18 +142,39 @@ from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``controller``."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_card_is_creature,
-        controller_seat=controller, controller_mode="match", sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl == controller and _card_is_creature(host_or_query, card):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by in-game opponents."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_card_is_creature, controller_seat=controller,
-        controller_mode="opponent", require_in_game_opponent=True, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if (
+            ref
+            and ctrl
+            and ctrl != controller
+            and bool(getattr(players.get(ctrl), "in_game", False))
+            and _card_is_creature(host_or_query, card)
+        ):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def myriad_grant_count(

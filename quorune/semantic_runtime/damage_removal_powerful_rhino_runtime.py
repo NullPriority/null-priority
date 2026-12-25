@@ -138,7 +138,71 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_a7bb913a as _effective_int_stat
+
+def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
+    """Compute effective power/toughness including Layer 7c deltas on annotations."""
+    from .semantic_runtime_helpers_01 import (
+        shared_card_record_for_371592cf,
+        shared_resolve_state_87928090,
+    )
+    from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                base = val
+        except Exception:
+            base = None
+    if base is None:
+        raw = getattr(card, stat, None)
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
+    if base is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            raw = ann.get(stat)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    if base is None:
+        rec = shared_card_record_for_371592cf(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    if base is None:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    delta = plus - minus
+    state = shared_resolve_state_87928090(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = shared_current_turn_sequence_d6fcaa9f(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        delta_key = f"{stat}_delta"
+        for entry in state_ann:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            d = entry.get(delta_key)
+            if isinstance(d, int) and not isinstance(d, bool):
+                delta += d
+    return base + delta
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -154,7 +218,15 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
+
 
 
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player

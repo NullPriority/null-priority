@@ -18,7 +18,11 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_v
 from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item

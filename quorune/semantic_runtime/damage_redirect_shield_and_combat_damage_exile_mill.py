@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield
-from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -220,10 +219,21 @@ def legal_any_target_refs(host_or_query: Any, controller: str = "") -> tuple[str
                 return False
         return True
 
-    return shared_legal_any_target_refs(
-        host_or_query, resolve_state_fn=_resolve_state, player_filter_fn=_player_ok,
-        cards_fn=_iter_state_cards, card_filter_fn=_card_ok, ref_fn=_card_ref,
-    )
+    refs: list[str] = []
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        for seat in players.keys():
+            if _player_ok(state, str(seat), players[seat]):
+                refs.append(str(seat))
+    for card in _iter_state_cards(host_or_query):
+        if _card_ok(host_or_query, card):
+            ref = _card_ref(card)
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+    return tuple(refs)
 
 
 def classify_target_kind(host_or_query: Any, target_ref: str) -> str:

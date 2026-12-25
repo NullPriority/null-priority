@@ -222,29 +222,12 @@ def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-def shared_player_in_game_cf070c8a(host_or_query: Any, seat: str) -> bool:
-    state = shared_resolve_state_87928090(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    return bool(getattr(pstate, "in_game", True))
-
-
 def shared_card_by_object_id_3c16009b(host_or_query: Any, object_id: str) -> Any | None:
     if not object_id:
         return None
     state = shared_resolve_state_87928090(host_or_query)
     cards = getattr(state, "cards", None) or {}
     return cards.get(object_id)
-
-
-def shared_card_type_parts_ab100d0e(
-    host_or_query: Any,
-    card: Any,
-) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = shared_card_type_line_774c7385(host_or_query, card)
-    return type_parts(tl)
 
 
 def shared_is_creature_card_0c1c29a2(host: Any, card: Any) -> bool:
@@ -541,65 +524,6 @@ def shared_log_event_b593ccdd(
         )
 
 
-def shared_effective_int_stat_a7bb913a(host_or_query: Any, card: Any, stat: str) -> int:
-    """Compute effective power/toughness including Layer 7c deltas on annotations."""
-    base: int | None = None
-    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        raw = getattr(card, stat, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            base = raw
-        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-            base = int(raw)
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get(stat)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        rec = shared_card_record_for_371592cf(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
-    state = shared_resolve_state_87928090(host_or_query)
-    state_ann = getattr(state, "annotations", None)
-    if isinstance(state_ann, list):
-        cur_turn = shared_current_turn_sequence_d6fcaa9f(host_or_query)
-        target_ref = str(getattr(card, "ref", "") or "")
-        delta_key = f"{stat}_delta"
-        for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
-                continue
-            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
-                continue
-            d = entry.get(delta_key)
-            if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
-
-
 def shared_card_printed_power_a656e297(host_or_query: Any, card: Any) -> int:
     raw = getattr(card, "power", None)
     if raw is None:
@@ -741,36 +665,6 @@ def shared_card_types_2a1d806a(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(t.lower() for t in types)
 
 
-def shared_shuffle_player_library_a70e7f6d(sink: Any, seat: str) -> None:
-    if hasattr(sink, "shuffle_library"):
-        try:
-            sink.shuffle_library(seat)
-            return
-        except Exception:
-            pass
-    state = shared_resolve_state_87928090(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return
-    lib = zones.get("library")
-    if not isinstance(lib, list) or len(lib) <= 1:
-        return
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        import random
-
-        seed = getattr(state, "seed", None)
-        if seed is None:
-            seed = shared_current_turn_sequence_d6fcaa9f(state)
-        random.Random(seed).shuffle(lib)
-
-
 def shared_card_types_f5a10b6c(host_or_query: Any, card: Any) -> frozenset[str]:
     tl = shared_card_type_line_e0a3a392(host_or_query, card)
     if not tl:
@@ -802,23 +696,6 @@ def shared_log_event_6423e7b1(
                 turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
             )
         )
-
-
-def shared_card_has_indestructible_fad24fe8(host_or_query: Any, card: Any) -> bool:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("indestructible") is True:
-            return True
-        kws = annotations.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == "indestructible" for k in kws):
-                return True
-    rec = shared_lookup_card_record_f7917812(host_or_query, card)
-    if rec is not None:
-        kws = getattr(rec, "keywords", None) or ()
-        if any(str(k).lower() == "indestructible" for k in kws):
-            return True
-    return False
 
 
 def shared_is_creature_card_50acf67b(host_or_query: Any, card: Any) -> bool:
@@ -882,25 +759,6 @@ def shared_card_type_line_0bb50f46(host_or_query: Any, card: Any) -> str:
     return ""
 
 
-def shared_card_types_e62f1e85(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = shared_card_type_line_e7000627(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
-
-
-def shared_card_types_and_subtypes_3816411c(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    tl = shared_card_type_line_57c22133(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset()
-    types, subtypes, _ = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-    )
-
-
 def shared_is_creature_card_ae813483(host_or_query: Any, card: Any) -> bool:
     tl = shared_card_type_line_53d94f30(host_or_query, card)
     if tl and "creature" in type_parts(tl)[0]:
@@ -926,56 +784,6 @@ def shared_is_creature_72afb50a(host_or_query: Any, card: Any) -> bool:
         }:
             return True
     return False
-
-
-def shared_destroy_permanent_14fb7c7d(sink: Any, card: Any) -> bool:
-    """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
-    if not shared_on_battlefield_b40dc9a3(card):
-        return False
-    if shared_card_has_indestructible_fad24fe8(sink, card):
-        return False
-    state = shared_resolve_state_87928090(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    card_owner = shared_card_owner_b8fc6491(card)
-    if not object_id or not card_owner:
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "graveyard", controller=card_owner)
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = shared_card_controller_0e92d43a(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            gy_list = zones.setdefault("graveyard", [])
-            if isinstance(gy_list, list) and object_id not in gy_list:
-                gy_list.append(object_id)
-
-    card.zone = "graveyard"
-    card.controller = card_owner
-    card.tapped = False
-    return True
 
 
 shared_is_creature_a9791df8 = shared_is_creature_card_ae813483
@@ -1042,24 +850,6 @@ def shared_effective_power_raw_723e71c6(host_or_query: Any, card: Any) -> int:
     return base + plus - minus
 
 
-def shared_card_has_any_type_3882a08e(
-    host_or_query: Any,
-    card: Any,
-    wanted_types: frozenset[str],
-) -> bool:
-    tl = shared_card_type_line_53d94f30(host_or_query, card)
-    if tl:
-        types = type_parts(tl)[0]
-        if any(t in types for t in wanted_types):
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        for t in wanted_types:
-            if annotations.get(f"is_{t}") is True:
-                return True
-    return False
-
-
 def shared_is_artifact_312bca10(host_or_query: Any, card: Any) -> bool:
     tl = shared_card_type_line_e3629961(host_or_query, card)
     if tl:
@@ -1089,27 +879,6 @@ def shared_card_is_creature_7c9639e3(host_or_query: Any, card: Any) -> bool:
 
 
 shared_is_land_64c1fcf1 = shared_is_land_card_8c729111
-
-
-def shared_is_legal_battlefield_creature_d5c06a33(host_or_query: Any, card: Any) -> bool:
-    if not shared_is_battlefield_permanent_dba5647e(card):
-        return False
-    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
-
-
-def shared_is_battlefield_creature_b2445c55(host_or_query: Any, card: Any) -> bool:
-    return (
-        card is not None
-        and getattr(card, "zone", None) == "battlefield"
-        and "creature" in shared_card_types_f2200280(host_or_query, card)
-    )
-
-
-def shared_is_legal_battlefield_creature_de8a03b1(host_or_query: Any, card: Any) -> bool:
-    if not shared_is_battlefield_permanent_dba5647e(card):
-        return False
-    types, _ = shared_card_types_and_subtypes_3816411c(host_or_query, card)
-    return "creature" in types
 
 
 # Compatibility readers keep their collection, fallback and tuple-order contracts.
@@ -1329,31 +1098,6 @@ def shared_extract_teamwork_context(item: Any, raw_effect: TypingMapping[str, An
     return used_teamwork, teamwork_refs, already_paid
 
 
-def shared_teamwork_declaration_from_cards(
-    cards: TypingSequence[Any],
-    *,
-    threshold: int,
-    declared: bool | None = None,
-) -> Any:
-    """Build a :class:`TeamworkDeclaration` from live permanent card objects."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    card_tuple = tuple(cards)
-    is_declared = bool(card_tuple) if declared is None else declared
-    if not is_declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities = tuple(
-        FixedTapCostCandidate(
-            object_id=str(getattr(card, "object_id", "") or ""),
-            object_ref=str(getattr(card, "ref", "") or ""),
-            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
-        )
-        for card in card_tuple
-    )
-    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
-
-
 def shared_build_teamwork_declaration_explicit(
     host_or_query: Any,
     selected_refs: TypingSequence[str],
@@ -1369,8 +1113,11 @@ def shared_build_teamwork_declaration_explicit(
     """Resolve creature refs into a :class:`TeamworkDeclaration` with explicit error/duplicate policy."""
     refs = tuple(str(r) for r in selected_refs if r) if skip_empty else tuple(selected_refs)
     is_declared = bool(refs) if declared is None else declared
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
     if not is_declared:
-        return shared_teamwork_declaration_from_cards((), threshold=threshold, declared=False)
+        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
     resolved: list[Any] = []
     seen_ids: set[str] = set()
     for ref in refs:
@@ -1383,7 +1130,15 @@ def shared_build_teamwork_declaration_explicit(
                 raise error_cls(duplicate_message.format(ref=ref))
             seen_ids.add(oid)
         resolved.append(card)
-    return shared_teamwork_declaration_from_cards(resolved, threshold=threshold, declared=True)
+    identities = tuple(
+        FixedTapCostCandidate(
+            object_id=str(getattr(card, "object_id", "") or ""),
+            object_ref=str(getattr(card, "ref", "") or ""),
+            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
+        )
+        for card in resolved
+    )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
 
 
 def shared_pay_teamwork_if_needed(
@@ -1411,4 +1166,3 @@ def shared_pay_teamwork_if_needed(
             card.tapped = True
             tapped_refs.append(str(card.ref))
     return tapped_refs
-

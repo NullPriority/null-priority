@@ -209,7 +209,19 @@ def _top_library_refs(host_or_query: Any, seat: str, count: int) -> tuple[str, .
     return tuple(refs)
 
 
-from .semantic_runtime_helpers_02 import shared_find_stack_item_b31b7cc6 as _find_stack_item
+def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
+    if not target_ref:
+        return None, None
+    state = _resolve_state(host_or_query)
+    stack = getattr(state, "stack", None)
+    if not isinstance(stack, list):
+        return None, None
+    for idx, entry in enumerate(stack):
+        ref = str(getattr(entry, "ref", "") or "")
+        sid = str(getattr(entry, "stack_id", "") or "")
+        if ref == target_ref or sid == target_ref:
+            return idx, entry
+    return None, None
 
 
 from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item

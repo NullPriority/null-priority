@@ -13,7 +13,18 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_v
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
+def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
+    src_oid = str(getattr(item, "source_object_id", None) or "")
+    src_lid = str(
+        getattr(item, "source_logical_object_id", None)
+        or (item.context or {}).get("source_logical_object_id")
+        or ""
+    )
+    if src_oid and not src_lid:
+        src_card = host.state.cards.get(src_oid)
+        if src_card is not None:
+            src_lid = src_card.logical_object_id
+    return src_oid, src_lid
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line

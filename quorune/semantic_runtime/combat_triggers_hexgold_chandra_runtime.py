@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from ..target_predicates import battlefield_creature_refs_from_cards
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
@@ -102,8 +102,8 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_battlefield_creature, sorted_refs=True, dedup=True,
+    return battlefield_creature_refs_from_cards(
+        host_or_query, is_bf_creature_fn=_is_battlefield_creature,
     )
 
 

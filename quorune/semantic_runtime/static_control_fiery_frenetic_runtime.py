@@ -26,8 +26,7 @@ from ..rules.random_selection import flip_fixed_coin
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .draw_replacements import draw_cards_batch
-from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
-from .semantic_runtime_helpers_11 import shared_move_card_safely
+from types import SimpleNamespace
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -205,7 +204,20 @@ def _emit_event(
     *,
     actor: str,
 ) -> None:
-    shared_log_or_append_state_event(sink, actor, code, summary, details, as_namespace=True)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, code, summary, dict(details))
+        return
+    events = getattr(getattr(sink, "state", None), "events", None)
+    if isinstance(events, list):
+        events.append(
+            SimpleNamespace(
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
 
 
 def _move_card_safely(
@@ -218,15 +230,37 @@ def _move_card_safely(
     reason: str = "",
 ) -> Any:
     """Move ``card`` using the canonical engine/owner API when available."""
-    return shared_move_card_safely(
-        sink,
-        card,
-        destination,
-        controller=controller,
-        exiling_controller=exiling_controller,
-        reason=reason,
-        non_battlefield_to_owner=True,
-    )
+    if destination == "exile" and exiling_controller is not None:
+        zto = getattr(sink, "_zone_transition_owner", None)
+        if zto is not None and callable(getattr(zto, "move_card", None)):
+            return zto.move_card(
+                card.object_id,
+                destination,
+                controller=controller,
+                exiling_controller=exiling_controller,
+                reason=reason,
+            )
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        kwargs: dict[str, Any] = {"reason": reason}
+        if controller is not None:
+            kwargs["controller"] = controller
+        return move_fn(card.object_id, destination, **kwargs)
+    state = getattr(sink, "state", None)
+    if state is not None:
+        old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+        old_zone = getattr(card, "zone", None)
+        if old_ctrl in state.players and old_zone in state.players[old_ctrl].zones:
+            zlist = state.players[old_ctrl].zones[old_zone]
+            if card.object_id in zlist:
+                zlist.remove(card.object_id)
+        new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
+        target_player = new_ctrl if destination == "battlefield" else getattr(card, "owner", new_ctrl)
+        if destination == "battlefield":
+            card.controller = new_ctrl
+        card.zone = destination
+        state.players[target_player].zones.setdefault(destination, []).append(card.object_id)
+    return card
 
 
 def _deal_creature_damage(sink: Any, actor: str, source_ref: str, target: Any, amount: int) -> int:

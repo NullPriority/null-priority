@@ -130,7 +130,17 @@ def is_enchantment_card(host_or_query: Any, card: Any) -> bool:
     return "enchantment" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
+def _iter_state_cards(host_or_query: Any) -> list[Any]:
+    from collections.abc import Sequence as _Sequence
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, _Sequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state

@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
-    shared_card_types_and_subtypes_query,
 )
 
 
@@ -576,7 +575,28 @@ P2_B7_34_OPS: frozenset[str] = frozenset(
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("added_types",), ann_subtype_keys=("added_subtypes",), split_faces=True, return_frozenset=True)
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        for seg in tl.split("//"):
+            s = seg.strip()
+            if s:
+                t_p, s_p, _ = type_parts(s)
+                types_out.update(t.lower() for t in t_p)
+                subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("added_types", types_out), ("added_subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 

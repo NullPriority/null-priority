@@ -21,7 +21,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
 from .semantic_runtime_helpers_06 import shared_card_colors_query
-from .semantic_runtime_helpers_11 import shared_card_ref_of
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -162,7 +161,11 @@ def _is_white_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_ref_of(card: Any, fallback_idx: int = 0) -> str:
-    return shared_card_ref_of(card, fallback_idx)
+    for attr in ("ref", "object_id", "id", "logical_object_id"):
+        val = getattr(card, attr, None)
+        if val:
+            return str(val)
+    return f"card-{fallback_idx}"
 
 
 # ---------------------------------------------------------------------------

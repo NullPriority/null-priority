@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c7
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
-from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
@@ -832,7 +831,30 @@ P2_B4_32_OPS: frozenset[str] = frozenset(
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    return shared_draw_one_card_via_draw_card(sink, controller, card_by_ref_fn=_card_by_ref)
+    draw_fn = getattr(sink, "draw_card", None)
+    if callable(draw_fn):
+        drawn = draw_fn(controller)
+        return str(getattr(drawn, "ref", drawn)) if drawn is not None else None
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(controller)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None) or {}
+    library = zones.get("library")
+    if not library:
+        return None
+    card_id = library[0]
+    card = state.cards.get(card_id) or _card_by_ref(state, card_id)
+    if card is None:
+        return None
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        move_fn(card.object_id, "hand", controller=controller)
+    else:
+        library.pop(0)
+        zones.setdefault("hand", []).append(card.object_id)
+        card.zone = "hand"
+    return str(card.ref)
 
 
 def _add_mana(player_state: Any, additions: Mapping[str, int]) -> dict[str, int]:

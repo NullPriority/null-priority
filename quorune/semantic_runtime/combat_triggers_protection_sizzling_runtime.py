@@ -31,10 +31,7 @@ from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_resolve_mana_value,
-)
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,10 +128,17 @@ def top_library_card(host_or_query: Any, player: str) -> Any | None:
 def legal_opponent_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures controlled by opponents."""
     opponents = set(protection_racket_opponents_in_turn_order(host_or_query, actor))
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature, controller_mode="in_set",
-        allowed_controllers=opponents, check_phased_out=True, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield" or getattr(card, "phased_out", False):
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl in opponents and _is_creature(host_or_query, card):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def sizzling_soloist_resolution_count_this_turn(

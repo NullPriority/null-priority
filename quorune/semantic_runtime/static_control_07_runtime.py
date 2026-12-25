@@ -19,7 +19,6 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
 from .event_logging import emit_log_event
 from .semantic_runtime_helpers_09 import (
-    shared_card_types_and_subtypes_query,
     shared_opponent_seats_query,
 )
 from ..characteristic_evaluation import shared_is_historic_type_line
@@ -814,7 +813,13 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return set(), set()
+    tl = _card_type_line(host, card)
+    if not tl:
+        return set(), set()
+    t_p, s_p, _ = type_parts(tl)
+    return {t.lower() for t in t_p}, {st.lower() for st in s_p}
 
 
 def _battlefield_cards(host: Any) -> list[Any]:

@@ -31,7 +31,6 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order, non_empty_str
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_11 import shared_gain_life
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -231,7 +230,31 @@ def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
 
 
 def _gain_life(sink: Any, player_id: str, amount: int, reason: str) -> int:
-    return shared_gain_life(sink, player_id, amount, reason=reason, emit_fn=_emit_event)
+    if amount <= 0:
+        return 0
+    gain = getattr(sink, "gain_life", None)
+    if callable(gain):
+        try:
+            gain(player_id, amount, reason=reason)
+            return amount
+        except TypeError:
+            pass
+    state = getattr(sink, "state", None)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return 0
+    current = int(getattr(pstate, "life", 0) or 0)
+    pstate.life = current + amount
+    _emit_event(
+        sink,
+        "life.gain",
+        f"{player_id} gained {amount} life.",
+        {"player": player_id, "amount": amount, "life": pstate.life, "reason": reason},
+        importance=1,
+        changed_players=[player_id],
+    )
+    return amount
 
 
 # ---------------------------------------------------------------------------

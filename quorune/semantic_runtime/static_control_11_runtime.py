@@ -12,7 +12,11 @@ from typing import Any, Callable, Mapping
 from ..characteristic_evaluation import type_parts
 from ..compiler.token_templates import PREDEFINED_TOKENS
 from ..entity_models import CardInstance, StackItem
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from ..rules.random_selection import flip_fixed_coin
 from .context import (
     card_has_semantic_capability,

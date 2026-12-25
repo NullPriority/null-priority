@@ -83,8 +83,10 @@ from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_sour
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures
+from ..target_predicates import (
+    legal_opponent_creatures as _shared_legal_opponent_creatures,
+    legal_own_creature_refs as _shared_legal_own_creature_refs,
+)
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -213,7 +215,7 @@ def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return _shared_legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,
@@ -221,7 +223,7 @@ def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_opponent_creatures(
+    return _shared_legal_opponent_creatures(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,

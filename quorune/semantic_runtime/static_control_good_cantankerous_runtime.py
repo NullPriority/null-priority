@@ -19,8 +19,10 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import (
+    controlled_creature_refs_unsorted,
+    legal_battlefield_creature_refs_unsorted,
+)
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
 from ..public_characteristic_aggregates import controlled_creature_power_totals
@@ -284,7 +286,7 @@ def total_controlled_creature_power(
 
 def legal_creatures_for_a_good_day_to_die(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -296,7 +298,7 @@ def legal_controlled_creatures_for_cantankerous_captain(
     controller_seat: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller_seat``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller_seat,
         on_battlefield_fn=_on_battlefield,

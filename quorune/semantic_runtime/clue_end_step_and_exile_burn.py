@@ -30,7 +30,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..token_creation_identity import create_clue_token_instance
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from ..characteristic_evaluation import type_parts
 from .context import (
     shared_player_stats,
     shared_resolve_state_player,
@@ -133,7 +133,26 @@ class BurnFromWithinIntent:
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, record_for_fn=_card_record_for, split_faces=True, em_dash_subtypes=True, return_frozenset=True)
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        rec = _card_record_for(host_or_query, card)
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if tl:
+        for seg in tl.split("//"):
+            s = seg.strip()
+            if not s:
+                continue
+            left, _, right = s.partition("\u2014")
+            t_p, _, _ = type_parts(left)
+            types_out.update(str(t).strip().lower() for t in t_p if t)
+            for tok in right.replace("-", " ").split():
+                if tok.strip():
+                    subs_out.add(tok.strip().lower())
+    return frozenset(types_out), frozenset(subs_out)
 
 
 def is_clue_artifact(host_or_query: Any, card: Any | None) -> bool:

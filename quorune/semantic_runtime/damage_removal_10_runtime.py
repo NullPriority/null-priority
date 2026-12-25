@@ -16,7 +16,16 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_b2445c55 as _is_battlefield_creature
+
+def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_03 import shared_card_types_f2200280
+
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in shared_card_types_f2200280(host_or_query, card)
+    )
+
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations

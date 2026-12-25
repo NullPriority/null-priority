@@ -188,10 +188,10 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     {error && <p className="error-banner" role="alert">{error}</p>}
     {result && <>
       <img src={result.image} alt="Card assembled from separate artwork and lettering layers" />
-      <a href={result.image} download="quorune-layered-card-draft.png">Download composite draft PNG</a>
+      <a href={result.image} download="null-priority-layered-card-draft.png">Download composite draft PNG</a>
       {result.expandedImage && <>
         <img src={result.expandedImage} alt="Overart extending outside the print trim" />
-        <a href={result.expandedImage} download="quorune-expanded-overart.png">Download expanded overart PNG</a>
+        <a href={result.expandedImage} download="null-priority-expanded-overart.png">Download expanded overart PNG</a>
       </>}
       <button type="button" className="secondary-button" disabled={busy}
         onClick={() => void downloadPrintProof()}>Download 609.6 ppi print proof</button>

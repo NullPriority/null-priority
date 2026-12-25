@@ -24,8 +24,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_10 import shared_card_power
-from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
-from .semantic_runtime_helpers_11 import shared_ensure_counters
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -209,7 +207,11 @@ def _legal_controlled_planeswalker_refs(host_or_query: Any, controller: str) -> 
 
 
 def _ensure_counters(card: Any) -> dict[str, int]:
-    return shared_ensure_counters(card)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        card.counters = counters
+    return counters
 
 
 def _deal_damage_to_permanent(
@@ -217,12 +219,22 @@ def _deal_damage_to_permanent(
     card: Any,
     amount: int,
 ) -> dict[str, Any]:
-    return shared_deal_damage_to_permanent_record(
-        card,
-        amount,
-        _card_types(host_or_query, card),
-        record_mode="summary",
-    )
+    types = _card_types(host_or_query, card)
+    ref = str(getattr(card, "ref", getattr(card, "object_id", "")))
+    record: dict[str, Any] = {"ref": ref, "damage": amount}
+    if "creature" in types:
+        card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
+        record["marked_damage"] = card.marked_damage
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        counters = _ensure_counters(card)
+        before = int(counters.get(ckey, 0) or 0)
+        after = max(0, before - amount)
+        counters[ckey] = after
+        record[f"{ckey}_before"] = before
+        record[f"{ckey}_after"] = after
+    return record
 
 
 def _resolve_target_creature_ref(effect: Mapping[str, Any], item: Any) -> str:

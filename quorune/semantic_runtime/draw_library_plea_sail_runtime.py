@@ -25,7 +25,6 @@ from typing import Any
 from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
@@ -90,7 +89,13 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
 
 def tally_plea_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:
     """Count ``time`` and ``knowledge`` votes from ordered ``(seat, choice)`` pairs."""
-    return shared_tally_two_way_votes(ballots, ("time", "knowledge"), label="Plea for Power")
+    counts = {"time": 0, "knowledge": 0}
+    for _seat, choice in ballots:
+        key = str(choice).casefold()
+        if key not in counts:
+            raise ValueError(f"Invalid Plea for Power vote choice: {choice!r}")
+        counts[key] += 1
+    return counts
 
 
 def plea_outcome(ballots: Sequence[tuple[str, str]]) -> str:
@@ -101,7 +106,13 @@ def plea_outcome(ballots: Sequence[tuple[str, str]]) -> str:
 
 def tally_sail_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:
     """Count ``return`` and ``embark`` votes from ordered ``(seat, choice)`` pairs."""
-    return shared_tally_two_way_votes(ballots, ("return", "embark"), label="Sail into the West")
+    counts = {"return": 0, "embark": 0}
+    for _seat, choice in ballots:
+        key = str(choice).casefold()
+        if key not in counts:
+            raise ValueError(f"Invalid Sail into the West vote choice: {choice!r}")
+        counts[key] += 1
+    return counts
 
 
 def sail_outcome(ballots: Sequence[tuple[str, str]]) -> str:

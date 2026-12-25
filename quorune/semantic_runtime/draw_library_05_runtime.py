@@ -16,7 +16,6 @@ from ..ring_state import commit_ring_bearer_choice
 from ..ring_model import RING_TEMPTED_EVENT, RingBearerChoicePlan
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
-from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from ..rules.p2_host_helpers import filtered_active_seats
 
 
@@ -699,7 +698,13 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
 
 def tally_galadriel_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:
     """Count ``dominion`` and ``guidance`` votes from ordered ``(seat, choice)`` pairs."""
-    return shared_tally_two_way_votes(ballots, ("dominion", "guidance"), label="Galadriel")
+    counts = {"dominion": 0, "guidance": 0}
+    for _seat, choice in ballots:
+        key = str(choice).casefold()
+        if key not in counts:
+            raise ValueError(f"Invalid Galadriel vote choice: {choice!r}")
+        counts[key] += 1
+    return counts
 
 
 def galadriel_outcome(ballots: Sequence[tuple[str, str]]) -> str:

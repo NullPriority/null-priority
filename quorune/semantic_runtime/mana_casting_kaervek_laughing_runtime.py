@@ -97,7 +97,17 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
+def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
+    if not ident:
+        return None
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    if ident in cards:
+        return cards[ident]
+    return next(
+        (card for card in cards.values() if getattr(card, "ref", None) == ident),
+        None,
+    )
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:

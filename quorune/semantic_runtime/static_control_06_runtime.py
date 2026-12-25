@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
 from ..mana import shared_spend_generic_mana
 
 
@@ -691,7 +691,7 @@ def legal_creatures_for_unstable_experiment(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of phased-in creatures controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,

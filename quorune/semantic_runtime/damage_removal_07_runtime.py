@@ -17,7 +17,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
@@ -495,7 +494,31 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, record_for_fn=_card_record_for, ann_type_keys=("types",), ann_subtype_keys=("subtypes",), ann_first=True)
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+        tl_ann = ann.get("type_line")
+        if isinstance(tl_ann, str) and tl_ann.strip():
+            t_p, s_p, _ = type_parts(tl_ann)
+            types_out.update(t_p)
+            subs_out.update(s_p)
+    rec = _card_record_for(host_or_query, card)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    return types_out, subs_out
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

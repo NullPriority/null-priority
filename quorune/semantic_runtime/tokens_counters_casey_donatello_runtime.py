@@ -132,7 +132,6 @@ def _player_seats_in_order(host_or_query: Any) -> tuple[str, ...]:
 
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 def _exile_top_library_card(sink: Any, seat: str) -> Any | None:
@@ -230,7 +229,28 @@ def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card for ``seat``, returning its ref (or None if library empty)."""
-    return shared_draw_one_card_direct(sink, seat, check_types=True)
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None)
+    if not isinstance(zones, dict):
+        return None
+    library = zones.get("library", [])
+    if not isinstance(library, list) or not library:
+        return None
+    hand = zones.setdefault("hand", [])
+    oid = library.pop(0)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = seat
+        drawn_ref = str(getattr(card, "ref", oid))
+    else:
+        drawn_ref = str(oid)
+    if isinstance(hand, list):
+        hand.append(oid)
+    return drawn_ref
 
 
 def _record_impulse_rider(

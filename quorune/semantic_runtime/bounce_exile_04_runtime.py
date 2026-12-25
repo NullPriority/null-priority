@@ -26,10 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_lookup,
-    shared_draw_cards_list,
-)
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
@@ -834,7 +831,37 @@ def _move_card_zone(
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
-    return shared_draw_cards_list(sink, seat, count, diff_hand_on_draw_fn=True)
+    if count <= 0:
+        return []
+    state = _resolve_state(sink)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return []
+    if callable(getattr(sink, "draw_cards", None)):
+        try:
+            before = list(pstate.zones.get("hand", []))
+            sink.draw_cards(seat, count)
+            after = list(pstate.zones.get("hand", []))
+            return [str(oid) for oid in after if oid not in before]
+        except Exception:
+            pass
+    library = pstate.zones.get("library")
+    if not isinstance(library, list):
+        return []
+    hand = pstate.zones.setdefault("hand", [])
+    drawn: list[str] = []
+    cards = getattr(state, "cards", None) or {}
+    for _ in range(count):
+        if not library:
+            break
+        oid = library.pop(0)
+        card = cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+            card.controller = seat
+        hand.append(oid)
+        drawn.append(str(oid))
+    return drawn
 
 
 # ---------------------------------------------------------------------------

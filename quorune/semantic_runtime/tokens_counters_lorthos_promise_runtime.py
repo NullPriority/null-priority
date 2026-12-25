@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
 from ..mana import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
@@ -109,7 +108,13 @@ def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _emit_event(sink: Any, actor: str, event_type: str, summary: str, payload: dict[str, Any]) -> None:
-    shared_log_or_append_state_event(sink, actor, event_type, summary, payload, importance=1)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, event_type, summary, dict(payload), importance=1)
+        return
+    events = getattr(getattr(sink, "state", None), "events", None)
+    if isinstance(events, list):
+        events.append({"event": event_type, "actor": actor, **payload})
 
 
 def legal_permanent_refs(host_or_query: Any) -> tuple[str, ...]:

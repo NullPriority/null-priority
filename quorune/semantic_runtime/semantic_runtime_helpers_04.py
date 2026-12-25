@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-import re
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
@@ -13,8 +12,6 @@ from .zone_move_intent import (
     shared_move_card_to_graveyard,
     shared_move_card_to_zone,
 )
-
-_MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
 def shared_card_ref(card: Any) -> str:
@@ -80,31 +77,6 @@ def shared_battlefield_creature_refs_from_cards(
     return tuple(sorted(set(refs)))
 
 
-def shared_controlled_creature_refs_unsorted(
-    host_or_query: Any,
-    controller: str,
-    *,
-    on_battlefield_fn: Callable[[Any], bool],
-    controller_fn: Callable[[Any], str],
-    is_creature_fn: Callable[[Any, Any], bool],
-) -> tuple[str, ...]:
-    """Return battlefield creature refs controlled by ``controller`` in card-map order."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not on_battlefield_fn(card):
-            continue
-        if controller_fn(card) != controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if is_creature_fn(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
-
-
 def shared_card_type_line_ann_rec(
     host_or_query: Any,
     card: Any,
@@ -152,79 +124,6 @@ def shared_card_type_line_card_ann_rec(
     return ""
 
 
-def shared_card_type_line_copied_ann_card_rec(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-) -> str:
-    """Resolve a card's type line checking copied characteristics, ``annotations``, ``card``, then record."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("type_line"):
-            return str(copied["type_line"])
-        if anns.get("type_line"):
-            return str(anns["type_line"])
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    rec = record_for_fn(host_or_query, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    return ""
-
-
-def shared_card_type_line_ann_card_rec(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-) -> str:
-    """Resolve a card's type line checking ``annotations``, ``card``, then record."""
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = record_for_fn(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
-
-
-def shared_card_type_line_ann_rec_card(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-) -> str:
-    """Resolve a card's type line checking ``annotations``, record, then ``card``."""
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = record_for_fn(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    return ""
-
-
 def shared_ensure_annotations_list_bucket(
     state: Any,
     bucket_key: str,
@@ -247,46 +146,6 @@ def shared_ensure_annotations_list_bucket(
         return bucket
     return []
 
-
-def shared_card_colors(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-) -> tuple[str, ...]:
-    """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = record_for_fn(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
 
 def shared_creature_toughness(
     host_or_query: Any,
@@ -383,47 +242,6 @@ def shared_card_type_parts_casefold(
     return frozenset(), frozenset(), frozenset()
 
 
-def shared_legal_battlefield_creature_refs_unsorted(
-    host_or_query: Any,
-    *,
-    on_battlefield_fn: Callable[[Any], bool],
-    is_creature_fn: Callable[[Any, Any], bool],
-    exclude_ref: str = "",
-) -> tuple[str, ...]:
-    """Return refs of all creatures on the battlefield, optionally excluding ``exclude_ref``."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not on_battlefield_fn(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref == exclude_ref:
-            continue
-        if is_creature_fn(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
-
-
-def shared_legal_own_creature_refs(
-    host_or_query: Any,
-    controller: str,
-    *,
-    is_legal_bf_creature_fn: Callable[[Any, Any], bool],
-) -> tuple[str, ...]:
-    """Return sorted unique refs of battlefield creatures controlled by ``controller``."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and is_legal_bf_creature_fn(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
-
-
 def shared_card_keywords_lower(
     host_or_query: Any,
     card: Any,
@@ -469,45 +287,6 @@ def shared_card_keywords_lower(
     return keywords
 
 
-def shared_parse_mana_value_from_cost(mana_cost: str) -> int:
-    """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
-
-
-def shared_current_resolving_item(
-    sink: Any,
-    stack_ref: str,
-    actor: str,
-    allowed_kinds: frozenset[str],
-) -> Any:
-    """Return the currently resolving stack item matching ``stack_ref`` for ``actor``."""
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
-
-
 def shared_require_resolving_item(
     sink: Any,
     stack_ref: str,
@@ -526,25 +305,6 @@ def shared_require_resolving_item(
     return item
 
 
-def shared_legal_controlled_battlefield_creatures(
-    host_or_query: Any,
-    controller: str,
-    *,
-    is_bf_creature_fn: Callable[[Any, Any], bool],
-) -> tuple[str, ...]:
-    """Return sorted unique refs of battlefield creatures controlled by ``controller``."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and is_bf_creature_fn(host_or_query, card)
-        and str(getattr(card, "controller", "") or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
-
-
 def shared_player_stats_required(state: Any, seat: str) -> dict[str, Any]:
     """Return mutable ``stats`` dict for ``seat``, raising if seat is unknown."""
     player_state = state.players.get(seat)
@@ -555,36 +315,6 @@ def shared_player_stats_required(state: Any, seat: str) -> dict[str, Any]:
         stats = dict(stats or {})
         player_state.stats = stats
     return stats
-
-
-def shared_card_types_and_subtypes(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str],
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Return lowercased ``(card_types, subtypes)`` using CR 205 ``type_parts``."""
-    types_found: set[str] = set()
-    subtypes_found: set[str] = set()
-    type_line = type_line_fn(host_or_query, card)
-    if type_line:
-        for segment in type_line.split("//"):
-            seg = segment.strip()
-            if not seg:
-                continue
-            types, subtypes, _ = type_parts(seg)
-            types_found.update(t.lower() for t in types)
-            subtypes_found.update(s.lower() for s in subtypes)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key, bucket in (
-            ("added_types", types_found),
-            ("added_subtypes", subtypes_found),
-        ):
-            raw = ann.get(key)
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                bucket.update(str(v).strip().lower() for v in raw if str(v).strip())
-    return frozenset(types_found), frozenset(subtypes_found)
 
 
 def shared_legal_battlefield_creature_refs(
@@ -671,49 +401,6 @@ def shared_has_targeting_block(card: Any, controller: str) -> bool:
     return False
 
 
-def shared_legal_opponent_creatures(
-    host_or_query: Any,
-    controller: str,
-    *,
-    is_legal_bf_creature_fn: Callable[[Any, Any], bool],
-) -> tuple[str, ...]:
-    """Return sorted unique refs of legal battlefield creatures not controlled by ``controller``."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and is_legal_bf_creature_fn(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
-
-
-def shared_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
-    """Return current exiled cards linked to this exact source incarnation."""
-    from ..conditional_exile_model import (
-        conditional_return_objects,
-        source_conditional_bindings,
-    )
-    from ..continuous_effect_model import ContinuousObjectIdentity
-
-    source = host.state.cards.get(source_oid)
-    if source is None or source.logical_object_id != source_logical:
-        return []
-    identity = ContinuousObjectIdentity(source_oid, source_logical)
-    result: list[Any] = []
-    seen: set[str] = set()
-    for binding in source_conditional_bindings(source):
-        if binding.source != identity:
-            continue
-        for exiled in conditional_return_objects(binding, host.state.cards):
-            if exiled.zone == "exile" and exiled.object_id not in seen:
-                seen.add(exiled.object_id)
-                result.append(exiled)
-    return result
-
-
 def shared_is_creature_row(row: Any) -> bool:
     """Return True if ``row``'s type line or annotation type line contains ``creature``."""
     tl = getattr(row, "type_line", None)
@@ -725,54 +412,6 @@ def shared_is_creature_row(row: Any) -> bool:
         return False
     types, _, _ = type_parts(tl)
     return "creature" in types
-
-
-def shared_legal_graveyard_creatures_for_owner(
-    host_or_query: Any,
-    owner_seat: str,
-    *,
-    in_graveyard_fn: Callable[[Any], bool],
-    card_owner_fn: Callable[[Any], str],
-    is_creature_card_fn: Callable[[Any, Any], bool],
-) -> tuple[str, ...]:
-    """Return refs of all creature cards in ``owner_seat``'s graveyard."""
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not in_graveyard_fn(card):
-            continue
-        if card_owner_fn(card) != owner_seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if is_creature_card_fn(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
-
-
-def shared_is_legal_creature_target(
-    host_or_query: Any,
-    card: Any,
-    *,
-    controller: str = "",
-    source_ref: str = "",
-    is_creature_card_fn: Callable[[Any, Any], bool],
-) -> bool:
-    """Return True if ``card`` is a targetable battlefield creature."""
-    if card is None:
-        return False
-    ref = str(getattr(card, "ref", "") or "")
-    if not ref or (source_ref and ref == source_ref):
-        return False
-    if str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    if not is_creature_card_fn(host_or_query, card):
-        return False
-    if shared_has_targeting_block(card, controller):
-        return False
-    return True
 
 
 def shared_record_stats(
@@ -792,47 +431,7 @@ def shared_record_stats(
     bucket.append(dict(entry))
 
 
-def shared_copied_profile(
-    host_or_query: Any,
-    ref_or_id: str,
-    resolve_state_fn: Callable[[Any], Any],
-    lookup_fn: Callable[[Any, str], Any],
-    on_battlefield_fn: Callable[[Any], bool],
-) -> dict[str, Any] | None:
-    """Return the active copiable profile for a card on the battlefield."""
-    state = resolve_state_fn(host_or_query)
-    card = lookup_fn(state, ref_or_id)
-    if card is None or not on_battlefield_fn(card):
-        return None
-    card_anns = getattr(card, "annotations", None)
-    if isinstance(card_anns, Mapping):
-        copied = card_anns.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            return dict(copied)
-    return None
-
-
 def require_non_empty_str_fields(values: tuple[Any, ...], message: str) -> None:
     """Raise SemanticNodeError if any value is not a non-empty str."""
     if any(type(v) is not str or not v for v in values):
         raise SemanticNodeError(message)
-
-
-def shared_has_subtype_annotation_fallback(
-    host_or_query: Any,
-    card: Any,
-    subtype: str,
-    *,
-    type_line_fn: Callable[[Any, Any], str],
-) -> bool:
-    """Return True if ``card`` has ``subtype`` on its type line or annotations."""
-    tl = type_line_fn(host_or_query, card)
-    if tl and subtype in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == subtype for st in subtypes):
-                return True
-    return False

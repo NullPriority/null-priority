@@ -25,7 +25,6 @@ from ..rules.p2_host_helpers import host_card_record
 from .semantic_runtime_helpers_09 import (
     shared_card_mana_cost,
 )
-from .semantic_runtime_helpers_11 import shared_move_card_safely
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -175,15 +174,38 @@ def _move_card_safely(
     reason: str = "",
 ) -> Any:
     """Move ``card`` using the canonical engine/ZoneTransitionOwner API."""
-    return shared_move_card_safely(
-        sink,
-        card,
-        destination,
-        controller=controller,
-        exiling_controller=exiling_controller,
-        reason=reason,
-        token_check_fn=_card_is_token,
-    )
+    if destination == "exile" and exiling_controller is not None:
+        zto = getattr(sink, "_zone_transition_owner", None)
+        if zto is not None and callable(getattr(zto, "move_card", None)):
+            return zto.move_card(
+                card.object_id,
+                destination,
+                controller=controller,
+                exiling_controller=exiling_controller,
+                reason=reason,
+            )
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        kwargs: dict[str, Any] = {"reason": reason}
+        if controller is not None:
+            kwargs["controller"] = controller
+        return move_fn(card.object_id, destination, **kwargs)
+    state = getattr(sink, "state", None)
+    if state is not None:
+        old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+        old_zone = getattr(card, "zone", None)
+        if old_ctrl in state.players and old_zone in state.players[old_ctrl].zones:
+            zlist = state.players[old_ctrl].zones[old_zone]
+            if card.object_id in zlist:
+                zlist.remove(card.object_id)
+        new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
+        if new_ctrl in state.players and destination in state.players[new_ctrl].zones:
+            if not (destination == "hand" and _card_is_token(card)):
+                state.players[new_ctrl].zones[destination].append(card.object_id)
+        card.zone = destination
+        if destination == "battlefield":
+            card.controller = new_ctrl
+    return card
 
 
 def _record_rider_stat(sink: Any, player_id: str, key: str, value: Any) -> None:

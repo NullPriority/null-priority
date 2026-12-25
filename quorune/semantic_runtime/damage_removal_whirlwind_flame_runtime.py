@@ -204,7 +204,31 @@ def can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
 
 
-from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
+def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
+    if amount <= 0:
+        return True
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..mana_provenance import ManaProvenanceError, spend_mana
+    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    if spendable_total(pool) < amount:
+        return False
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
+    try:
+        spend_mana(
+            player,
+            spent,
+            snow_payment=None,
+            restriction_allows=lambda _origin, _ctx: True,
+            spend_context=context,
+        )
+    except ManaProvenanceError:
+        player.mana_pool = remaining
+    return True
 
 
 def _is_uncounterable(host_or_query: Any, item: Any) -> bool:

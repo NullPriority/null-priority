@@ -19,7 +19,6 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_11 import shared_resolve_target_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,7 +117,27 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return shared_resolve_target_ref(effect, item, keys=("target_ref", "target_creature_ref", "target"))
+    keys = ("target_ref", "target_creature_ref", "target")
+    containers: list[Mapping[str, Any]] = [effect]
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        containers.append(context)
+    for mapping in containers:
+        for key in keys:
+            raw = mapping.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        targets = mapping.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
+            if isinstance(first, str) and first.strip():
+                return first.strip()
+            if isinstance(first, Mapping):
+                for key in ("ref", "target_ref", "object_id"):
+                    val = first.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+    return ""
 
 
 def _resolve_target_player(effect: Mapping[str, Any], item: Any) -> str:

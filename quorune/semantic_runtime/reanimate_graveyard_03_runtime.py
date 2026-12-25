@@ -34,7 +34,7 @@ from .semantic_runtime_helpers_05 import (
     shared_plan_single_d20_roll,
 )
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b7_16_runtime ===
@@ -91,9 +91,22 @@ P2_B7_16_OPS: frozenset[str] = frozenset(
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_and_subtypes_query(
-        host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("added_types",), return_frozenset=True
-    )[0]
+    if card is None:
+        return frozenset()
+    types_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, _, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("added_types")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for item in raw:
+                val = str(item).strip().lower()
+                if val:
+                    types_out.add(val)
+    return frozenset(types_out)
 
 
 

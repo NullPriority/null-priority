@@ -124,7 +124,32 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_with_cost_fallback(host_or_query, card, record_for_fn=_lookup_card_record, mana_value_from_cost_fn=_mana_value_from_cost)
+    for attr in ("mana_value", "cmc"):
+        raw = getattr(card, attr, None)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return int(raw)
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        for key in ("mana_value", "cmc"):
+            raw = annotations.get(key)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
+        cost = annotations.get("mana_cost")
+        if isinstance(cost, str) and cost:
+            return _mana_value_from_cost(cost)
+    cost = getattr(card, "mana_cost", None)
+    if isinstance(cost, str) and cost:
+        return _mana_value_from_cost(cost)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
+        rec_cost = getattr(rec, "mana_cost", None)
+        if isinstance(rec_cost, str) and rec_cost:
+            return _mana_value_from_cost(rec_cost)
+    return 0
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
@@ -141,7 +166,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_with_cost_fallback,
     shared_move_card_to_zone_zto_fallback,
     shared_move_card_zone_fallback_ext,
 )

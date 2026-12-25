@@ -1345,19 +1345,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python::count_characteristic_matches,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(
-        python::object_query_positions,
-        module
-    )?)?;
+    module.add_function(wrap_pyfunction!(python::object_query_positions, module)?)?;
     module.add("AFFECTED_PERMANENTS_ABI", 1)?;
-    module.add_function(wrap_pyfunction!(
-        python::select_affected_positions,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        python::object_query_count,
-        module
-    )?)?;
+    module.add_function(wrap_pyfunction!(python::select_affected_positions, module)?)?;
+    module.add_function(wrap_pyfunction!(python::object_query_count, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_projection_delta::diff_projection,
         module

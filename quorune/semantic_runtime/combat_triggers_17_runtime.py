@@ -16,7 +16,13 @@ from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _st
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    if not isinstance(ref, str) or not ref:
+        return None
+    return next(
+        (card for card in host.state.cards.values() if card.ref == ref),
+        None,
+    )
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .event_logging import emit_log_event
 from ..characteristic_evaluation import effective_type_line, type_parts

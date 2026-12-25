@@ -25,8 +25,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_copied_profile
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from ..token_creation_identity import next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
@@ -337,7 +336,7 @@ def legal_copy_targets_for_mimic(
     """Return refs of all creatures currently on the battlefield excluding
     Progenitor Mimic itself (non-targeting replacement effect, CR 707.5).
     """
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -350,7 +349,16 @@ def progenitor_mimic_copied_profile(
     mimic_ref_or_id: str,
 ) -> dict[str, Any] | None:
     """Return the active copied profile (with granted upkeep ability) for Progenitor Mimic."""
-    return shared_copied_profile(host_or_query, mimic_ref_or_id, _resolve_state, _card_by_object_id_or_ref, _on_battlefield)
+    state = _resolve_state(host_or_query)
+    card = _card_by_object_id_or_ref(state, mimic_ref_or_id)
+    if card is None or not _on_battlefield(card):
+        return None
+    card_anns = getattr(card, "annotations", None)
+    if isinstance(card_anns, Mapping):
+        copied = card_anns.get("copied_characteristics")
+        if isinstance(copied, Mapping):
+            return dict(copied)
+    return None
 
 
 def legal_sacrifice_permanents(

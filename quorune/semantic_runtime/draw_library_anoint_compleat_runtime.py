@@ -131,7 +131,38 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    shared_move_card_to_exile_zto(sink, card, exiling_controller=exiling_controller, zto_controller_owner=True, catch_zto_error=True, clear_all_seats=True)
+    oid = str(getattr(card, "object_id", ""))
+    owner = str(getattr(card, "owner", None) or exiling_controller)
+    if hasattr(sink, "move_card"):
+        try:
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(sink).move_card(
+                oid,
+                "exile",
+                exiling_controller=exiling_controller,
+                controller=owner,
+            )
+            return
+        except Exception:
+            pass
+    state = _resolve_state(sink)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
+    players = getattr(state, "players", {}) or {}
+    for pseat in (old_controller, owner, exiling_controller):
+        ps = players.get(pseat)
+        if ps is not None and old_zone in ps.zones:
+            while oid in ps.zones[old_zone]:
+                ps.zones[old_zone].remove(oid)
+    card.zone = "exile"
+    card.controller = owner
+    card.tapped = False
+    dest_player = players.get(owner)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault("exile", [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
@@ -150,10 +181,7 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 
 from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_lookup,
-    shared_move_card_to_exile_zto,
-)
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .draw_replacements import draw_one_card
 
 

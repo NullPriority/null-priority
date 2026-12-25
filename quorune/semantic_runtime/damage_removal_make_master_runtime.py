@@ -91,7 +91,6 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _i
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 from .event_logging import emit_log_with_annotation
 
@@ -143,7 +142,12 @@ def controlled_creature_refs(query: Any, seat: str) -> tuple[str, ...]:
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> list[str]:
-    return shared_draw_one_card_strict(sink, player, reason=reason)
+    if hasattr(sink, "draw"):
+        return list(sink.draw(player, 1, reason=reason))
+    if hasattr(sink, "_draw_cards"):
+        sink._draw_cards(player, 1, reason=reason)
+        return []
+    raise SemanticNodeError(f"Sink {type(sink).__name__!r} does not support drawing cards")
 
 
 def _emit_event(

@@ -17,7 +17,6 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d
 from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
 from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
@@ -99,15 +98,6 @@ def shared_active_opponent_order_319cf913(host: Any, caster: str) -> tuple[str, 
     ordered = apnap_order(seats, caster)
     active = set(host.active_seats)
     return tuple(seat for seat in ordered if seat != caster and seat in active)
-
-
-def shared_card_by_ref_5158c88d(host: Any, ref: str) -> Any | None:
-    if not isinstance(ref, str) or not ref:
-        return None
-    return next(
-        (card for card in host.state.cards.values() if card.ref == ref),
-        None,
-    )
 
 
 def shared_card_owner_fb9a405c(card: Any) -> str:
@@ -241,13 +231,6 @@ def shared_in_hand_1a27f09d(card: Any) -> bool:
 
 def shared_in_library_320add69(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "library"
-
-
-def shared_program_has_op_458e1482(program: Any, op: str) -> bool:
-    if program is None:
-        return False
-    effects = getattr(program, "effects", ()) or ()
-    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 
 
 def shared_card_by_ref_fb1de3e9(host_or_query: Any, ref: str) -> Any | None:
@@ -393,88 +376,6 @@ def shared_move_card_to_graveyard_aed72672(sink: Any, card: Any, actor: str) -> 
     card.zone = "graveyard"
     card.controller = owner
     card.tapped = False
-
-
-def shared_move_card_safely_ac5233ae(
-    sink: Any,
-    object_id: str,
-    dest: str,
-    *,
-    controller: str | None = None,
-    exiling_controller: str | None = None,
-    reason: str = "",
-) -> bool:
-    state = shared_resolve_state_87928090(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    if dest.lower() == "exile" and exiling_controller is not None:
-        owner = getattr(sink, "zone_transition_owner", None)
-        if owner is None:
-            try:
-                from ..zone_transitions import ZoneTransitionOwner
-
-                engine = getattr(sink, "engine", None)
-                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(engine)
-                    except Exception:
-                        owner = None
-                elif hasattr(sink, "state") and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(sink)
-                    except Exception:
-                        owner = None
-            except Exception:
-                owner = None
-        if owner is not None and callable(getattr(owner, "move_card", None)):
-            try:
-                owner.move_card(
-                    object_id,
-                    dest,
-                    exiling_controller=exiling_controller,
-                )
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller)
-            else:
-                move_fn(object_id, dest)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None and callable(getattr(engine, "move_card", None)):
-        try:
-            if controller is not None:
-                engine.move_card(object_id, dest, controller=controller)
-            else:
-                engine.move_card(object_id, dest)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-    # Fallback zone list manipulation for lightweight state tests
-    players = getattr(state, "players", None) or {}
-    card_owner = shared_card_owner_b8fc6491(card)
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            old_list = zones.get(prev_zone)
-            if isinstance(old_list, list) and object_id in old_list:
-                old_list.remove(object_id)
-            dest_list = zones.get(dest.lower())
-            if isinstance(dest_list, list) and object_id not in dest_list:
-                dest_list.append(object_id)
-    card.zone = dest.lower()
-    if controller is not None:
-        card.controller = controller
-    return True
 
 
 def shared_current_turn_sequence_6554e55c(host_or_query: Any) -> int:
@@ -792,79 +693,6 @@ def shared_is_creature_b91ed467(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-def shared_apply_temp_pt_mod_ca767931(
-    card: Any,
-    power_delta: int,
-    toughness_delta: int,
-    source_tag: str,
-    turn_seq: int,
-) -> dict[str, Any]:
-    anns = shared_ensure_card_annotations_dict_904696f3(card)
-    mods = anns.get("pt_modifiers")
-    if not isinstance(mods, list):
-        mods = list(mods) if isinstance(mods, (tuple, list)) else []
-    entry = {
-        "power_delta": int(power_delta),
-        "toughness_delta": int(toughness_delta),
-        "layer": "7c",
-        "duration": "until_end_of_turn",
-        "source_tag": source_tag,
-        "turn_sequence": turn_seq,
-    }
-    mods.append(entry)
-    anns["pt_modifiers"] = mods
-    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
-    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
-    return entry
-
-
-def shared_remove_temp_pt_mods_by_tag_ee677077(card: Any, source_tag: str) -> int:
-    anns = shared_ensure_card_annotations_dict_904696f3(card)
-    mods = anns.get("pt_modifiers")
-    if not isinstance(mods, list):
-        return 0
-    removed = [
-        m for m in mods if isinstance(m, Mapping) and m.get("source_tag") == source_tag
-    ]
-    if not removed:
-        return 0
-    remaining = [
-        m for m in mods if not (isinstance(m, Mapping) and m.get("source_tag") == source_tag)
-    ]
-    anns["pt_modifiers"] = remaining
-    for m in removed:
-        anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
-        anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
-    return len(removed)
-
-
-def shared_spend_generic_mana_e0f61c0e(sink: Any, seat: str, amount: int, *, context: str) -> bool:
-    if amount <= 0:
-        return True
-    state = shared_resolve_state_87928090(sink)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..mana_provenance import ManaProvenanceError, spend_mana
-    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    if spendable_total(pool) < amount:
-        return False
-    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
-    try:
-        spend_mana(
-            player,
-            spent,
-            snow_payment=None,
-            restriction_allows=lambda _origin, _ctx: True,
-            spend_context=context,
-        )
-    except ManaProvenanceError:
-        player.mana_pool = remaining
-    return True
-
-
 def shared_card_by_object_id_or_ref_8f7d3371(host_or_query: Any, identifier: str) -> Any | None:
     if not identifier:
         return None
@@ -904,29 +732,6 @@ def shared_card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
     return None
 
 
-def shared_top_library_refs_d623cc8d(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
-    if count <= 0:
-        return ()
-    state = shared_resolve_state_87928090(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library") or []
-    cards = getattr(state, "cards", None) or {}
-    take = min(count, len(library))
-    if take <= 0:
-        return ()
-    top_oids = list(reversed(library[-take:]))
-    refs: list[str] = []
-    for oid in top_oids:
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(getattr(card, "ref", oid)))
-    return tuple(refs)
-
-
 def shared_card_mana_value_22d210e8(host_or_query: Any, card: Any) -> float | None:
     for attr in ("mana_value", "cmc"):
         val = getattr(card, attr, None)
@@ -947,25 +752,6 @@ def shared_card_mana_value_22d210e8(host_or_query: Any, card: Any) -> float | No
     return None
 
 
-def shared_card_type_line_484f5633(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = shared_card_record_for_232dc343(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
-
-
 def shared_card_type_line_a6e0f76f(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
@@ -983,22 +769,6 @@ def shared_card_type_line_a6e0f76f(host_or_query: Any, card: Any) -> str:
         if isinstance(rec_tl, str) and rec_tl:
             return rec_tl
     return ""
-
-
-def shared_active_players_de2d3fa3(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    state = shared_resolve_state_87928090(host_or_query)
-    players = getattr(state, "players", None) or {}
-    turn_order = tuple(getattr(state, "turn_order", None) or players.keys())
-    if not turn_order:
-        return ()
-    ordered = apnap_order(turn_order, actor if actor in turn_order else turn_order[0])
-    result: list[str] = []
-    for seat in ordered:
-        pstate = players.get(seat)
-        if pstate is None or not bool(getattr(pstate, "in_game", True)):
-            continue
-        result.append(seat)
-    return tuple(result)
 
 
 def shared_is_creature_card_7d799f5b(host_or_query: Any, card: Any) -> bool:
@@ -1041,21 +811,6 @@ def shared_card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
     return ""
 
 
-def shared_find_stack_item_b31b7cc6(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
-    if not target_ref:
-        return None, None
-    state = shared_resolve_state_87928090(host_or_query)
-    stack = getattr(state, "stack", None)
-    if not isinstance(stack, list):
-        return None, None
-    for idx, entry in enumerate(stack):
-        ref = str(getattr(entry, "ref", "") or "")
-        sid = str(getattr(entry, "stack_id", "") or "")
-        if ref == target_ref or sid == target_ref:
-            return idx, entry
-    return None, None
-
-
 def shared_card_type_line_d4ecff37(host_or_query: Any, card: Any) -> str:
     annotations = getattr(card, "annotations", None)
     if isinstance(annotations, Mapping):
@@ -1068,19 +823,6 @@ def shared_card_type_line_d4ecff37(host_or_query: Any, card: Any) -> str:
         if isinstance(rec_tl, str) and rec_tl.strip():
             return rec_tl
     return ""
-
-
-def shared_card_by_object_id_or_ref_644054e1(host_or_query: Any, ident: str) -> Any | None:
-    if not ident:
-        return None
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    if ident in cards:
-        return cards[ident]
-    return next(
-        (card for card in cards.values() if getattr(card, "ref", None) == ident),
-        None,
-    )
 
 
 def shared_game_seed_93ed2d1b(host_or_query: Any) -> int:
@@ -1163,24 +905,6 @@ def shared_require_controller_and_bind_source(
     bound["controller"] = controller
     bound["source_ref"] = source_ref
     return controller, source_ref, bound
-
-
-def shared_resolve_intent_actor_source_turn(
-    sink: Any,
-    intent: Any,
-    *,
-    resolve_state_fn: Callable[[Any], Any],
-    card_by_ref_fn: Callable[[Any, str], Any],
-    turn_seq_fn: Callable[[Any], int],
-) -> tuple[Any, dict[str, Any], str, Any, Any, str, int]:
-    state = resolve_state_fn(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = card_by_ref_fn(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or turn_seq_fn(sink)
-    return state, players, actor, actor_pstate, source, source_oid, turn_seq
 
 
 def shared_graveyard_to_battlefield_zone_move_intent(

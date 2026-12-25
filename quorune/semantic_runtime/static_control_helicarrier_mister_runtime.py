@@ -95,7 +95,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_teamwork_declaration_from_cards
 from .event_logging import log_event_with_defaults
 from .draw_replacements import draw_one_card
 
@@ -245,7 +244,21 @@ def build_teamwork_declaration(
     threshold: int = HELICARRIER_STRIKE_THRESHOLD,
 ) -> "TeamworkDeclaration":
     """Build an immutable ``TeamworkDeclaration`` from selected permanent cards."""
-    return shared_teamwork_declaration_from_cards(tap_cards, threshold=threshold)
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
+    card_tuple = tuple(tap_cards)
+    if not card_tuple:
+        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
+    identities = tuple(
+        FixedTapCostCandidate(
+            object_id=str(getattr(card, "object_id", "") or ""),
+            object_ref=str(getattr(card, "ref", "") or ""),
+            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
+        )
+        for card in card_tuple
+    )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
 
 
 def pay_teamwork_cost(

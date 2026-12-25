@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -165,7 +164,11 @@ def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> i
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    return shared_ensure_card_annotations(card)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, dict):
+        ann = {}
+        setattr(card, "annotations", ann)
+    return ann
 
 
 def _move_to_graveyard(sink: Any, card: Any) -> None:

@@ -24,7 +24,6 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from ..rules.p2_host_helpers import host_card_record
-from .semantic_runtime_helpers_11 import shared_card_data
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,7 +102,15 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
-    return shared_card_data(host_or_query, card)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                return data
+        except Exception:
+            pass
+    return {}
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

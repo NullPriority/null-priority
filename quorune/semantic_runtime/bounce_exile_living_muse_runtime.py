@@ -126,7 +126,11 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
 
 
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 
 
 def _deterministic_shuffle_key(seed: Any, salt: str, value: str) -> str:

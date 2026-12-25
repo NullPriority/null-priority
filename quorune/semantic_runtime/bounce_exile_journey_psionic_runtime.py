@@ -103,7 +103,11 @@ _INSTANT_OR_SORCERY_TYPES: frozenset[str] = frozenset({"instant", "sorcery"})
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
 from .event_logging import emit_log_event
 
 

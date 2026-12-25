@@ -314,7 +314,30 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     )
 
 
-from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
+def _steamboat_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
+    """Return current exiled cards linked to this exact source incarnation."""
+    from ..conditional_exile_model import (
+        conditional_return_objects,
+        source_conditional_bindings,
+    )
+    from ..continuous_effect_model import ContinuousObjectIdentity
+
+    source = host.state.cards.get(source_oid)
+    if source is None or source.logical_object_id != source_logical:
+        return []
+    identity = ContinuousObjectIdentity(source_oid, source_logical)
+    result: list[Any] = []
+    seen: set[str] = set()
+    for binding in source_conditional_bindings(source):
+        if binding.source != identity:
+            continue
+        for exiled in conditional_return_objects(binding, host.state.cards):
+            if exiled.zone == "exile" and exiled.object_id not in seen:
+                seen.add(exiled.object_id)
+                result.append(exiled)
+    return result
+
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .event_logging import log_event_with_id
 

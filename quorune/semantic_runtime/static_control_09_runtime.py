@@ -16,10 +16,53 @@ from .intents import IntentPlan
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
-from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
-from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
+def _card_type_line(host: Any, card: Any) -> str:
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    card_db = getattr(host, "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    if card_db is not None and oracle_id:
+        rec = card_db.by_oracle_id(oracle_id)
+        if rec is not None and getattr(rec, "type_line", None):
+            return str(rec.type_line)
+    return ""
+from .event_logging import emit_log_event
+
+
+def _emit_event(
+    sink: Any,
+    kind: str,
+    message: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    changed_players: list[str] | None = None,
+) -> None:
+    emit_log_event(
+        sink,
+        kind,
+        message,
+        details,
+        actor=actor,
+        changed_players=changed_players or [],
+        importance=2,
+    )
 from ..characteristic_evaluation import shared_is_historic_type_line
 
 

@@ -182,9 +182,7 @@ def _move_card_to_battlefield(
 # Public legality & tracking helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
-)
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations
 from ..object_query import is_battlefield_creature

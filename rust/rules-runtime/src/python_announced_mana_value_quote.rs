@@ -5,9 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList};
 
 use crate::python_announced_graveyard_animation::AnnouncedGraveyardAnimation as Animated;
-use crate::python_scalar_bridge::{
-    Value, attr, call, dict_copy, fields, get, truth, values,
-};
+use crate::python_scalar_bridge::{Value, attr, call, dict_copy, fields, get, truth, values};
 
 const RULES: &str = "quorune.rules.announced_mana_value_target";
 const LIMIT: &str = "announced_mana_value_limit";

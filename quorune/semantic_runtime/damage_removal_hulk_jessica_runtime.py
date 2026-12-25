@@ -189,7 +189,86 @@ from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_safely_ac5233ae as _move_card_safely
+def _move_card_safely(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+) -> bool:
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    prev_zone = str(getattr(card, "zone", "") or "").lower()
+    if dest.lower() == "exile" and exiling_controller is not None:
+        owner = getattr(sink, "zone_transition_owner", None)
+        if owner is None:
+            try:
+                from ..zone_transitions import ZoneTransitionOwner
+
+                engine = getattr(sink, "engine", None)
+                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
+                    try:
+                        owner = ZoneTransitionOwner(engine)
+                    except Exception:
+                        owner = None
+                elif hasattr(sink, "state") and hasattr(ZoneTransitionOwner, "move_card"):
+                    try:
+                        owner = ZoneTransitionOwner(sink)
+                    except Exception:
+                        owner = None
+            except Exception:
+                owner = None
+        if owner is not None and callable(getattr(owner, "move_card", None)):
+            try:
+                owner.move_card(
+                    object_id,
+                    dest,
+                    exiling_controller=exiling_controller,
+                )
+                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
+            except Exception:
+                pass
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        try:
+            if controller is not None:
+                move_fn(object_id, dest, controller=controller)
+            else:
+                move_fn(object_id, dest)
+            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
+        except Exception:
+            pass
+    engine = getattr(sink, "engine", None)
+    if engine is not None and callable(getattr(engine, "move_card", None)):
+        try:
+            if controller is not None:
+                engine.move_card(object_id, dest, controller=controller)
+            else:
+                engine.move_card(object_id, dest)
+            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
+        except Exception:
+            pass
+    # Fallback zone list manipulation for lightweight state tests
+    players = getattr(state, "players", None) or {}
+    card_owner = _card_owner(card)
+    pstate = players.get(card_owner)
+    if pstate is not None:
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, Mapping):
+            old_list = zones.get(prev_zone)
+            if isinstance(old_list, list) and object_id in old_list:
+                old_list.remove(object_id)
+            dest_list = zones.get(dest.lower())
+            if isinstance(dest_list, list) and object_id not in dest_list:
+                dest_list.append(object_id)
+    card.zone = dest.lower()
+    if controller is not None:
+        card.controller = controller
+    return True
 
 
 def _normalize_hulk_smash_mode(raw: Any) -> str:

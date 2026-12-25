@@ -57,7 +57,6 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_05 import (
-    shared_card_primary_types,
     shared_iter_state_cards_mapping_only,
 )
 from .semantic_runtime_helpers_10 import shared_top_library_card
@@ -99,7 +98,17 @@ CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_primary_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_primary_types(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    if card is None:
+        return set()
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return set()
+    types: set[str] = set()
+    for line in str(tl).split("//"):
+        left = line.partition("\u2014")[0].partition("--")[0]
+        card_types, _subtypes, _supertypes = type_parts(left)
+        types.update(card_types)
+    return types
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

@@ -3082,27 +3082,34 @@ class CommanderEngine(
         source: CardInstance,
         ability: ActivatedAbility,
     ) -> bool:
-        slots: list[list[str]] = []
+        slots: list[tuple[str, ...]] = []
+        union: set[str] = set()
         for choice in ability.choices:
-            candidates = list(
-                activation_choice_candidates(self, seat, source, choice, ability=ability)
+            candidates = tuple(
+                dict.fromkeys(
+                    activation_choice_candidates(self, seat, source, choice, ability=ability)
+                )
             )
-            for _ in range(choice.count):
-                slots.append(candidates)
+            if len(candidates) < choice.count:
+                return False
+            union.update(candidates)
+            slots.extend([candidates] * choice.count)
+        if len(union) < len(slots):
+            return False
+        matched: dict[str, int] = {}
 
-        def assign(index: int, used: set[str]) -> bool:
-            if index >= len(slots):
-                return True
-            for object_id in slots[index]:
-                if object_id in used:
+        def augment(slot_index: int, seen: set[str]) -> bool:
+            for object_id in slots[slot_index]:
+                if object_id in seen:
                     continue
-                used.add(object_id)
-                if assign(index + 1, used):
+                seen.add(object_id)
+                owner = matched.get(object_id)
+                if owner is None or augment(owner, seen):
+                    matched[object_id] = slot_index
                     return True
-                used.remove(object_id)
             return False
 
-        return assign(0, set())
+        return all(augment(index, set()) for index in range(len(slots)))
 
     @staticmethod
     def _crew_threshold(ability: ActivatedAbility) -> int | None:

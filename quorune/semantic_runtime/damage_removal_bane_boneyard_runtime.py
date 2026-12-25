@@ -80,7 +80,13 @@ def _is_nonnegative_int(value: Any) -> bool:
     return type(value) is int and value >= 0
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    if not isinstance(ref, str) or not ref:
+        return None
+    return next(
+        (card for card in host.state.cards.values() if card.ref == ref),
+        None,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line

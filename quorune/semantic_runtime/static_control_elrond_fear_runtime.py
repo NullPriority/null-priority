@@ -20,7 +20,6 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -129,13 +128,22 @@ def legal_battlefield_creatures(
     controller: str | None = None,
 ) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents (optionally filtered by controller)."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query,
-        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
-        controller_seat=controller,
-        controller_mode="match" if controller is not None else "all",
-        sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        if controller is not None:
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ctrl != controller:
+                continue
+        if "creature" in _card_type_parts_lower(host_or_query, card)[0]:
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def controller_library_top_ref(host_or_query: Any, controller: str) -> str:
