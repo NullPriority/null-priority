@@ -419,7 +419,7 @@ def build_registered_semantics(
 ) -> tuple[SemanticRegistry, set[str]]:
     from dataclasses import replace
 
-    from quorune.card_program_compiler import register_generated_programs
+    from quorune.compiler.program_generation import register_generated_programs
     from quorune.semantics import SemanticRegistry
 
     sem = SemanticRegistry()

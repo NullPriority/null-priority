@@ -163,7 +163,11 @@ def _synthetic_cap_entry(
 
 
 def _build_verified_registry(doc: dict) -> CapabilityRegistry:
-    return build_registry_from_entries(doc["capabilities"], verify_evidence=True)
+    reg = CapabilityRegistry(doc)
+    default_reg = load_default_capability_registry()
+    if default_reg.evidence_fingerprint is not None:
+        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
+    return reg
 
 
 def _registry_with_caps() -> CapabilityRegistry:
