@@ -17,7 +17,6 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query

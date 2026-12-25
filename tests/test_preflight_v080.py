@@ -33,6 +33,7 @@ from quorune.triggered_mana_model import FIXED_TRIGGERED_MANA_EVENT
 from scripts.build_test_database import build_fixture_database
 from server.deck_readiness import assess_deck, compact_deck_preflight
 from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class SemanticPreflightV2Tests(unittest.TestCase):
@@ -468,8 +469,7 @@ class TrustedOnlyPolicyTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int) -> CommanderSession:
         decks = {"A": self.mishra, "B": self.zimone}
@@ -753,8 +753,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int) -> CommanderSession:
         decks = {"A": self.zimone, "B": self.mishra}

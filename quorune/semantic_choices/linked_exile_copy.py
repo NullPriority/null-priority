@@ -14,8 +14,11 @@ from ..rules.linked_hand_copy_cast import (
     CAST_OFFER, COPY_CAPABILITY, COPY_CHOICE, COPY_COMMIT, COPY_RULES, effect_pair,
 )
 from .model import (
-    AutoContinue, CastOrDeclineChoice, IntentResultObjects, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    IntentResultObjects,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

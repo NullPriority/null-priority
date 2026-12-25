@@ -118,7 +118,11 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_require_version_actor_source, shared_selected_max_one
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
+)
 
 
 # === p2_b2_36_choices ===
@@ -189,9 +193,7 @@ class GallifreyUpkeepPutChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             type(player) is not str
             or player not in query.active_seats

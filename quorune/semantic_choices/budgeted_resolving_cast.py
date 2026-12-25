@@ -4,8 +4,11 @@ from dataclasses import dataclass
 from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..resolving_cast_budget_model import CAPABILITY,CONTINUATION_FIELDS,OPERATION,ResolveBudgetedCastIntent,validate_effect
-from .model import (AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,
-                    SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import (
+    CastOrDeclineChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

@@ -22,6 +22,7 @@ from test_qualified_zone_event_queries import query_record
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AttachedExileActivationCompilerTests(unittest.TestCase):
@@ -187,6 +188,7 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
 NAMES = ('Cooped Up','Choking Restraints','Utter Insignificance','Dreadful Apathy')
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve_top", "until")
 class AttachedExileActivationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     session = native.LifeGainProhibitionRuntimeTests.session
@@ -205,8 +207,6 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
     activate = native.LifeGainProhibitionRuntimeTests.activate
     resume = native.LifeGainProhibitionRuntimeTests.resume
     settle = native.LifeGainProhibitionRuntimeTests.settle
-    resolve_top = InheritedNativeFixture.resolve_top
-    until = InheritedNativeFixture.until
 
     @classmethod
     def setUpClass(cls):

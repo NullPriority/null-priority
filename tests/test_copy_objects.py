@@ -34,6 +34,8 @@ from engine_advance_support import (
     clear_engine_priority,
     enter_main_grant_and_reset_checkpoint,
 )
+from tests.engine_card_fixture_support import bind_witness_methods
+from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -174,6 +176,7 @@ class EntryCopyContractTests(unittest.TestCase):
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Shapeshifter'), capability_registry=registry).status)
 
 
+@bind_witness_methods(_witnesses, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EntryCopyRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -191,13 +194,6 @@ class EntryCopyRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
-    session = _witnesses.session
-    add = _witnesses.add
-    ready = _witnesses.ready
-    checkpoint = _witnesses.checkpoint
-    resolve = _witnesses.resolve
-    replay = _witnesses.replay
 
     def test_actual_tapped_land_copies_can_decline_and_preserve_the_selected_values(self):
         import json
@@ -946,6 +942,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         replay = assert_saved_fixture_replay(self, session, "copy-record")
 
 
+@bind_witness_methods(EntryCopyRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EntryCopySelectorRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -957,12 +954,6 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):
         EntryCopyRuntimeTests.tearDownClass.__func__(cls)
 
-    session = EntryCopyRuntimeTests.session
-    add = EntryCopyRuntimeTests.add
-    ready = EntryCopyRuntimeTests.ready
-    checkpoint = EntryCopyRuntimeTests.checkpoint
-    resolve = EntryCopyRuntimeTests.resolve
-    replay = EntryCopyRuntimeTests.replay
 
     def assert_original_closed(self, name):
         from quorune.card_programs import bind_card_program_runtime

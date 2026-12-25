@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import random
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError

@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 MODAL='choice.modal.fixed_nonrepeating'
 TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3 green Beast creature token.\n• You gain 3 life.\n• Draw a card.'
@@ -725,9 +726,7 @@ class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
         self.attack(game, [(source, "B")])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_glissa_counter_mode_chooses_mixed_existing_amounts_then_commits_one_batch_or_zero(self):
         game, source = self.position(103007001)

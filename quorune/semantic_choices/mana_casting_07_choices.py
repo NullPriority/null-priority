@@ -56,6 +56,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_from_field
+from .semantic_choice_helpers_03 import shared_actor_source_fallback
 
 
 # === p2_b3_17_choices ===
@@ -311,8 +312,7 @@ class TheFantasticFourChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {THE_FANTASTIC_FOUR_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         trigger_kind = str(effect.get("trigger_kind") or "etb")
         trigger_spell_ref = str(effect.get("trigger_spell_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -375,8 +375,7 @@ class TheFantasticFourChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {THE_FANTASTIC_FOUR_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         trigger_kind = str(effect.get("trigger_kind") or "etb")
         trigger_spell_ref = str(effect.get("trigger_spell_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -475,8 +474,7 @@ class TooEvilToStayDeadChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {TOO_EVIL_TO_STAY_DEAD_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, TOO_EVIL_TO_STAY_DEAD_THRESHOLD
@@ -554,8 +552,7 @@ class TooEvilToStayDeadChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_34_version for {TOO_EVIL_TO_STAY_DEAD_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, TOO_EVIL_TO_STAY_DEAD_THRESHOLD

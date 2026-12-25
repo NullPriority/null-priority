@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from ..rules.unbound_flourishing import (
-    CAPABILITY_COPY_X,
     CAPABILITY_DOUBLE_X,
     DEPENDENCIES,
     MECHANIC,

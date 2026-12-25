@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..replacement.immutable import FrozenMap
 from ..rules.attacking_card_entry import AttackingEntryRecipient, fixed_attacking_recipient, validate_attacking_entry_choice
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 from .token_destination_plans import legal_attacking_destinations
 

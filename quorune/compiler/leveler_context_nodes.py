@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from . import regex_working_set as re
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,

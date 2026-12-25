@@ -10,10 +10,10 @@ from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.destruction_result_model import DestructionFollowup
 from quorune.rules.destruction_sized_token import DESTRUCTION_SIZED_TOKEN_CAPABILITY, DESTRUCTION_SIZED_TOKEN_VERSION
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -45,9 +45,7 @@ class CreatureDestructionTokenSizeTests(InheritedNativeFixture, unittest.TestCas
         return horror
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_original_creatures_size_the_horror_before_the_destroyed_myr_chooses_its_target(self):
         game = self.session(76352001)

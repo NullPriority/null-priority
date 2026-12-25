@@ -49,6 +49,7 @@ from scripts.work_selection_cohort_measurements import _bound_effect_program_mea
 from scripts import work_selection_cohort_measurements as cohort_measurements
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 FIXTURE = ROOT / "tests/fixtures/bound-effect-program-cards.json"
@@ -766,17 +767,9 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         self.replay(session)
 
 
-
-
-
+@bind_witness_methods(BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class BoundTargetControllerRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = BoundEffectProgramRuntimeTests.session
-    add = BoundEffectProgramRuntimeTests.add
-    ready = BoundEffectProgramRuntimeTests.ready
-    checkpoint = BoundEffectProgramRuntimeTests.checkpoint
-    resolve = BoundEffectProgramRuntimeTests.resolve
-    replay = BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='target-controller-damage.sqlite3',

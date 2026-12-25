@@ -61,14 +61,6 @@ ORACLE_IDS = {
 }
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids)
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
     return fetch_rulings(PINNED_DB, oracle_id)
 
@@ -200,7 +192,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
         ]
         for name, cap_id in cases:
             rec = self.db.lookup(name, fuzzy=False)
-            stripped = _registry_without(self.base_registry, cap_id)
+            stripped = registry_without_caps(self.base_registry, cap_id)
             ir_missing = compile_oracle_card(
                 rec,
                 capability_registry=stripped,

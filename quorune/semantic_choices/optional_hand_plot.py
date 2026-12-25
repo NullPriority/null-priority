@@ -5,7 +5,7 @@ from _quorune_rules_native import (native_port_c10_plot_choice_start,native_port
     native_port_c10_plot_row_identity,native_port_c10_plot_eligible_order)
 from ..replacement.immutable import FrozenMap
 from ..rules.optional_hand_plot import CAPABILITY,OPERATION,OptionalHandPlotIntent
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 @dataclass(frozen=True,slots=True)

@@ -36,8 +36,8 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
-    clear_engine_priority,
     enter_main_grant_and_reset_checkpoint,
+    resolve_top_stack_item,
 )
 
 
@@ -325,11 +325,6 @@ class EvolveRuntimeTests(unittest.TestCase):
             engine.semantics.put(program)
         return programs
 
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
-
     def enter(self, engine, card: CardInstance, *, controller: str):
         engine.move_card(
             card.object_id,
@@ -394,10 +389,10 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertEqual(2, len(engine.state.stack))
         self.assertEqual({p.key for p in programs}, {i.semantic_key for i in engine.state.stack})
         second, first = (item.ref for item in engine.state.stack)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(1, engine.state.cards[source.object_id].counters["+1/+1"])
         self.assertEqual([first], [e["trigger"] for e in observed])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(engine.state.stack)
         self.assertEqual(1, engine.state.cards[source.object_id].counters["+1/+1"])
         self.assertEqual([first], [e["trigger"] for e in observed])
@@ -431,7 +426,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertEqual([], observed)
         self.add_card(engine, seat="B", name="Vorinclex, Monstrous Raider",
                       ref="halve-source", zone="battlefield")
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(engine.state.stack)
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertEqual([], observed)
@@ -454,7 +449,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.enter(engine, entrant, controller="A")
         self.assertEqual(1, len(engine.state.stack))
         trigger = engine.state.stack[-1].ref
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, source.counters["+1/+1"])
         self.assertEqual([trigger], [event["trigger"] for event in observed])
 
@@ -481,7 +476,7 @@ class EvolveRuntimeTests(unittest.TestCase):
 
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
         self.assertEqual(source.logical_object_id, engine.state.stack[-1].context["source_logical_object_id"])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(1, source.counters["+1/+1"])
 
     def test_multiple_evolve_instances_trigger_separately(self):
@@ -526,8 +521,8 @@ class EvolveRuntimeTests(unittest.TestCase):
         )
         observed = self.observe_evolutions(engine)
         resolving = [item.ref for item in reversed(engine.state.stack)]
-        self.resolve_top(engine)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, source.counters["+1/+1"])
         self.assertEqual(resolving, [event["trigger"] for event in observed])
         self.assertEqual([1, 1], [event["amount"] for event in observed])
@@ -612,7 +607,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.enter(engine, entered, controller="A")
         source.counters["+1/+1"] = 3
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(3, source.counters["+1/+1"])
 
@@ -638,7 +633,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         engine.move_card(entered.object_id, "exile", log=False)
         engine.move_card(entered.object_id, "battlefield", controller="A", log=False)
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertNotIn("+1/+1", source.counters)
 
@@ -663,7 +658,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         engine.move_card(source.object_id, "exile", log=False)
         engine.move_card(source.object_id, "battlefield", controller="A", log=False)
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertNotIn("+1/+1", source.counters)
 
@@ -705,7 +700,7 @@ class EvolveRuntimeTests(unittest.TestCase):
                 self.assertFalse(observation.identifies(entrant))
                 self.assertNotIn("last_known", json.dumps(session.packet("pilot:B", full=True)))
                 while engine.state.stack:
-                    self.resolve_top(engine)
+                    resolve_top_stack_item(engine)
                 self.assertEqual(5, source.counters["+1/+1"])
 
     def test_evolve_departure_version_is_bound_to_the_replay_checkpoint(self):
@@ -757,7 +752,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.enter(engine, entered, controller="A")
         observed = self.observe_evolutions(engine)
         trigger = engine.state.stack[-1].ref
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, source.counters["+1/+1"])
         self.assertEqual([(trigger, 2)], [(e["trigger"], e["amount"]) for e in observed])
 
@@ -782,7 +777,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertEqual("A", engine.state.stack[-1].controller)
         engine.change_control(source.object_id, "B", reason="Evolve fixture")
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual("B", source.controller)
         self.assertEqual(1, source.counters["+1/+1"])

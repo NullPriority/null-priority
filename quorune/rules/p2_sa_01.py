@@ -14,7 +14,7 @@ No locked engine/compiler/registry files are modified by this module.
 from __future__ import annotations
 from ..value_codec import record_to_dict as _value_record_to_dict
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 

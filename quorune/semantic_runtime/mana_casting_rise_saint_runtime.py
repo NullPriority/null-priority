@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from ..entity_models import CardInstance, Event
+from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 

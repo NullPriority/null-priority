@@ -67,6 +67,8 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     start_precombat_main,
 )
+from tests.engine_card_fixture_support import bind_witness_methods
+from test_linked_exile_return import LinkedExileReturnActionTests as _helpers
 
 
 class _NoRulingsDatabase:
@@ -1600,16 +1602,10 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertNotIn("vigilance", engine._combat_keywords(target))
 
 
+@bind_witness_methods(_helpers, "session", "add", "seal", "cast", "finish", "replay")
 class PublicCollectionQuantityActionTests(unittest.TestCase):
     """Real offered commands with canonical exact promotion, never trust mocks."""
 
-    from test_linked_exile_return import LinkedExileReturnActionTests as _helpers
-    session = _helpers.session
-    add = _helpers.add
-    seal = _helpers.seal
-    cast = _helpers.cast
-    finish = _helpers.finish
-    replay = _helpers.replay
 
     @classmethod
     def setUpClass(cls):
@@ -2017,19 +2013,9 @@ class _CastCountWitnessCatalog(_NoRulingsDatabase):
         return {"test_catalog": "original-synthetic-quarry-v1"}
 
 
+@bind_witness_methods(InheritedNativeFixture, "session", "add", "prepare", "cast_for", "action", "priority", "checkpoint", "until", "resolve", "replay", "assert_closed")
 class ControllerEndStepCastCountTokenTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = InheritedNativeFixture.session
-    add = InheritedNativeFixture.add
-    prepare = InheritedNativeFixture.prepare
-    cast_for = InheritedNativeFixture.cast_for
-    action = InheritedNativeFixture.action
-    priority = InheritedNativeFixture.priority
-    checkpoint = InheritedNativeFixture.checkpoint
-    until = InheritedNativeFixture.until
-    resolve = InheritedNativeFixture.resolve
-    replay = InheritedNativeFixture.replay
-    assert_closed = InheritedNativeFixture.assert_closed
     text = (
         "At the beginning of your end step, create a 2/3 red Lizard creature token with haste "
         "for each spell you've cast this turn."

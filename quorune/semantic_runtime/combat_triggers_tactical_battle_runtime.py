@@ -16,7 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_12 import shared_require_version_flag
 

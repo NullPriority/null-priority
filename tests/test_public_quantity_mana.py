@@ -273,6 +273,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
 
 
 @bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
+@bind_witness_methods(InheritedNativeFixture, "prepare", "priority", "cast", "assert_closed")
 class PublicQuantityManaRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -288,10 +289,6 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    prepare = InheritedNativeFixture.prepare
-    priority = InheritedNativeFixture.priority
-    cast = InheritedNativeFixture.cast
-    assert_closed = InheritedNativeFixture.assert_closed
 
     def test_arbor_adherent_uses_other_current_controlled_toughness_in_the_normal_mana_action(self):
         session = self.session(283066)

@@ -75,12 +75,8 @@ PRESERVED_EXACT = {
 }
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_new_fragment_capabilities(base, _load_raw_registry(), FRAGMENT_PATH)
+    return promote_new_fragment_capabilities(base, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:

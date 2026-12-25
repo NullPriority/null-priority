@@ -12,6 +12,7 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_12 import shared_bind_item_controller
 
 
 # === p2_b2_08_runtime ===
@@ -363,9 +364,7 @@ def bind_warp_world_resolve(host: Any, item: Any, raw_effect: Mapping[str, Any])
     del host
     if item.context.get("currently_resolving") is not True:
         raise ValueError("Warp World requires its current resolving spell")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 @dataclass(frozen=True, slots=True)

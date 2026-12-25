@@ -13,7 +13,7 @@ from ..pawprint_modes import PAWPRINT_MECHANIC, REPEATABLE_MODE_MECHANIC
 from ..targets import target_plan
 from .modal_selection import (
     COMMANDER_CAST_MODE_LIMIT_FIELD, conditional_cast_mode_capability, wizard_cast_mode_limit_matches,
-    DISTINCT_TURN_TRIGGER_MODES_FIELD, has_distinct_turn_trigger_modes, valid_distinct_turn_trigger_modes,
+    DISTINCT_TURN_TRIGGER_MODES_FIELD, valid_distinct_turn_trigger_modes,
 )
 
 

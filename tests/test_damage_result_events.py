@@ -68,6 +68,7 @@ from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def result_effect(
@@ -108,9 +109,7 @@ class DamageResultEventTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2, use_prepared_rules: bool = True):
         session_options = {}

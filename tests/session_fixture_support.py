@@ -1119,3 +1119,16 @@ def setup_extra_cards_replay_cls(
     cls.registry = extended_registry_fn()
     entries = [DeckEntry(commander, 1, "commander"), *(DeckEntry(name, qty) for name, qty in fillers)]
     cls.deck = DeckDefinition(deck_name, entries, [commander])
+
+
+def teardown_prepared_rules_cls(
+    cls: type,
+    *,
+    rules_attr: str = "_prepared_rules_by_players",
+    cleanup_temporary: bool = False,
+) -> None:
+    getattr(cls, rules_attr).clear()
+    cls.db.close()
+    if cleanup_temporary:
+        cls.temporary.cleanup()
+

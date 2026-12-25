@@ -4,9 +4,6 @@ from __future__ import annotations
 from _quorune_rules_native import AnnouncedManaValueTargetCompiler
 
 
-_TEMPLATE_PREFIX = "announced-mana-value-target-v1+"
-
-
 def prepare_announced_target_spell_rows(rows, mana_cost):
     return AnnouncedManaValueTargetCompiler.merge_rows(rows, mana_cost)
 

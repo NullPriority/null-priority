@@ -22,6 +22,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_log_event
 from .semantic_runtime_helpers_09 import shared_lookup_card_record
+from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
+    shared_require_version_flag,
+)
 
 
 # === p2_b3_31_runtime ===
@@ -1248,8 +1252,7 @@ def bind_p2_b3_56_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_56_OPS:
         return None
-    if raw_effect.get("p2_b3_56_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b3_56 effect version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_56_version", op, repr_op=True, version_label="p2_b3_56 effect version")
 
     actor = getattr(item, "controller", None)
     if type(actor) is not str or not actor:
@@ -1259,9 +1262,7 @@ def bind_p2_b3_56_effect(
     if type(source_ref) is not str or not source_ref:
         raise SemanticNodeError(f"{op} requires a valid source_ref")
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound["_stack_ref"] = getattr(item, "ref", None)
 
     ctx = getattr(item, "context", None)

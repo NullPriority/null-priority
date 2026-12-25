@@ -71,6 +71,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
 )
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_03 import shared_actor_source_fallback
 
 
 # === p2_b3_09_choices ===
@@ -610,8 +611,7 @@ class VisionOfLoveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         artifact_refs = tuple(
@@ -677,8 +677,7 @@ class VisionOfLoveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         option = _extract_scalar_value(response, "option")
@@ -753,8 +752,7 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_artifact_refs")
@@ -803,8 +801,7 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_artifact_refs")
@@ -848,8 +845,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_hand_refs")
@@ -902,8 +898,7 @@ class VisionOfLoveDiscardCardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {VISION_OF_LOVE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_hand_refs")
@@ -985,8 +980,7 @@ class WidowsBiteChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1065,8 +1059,7 @@ class WidowsBiteChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1120,8 +1113,7 @@ class WidowsBiteDeathtouchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1191,8 +1183,7 @@ class WidowsBiteDeathtouchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1248,8 +1239,7 @@ class WidowsBiteMinusTwoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD
@@ -1319,8 +1309,7 @@ class WidowsBiteMinusTwoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_25_version for {WIDOWS_BITE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, WIDOWS_BITE_THRESHOLD

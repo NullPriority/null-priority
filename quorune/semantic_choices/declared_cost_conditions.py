@@ -1,7 +1,7 @@
 """The existing condition coordinator selects a sealed declared-cost branch."""
 from ..declared_cost_conditions import validate_declared_cost_instruction
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

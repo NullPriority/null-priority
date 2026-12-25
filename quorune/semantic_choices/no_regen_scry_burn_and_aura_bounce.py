@@ -38,6 +38,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .semantic_choice_helpers_02 import shared_extract_bool_tokens
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_target_resolution_flags
 
 
 def _extract_turn_seq(mapping: Mapping[str, Any]) -> int | None:
@@ -78,9 +79,7 @@ class RageOfPurphorosChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         prevented = int(effect.get("prevented_damage", 0) or 0)
         redirected_to_ref = str(effect.get("redirected_to_ref") or "")
         redirected_to_kind = str(effect.get("redirected_to_kind") or "")
@@ -329,9 +328,7 @@ class HubrisChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         turn_seq = _extract_turn_seq(effect)
 
         if target_ref or target_illegal or not had_target:

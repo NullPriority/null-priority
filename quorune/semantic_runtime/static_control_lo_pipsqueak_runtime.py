@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_12 import shared_require_version_flag

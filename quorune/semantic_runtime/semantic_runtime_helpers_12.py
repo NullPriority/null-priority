@@ -43,11 +43,13 @@ def shared_require_version_flag(
     op_label: str = "",
     repr_op: bool = False,
     expected_version: Any = 1,
+    version_label: str | None = None,
 ) -> None:
     """Validate ``raw_effect.get(version_key) == expected_version``."""
     if raw_effect.get(version_key) != expected_version:
         op_text = repr(op) if repr_op else op
-        raise SemanticNodeError(f"{prefix} {version_key} for {op_label}{op_text}")
+        label = version_key if version_label is None else version_label
+        raise SemanticNodeError(f"{prefix} {label} for {op_label}{op_text}")
 
 
 def shared_bind_versioned_actor_source(
@@ -95,3 +97,45 @@ def shared_player_stats(pstate: Any) -> Mapping[str, Any] | None:
         return None
     stats = getattr(pstate, "stats", None)
     return stats if isinstance(stats, Mapping) else None
+
+
+def shared_bind_controller_source(
+    raw_effect: Mapping[str, Any],
+    controller: Any,
+    source_ref: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``controller`` and ``source_ref``."""
+    bound = dict(raw_effect)
+    bound["controller"] = controller
+    bound["source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_actor_source(
+    raw_effect: Mapping[str, Any],
+    actor: Any,
+    source_ref: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``_actor`` and ``_source_ref``."""
+    bound = dict(raw_effect)
+    bound["_actor"] = actor
+    bound["_source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_item_controller(
+    raw_effect: Mapping[str, Any],
+    item: Any,
+) -> dict[str, Any]:
+    """Return a shallow copy of ``raw_effect`` bound with ``_controller = item.controller``."""
+    bound = dict(raw_effect)
+    bound["_controller"] = item.controller
+    return bound
+
+
+def shared_plus_minus_counter_delta(card: Any) -> int:
+    """Return net ``+1/+1`` minus ``-1/-1`` counter delta on ``card``."""
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    return plus - minus

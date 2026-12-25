@@ -34,6 +34,7 @@ from .semantic_choice_helpers_01 import (
     shared_optional_int as _optional_turn_sequence,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_target_resolution_flags
 
 
 # ---------------------------------------------------------------------------
@@ -126,9 +127,7 @@ class PublicExecutionChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         turn_seq = _optional_turn_sequence(effect.get("turn_sequence"))
 
         # No target bound yet: prompt controller for target creature an opponent controls.

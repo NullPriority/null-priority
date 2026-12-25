@@ -38,20 +38,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 class P2WireSa73Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry | None):
         card = self.db.lookup(name)
@@ -90,7 +82,7 @@ class P2WireSa73Tests(unittest.TestCase):
             profile=PROFILE,
         )
 
-        reg_missing = _registry_without(self.base_reg, *cap_ids)
+        reg_missing = registry_without_caps(self.base_reg, *cap_ids, normalize_dependencies=True)
         ir_missing = self._compile(name, reg_missing)
         self.assertTrue(ir_missing.faces[0].residuals)
         missing_blockers = {b for r in ir_missing.faces[0].residuals for b in r.blockers}

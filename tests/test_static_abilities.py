@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import keep_all, load_assets, make_session, find_fixture_card
 from engine_advance_support import resolve_top_stack_item
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class StaticAbilityRuleTests(unittest.TestCase):
@@ -16,8 +17,7 @@ class StaticAbilityRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_engine(self, seed: int):
         session = make_session(

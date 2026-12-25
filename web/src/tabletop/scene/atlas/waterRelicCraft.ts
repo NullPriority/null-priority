@@ -4,17 +4,13 @@ import {
   enamel,
   gold,
   brass,
-  silver,
-  ink,
   metal,
   shine,
   satin,
   point,
-  sides,
   tau,
   type Paint,
   type V,
-  type Section,
 } from "../characters/sculpt";
 import type { World } from "../worlds";
 import type { TableRelic } from "./relicTypes";

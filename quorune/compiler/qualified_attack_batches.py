@@ -6,7 +6,7 @@ from dataclasses import replace
 from ..attack_batch_model import (QualifiedAttackBatchSpec,QUALIFIED_ATTACK_BATCH_CAPABILITY,
     QUALIFIED_ATTACK_BATCH_VARIANT,ATTACK_BATCH_CONDITION,
     ANY_PLAYER_ATTACK_BATCH_VARIANT, OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY)
-from ..object_predicate import ObjectQuerySpec,PermanentStatePredicateSpec
+from ..object_predicate import PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristicSpec,TargetNumericCharacteristic,TargetNumericComparison
 from .fixed_numbers import fixed_number,FIXED_COUNT_PATTERN
 from .public_state_queries import fixed_characteristic_battlefield_query_subject

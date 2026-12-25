@@ -4,7 +4,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.florian_top_selection import CAPABILITY,DESTINATION,OPERATION
 from ..rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import LibrarySelectionIntent
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

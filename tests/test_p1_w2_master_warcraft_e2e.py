@@ -396,6 +396,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
@@ -438,9 +439,7 @@ class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
                 runtime_dependencies(replace(spell, effects=invalid))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_paid_off_turn_spell_delegates_both_declarations_then_expires(self):
         from common import advance_fixture_turn

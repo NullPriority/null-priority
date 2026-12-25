@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 import { halo } from "./light";
 import type { Figure } from "../../motion/figureCatalog";
-import { gold, ink, metal, type Paint, type Sculpt, shine, sides, silver } from "./sculpt";
+import { gold, metal, type Sculpt, shine, sides, silver } from "./sculpt";
 import { basalt } from "./wanderers";
 
 export function pieces(guard:Sculpt,upper:Sculpt,lower:Sculpt,palm:Sculpt,digits:Sculpt,s:number){

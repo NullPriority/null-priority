@@ -34,6 +34,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from common import assert_saved_fixture_replay
 from card_setup_support import register_fixture_card
 from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -212,8 +213,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(

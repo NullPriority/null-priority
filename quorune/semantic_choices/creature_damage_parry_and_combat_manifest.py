@@ -10,7 +10,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.creature_damage_parry_and_combat_manifest import (
     ARASHIN_WAR_BEAST_CAPABILITY,
     ARASHIN_WAR_BEAST_HANDLER_ID,
-    ARASHIN_WAR_BEAST_NAME,
     ARASHIN_WAR_BEAST_OP,
     SOUL_PARRY_CAPABILITY,
     SOUL_PARRY_HANDLER_ID,

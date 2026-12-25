@@ -22,7 +22,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
+from .semantic_runtime_helpers_12 import (
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -289,8 +292,7 @@ def bind_p2_b4_07_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_07_OPS:
         return None
-    if raw_effect.get("p2_b4_07_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_07 effect version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_07_version", op, repr_op=True, version_label="p2_b4_07 effect version")
 
     actor = str(
         raw_effect.get("_actor")

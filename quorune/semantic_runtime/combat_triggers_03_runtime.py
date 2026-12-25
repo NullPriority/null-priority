@@ -16,7 +16,6 @@ from ..rules.p2_haste_combat import (
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence

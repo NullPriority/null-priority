@@ -582,7 +582,6 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/carddb.py",
         "quorune/deck.py",
         "quorune/deck_imports.py",
-        "quorune/moxfield.py",
         "quorune/profiles.py",
     }:
         return "adapter"

@@ -45,6 +45,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import start_precombat_main
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 CAPABILITY_REGISTRY_PATH = (
@@ -1311,8 +1312,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def session(
         self,

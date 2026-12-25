@@ -22,8 +22,14 @@ from ..semantic_runtime.intents import (
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .ordering import LibraryOrderingHandler
 from .model import (
-    AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    OrderingChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

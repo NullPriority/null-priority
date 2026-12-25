@@ -80,7 +80,10 @@ from ..semantic_runtime.tokens_counters_16_runtime import (
     CrypticPursuitExileIntent,
     is_creature_row,
 )
-from .semantic_choice_helpers_03 import shared_selected_max_one
+from .semantic_choice_helpers_03 import (
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
+)
 
 
 # === p2_b1_w05_choices ===
@@ -175,9 +178,7 @@ class ShaunAttackCopyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Shaun attack copy continuation is invalid")
         selected = shared_selected_max_one(response, "Choose at most one attacking legendary creature")
@@ -494,9 +495,7 @@ class MotherlodeReflexiveTargetChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Motherlode reflexive target continuation is invalid")
         selected = response.get("cards", ())
@@ -592,9 +591,7 @@ class AdmiralBrassReanimateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Admiral Brass continuation is invalid")
         selected = shared_selected_max_one(response, "Choose at most one Pirate creature card from your graveyard")

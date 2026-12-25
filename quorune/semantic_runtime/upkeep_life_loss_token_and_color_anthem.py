@@ -6,9 +6,8 @@ and white creatures you control also gain first strike until end of turn).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
@@ -18,7 +17,6 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold

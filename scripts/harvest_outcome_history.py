@@ -979,13 +979,6 @@ def _semantic_outcome_state(
     )
 
 
-_CONTENT_ENTRY_EXTRA_FIELDS = {
-    "transition_id",
-    "family_ids",
-    "capability_ids",
-    "receipt_identity_kind",
-    "entry_fingerprint",
-}
 _MEASURED_CONTENT_ENTRY_FIELDS = {
     "measurement_id",
     "measurement_probe_id",

@@ -15,7 +15,7 @@ from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 from ..rules.saga_lore_reward import (
     OFFERED, SagaLoreRewardIntent, saga_lore_reward_effect, saga_lore_reward_program_dependencies, validate_saga_lore_reward,
 )
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

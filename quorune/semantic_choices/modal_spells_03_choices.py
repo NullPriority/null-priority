@@ -78,6 +78,7 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
 )
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_03 import (
+    shared_actor_source_fallback,
     shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
@@ -786,8 +787,7 @@ class SplinterLeoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -840,8 +840,7 @@ class SplinterLeoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         players = tuple(
             effect.get("legal_players")
@@ -917,8 +916,7 @@ class SplinterLeoTokenChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         then_counters = bool(effect.get("then_counters", False))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
@@ -969,8 +967,7 @@ class SplinterLeoTokenChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         then_counters = bool(effect.get("then_counters", False))
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
@@ -1030,8 +1027,7 @@ class SplinterLeoCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_legal = (
@@ -1083,8 +1079,7 @@ class SplinterLeoCountersChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {SPLINTER_LEO_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         excluded = tuple(str(s) for s in (effect.get("excluded_players") or ()) if s)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_legal = (
@@ -1139,8 +1134,7 @@ class StudyTheClassicsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {STUDY_CLASSICS_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = tuple(
             effect.get("legal_creature_refs")
@@ -1187,8 +1181,7 @@ class StudyTheClassicsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_41_version for {STUDY_CLASSICS_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal = set(
             effect.get("legal_creature_refs")

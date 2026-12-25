@@ -33,6 +33,7 @@ from .semantic_choice_helpers_01 import (
     shared_optional_int as _optional_int,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_continuation_phase_controller_source
 
 
 @dataclass(frozen=True)
@@ -251,9 +252,7 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         turn_sequence = _optional_int(continuation_effect.get("turn_sequence"))
         combat_id = str(continuation_effect.get("combat_id") or "")
 

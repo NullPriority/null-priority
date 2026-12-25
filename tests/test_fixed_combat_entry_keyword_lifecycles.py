@@ -77,6 +77,7 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     start_precombat_main,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE_PATH = (
@@ -306,9 +307,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

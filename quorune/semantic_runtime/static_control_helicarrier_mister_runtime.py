@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -329,8 +330,7 @@ def bind_p2_b5_16_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_16_OPS:
         return None
-    if raw_effect.get("p2_b5_16_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_16_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b5_16_version", op, op_label="op ", repr_op=True)
 
     actor = str(
         getattr(item, "controller", None)

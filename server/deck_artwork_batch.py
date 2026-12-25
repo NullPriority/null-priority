@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-import sqlite3
 from threading import Event, Lock
 from time import time
 from typing import Callable

@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from ..object_predicate import ObjectQueryError, ObjectQuerySpec
-from ..object_query import object_matches_query, query_objects
+from ..object_predicate import ObjectQuerySpec
 from ..hand_entry_queries import (
     bind_attacking_creature_count_hand_query,
     bind_land_count_permanent_hand_query,

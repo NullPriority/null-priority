@@ -55,6 +55,8 @@ from quorune.rules.temporary_target_interaction_shapes import (
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
+from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
 
 
 FIXTURE_PATH = ROOT / "tests/fixtures/temporary-target-interaction-cards.json"
@@ -274,6 +276,7 @@ class TemporaryTargetInteractionCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", self.compile(text).status)
 
 
+@bind_witness_methods(_Actions, "add", "ready", "checkpoint", "resolve", "replay")
 class PublicProtectionGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -286,16 +289,10 @@ class PublicProtectionGrantRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
-    add=_Actions.add
-    ready=_Actions.ready
-    checkpoint=_Actions.checkpoint
-    resolve=_Actions.resolve
-    replay=_Actions.replay
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry
-        session=self._Actions.session(self,seed)
+        session=_Actions.session(self,seed)
         session.engine.semantics=SemanticRegistry(include_builtin_packs=False)
         register_generated_programs(self.db,session.engine.semantics,tuple(self.db.iter_cards()),
             trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',
@@ -942,9 +939,9 @@ class CardTypeProtectionCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
 
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

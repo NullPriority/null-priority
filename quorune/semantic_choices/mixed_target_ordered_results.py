@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import native_ordered_result_roles
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_target_ordered_results import CAPABILITY,OPERATION,opposing_discard
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

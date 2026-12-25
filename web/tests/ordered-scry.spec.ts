@@ -7,7 +7,6 @@ import { completeCastGesture, openGameMenu, startRoomGame } from "./support/star
 import {
   annotateJourneyMetrics,
   driveUntil,
-  submitAuthorizedPass,
 } from "./support/progress.ts";
 import { actionIsReady, createRoomAndJoinSeatB, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from _quorune_rules_native import native_chosen_type_original_recipient
 
 from ..replacement.immutable import FrozenMap
-from .model import SemanticChoiceCompletion, SemanticChoiceError
+from .model import SemanticChoiceError
 from .model import intent_completion
 
 

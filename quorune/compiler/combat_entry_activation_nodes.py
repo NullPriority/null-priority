@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..cast_lifecycles import FIXED_CAST_LIFECYCLE_CAPABILITY_ID
 from ..combat_entry_activations import (
     compile_fixed_encore,
     compile_fixed_ninjutsu,

@@ -13,8 +13,10 @@ from ..zone_trigger_events import ZoneTransitionKind
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
 from .model import (
-    AutoContinue, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion
 

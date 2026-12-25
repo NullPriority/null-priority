@@ -42,6 +42,7 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class Core3Rules404And508Tests(unittest.TestCase):
@@ -52,8 +53,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

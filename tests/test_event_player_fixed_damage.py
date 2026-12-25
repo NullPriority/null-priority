@@ -25,6 +25,7 @@ from quorune.target_controller_information import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
@@ -135,6 +136,7 @@ class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
         self.assertEqual('exact',compile_oracle_card(control,capability_registry=registry).status)
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve_top")
 class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=native.QualifiedSpellOrdinalNativeTests.session
@@ -149,7 +151,6 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     replay=native.QualifiedSpellOrdinalNativeTests.replay
     assert_closed=native.QualifiedSpellOrdinalNativeTests.assert_closed
     until=native.QualifiedSpellOrdinalNativeTests.until
-    resolve_top=InheritedNativeFixture.resolve_top
 
     @classmethod
     def setUpClass(cls):

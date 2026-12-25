@@ -21,6 +21,7 @@ from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash, replay_record
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ProjectionCollectionTests(unittest.TestCase):
@@ -1427,8 +1428,7 @@ class PermissionProjectionTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_stack_trace_exports_only_public_paid_facts_for_the_matching_item(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=61720, prepared_rules_by_players=self._prepared_rules_by_players)
@@ -1876,8 +1876,7 @@ class ArbiterBoundaryTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_arbiter_projection_does_not_receive_private_hands(self):
         from quorune.model import StackItem

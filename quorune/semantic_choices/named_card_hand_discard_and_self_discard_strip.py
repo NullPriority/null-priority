@@ -48,6 +48,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .semantic_choice_helpers_03 import shared_continuation_phase_controller_source
 
 
 def _extract_ref_tuple(payload: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
@@ -233,9 +234,7 @@ class CabalTherapyChoiceHandler:
         continuation_effect: Mapping[str, Any],
         payload: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
         cast_with_flashback = bool(
             continuation_effect.get("cast_with_flashback", False)
         )
@@ -656,9 +655,7 @@ class LastRitesChoiceHandler:
         continuation_effect: Mapping[str, Any],
         payload: Mapping[str, Any],
     ) -> SemanticChoiceCompletion:
-        phase = str(continuation_effect.get("phase") or "")
-        controller = str(continuation_effect.get("controller") or "")
-        source_ref = str(continuation_effect.get("source_ref") or "")
+        phase, controller, source_ref = shared_continuation_phase_controller_source(continuation_effect)
 
         if phase == "choose_player":
             legal_players = tuple(continuation_effect.get("legal_players") or ())

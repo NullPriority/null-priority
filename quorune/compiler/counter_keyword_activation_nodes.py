@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
 
 from ..counter_keyword_abilities import (
     FIXED_COUNTER_KEYWORD_MECHANICS,

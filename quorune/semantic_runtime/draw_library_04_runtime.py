@@ -472,17 +472,6 @@ def _was_put_in_graveyard_from_battlefield_this_turn(
     return False
 
 
-def _remove_from_player_zone(pstate: Any, zone_name: str, obj_id: str) -> bool:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False
-    zone_list = zones.get(zone_name)
-    if isinstance(zone_list, list) and obj_id in zone_list:
-        zone_list.remove(obj_id)
-        return True
-    return False
-
-
 def _add_to_player_zone(pstate: Any, zone_name: str, obj_id: str) -> None:
     zones = getattr(pstate, "zones", None)
     if not isinstance(zones, dict):

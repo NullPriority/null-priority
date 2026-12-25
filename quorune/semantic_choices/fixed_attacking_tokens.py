@@ -7,7 +7,7 @@ from ..rules.attacking_token_results import (ATTACKING_TOKEN_OPERATION, ATTACKIN
     ATTACKER_CONTROLLER_TOKEN_VERSION, attacking_token_result_closure)
 from ..rules.targeted_attack_die_copy import is_rolled_attacking_copy, validate_attacking_copy
 from ..semantic_runtime.intents import CreateTokenIntent
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation, intent_completion
 from .token_destination_plans import prepare_attacking_destinations, complete_attacking_destinations
 

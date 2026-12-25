@@ -23,7 +23,7 @@ from .reveal_additional_cost import FixedRevealAdditionalCost,REVEAL_ADDITIONAL_
 from .behold_additional_cost import FixedBeholdAdditionalCost, BEHOLD_ADDITIONAL_COST_KIND, fixed_behold_additional_cost, behold_cost_dependencies
 from .tap_additional_cost import FixedTapAdditionalCost,TAP_ADDITIONAL_COST_CAPABILITY,fixed_tap_additional_cost
 from .casting_additional_costs import (
-    AdditionalCostError, announced_cost_x, ANNOUNCED_X_EXILE_CAPABILITY, ANNOUNCED_X_LIFE_CAPABILITY,announced_zone_cost_capabilities,
+    AdditionalCostError, announced_cost_x, ANNOUNCED_X_LIFE_CAPABILITY, announced_zone_cost_capabilities,
     FixedCounterPlacementAdditionalCost,
     FixedZoneChangeAdditionalCost,
     fixed_counter_additional_cost,

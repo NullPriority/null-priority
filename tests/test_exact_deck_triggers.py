@@ -8,6 +8,7 @@ from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ExactDeckTriggerFamilyTests(unittest.TestCase):
@@ -18,8 +19,7 @@ class ExactDeckTriggerFamilyTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 4):
         session = make_session(

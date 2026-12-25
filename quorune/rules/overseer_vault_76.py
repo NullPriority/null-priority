@@ -36,7 +36,6 @@ from ..counter_state import (
     plan_counter_changes,
 )
 from ..errors import GameRuleError
-from ..object_predicate import ObjectQuerySpec
 from ..reflexive_trigger_model import ReflexiveTriggerProgram
 from ..replacement.immutable import FrozenMap
 

@@ -11,8 +11,9 @@ from ..dungeon_progress import (
 from ..initiative_model import TAKE_INITIATIVE_FIELD, TakeInitiativeIntent, initiative_instruction
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoiceFrame, SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoiceFrame,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

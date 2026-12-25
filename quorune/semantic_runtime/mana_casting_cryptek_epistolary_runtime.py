@@ -19,7 +19,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError

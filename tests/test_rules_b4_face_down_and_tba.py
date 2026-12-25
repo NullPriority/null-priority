@@ -1,4 +1,5 @@
 from __future__ import annotations
+from session_fixture_support import teardown_prepared_rules_cls
 
 """Focused positive and contrary tests for B4 conformance reviews (CR 708.3, 708.5, 708.9)."""
 
@@ -48,9 +49,7 @@ class B4FaceDownTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def _session(self, seed: int, *, players: int = 4):
         session = make_session(

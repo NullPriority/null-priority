@@ -5,7 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.player_graveyard_selected_shuffle import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

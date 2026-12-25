@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
 )
 from .semantic_runtime_helpers_12 import (
+    shared_bind_controller_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -382,9 +383,7 @@ def bind_p2_b7_10_effect(
         return None
     controller = str(getattr(item, "controller", "") or "")
     source_ref = str(getattr(item, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if op == EXPONENTIAL_GROWTH_OP:
         x_val = getattr(item, "x_value", None)
         if x_val is None:

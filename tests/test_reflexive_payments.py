@@ -342,9 +342,9 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
 
 
 @bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
+@bind_witness_methods(InheritedNativeFixture, "resolve_top")
 class ReflexivePaymentRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    resolve_top = InheritedNativeFixture.resolve_top
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed

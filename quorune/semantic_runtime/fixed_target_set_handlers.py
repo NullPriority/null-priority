@@ -15,16 +15,6 @@ from .intents import (
 )
 
 
-_COMMON_FIELDS = frozenset(
-    {
-        "op",
-        "cards",
-        "maximum_targets",
-        "reason",
-        "_replacement_selections",
-        "announced_target_count",
-    }
-)
 _FIXED_TARGET_SET_CAPABILITY = "resolution.effect.fixed_homogeneous_target_set"
 
 

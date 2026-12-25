@@ -27,13 +27,11 @@ from ..semantic_runtime.ability_fragments import (
     DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
     DECLARATION_RESTRICTION_FRAGMENT_HANDLER_ID,
 )
-from .dependency_gate import explicit_capability_gate
 from .gated_node import build_gated_static_node
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 from .continuous_templates import (
     _ATTACHED_SUBJECT,
     _TRAILING_REMINDER,
-    _attached_modifier,
     attached_fixed_characteristics_handler,
     fixed_query_keyword_grant_handler,
 )

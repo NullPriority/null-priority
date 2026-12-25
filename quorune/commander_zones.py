@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Protocol
 
 from .replacement_effects import ReplacementClass, ReplacementEffect
-from .composition_commander_replacement_model import CommanderZoneComponent,COMPONENTS_FIELD,RETURNS_FIELD,EPOCH_FIELD
+from .composition_commander_replacement_model import CommanderZoneComponent, RETURNS_FIELD, EPOCH_FIELD
 
 
 COMMANDER_ZONE_REPLACEMENT_CAPABILITY = "variant.commander.zone_return"

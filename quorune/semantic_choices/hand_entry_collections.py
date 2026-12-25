@@ -13,8 +13,11 @@ from ..private_hand_entry_model import (
 from ..replacement.immutable import FrozenMap
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
 

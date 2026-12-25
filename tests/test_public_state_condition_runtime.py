@@ -30,6 +30,7 @@ from engine_advance_support import (
     resolve_top_stack_item,
     set_phase_step,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
@@ -125,9 +126,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int):
         session = make_session(

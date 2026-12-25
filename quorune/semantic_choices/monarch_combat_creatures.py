@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.monarch_combat_creatures import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import PlaceCountersIntent,SetPermanentsTappedIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

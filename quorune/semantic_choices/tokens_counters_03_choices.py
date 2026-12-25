@@ -79,6 +79,7 @@ from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     legal_controlled_creatures,
     validate_and_pay_teamwork,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_oid
 
 
 # === p2_b2_03_choices ===
@@ -852,9 +853,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         fourth_plan_target_ref = (
             str(effect["fourth_plan_target_ref"])
             if effect.get("fourth_plan_target_ref")
@@ -963,9 +962,7 @@ class ClaimTheKingdomLandfallChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         fourth_plan_target_ref = (
             str(effect["fourth_plan_target_ref"])
             if effect.get("fourth_plan_target_ref")
@@ -1049,9 +1046,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME} (fourth plan)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         legal = legal_controlled_creatures(context, actor)
 
@@ -1144,9 +1139,7 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CLAIM_THE_KINGDOM_NAME} (fourth plan)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         legal = legal_controlled_creatures(context, actor)
         target_ref = _extract_optional_ref(response, "target_ref")
         if target_ref is None or target_ref not in legal:
@@ -1258,9 +1251,7 @@ class CrossoverCollaborationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CROSSOVER_COLLABORATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork, tapped_refs = self._resolve_teamwork(
             effect, context, actor, source_oid, source_ref
         )
@@ -1301,9 +1292,7 @@ class CrossoverCollaborationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_20_version for {CROSSOVER_COLLABORATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork, tapped_refs = self._resolve_teamwork(
             effect, context, actor, source_oid, source_ref
         )

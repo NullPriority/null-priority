@@ -12,10 +12,10 @@ from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_off_turn_draw import OFF_TURN_DRAW_CAPABILITY
 from quorune.rules.target_entry_draw import TARGET_ENTRY_DRAW_CAPABILITY, target_entry_draw_schema
 from quorune.rules.trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Tataru Taru"
@@ -75,9 +75,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(rejected["strict"], rejected)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def accept(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)

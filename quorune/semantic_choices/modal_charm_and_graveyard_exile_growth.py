@@ -19,7 +19,6 @@ from ..semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     MarduCharmIntent,
     RAKSHASA_VIZIER_CAPABILITY,
     RAKSHASA_VIZIER_HANDLER_ID,
-    RAKSHASA_VIZIER_NAME,
     RAKSHASA_VIZIER_OP,
     RakshasaVizierIntent,
     all_hand_refs_for,

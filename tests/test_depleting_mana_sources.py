@@ -21,6 +21,7 @@ import test_fixed_mana_abilities as actions
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 LANDS=('Hickory Woodlot','Saprazzan Skerry','Peat Bog','Sandstone Needle','Remote Farm','Gemstone Mine')
 
@@ -46,6 +47,7 @@ class DepletingManaModelTests(unittest.TestCase):
             self.assertIsNone(compile_fixed_activated_mana_ability(ability,source_name='Typed Mana Land'))
 
 
+@bind_witness_methods(InheritedNativeFixture, "resolve")
 class DepletingManaNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=actions.FixedManaResultRuntimeTests.session
@@ -53,7 +55,6 @@ class DepletingManaNativeTests(unittest.TestCase):
     ready=actions.FixedManaResultRuntimeTests.ready
     checkpoint=actions.FixedManaResultRuntimeTests.checkpoint
     replay=actions.FixedManaResultRuntimeTests.replay
-    resolve=InheritedNativeFixture.resolve
 
     @classmethod
     def setUpClass(cls):

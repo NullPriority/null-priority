@@ -3,7 +3,6 @@ from __future__ import annotations
 """Closed spell nodes whose mandatory additional cost is separately typed."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from typing import Any
 
 from . import regex_working_set as re

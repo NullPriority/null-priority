@@ -11,7 +11,7 @@ import re
 
 from .context import card_has_semantic_capability, SemanticNodeError
 from ..characteristic_evaluation import type_parts
-from ..entity_models import CardInstance, Event
+from ..entity_models import CardInstance
 from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_event
 from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
 from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id

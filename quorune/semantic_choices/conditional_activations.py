@@ -11,10 +11,12 @@ from ..semantic_runtime.conditional_activations import (
 from ..semantic_runtime.intents import PlaceCountersIntent
 from .captured_draw_cast import _submitted_cast
 from .model import (
-    AutoContinue, CastOrDeclineChoice, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 _COPY = "copy_committed_hand_spell"

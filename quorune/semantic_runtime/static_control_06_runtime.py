@@ -11,7 +11,6 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from ..connive import (
     CONNIVE_CAPABILITY,
     ConnivingObject,

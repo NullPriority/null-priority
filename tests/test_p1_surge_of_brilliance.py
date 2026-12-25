@@ -9,9 +9,8 @@ from common import keep_all, make_session, pass_current, register_current_fixtur
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhand_cast_draw import (
     bind_nonhand_cast_draw,
@@ -20,7 +19,7 @@ from quorune.rules.nonhand_cast_draw import (
 )
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card, setup_inline_card_suite_cls
-from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash, assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -153,9 +152,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
             pass_current(session)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def test_p1_surge_of_brilliance_pinned_exact_and_guards(self) -> None:
         self._assert_matches_pinned_if_available("Surge of Brilliance")

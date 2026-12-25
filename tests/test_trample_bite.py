@@ -14,8 +14,8 @@ from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.creature_power_damage_model import TRAMPLE_BITE_CAPABILITY, split_trample_bite_damage
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.creature_power_damage_capability_shapes import trample_bite_target_schema
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Ram Through"
@@ -97,9 +97,7 @@ class TrampleBiteTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def dealt(self, game):
         events = [event for event in game.state.events if event.code == "effect.creature_power_damage"]

@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
 from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_card_types_and_subtypes_query
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 
 # === p2_b3_26_runtime ===
@@ -1026,9 +1027,7 @@ def bind_p2_b6_21_effect(
         or ""
     )
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     if op in (PURPHOROS_OP, PURPHOROS_TARGET_OP):
         bound["x_value"] = resolve_purphoros_x(item, raw_effect)

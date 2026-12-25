@@ -55,7 +55,6 @@ from quorune.compiler.optional_payment_templates import (
     FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC,
     fixed_optional_mana_payment_template,
 )
-from quorune.compiler.modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from quorune.compiler.public_zone_move_templates import (
     public_zone_move_effect_template,
 )

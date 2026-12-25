@@ -10,8 +10,10 @@ from ..fixed_hand_putback_model import (
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (
-    AutoContinue,ObjectChoice,ScalarChoice,SemanticChoiceRequest,
-    SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

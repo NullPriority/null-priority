@@ -1,6 +1,6 @@
 import { expect, test, type ElementHandle, type Page } from "@playwright/test";
 import path from "node:path";
-import { driveUntil, viewRevision } from "./support/progress.ts";
+import { viewRevision } from "./support/progress.ts";
 import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
 import { captureRealZoom, zoomContext } from "./support/browserZoom.ts";
 

@@ -101,7 +101,10 @@ from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     _resolve_snow_mana_spent,
     _top_library_refs,
 )
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_unpack_continuation_player_candidates,
+)
 
 
 # === p2_b2_08_choices ===
@@ -204,9 +207,7 @@ class ClavilenoAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         if (
             type(player) is not str
             or player not in query.active_seats

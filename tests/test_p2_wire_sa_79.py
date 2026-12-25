@@ -38,10 +38,6 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
 
@@ -51,7 +47,7 @@ class P2WireSa79Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_fail_closed_and_exact(
         self,

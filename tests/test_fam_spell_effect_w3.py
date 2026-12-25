@@ -4,11 +4,11 @@ import json
 import unittest
 
 from quorune.compiler.resolution_condition_templates import resolution_condition_template
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import _effect_template, compile_oracle_card
-from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -140,9 +140,7 @@ class FamilySpellEffectWave3Tests(unittest.TestCase):
         drain_stack_until_choice(session)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def test_fam_se3_spots_portal_pinned_exact_and_guards(self) -> None:
         self._assert_matches_pinned_if_available("The Spot's Portal")

@@ -10,7 +10,7 @@ import random
 from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order, mana_value_from_cost
+from ..rules.p2_common import mana_value_from_cost
 from .semantic_runtime_helpers_02 import shared_active_opponent_order_319cf913 as _active_opponent_order
 from .context import card_has_semantic_capability
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state

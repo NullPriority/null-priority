@@ -42,20 +42,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids)
-
-
 class P2WireSa60Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.reg_with_caps = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_exact_and_fail_closed(
         self,
@@ -69,7 +61,7 @@ class P2WireSa60Tests(unittest.TestCase):
             self, card_name, self.db.lookup(card_name), cap_ids,
             expected_node_count=expected_node_count, preserved_templates=preserved_templates,
             compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
-            registry_without_fn=_registry_without, all_blockers_fn=_all_blockers, capability_profile=PROFILE,
+            registry_without_fn=registry_without_caps, all_blockers_fn=_all_blockers, capability_profile=PROFILE,
         )
 
     def test_p2_wire_sa_60_garruk_exact_and_fail_closed(self) -> None:

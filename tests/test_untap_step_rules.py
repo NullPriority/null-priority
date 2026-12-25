@@ -19,6 +19,7 @@ from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import default_untap_step_component_registry
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class UntapStepRuleTests(unittest.TestCase):
@@ -183,8 +184,7 @@ class UntapStepRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

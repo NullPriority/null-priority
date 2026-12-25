@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import native_library_choice_answer, native_library_choice_target
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_owner_library_choice import OPERATION,MOVE_FIELD,CAPABILITY
-from .model import ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import requested_preparation
 
 _FIELDS={'op','schema_version','player','target','card','object_id','logical_object_id','zone','stack_ref','controller'}

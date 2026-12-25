@@ -17,7 +17,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..face_up_effect_model import TURN_FACE_UP_EVENT
 from ..fixed_token_production import CLUE_TOKEN_CHARACTERISTICS
 from ..entity_models import StackItem

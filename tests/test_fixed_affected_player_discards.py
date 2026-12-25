@@ -930,11 +930,8 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
 
 
 @bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(InheritedNativeFixture, "until", "trigger_count", "attack", "prepare")
 class ContextDiscardRuntimeTests(unittest.TestCase):
-    until = InheritedNativeFixture.until
-    trigger_count = InheritedNativeFixture.trigger_count
-    attack = InheritedNativeFixture.attack
-    prepare = InheritedNativeFixture.prepare
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()

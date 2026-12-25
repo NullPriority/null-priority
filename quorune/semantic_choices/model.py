@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Mapping, Sequence
+from typing import Any, Iterable, Literal, Mapping
 
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from ..discard_result_model import IntentResultPlayerDraws

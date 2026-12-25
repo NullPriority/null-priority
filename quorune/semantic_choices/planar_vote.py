@@ -2,12 +2,11 @@
 
 from dataclasses import dataclass
 from _quorune_rules_native import native_planar_vote
-from .model import AutoContinue, ObjectChoice
+from .model import ObjectChoice
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RecordChoiceIntent
-from .model import (ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 OPTIONS = ("planeswalk", "chaos")

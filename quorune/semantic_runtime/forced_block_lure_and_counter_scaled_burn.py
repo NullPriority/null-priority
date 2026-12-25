@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_keywords_query,
 )
 from .semantic_runtime_helpers_11 import shared_other_seats_in_order
+from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -783,9 +784,7 @@ def bind_forced_block_lure_and_counter_scaled_burn_effect(
     )
     source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     item_targets = getattr(item, "targets", None) or ()

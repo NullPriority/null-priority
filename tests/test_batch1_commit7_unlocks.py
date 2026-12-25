@@ -13,16 +13,14 @@ from quorune.rules.announced_mana_value_target import (
     has_activation_mana_value_equality,
     has_cast_x_equality,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from common import resolve_pinned_card_db
+from fixture_db_support import setup_pinned_db_path_cls
 from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit7RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_default_capability_registry()
-        cls.pinned_db = resolve_pinned_card_db()
+        setup_pinned_db_path_cls(cls)
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

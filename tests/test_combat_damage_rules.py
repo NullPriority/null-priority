@@ -22,6 +22,7 @@ from quorune.record import (
 )
 from quorune.semantics import SemanticProgram
 from engine_advance_support import keep_all_and_reset_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class CombatDamageRuleTests(unittest.TestCase):
@@ -32,8 +33,7 @@ class CombatDamageRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import (
     ContinuousEffect,
     ContinuousEffectDuration,

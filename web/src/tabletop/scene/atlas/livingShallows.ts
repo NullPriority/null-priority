@@ -10,7 +10,6 @@ import {
   shine,
   gold,
   brass,
-  ink,
   type V,
   type Paint,
 } from "../characters/sculpt";

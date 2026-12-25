@@ -8,8 +8,7 @@ from ..rules.opponent_total_free_cast import (
 )
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .mana_value_exile import _append_actual_exile
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
-from .model import automatic_preparation
+from .model import SemanticChoiceError
 from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 

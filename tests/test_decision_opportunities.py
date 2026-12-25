@@ -11,6 +11,7 @@ from quorune.pilot import PilotResponse
 from quorune.report import derive_review
 from card_setup_support import find_owned_printed_card
 from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DecisionOpportunityTests(unittest.TestCase):
@@ -21,8 +22,7 @@ class DecisionOpportunityTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     @staticmethod
     def _card(engine, seat: str, name: str):

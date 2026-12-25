@@ -25,6 +25,7 @@ from quorune.profiles import DeckProfileCache
 from quorune.record import ENGINE_VERSION
 from quorune.session import CommanderSession
 from engine_advance_support import set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class CodexArenaBoundaryTests(unittest.TestCase):
@@ -35,8 +36,7 @@ class CodexArenaBoundaryTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_runtime_and_distribution_versions_match(self):
         project = tomllib.loads(

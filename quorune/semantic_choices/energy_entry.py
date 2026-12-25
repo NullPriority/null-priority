@@ -7,8 +7,11 @@ from ..reflexive_trigger_model import (QueueReflexiveTriggerIntent, ReflexiveTri
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.energy_payment import ENERGY_PAYMENT_CAPABILITY
 from ..semantic_runtime.resolved_energy_cost import positive_energy_choice
-from .model import (AutoContinue, OptionalVariableManaChoice, SemanticChoiceCompletion,
-                    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    OptionalVariableManaChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 SCAN = "trigger.entry.energy_nonland_cast"

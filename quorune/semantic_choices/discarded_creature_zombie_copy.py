@@ -4,7 +4,7 @@ from _quorune_rules_native import native_discard_copy_answer, native_discard_cop
 from ..replacement.immutable import FrozenMap
 from ..rules.discarded_creature_zombie_copy import OPERATION,COPY_OPERATION,CAPABILITY,PRICE
 from ..semantic_runtime.intents import PayManaCostIntent
-from .model import ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import intent_completion, requested_preparation
 
 @dataclass(frozen=True,slots=True)

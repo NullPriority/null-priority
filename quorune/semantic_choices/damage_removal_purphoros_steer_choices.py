@@ -20,7 +20,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.damage_removal_07_runtime import (
     PURPHOROS_CAPABILITY,
     PURPHOROS_HANDLER_ID,
-    PURPHOROS_MODE_DAMAGE,
     PURPHOROS_MODE_TOKEN,
     PURPHOROS_NAME,
     PURPHOROS_OP,

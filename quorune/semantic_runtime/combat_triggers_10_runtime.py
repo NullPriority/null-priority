@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
 from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
     shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -937,9 +938,7 @@ def bind_p2_b6_06_effect(
     source_card = _card_by_object_id_or_ref(host, str(source_oid)) if source_oid else None
     source_ref = str(getattr(source_card, "ref", None) or source_oid or "")
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound["_stack_ref"] = str(getattr(item, "ref", "") or "")
     bound["_turn_sequence"] = _current_turn_sequence(host)
 

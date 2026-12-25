@@ -11,7 +11,6 @@ from ..replacement.immutable import FrozenMap
 from ..tap_state import dispatch_tapped_cost_group, set_permanent_tapped
 from .casting_additional_costs import fixed_zone_change_cost_candidates
 from ..combat_entry_activations import (
-    FIXED_COMBAT_RETURN_CONTEXT,
     FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND,
 )
 from ..errors import GameRuleError

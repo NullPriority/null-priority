@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
 from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
+from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -548,8 +549,6 @@ def bind_p2_b6_15_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     bound["turn_sequence"] = _current_turn_sequence(host)
     return bound

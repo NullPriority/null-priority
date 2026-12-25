@@ -18,7 +18,6 @@ from ..semantic_runtime.damage_removal_04_runtime import (
     GRAVE_PERIL_CAPABILITY,
     GRAVE_PERIL_ETB_HANDLER_ID,
     GRAVE_PERIL_ETB_OP,
-    GRAVE_PERIL_NAME,
     GigantoplasmCloneIntent,
     GigantoplasmSetPtIntent,
     GravePerilEtbIntent,

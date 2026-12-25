@@ -7,6 +7,7 @@ from tests.test_discover_rules import (
 )
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DiscoverNativeTests(unittest.TestCase):
@@ -134,10 +135,9 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 
+@bind_witness_methods(FixedTopExileTests, "options", "cast_result")
 class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase):
-    options = FixedTopExileTests.options
 
-    cast_result = FixedTopExileTests.cast_result
 
     @classmethod
     def setUpClass(cls):

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import c10_treasure_saga_choice_valid
 from ..replacement.immutable import FrozenMap
 from ..rules.saga_treasure_sacrifice import CAPABILITY,OPERATION,SagaTreasureSacrificeIntent
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

@@ -76,6 +76,7 @@ class CounterPlacementEventCompilerTests(unittest.TestCase):
 
 
 @bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
+@bind_witness_methods(InheritedNativeFixture, "prepare", "cast", "assert_closed")
 class CounterPlacementEventRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -85,9 +86,6 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Counter occurrence witness')
     tearDownClass = native_database_teardown()
-    prepare = InheritedNativeFixture.prepare
-    cast = InheritedNativeFixture.cast
-    assert_closed = InheritedNativeFixture.assert_closed
 
     def order_triggers(self,session):
         while session.state.pending_decision is not None and session.state.pending_decision.kind=='trigger.order':
@@ -638,6 +636,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.replay(session, load=True)
 
 
+@bind_witness_methods(CounterPlacementEventRuntimeTests, "order_triggers")
 class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -652,7 +651,6 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
         )], path)
         finish_bound_native_database(cls, path, deck_name="Recipient counter damage")
 
-    order_triggers = CounterPlacementEventRuntimeTests.order_triggers
 
     def _source(self, seed):
         game = self.session(seed)

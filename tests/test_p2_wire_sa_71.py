@@ -39,20 +39,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 class P2WireSa71Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry):
         card = self.db.lookup(name)
@@ -87,7 +79,7 @@ class P2WireSa71Tests(unittest.TestCase):
         self.assertFalse(blocked_none.faces[0].nodes[0].exact)
         self.assertIn(f"capability:{CAP_COUNCILS_JUDGMENT}", blocked_none.faces[0].residuals[0].blockers)
 
-        missing = _registry_without(self.base_reg, CAP_COUNCILS_JUDGMENT)
+        missing = registry_without_caps(self.base_reg, CAP_COUNCILS_JUDGMENT, normalize_dependencies=True)
         blocked_missing = self._compile("Council's Judgment", missing)
         self.assertIn(
             f"capability:missing:{CAP_COUNCILS_JUDGMENT}",
@@ -154,7 +146,7 @@ class P2WireSa71Tests(unittest.TestCase):
         self.assertFalse(blocked_none.faces[0].nodes[1].exact)
         self.assertIn(f"capability:{CAP_CRACKLING_SPELLSLINGER}", blocked_none.faces[0].residuals[-1].blockers)
 
-        missing = _registry_without(self.base_reg, CAP_CRACKLING_SPELLSLINGER)
+        missing = registry_without_caps(self.base_reg, CAP_CRACKLING_SPELLSLINGER, normalize_dependencies=True)
         blocked_missing = self._compile("Crackling Spellslinger", missing)
         self.assertTrue(blocked_missing.faces[0].nodes[0].exact)
         self.assertIn(
@@ -200,7 +192,7 @@ class P2WireSa71Tests(unittest.TestCase):
         self.assertFalse(blocked_none.faces[0].nodes[0].exact)
         self.assertIn(f"capability:{CAP_DEAD_BEFORE_SUNRISE}", blocked_none.faces[0].residuals[0].blockers)
 
-        missing = _registry_without(self.base_reg, CAP_DEAD_BEFORE_SUNRISE)
+        missing = registry_without_caps(self.base_reg, CAP_DEAD_BEFORE_SUNRISE, normalize_dependencies=True)
         blocked_missing = self._compile("Dead Before Sunrise", missing)
         self.assertIn(
             f"capability:missing:{CAP_DEAD_BEFORE_SUNRISE}",
@@ -254,7 +246,7 @@ class P2WireSa71Tests(unittest.TestCase):
         self.assertIn(f"capability:{CAP_DISCREET_RETREAT_MANA}", all_blockers)
         self.assertIn(f"capability:{CAP_DISCREET_RETREAT_TRIGGER}", all_blockers)
 
-        missing = _registry_without(self.base_reg, CAP_DISCREET_RETREAT_MANA, CAP_DISCREET_RETREAT_TRIGGER)
+        missing = registry_without_caps(self.base_reg, CAP_DISCREET_RETREAT_MANA, CAP_DISCREET_RETREAT_TRIGGER, normalize_dependencies=True)
         blocked_missing = self._compile("Discreet Retreat", missing)
         self.assertTrue(blocked_missing.faces[0].nodes[0].exact)
         miss_blockers = [b for r in blocked_missing.faces[0].residuals for b in r.blockers]
@@ -312,7 +304,7 @@ class P2WireSa71Tests(unittest.TestCase):
         self.assertIn(f"capability:{CAP_DUNE_CHANTER_DESERT}", all_blockers)
         self.assertIn(f"capability:{CAP_DUNE_CHANTER_MILL}", all_blockers)
 
-        missing = _registry_without(self.base_reg, CAP_DUNE_CHANTER_DESERT, CAP_DUNE_CHANTER_MILL)
+        missing = registry_without_caps(self.base_reg, CAP_DUNE_CHANTER_DESERT, CAP_DUNE_CHANTER_MILL, normalize_dependencies=True)
         blocked_missing = self._compile("Dune Chanter", missing)
         self.assertTrue(blocked_missing.faces[0].nodes[0].exact)
         self.assertTrue(blocked_missing.faces[0].nodes[2].exact)

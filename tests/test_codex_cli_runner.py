@@ -17,6 +17,7 @@ from quorune.codex_cli import (
 from quorune.record import verify_record_suffix
 from quorune.session import CommanderSession
 from quorune.util import stable_json
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class FakeCodexClient:
@@ -95,8 +96,7 @@ class CodexCliArenaRunnerTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _record(self, root: Path, *, seed: int) -> Path:
         record = root / "arena"

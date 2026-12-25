@@ -54,6 +54,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_refs_target_object_selected as _extract_refs,
     shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_fallback
 
 
 # ---------------------------------------------------------------------------
@@ -146,8 +147,7 @@ class HeroicTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {HEROIC_TEAMWORK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, HEROIC_TEAMWORK_THRESHOLD
@@ -219,8 +219,7 @@ class HeroicTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {HEROIC_TEAMWORK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, HEROIC_TEAMWORK_THRESHOLD
@@ -285,8 +284,7 @@ class BeastModeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {BEAST_MODE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, BEAST_MODE_THRESHOLD
@@ -356,8 +354,7 @@ class BeastModeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_14_version for {BEAST_MODE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, BEAST_MODE_THRESHOLD

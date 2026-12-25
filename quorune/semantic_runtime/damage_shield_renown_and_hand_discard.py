@@ -111,7 +111,6 @@ def is_card_renowned(card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:

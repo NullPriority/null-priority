@@ -89,6 +89,7 @@ class CounterDoublingCompilerTests(unittest.TestCase):
 
 
 @bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(InheritedNativeFixture, "prepare", "priority")
 class CounterDoublingActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -99,8 +100,6 @@ class CounterDoublingActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    prepare = InheritedNativeFixture.prepare
-    priority = InheritedNativeFixture.priority
 
     def test_benevolent_hydra_excludes_its_own_entry_and_increments_another_controlled_creature(self):
         # 122.6 and 614.12: the prospective Hydra remains the same

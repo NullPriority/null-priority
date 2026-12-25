@@ -12,8 +12,11 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
 from .fixed_top_exile import _capture_library_tops
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 

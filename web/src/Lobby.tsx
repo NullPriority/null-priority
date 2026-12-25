@@ -1,6 +1,6 @@
 import { LobbyNavigation } from "./LobbyNavigation";
 import { ServiceNotices } from "./ServiceNotices";
-import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
 import { ApiError, api, beginGuestSession, errorMessage, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";

@@ -11,11 +11,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.graveyard_exile_token_model import GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "The Scarab God"
@@ -41,9 +41,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activate_copy(self, game, source, target, *, invalid=None):
         self.priority(game, "A")

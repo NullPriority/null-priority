@@ -8,6 +8,7 @@ from quorune.abilities import parse_activated_abilities
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from engine_advance_support import clear_engine_priority, keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class RulesB8Wave1Tests(unittest.TestCase):
@@ -18,8 +19,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_engine(self, seed: int):
         session = make_session(

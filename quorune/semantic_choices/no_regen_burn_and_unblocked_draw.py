@@ -36,6 +36,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_target_resolution_flags
 
 
 # ---------------------------------------------------------------------------
@@ -64,9 +65,7 @@ class IncinerateChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
-        target_ref = str(effect.get("target_ref") or "")
-        had_target = bool(effect.get("had_target", True))
-        target_illegal = bool(effect.get("target_illegal", False))
+        target_ref, had_target, target_illegal = shared_target_resolution_flags(effect)
         prevented = int(effect.get("prevented_damage", 0) or 0)
         turn_seq_raw = effect.get("turn_sequence")
         turn_seq = (

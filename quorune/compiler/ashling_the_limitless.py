@@ -5,7 +5,6 @@ from __future__ import annotations
 from ..rules.ashling_the_limitless import (
     ASHLING_NAME,
     CAPABILITY_GRANT,
-    CAPABILITY_TRIGGER,
     DEPENDENCIES,
     MECHANIC,
     trigger_effect_spec,

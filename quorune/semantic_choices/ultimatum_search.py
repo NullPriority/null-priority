@@ -7,8 +7,13 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.ultimatum_search import (CAPABILITY,OPERATION,UltimatumSearchExileIntent,UltimatumCastIntent,
     native_distinct_monocolored_candidates,selected_from_effect)
 from ..semantic_runtime.intents import ShuffleLibraryIntent,ZoneMoveIntent
-from .model import (AutoContinue,CastOrDeclineChoice,ObjectChoice,ScalarChoice,SemanticChoiceCompletion,
-                    SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import (
+    CastOrDeclineChoice,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

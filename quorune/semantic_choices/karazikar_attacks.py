@@ -4,7 +4,7 @@ from _quorune_rules_native import native_attack_pair_choice
 from ..replacement.immutable import FrozenMap
 from ..rules.karazikar_attacks import OPERATION,SECOND
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
-from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

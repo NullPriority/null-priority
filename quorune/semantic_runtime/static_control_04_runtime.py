@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_08 import shared_append_state_event
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
     shared_bind_versioned_actor_source,
     shared_require_version_flag,
     shared_resolve_state_cards,
@@ -1319,9 +1320,7 @@ def bind_p2_b5_22_effect(
         or ""
     )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     if op == MARVEL_BOY_OP and source_card is not None:
         bound.setdefault(
             "expected_logical_object_id",

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import native_loot_discard_answer, native_loot_discard_stage
 from ..replacement.immutable import FrozenMap
 from ..rules.loot_spell_discard_life import CAPABILITY,OPERATION,LootSpellDiscardIntent
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 @dataclass(frozen=True,slots=True)

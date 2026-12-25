@@ -40,6 +40,7 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -714,9 +715,7 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
         )
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose(self, game, seat, permanent):
         command = {"action_id": "choose", "objects": [permanent.ref]}
@@ -919,9 +918,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def assert_rejected(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def choose_trigger(self, game, targets):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": targets})

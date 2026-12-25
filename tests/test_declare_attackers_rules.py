@@ -17,6 +17,7 @@ from quorune.record import (
     replay_record,
 )
 from engine_advance_support import clear_engine_priority, reset_to_declare_attackers
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DeclareAttackersRuleTests(unittest.TestCase):
@@ -27,8 +28,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int):
         session = make_session(

@@ -43,7 +43,7 @@ from ..rules.partner_references import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .gated_node import build_gated_keyword_node, build_gated_static_node, build_gated_triggered_node
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .ir_model import OracleFaceIR, OracleNode
 from .p2_face_registry import P2FaceHandler
 from .untap_step_templates import static_untap_step_handler
 from .descriptor_template_common import descriptor_envelope

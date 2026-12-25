@@ -68,7 +68,12 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq, shared_selected_max_one
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_oid,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
+)
 
 
 # === p2_b2_09_choices ===
@@ -321,9 +326,7 @@ class HakbalAttackLandOrDrawChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         reason = str(effect.get("_stack_label") or "Hakbal of the Surging Soul")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Hakbal attack continuation is invalid")
@@ -419,9 +422,7 @@ class NicanzilExploreLandChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
+        effect, player, candidates = shared_unpack_continuation_player_candidates(continuation)
         reason = str(effect.get("_stack_label") or "Nicanzil, Current Conductor")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Nicanzil land trigger continuation is invalid")
@@ -1211,9 +1212,7 @@ class AllHallowsEveExileChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {ALL_HALLOWS_EVE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveExileIntent(
             actor=actor,
@@ -1241,9 +1240,7 @@ class AllHallowsEveExileChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveExileIntent(
             actor=actor,
@@ -1296,9 +1293,7 @@ class AllHallowsEveUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {ALL_HALLOWS_EVE_NAME} (upkeep)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveUpkeepIntent(
             actor=actor,
@@ -1326,9 +1321,7 @@ class AllHallowsEveUpkeepChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
         intent = AllHallowsEveUpkeepIntent(
             actor=actor,

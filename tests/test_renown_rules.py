@@ -41,9 +41,9 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import (
-    clear_engine_priority,
     enter_main_grant_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
 )
 
 
@@ -248,11 +248,6 @@ class RenownRuntimeTests(unittest.TestCase):
             engine.semantics.put(program)
         return programs
 
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
-
     def deal(
         self,
         engine,
@@ -291,7 +286,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.deal(engine, source, "B", combat=True, suffix="player")
 
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
         self.assertTrue(
@@ -332,7 +327,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.assertEqual(39, engine.state.players["A"].life)
         self.assertEqual(40, engine.state.players["B"].life)
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
 
@@ -409,7 +404,7 @@ class RenownRuntimeTests(unittest.TestCase):
                     )
                 else:
                     source.phased_out = True
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
                 self.assertEqual({}, source.counters)
 
     def test_trigger_uses_frozen_controller_and_current_source_after_control_change(self):
@@ -427,7 +422,7 @@ class RenownRuntimeTests(unittest.TestCase):
         engine.change_control(source.object_id, "B", reason="Renown fixture")
         self.assertEqual("B", source.controller)
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
@@ -480,7 +475,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.register_renown(engine, source)
         self.deal(engine, source, "B", combat=True, suffix="zero")
         with patch.object(engine, "place_counters_intent", return_value=[]):
-            self.resolve_top(engine)
+            resolve_top_stack_item(engine)
         self.assertEqual({}, source.counters)
         self.assertTrue(source.renowned)
 

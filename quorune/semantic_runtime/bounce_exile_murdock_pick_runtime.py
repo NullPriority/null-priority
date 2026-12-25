@@ -22,7 +22,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .semantic_runtime_helpers_12 import (
+    shared_plus_minus_counter_delta,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,10 +134,7 @@ def _numeric_stat(host_or_query: Any, card: Any, stat: str) -> int:
         stripped = raw.strip()
         if stripped.lstrip("-").isdigit():
             base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:

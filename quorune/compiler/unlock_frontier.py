@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import asdict
 import hashlib
 from itertools import combinations
 from . import regex_working_set as re
