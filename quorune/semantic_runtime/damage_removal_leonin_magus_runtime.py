@@ -177,6 +177,7 @@ def _card_keywords(card: Any) -> set[str]:
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _log_event(
@@ -186,28 +187,17 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", len(events) + 1) or (len(events) + 1)),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", "") or actor),
-                phase=str(getattr(state, "phase", "") or "main1"),
-                step=str(getattr(state, "step", "") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        revision_mode="next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="main1",
+        default_step="main1",
+    )
 
 
 def _get_mana_pool(pstate: Any) -> dict[str, int] | None:

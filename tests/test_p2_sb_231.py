@@ -37,6 +37,7 @@ from quorune.semantic_runtime.draw_library_07_runtime import (
     trigger_tale_of_katara_and_toph_on_tap,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_51.json"
@@ -93,25 +94,14 @@ def _add_card(
     type_line: str = "",
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     if type_line:
         ann["type_line"] = type_line
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        zone_owner_mode="bf_controller",
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_sink(state: GameState) -> SimpleNamespace:

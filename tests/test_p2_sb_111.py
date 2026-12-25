@@ -66,6 +66,7 @@ from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -109,25 +110,16 @@ def _add_card(
     colors: list[str] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     ann.setdefault("power", power)
     ann.setdefault("toughness", toughness)
     ann.setdefault("colors", list(colors or ["G"]))
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
+    return place_state_card(
+        engine.state, object_id=ref, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        zone_owner_mode="controller", assign_annotations_after=True,
     )
-    card.annotations = ann
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl].zones.setdefault(zone, []).append(card.object_id)
-    return card
 
 
 class _FakeQuery:

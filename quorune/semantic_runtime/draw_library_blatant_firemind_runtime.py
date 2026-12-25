@@ -199,6 +199,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
@@ -213,28 +214,22 @@ def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
 
 def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:
     """Deterministically shuffle ``player_id``'s library (CR 701.20)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_id)
-    if pstate is None:
-        return 0
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return 0
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return 0
-    if len(library) <= 1:
-        return len(library)
-    state_rng = getattr(state, "rng", None)
-    if state_rng is not None and hasattr(state_rng, "shuffle"):
-        state_rng.shuffle(library)
-        return len(library)
-    seed_material = f"{player_id}:{turn_sequence}:{','.join(str(x) for x in library)}"
-    digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    rng.shuffle(library)
-    return len(library)
+    def _seed(_s: Any, _st: Any, lib: list[Any]) -> int:
+        seed_material = f"{player_id}:{turn_sequence}:{','.join(str(x) for x in lib)}"
+        digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
+        return int.from_bytes(digest[:8], "big")
+
+    return int(
+        shared_shuffle_library(
+            sink,
+            player_id,
+            seed_fn=_seed,
+            return_mode="int",
+            rng_source="state",
+            check_zones_dict=True,
+        )
+        or 0
+    )
 
 
 # ---------------------------------------------------------------------------

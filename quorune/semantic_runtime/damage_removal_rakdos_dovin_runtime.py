@@ -83,29 +83,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    printed = str(getattr(card, "printed_name", "") or "").strip()
-    if printed:
-        return printed
-    anns = getattr(card, "annotations", None) or {}
-    if isinstance(anns, Mapping):
-        alt = str(anns.get("name") or "").strip()
-        if alt:
-            return alt
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                name = getattr(entry, "name", None)
-                if isinstance(name, str) and name.strip():
-                    return name.strip()
-            except Exception:
-                pass
-    return ""
+    return shared_card_name_query(host_or_query, card, sources=("printed", "ann", "db"))
 
 
 from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
@@ -146,6 +124,7 @@ def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
 from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .semantic_runtime_helpers_09 import shared_card_name_query
 
 
 def _resolve_rakdos_target(

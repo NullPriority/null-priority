@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b2_23_runtime ===
@@ -651,42 +652,28 @@ def _move_card_safe(
     controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        if controller is not None and destination == "battlefield":
-            owner.move_card(object_id, destination, controller=controller)
-        else:
-            owner.move_card(object_id, destination)
-        return True
-    except Exception:
-        pass
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-            dst_zone = zones.get(destination)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination
-    if controller is not None and destination == "battlefield":
-        card.controller = controller
-    if destination != "battlefield":
-        card.tapped = False
-    return True
+    bf_controller = controller if destination == "battlefield" else None
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
+            destination,
+            owner_seat=_card_owner(card),
+            controller=bf_controller,
+            dispatch_order="zto_only",
+            zto_guard="always",
+            zto_controller_mode="battlefield_only",
+            zto_include_exiling=False,
+            catch_dispatch=True,
+            remove_mode="owner_only",
+            include_ref_on_remove=True,
+            set_controller=(bf_controller is not None),
+            only_set_controller_on_battlefield=True,
+            reset_tapped=(destination != "battlefield"),
+            require_oid=True,
+            return_bool=True,
+        )
+    )
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:

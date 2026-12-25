@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_colors_query,
     shared_card_mana_value_lookup,
 )
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 # === p2_b2_11_runtime ===
@@ -841,21 +842,15 @@ def _emit_event(
     changed_players: list[str] | None = None,
     actor: str = "",
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    st = _state(sink)
-    annotations = getattr(st, "annotations", None)
-    if isinstance(annotations, list):
-        annotations.append(
-            {
-                "code": code,
-                "actor": actor,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
+    shared_emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        fallback_annotations=True,
+        annotation_include_summary=True,
+    )
 
 
 def _counter_stack_item(sink: Any, stack_item: Any) -> bool:

@@ -670,6 +670,7 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop, shared_emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -792,40 +793,14 @@ def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = N
 
 
 def _draw_one_card(sink: Any, actor: str, reason: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(actor, 1, reason=reason)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except TypeError:
-            pass
-    draw_one = getattr(sink, "draw_card", None)
-    if callable(draw_one):
-        try:
-            res = draw_one(actor)
-            return str(res) if res else None
-        except Exception:
-            pass
-    # Minimal fallback for library -> hand
-    state = sink.state
-    player = state.players.get(actor)
-    if player is None:
-        return None
-    lib = player.zones.get("library")
-    if not isinstance(lib, list) or not lib:
-        return None
-    oid = lib.pop()
-    card = state.cards.get(oid)
-    if card is None:
-        return None
-    hand = player.zones.setdefault("hand", [])
-    if isinstance(hand, list):
-        hand.append(oid)
-    card.zone = "hand"
-    card.controller = actor
-    return str(getattr(card, "ref", oid))
+    return shared_draw_one_card_via_draw_cards_or_pop(
+        sink,
+        actor,
+        reason=reason,
+        try_draw_card_fallback=True,
+        from_end=True,
+        resolve_state=False,
+    )
 
 
 def _emit_event(
@@ -836,9 +811,7 @@ def _emit_event(
     *,
     actor: str,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+    shared_emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _append_state_annotation(sink: Any, payload: dict[str, Any]) -> None:

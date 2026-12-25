@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b5_14_runtime ===
@@ -538,61 +539,34 @@ def _move_card_zone(
     """Move ``object_id`` to ``destination`` via engine/ZoneTransitionOwner when
     available, falling back to direct zone mutation on lightweight test sinks."""
     state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(object_id)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
-
-    engine_move = getattr(sink, "move_card", None)
-    if callable(engine_move):
-        kwargs: dict[str, Any] = {}
-        if controller is not None:
-            kwargs["controller"] = controller
-        if tapped is not None:
-            kwargs["tapped"] = tapped
-        try:
-            engine_move(object_id, destination, **kwargs)
-            return True
-        except TypeError:
-            pass
-
-    if getattr(sink, "state", None) is not None and hasattr(sink, "_record_zone_change"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            owner_helper = ZoneTransitionOwner(sink)
-            owner_helper.move_card(
-                object_id,
-                destination,
-                controller=controller,
-                tapped=tapped,
-            )
-            return True
-        except Exception:
-            pass
-
-    # Lightweight test sink fallback.
-    players = getattr(state, "players", {}) or {}
-    for pstate in players.values():
-        zones = getattr(pstate, "zones", {}) or {}
-        for zlist in zones.values():
-            if isinstance(zlist, list) and object_id in zlist:
-                zlist.remove(object_id)
-
-    dest_seat = controller or str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    dest_player = players.get(dest_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault(destination, []).append(object_id)
-    card.zone = destination
-    if controller is not None:
-        card.controller = controller
-    elif destination == "graveyard":
-        card.controller = getattr(card, "owner", card.controller)
-    if tapped is not None:
-        card.tapped = tapped
-    elif destination == "graveyard":
-        card.tapped = False
-    return True
+    can_zto = getattr(sink, "state", None) is not None and hasattr(sink, "_record_zone_change")
+    dispatch_order = "sink_then_zto" if can_zto else "sink_only"
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
+            destination,
+            controller=controller,
+            tapped=tapped,
+            dispatch_order=dispatch_order,
+            zto_guard="always",
+            zto_controller_mode="if_not_none",
+            sink_controller_mode="if_not_none",
+            zto_include_exiling=False,
+            sink_include_tapped=(tapped is not None),
+            zto_include_tapped=(tapped is not None),
+            catch_dispatch=True,
+            remove_mode="all_players_all_zones",
+            dedup_append=False,
+            set_controller=(controller is not None or destination == "graveyard"),
+            reset_tapped=(destination == "graveyard" and tapped is None),
+            set_tapped_value=tapped,
+            return_bool=True,
+        )
+    )
 
 
 def _apply_scry(

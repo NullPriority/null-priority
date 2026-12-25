@@ -40,6 +40,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 # ---------------------------------------------------------------------------
 # Reckless Cohort constants
@@ -130,18 +131,7 @@ def _is_tapped(card: Any) -> bool:
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    needle = keyword.casefold()
-    kws = getattr(card, "keywords", None) or ()
-    if any(str(k).casefold() == needle for k in kws):
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(needle, False)):
-            return True
-        ann_kws = ann.get("keywords") or ()
-        if any(str(k).casefold() == needle for k in ann_kws):
-            return True
-    return False
+    return shared_has_keyword_local(card, keyword)
 
 
 def _is_summoning_sick(card: Any) -> bool:

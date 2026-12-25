@@ -86,7 +86,10 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
-from session_fixture_support import add_engine_card
+from session_fixture_support import (
+    add_engine_card,
+    create_uniform_commander_session,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -121,12 +124,6 @@ def _is_sb48_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 4801) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB48 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
@@ -173,13 +170,14 @@ def _build_session(db: CardDatabase, seed: int = 4801) -> tuple[CommanderSession
                 )
                 target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
-    p2_session.advance_to_a_precombat_main(engine, session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB48 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        opening_mode="keep_and_advance_a_main",
+    )
     return session, trusted_reg
 
 

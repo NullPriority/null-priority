@@ -112,43 +112,19 @@ def _emit_event(
     changed_objects: list[str] | tuple[str, ...] = (),
     changed_players: list[str] | tuple[str, ...] = (),
 ) -> Event:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            return log_fn(
-                actor,
-                code,
-                summary,
-                dict(details),
-                importance=2,
-                changed_objects=list(changed_objects),
-                changed_players=list(changed_players),
-            )
-        except TypeError:
-            pass
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
+    return shared_build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
         visibility="public",
         importance=2,
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
+        try_sink_log_first=True,
+        update_yield_epochs=True,
     )
-    state.events.append(event)
-    updater = getattr(sink, "_update_yield_change_epochs", None)
-    if callable(updater):
-        updater(event)
-    return event
 
 
 def _card_db(host: Any) -> Any:
@@ -179,6 +155,7 @@ from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 
 
 
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from .semantic_runtime_helpers_08 import shared_build_and_append_event
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:

@@ -29,6 +29,7 @@ from quorune.semantic_runtime.tokens_counters_adventure_defend_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_08.json"
@@ -125,14 +126,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, op: str, controller: str = "p1") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=ref,
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=ref,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

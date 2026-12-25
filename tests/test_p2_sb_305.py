@@ -32,6 +32,7 @@ from quorune.semantic_runtime.draw_library_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 OID_AETHER_GUST = "ecf1e378-d6bc-4ee0-800e-eb8a955d781f"
 OID_MASTERMINDS = "6aec5b1f-cea6-4ec3-9759-e4544da8c52b"
@@ -108,7 +109,7 @@ def _make_host(state: GameState, card_db: CardDatabase) -> SimpleNamespace:
 
 
 def _make_stack_item(ref: str, controller: str, op: str, *, kind: str = "spell", card_oid: str = "99") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=ref,
@@ -116,7 +117,8 @@ def _make_stack_item(ref: str, controller: str, op: str, *, kind: str = "spell",
         controller=controller,
         source_object_id=card_oid,
         card_object_id=card_oid if kind == "spell" else None,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

@@ -32,6 +32,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item
 
 BURNING_TREE_SHAMAN_OID = "8593e899-8e6f-4d40-96ab-98788b3d9486"
 JAGGED_POPPET_OID = "4beec1a6-a9c6-471f-b6fa-c754a42ad227"
@@ -77,7 +78,7 @@ def _make_stack_item(
     source_object_id: str,
     context: dict,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,

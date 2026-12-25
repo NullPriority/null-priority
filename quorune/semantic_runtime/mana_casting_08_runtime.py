@@ -86,88 +86,20 @@ P2_B3_17_OPS: frozenset[str] = frozenset({
 
 
 def _lookup_card_record(host: Any, card: Any) -> Any | None:
-    if getattr(card, "is_token", False):
-        return None
-    card_db = getattr(host, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "lookup_by_oracle_id"):
-        try:
-            rec = card_db.lookup_by_oracle_id(str(oid))
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and hasattr(card_db, "lookup"):
-        try:
-            return card_db.lookup(str(name))
-        except Exception:
-            return None
-    return None
+    return shared_lookup_card_record(
+        host, card, skip_tokens=True,
+        lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name")),
+    )
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a card/permanent."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return {str(t).casefold() for t in types if t}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return {str(t).casefold() for t in raw_types if t}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    rec = _lookup_card_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return {str(t).casefold() for t in types if t}
-    return set()
+    return shared_card_type_set_query(host, card, kind="types", battlefield_only=True, record_for_fn=_lookup_card_record)
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a card/permanent."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            subtypes = getattr(result, "subtypes", None)
-            if subtypes is not None:
-                return {str(s).casefold() for s in subtypes if s}
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        raw_subtypes = chars.get("subtypes")
-        if raw_subtypes:
-            return {str(s).casefold() for s in raw_subtypes if s}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            _, subs, _ = type_parts(tl)
-            return {str(s).casefold() for s in subs if s}
-    rec = _lookup_card_record(host, card)
-    if rec is not None:
-        tl = str(getattr(rec, "type_line", "") or "")
-        if tl:
-            _, subs, _ = type_parts(tl)
-            return {str(s).casefold() for s in subs if s}
-    return set()
+    return shared_card_type_set_query(host, card, kind="subtypes", battlefield_only=True, chars_keys=("subtypes",), record_for_fn=_lookup_card_record)
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
@@ -742,6 +674,7 @@ P2_B4_24_OPS: frozenset[str] = frozenset(
 
 
 from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
+from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_lookup_card_record
 
 
 

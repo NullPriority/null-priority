@@ -86,6 +86,7 @@ P2_B2_30_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
 
 
 def _effective_type_info(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -763,25 +764,14 @@ def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    state = _resolve_state(sink)
-    player = state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    if len(lib) <= 1:
-        return True
-    rng = getattr(sink, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        seed = _turn_seed(state)
-        random.Random(f"{seed}:{player_id}:{reason}:{len(lib)}").shuffle(lib)
-    player.zones["library"] = lib
-    return True
+    return shared_shuffle_library_with_method(
+        sink,
+        player_id,
+        reason,
+        rng_source="sink",
+        skip_if_len_le_one=True,
+        seed_fn=lambda _s, st, lib: f"{_turn_seed(st)}:{player_id}:{reason}:{len(lib)}",
+    )
 
 
 def _spell_mana_value(host_or_query: Any, spell_card: Any, raw_mv: Any = None) -> int:

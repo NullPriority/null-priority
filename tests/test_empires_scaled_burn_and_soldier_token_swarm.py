@@ -56,6 +56,7 @@ from quorune.semantic_runtime.empires_scaled_burn_and_soldier_token_swarm import
     execute_empires_scaled_burn_and_soldier_token_swarm_intent,
     legal_scepter_targets,
 )
+from stack_item_support import make_stack_item
 
 
 @dataclass
@@ -176,7 +177,7 @@ def _make_stack_item(
     source_ref: str,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=stack_id,
         ref=stack_id,
         kind="ability",

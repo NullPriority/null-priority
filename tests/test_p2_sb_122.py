@@ -55,6 +55,7 @@ from quorune.semantic_runtime.static_control_falkenrath_flood_runtime import (
     granted_madness_cost,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_stub_state(players: tuple[str, ...] = ("p1", "p2")):
@@ -97,29 +98,13 @@ def _add_card(
     mana_cost: str = "",
     is_token: bool = False,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "mana_cost": mana_cost,
-            "is_token": is_token,
-        },
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller,
+        annotations={"type_line": type_line, "mana_cost": mana_cost, "is_token": is_token},
+        zone_owner_mode="bf_controller",
+        zone_storage="zones_strict" if (is_token and zone == "battlefield") else "zones_if_present",
     )
-    state.cards[object_id] = card
-    if is_token and zone == "battlefield":
-        state.players[ctrl].zones[zone].append(object_id)
-    elif zone in state.players[owner].zones:
-        target_player = ctrl if zone == "battlefield" else owner
-        state.players[target_player].zones[zone].append(object_id)
-    return card
 
 
 def _make_stub_sink(state):

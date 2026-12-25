@@ -53,6 +53,7 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _FakeHost:
@@ -115,37 +116,17 @@ def _add_card(
     oracle_id: str | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
-        printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        annotations=ann,
+    card = place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=oracle_id or f"oid-{ref}", printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        key_by="ref", zone_storage="attr_if_present" if zone in ("hand", "graveyard") else "none",
     )
-    state.cards[ref] = card
-    if zone == "hand":
-        hand = getattr(state.players[owner], "hand", None)
-        if isinstance(hand, list):
-            hand.append(ref)
-    elif zone == "graveyard":
-        gy = getattr(state.players[owner], "graveyard", None)
-        if isinstance(gy, list):
-            gy.append(ref)
-    elif zone == "battlefield":
-        bf = getattr(state, "battlefield", None)
-        if isinstance(bf, list):
-            bf.append(ref)
-    elif zone == "exile":
-        exile = getattr(state, "exile", None)
-        if isinstance(exile, list):
-            exile.append(ref)
+    if zone in ("battlefield", "exile"):
+        bucket = getattr(state, zone, None)
+        if isinstance(bucket, list):
+            bucket.append(ref)
     return card
 
 

@@ -88,16 +88,10 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup):
-            return lookup(str(oracle_id))
-    return None
+    return shared_lookup_card_record(
+        host_or_query, card, check_engine_db=True,
+        lookup_order=(("by_oracle_id", "oracle_id"),), catch_all=False,
+    )
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -117,6 +111,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _parse_int(value: Any, default: int = 0) -> int:

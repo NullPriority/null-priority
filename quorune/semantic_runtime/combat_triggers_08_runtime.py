@@ -11,6 +11,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -811,49 +812,28 @@ def _move_card(
     *,
     controller: str,
 ) -> bool:
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id or not controller:
+    if not controller:
         return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, destination_zone, controller=controller)
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(controller)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.setdefault(destination_zone, [])
-            if isinstance(dst_list, list) and object_id not in dst_list:
-                dst_list.append(object_id)
-
-    card.zone = destination_zone
-    card.controller = controller
-    if destination_zone != "battlefield":
-        card.tapped = False
-    return True
+    return bool(
+        shared_move_card_zone_dispatch(
+            sink,
+            card,
+            destination_zone,
+            owner_seat=_card_owner(card),
+            controller=controller,
+            dispatch_order="zto_only",
+            zto_guard="always",
+            zto_controller_mode="always",
+            zto_include_exiling=False,
+            catch_dispatch=True,
+            remove_mode="old_ctrl_and_owner",
+            include_ref_on_remove=True,
+            set_controller=True,
+            reset_tapped=(destination_zone != "battlefield"),
+            require_oid=True,
+            return_bool=True,
+        )
+    )
 
 
 # ---------------------------------------------------------------------------

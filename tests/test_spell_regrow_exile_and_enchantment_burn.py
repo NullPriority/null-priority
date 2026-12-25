@@ -52,6 +52,7 @@ from quorune.semantic_runtime.spell_regrow_exile_and_enchantment_burn import (
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from stack_item_support import make_stack_item
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -158,10 +159,9 @@ def _make_stack_item(
     name: str,
     controller: str,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=name,
         card_object_id=ref,

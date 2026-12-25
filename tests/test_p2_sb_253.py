@@ -36,6 +36,7 @@ from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_13.json"
@@ -103,11 +104,7 @@ def _add_card(
     indestructible: bool = False,
     loyalty: int | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    ann: dict[str, Any] = {
-        "type_line": type_line,
-        "mana_value": mana_value,
-    }
+    ann: dict[str, Any] = {"type_line": type_line, "mana_value": mana_value}
     if power is not None:
         ann["power"] = power
     if toughness is not None:
@@ -115,23 +112,12 @@ def _add_card(
     if indestructible:
         ann["indestructible"] = True
         ann["keywords"] = ["indestructible"]
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"obj:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f"obj:{object_id}", oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=owner, controller=controller,
+        annotations=ann, counters={"loyalty": loyalty} if loyalty is not None else None,
+        copy_counters_direct=loyalty is not None, zone_owner_mode="bf_controller",
     )
-    if loyalty is not None:
-        card.counters["loyalty"] = loyalty
-    state.cards[object_id] = card
-    zseat = ctrl if zone == "battlefield" else owner
-    state.players[zseat].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

@@ -30,6 +30,7 @@ from quorune.semantic_runtime.draw_library_anoint_compleat_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_41.json"
@@ -93,14 +94,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
         kind="instant",
         controller=controller,
         source_object_id=f"src_{ref}",
-        context={"effects": [{"op": op}]},
+        op=op,
     )
 
 

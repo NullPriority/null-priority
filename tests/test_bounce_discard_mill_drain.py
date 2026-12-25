@@ -41,6 +41,7 @@ from quorune.semantic_runtime.bounce_discard_mill_drain import (
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from stack_item_support import make_stack_item
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -150,11 +151,10 @@ def _make_stack_item(
     op: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=stack_id,
         ref=ref,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=stack_id,
         context=dict(context or {"op": op}),

@@ -137,8 +137,9 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
-from .semantic_runtime_helpers_06 import shared_emit_typed_event
+from .semantic_runtime_helpers_06 import shared_emit_typed_event, shared_resolve_mana_value
 from .semantic_runtime_helpers_07 import shared_move_card_by_oid_sink_or_engine
+from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
@@ -178,20 +179,7 @@ def _is_attacking_card(host_or_query: Any, card: Any, attacker_refs: Iterable[st
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    kw_lower = keyword.lower()
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get(kw_lower) is True:
-            return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None)
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == kw_lower for k in kws_attr):
-            return True
-    return False
+    return shared_has_keyword_local(card, keyword)
 
 
 def _is_legal_spell_target(card: Any, caster: str) -> bool:
@@ -271,29 +259,7 @@ def _build_copiable_profile(host_or_query: Any, target: Any) -> dict[str, Any]:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        mv = anns.get("mana_value")
-        if mv is not None:
-            try:
-                return int(mv)
-            except (TypeError, ValueError):
-                pass
-    mv_attr = getattr(card, "mana_value", None)
-    if mv_attr is not None:
-        try:
-            return int(mv_attr)
-        except (TypeError, ValueError):
-            pass
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if rec_mv is not None:
-            try:
-                return int(rec_mv)
-            except (TypeError, ValueError):
-                pass
-    return 0
+    return shared_resolve_mana_value(host_or_query, card, sources=("ann", "card", "rec"), keys=("mana_value",), record_for_fn=_lookup_card_record, clamp_nonneg=False)
 
 
 def _library_cards_for_seat(state: Any, seat: str) -> list[Any]:

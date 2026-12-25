@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_is_card_type_or_annotation_flag,
 )
+from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top, shared_log_event_custom_id
 
 
 # === p2_b2_20_runtime ===
@@ -819,31 +820,18 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    if hasattr(sink, "log_event"):
-        sink.log_event(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=f"evt_{len(events) + 1}",
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main") or "main"),
-                step=str(getattr(state, "step", "main") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_custom_id(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        event_id_mode="evt_underscore",
+        check_log_event=True,
+        turn_sequence_fn=_current_turn_sequence,
+        default_phase="main",
+        default_step="main",
+    )
 
 
 def legal_waterbend_tap_candidates(
@@ -892,41 +880,13 @@ def ruinous_waterbending_additional_cost_was_paid(
 
 def _draw_one_card(sink: Any, actor: str) -> tuple[str | None, bool]:
     """Draw one card from ``actor``'s library to their hand (CR 121.1)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return None, True
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None, True
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None, True
-
-    top_id = library[-1]
-    card = _card_by_object_id_or_ref(state, str(top_id))
-    object_id = str(getattr(card, "object_id", top_id)) if card is not None else str(top_id)
-    card_ref = str(getattr(card, "ref", object_id)) if card is not None else object_id
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=actor)
-        return card_ref, False
-    except Exception:
-        pass
-
-    library.pop()
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and object_id not in hand:
-        hand.append(object_id)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = actor
-        card.tapped = False
-    return card_ref, False
+    return shared_draw_one_card_zto_top(
+        sink,
+        actor,
+        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
+        return_mode="empty_flag",
+        untap_on_fallback=True,
+    )
 
 
 # ---------------------------------------------------------------------------

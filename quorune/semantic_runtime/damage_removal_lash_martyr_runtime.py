@@ -77,6 +77,7 @@ _CARD_TYPES: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -172,52 +173,17 @@ def _move_card(
     controller: str | None = None,
     reason: str = "",
 ) -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    if prev_zone == dest.lower():
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if hasattr(sink, "state") and hasattr(sink, "card_db"):
-            zto = ZoneTransitionOwner(sink)
-            zto.move_card(object_id, dest, controller=controller)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-    except Exception:
-        pass
-
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller)
-            else:
-                move_fn(object_id, dest)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-
-    engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                if controller is not None:
-                    eng_move(object_id, dest, controller=controller)
-                else:
-                    eng_move(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-
-    setattr(card, "zone", dest.lower())
-    if controller is not None:
-        setattr(card, "controller", controller)
-    return True
+    _ = reason
+    return shared_move_card_by_oid_with_zones(
+        sink,
+        object_id,
+        dest,
+        controller=controller,
+        try_zto_first=True,
+        check_old_zone_diff=True,
+        catch_all=True,
+        fallback_update_zones=False,
+    )
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line

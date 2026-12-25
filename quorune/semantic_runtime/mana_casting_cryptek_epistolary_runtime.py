@@ -24,6 +24,7 @@ from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_08 import shared_build_and_append_event
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -91,26 +92,16 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     visibility: str = "public",
 ) -> Event:
-    state = sink.state
-    state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
-    event = Event(
-        event_id=state.event_sequence,
-        revision=int(getattr(state, "revision", 0)),
-        turn_sequence=int(getattr(state, "turn_sequence", 0)),
-        active_player=getattr(state, "active_player", None),
-        phase=str(getattr(state, "phase", "")),
-        step=str(getattr(state, "step", "")),
-        actor=actor,
-        code=code,
-        summary=summary,
-        details=dict(details),
-        changed_objects=list(changed_objects),
-        changed_players=list(changed_players),
+    return shared_build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
         visibility=visibility,
     )
-    if hasattr(state, "events") and isinstance(state.events, list):
-        state.events.append(event)
-    return event
 
 
 def _find_card_by_object_id(state: Any, object_id: str | None) -> Any | None:

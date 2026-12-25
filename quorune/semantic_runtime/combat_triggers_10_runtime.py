@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
 
 
 # === p2_b4_01_runtime ===
@@ -109,23 +110,11 @@ def _card_data(host: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_battlefield_creature(host: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    data = _card_data(host, card)
-    tl = str(data.get("type_line") or "")
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_battlefield_creature(host, card, card_data_fn=_card_data)
 
 
 def _card_by_ref(state: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
+    return shared_card_by_ref(state, ref)
 
 
 def _card_keywords_lower(data: Mapping[str, Any]) -> set[str]:
@@ -745,33 +734,7 @@ P2_B6_06_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    card_db = getattr(host_or_query, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        face = getattr(card, "current_face", None)
-        if face is None:
-            info = card_db.by_oracle_id(oracle_id)
-            if info is not None:
-                return str(getattr(info, "type_line", "") or "")
-        else:
-            info = card_db.by_oracle_id(oracle_id)
-            if info is not None:
-                faces = getattr(info, "faces", None) or ()
-                for f in faces:
-                    if getattr(f, "name", None) == face:
-                        return str(getattr(f, "type_line", "") or "")
-                return str(getattr(info, "type_line", "") or "")
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    return ""
+    return shared_card_type_line_query(host_or_query, card, sources=("card", "db", "ann"), check_face=True)
 
 
 def _card_types_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:

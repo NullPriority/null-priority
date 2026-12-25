@@ -80,6 +80,7 @@ from quorune.token_creation import create_tokens
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
+    create_uniform_commander_session,
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -88,12 +89,6 @@ _TARGET_ORACLE_IDS = (WARP_WORLD_ORACLE_ID, CLAVILENO_ORACLE_ID, DEEPROOT_HISTOR
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB23 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = load_default_capability_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
@@ -111,22 +106,12 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     ensure_clavileno_demon_dies_program(sem)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    engine._p2_sb23_synth = {}  # type: ignore[attr-defined]
-    engine._p2_sb23_seq = 0  # type: ignore[attr-defined]
-    orig_record = engine.card_record
-
-    def _card_record(card_or_oid):
-        oid = card_or_oid.oracle_id if hasattr(card_or_oid, "oracle_id") else card_or_oid
-        if oid in engine._p2_sb23_synth:  # type: ignore[attr-defined]
-            return engine._p2_sb23_synth[oid]  # type: ignore[attr-defined]
-        return orig_record(card_or_oid)
-
-    engine.card_record = _card_record  # type: ignore[method-assign]
-
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB23 Test",
+        seed=seed,
+        semantics=sem,
+    )
     return session, cap_reg
 
 

@@ -157,6 +157,7 @@ def card_permanent_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -304,21 +305,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    from ..entity_models import Event
-
-    state.events.append(
-        Event(
-            code=code,
-            summary=summary,
-            details=dict(details),
-            turn_sequence=getattr(state, "turn_sequence", 0),
-        )
-    )
+    shared_log_event_minimal(sink, actor, code, summary, details, require_events_list=False)
 
 
 # ---------------------------------------------------------------------------

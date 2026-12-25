@@ -71,6 +71,7 @@ from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
     pay_psionic_ritual_replicate_cost,
     psionic_ritual_replicate_trigger_items,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -141,26 +142,14 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     ref = engine._next_ref("C")
-    oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        entered_battlefield_turn_sequence=(
-            engine.state.turn_sequence if summoning_sick else 0
-        ),
+    return place_state_card(
+        engine.state, object_id=engine._stable_runtime_id("card", ref), ref=ref,
+        oracle_id=rec.oracle_id, printed_name=rec.name, zone=zone, owner=owner,
+        controller=controller, tapped=tapped,
+        entered_battlefield_turn_sequence=engine.state.turn_sequence if summoning_sick else 0,
+        annotations={"type_line": rec.type_line}, assign_annotations_after=True,
+        zone_owner_mode="bf_controller", zone_storage="non_stack_strict",
     )
-    card.annotations = {"type_line": rec.type_line}
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        zone_list = engine.state.players[card.owner if zone != "battlefield" else card.controller].zones[zone]
-        zone_list.append(oid)
-    return card
 
 
 def _push_stack_item(

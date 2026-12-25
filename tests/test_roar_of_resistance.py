@@ -45,6 +45,7 @@ from quorune.semantic_runtime.roar_of_resistance import (
     roar_of_resistance_should_trigger,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
@@ -144,7 +145,7 @@ def _make_stack_item(
     ref: str = "roar_src",
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=item_id,
         ref=ref,
         kind="triggered_ability",

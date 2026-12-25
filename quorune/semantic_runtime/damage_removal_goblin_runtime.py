@@ -96,6 +96,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def _is_artifact(host: Any, card: Any) -> bool:
@@ -154,15 +155,16 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
-    if actor is None:
-        actor = str(details.get("controller") or details.get("player") or "")
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    record = getattr(sink, "record_event", None)
-    if callable(record):
-        record(code, summary, details, changed_players=list(changed_players))
+    shared_emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        actor_from_details_keys=("controller", "player"),
+        fallback_record_event=True,
+    )
 
 
 def legal_artifact_target_refs(host: Any) -> tuple[str, ...]:

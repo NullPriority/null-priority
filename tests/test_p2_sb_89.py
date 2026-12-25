@@ -52,6 +52,7 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     resolve_unbreathing_horde_damage_prevention,
 )
 from session_fixture_support import make_filler_deck as _make_deck
+from stack_item_support import make_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_29.json"
@@ -107,12 +108,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id=ref,
         label=label,
         controller=controller,
-        kind="spell",
         targets=targets,
         source_object_id=source_object_id,
     )

@@ -77,7 +77,10 @@ from quorune.semantic_runtime.draw_library_04_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import add_engine_card
+from session_fixture_support import (
+    add_engine_card,
+    create_uniform_commander_session,
+)
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -98,12 +101,6 @@ def _build_session(
     *,
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB20 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
     cap_reg = _integrated_registry()
     default_reg = load_default_capability_registry()
     sem = SemanticRegistry()
@@ -136,23 +133,16 @@ def _build_session(
             sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
             target_keys.add(prog.key)
 
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=sem)
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(20):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB20 Test",
+        fillers=(("Island", 40),),
+        seats=seats,
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+        max_opening_steps=20,
+    )
     return session, cap_reg
 
 

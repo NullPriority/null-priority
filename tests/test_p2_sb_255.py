@@ -36,6 +36,7 @@ from quorune.semantic_runtime.draw_library_caparocti_case_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 CAPAROCTI_OID = "7f87a770-af47-4345-8dc1-0a1e8bae75c5"
 CASE_OID = "955504bc-050a-42a2-b2e4-ab213183b2be"
@@ -118,7 +119,7 @@ def _add_card(
 
 
 def _make_stack_item(source_oid: str, controller: str, op: str, label: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=f"stack-{op}",
         stack_id=f"s-{op}",
         label=label,
@@ -126,7 +127,8 @@ def _make_stack_item(source_oid: str, controller: str, op: str, label: str) -> S
         controller=controller,
         source_object_id=source_oid,
         card_object_id=None,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

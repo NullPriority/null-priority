@@ -66,6 +66,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.tap_state import untap_permanent
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -75,32 +76,22 @@ _TARGET_ORACLE_IDS = (WILFRED_ORACLE_ID, ZYGON_ORACLE_ID)
 
 
 def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:
-    deck = DeckDefinition(
-        "P2 SB66 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, _ = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=trusted_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
     )
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(
+    return create_uniform_commander_session(
         db,
-        decks,
-        first_player="A",
-        config=config,
+        deck_name="P2 SB66 Test",
+        seed=seed,
         semantics=sem,
+        opening_mode="none",
     )
-    return CommanderSession._from_opening(db, decks, engine)
 
 
 def _place_on_battlefield(

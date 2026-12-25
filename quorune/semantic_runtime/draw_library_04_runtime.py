@@ -19,6 +19,7 @@ from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -498,30 +499,18 @@ def _move_card_to_zone(
     *,
     exiling_controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
-    obj_id = str(getattr(card, "object_id", "") or "")
-    from_zone = str(getattr(card, "zone", "") or "")
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if destination == "exile" and exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(obj_id, destination, **kwargs)
-        return
-
-    players = getattr(state, "players", None) or {}
-    if from_zone and from_zone != "stack":
-        old_owner = getattr(card, "controller", None) if from_zone == "battlefield" else getattr(card, "owner", None)
-        if old_owner in players:
-            _remove_from_player_zone(players[old_owner], from_zone, obj_id)
-        if getattr(card, "owner", None) in players:
-            _remove_from_player_zone(players[card.owner], from_zone, obj_id)
-    card.zone = destination
-    owner_seat = getattr(card, "owner", None) or getattr(card, "controller", None)
-    if destination in ("graveyard", "exile", "hand", "library") and owner_seat in players:
-        _add_to_player_zone(players[owner_seat], destination, obj_id)
+    shared_move_card_to_owner_zone_simple(
+        sink,
+        card,
+        destination,
+        owner_fallback=str(getattr(card, "controller", None) or ""),
+        exiling_controller=exiling_controller,
+        dispatch_order="zto_only",
+        zto_guard="active_seats",
+        remove_mode="old_ctrl_and_owner",
+        catch_dispatch=False,
+        return_bool=False,
+    )
 
 
 def _move_cards_to_exile(

@@ -47,6 +47,7 @@ from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
     legal_pigment_storm_targets,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_04.json"
@@ -149,14 +150,13 @@ def _make_stack_item(
     op: str,
     source_object_id: str = "src-1",
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack-{ref}",
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
-        context={"effects": [{"op": op}]},
+        op=op,
     )
 
 

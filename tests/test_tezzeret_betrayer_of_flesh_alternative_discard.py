@@ -36,6 +36,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import create_uniform_commander_session
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -93,12 +94,6 @@ def _build_session(
     extra_card_names: tuple[str, ...] = (),
     seed: int = 290101,
 ) -> CommanderSession:
-    deck = DeckDefinition(
-        "Tezzeret Betrayer Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     sem = SemanticRegistry()
     card_names = (TEZZERET_NAME, *extra_card_names)
     records = [db.lookup(name) for name in card_names]
@@ -113,32 +108,13 @@ def _build_session(
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
     )
-    engine = CommanderEngine.create(
-        db, decks, first_player="A", config=GameConfig(seed=seed), semantics=sem
+    session = create_uniform_commander_session(
+        db,
+        deck_name="Tezzeret Betrayer Test",
+        seed=seed,
+        semantics=sem,
+        opening_mode="keep_and_advance_a_main",
     )
-    session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals or dec.kind != "mulligan.declare":
-            break
-        res = session.act(principals[0], {"action_id": "keep"})
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
     return session
 
 

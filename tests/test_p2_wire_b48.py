@@ -49,7 +49,10 @@ from quorune.rules.p2_b48 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from capability_registry_support import build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap_transitive,
+)
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -121,20 +124,7 @@ def _registry_with_fragment_caps(*, cap_status: str='trusted') -> CapabilityRegi
 
 
 def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    dropped = {missing_cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for row in raw["capabilities"]:
-            cid = row["id"]
-            if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
-                dropped.add(cid)
-                changed = True
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in dropped]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, missing_cap_id)
 
 
 class P2WireB48CompilerTests(unittest.TestCase):

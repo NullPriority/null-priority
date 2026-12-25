@@ -37,6 +37,7 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
     collect_x23_deadly_weapon_triggers,
     is_other_mutant_entered_for_x23,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_35.json"
@@ -92,30 +93,16 @@ def _add_card(
     counters: dict[str, int] | None = None,
     marked_damage: int = 0,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    card = place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, marked_damage=marked_damage,
+        counters=dict(counters or {}), copy_counters_direct=True,
+        str_object_id=True, zone_owner_mode="controller",
     )
-    card.counters = dict(counters or {})
-    # Store lightweight metadata used by _effective_card_data in _FakeSink
     _TEST_CARD_META[str(object_id)] = {
-        "name": printed_name,
-        "type_line": type_line,
-        "power": power,
-        "toughness": toughness,
-        "keywords": [],
-        "colors": [],
+        "name": printed_name, "type_line": type_line, "power": power,
+        "toughness": toughness, "keywords": [], "colors": [],
     }
-    state.cards[str(object_id)] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(str(object_id))
     return card
 
 

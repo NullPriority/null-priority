@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 try:
     from tests.common import resolve_pinned_card_db
@@ -180,30 +181,15 @@ def _add_card(
     zone_change_counter: int = 1,
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    ann: dict[str, Any] = {
-        "name": name,
-        "type_line": type_line,
-        "keywords": list(keywords),
-    }
-    card = CardInstance(
-        object_id=f"obj-{ref}",
-        ref=ref,
-        oracle_id=oracle_id or f"oracle-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        is_token=is_token,
-        tapped=tapped,
-        zone_change_counter=zone_change_counter,
-        annotations=ann,
+    return place_state_card(
+        state, object_id=f"obj-{ref}", ref=ref, oracle_id=oracle_id or f"oracle-{ref}",
+        printed_name=name, zone=zone, owner=owner, controller=controller,
+        annotations={"name": name, "type_line": type_line, "keywords": list(keywords)},
+        is_token=is_token, tapped=tapped, zone_change_counter=zone_change_counter,
+        key_by="ref",
+        zone_storage="attr_if_present" if zone in ("battlefield", "graveyard", "hand", "exile", "library") else "none",
+        dedup_zone=True,
     )
-    state.cards[ref] = card
-    if zone in ("battlefield", "graveyard", "hand", "exile", "library"):
-        bucket = getattr(state.players[owner], zone, None)
-        if isinstance(bucket, list) and ref not in bucket:
-            bucket.append(ref)
-    return card
 
 
 def _make_stack_item(

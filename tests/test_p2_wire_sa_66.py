@@ -7,7 +7,10 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_cap_entry
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_with_cap_entries,
+)
 JOLTED_AWAKE_CAPS: tuple[str, ...] = (
     'cost.energy.fixed_resolution_payment',
     'spell.energy.jolted_awake_get_two_pay_mv_reanimate',
@@ -218,30 +221,16 @@ def _cap_entry(
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id not in existing_ids:
-            caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(_DEFAULT_REGISTRY_PATH, _NEW_CAPS, _cap_entry)
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        _cap_entry,
+        missing_cap=missing_cap,
+    )
 
 
 class P2WireSA66Tests(unittest.TestCase):

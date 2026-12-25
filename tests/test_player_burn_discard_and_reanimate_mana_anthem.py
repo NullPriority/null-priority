@@ -52,6 +52,7 @@ from quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem impo
     torrent_of_souls_power_bonus_for_turn,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _FakeHost:
@@ -114,29 +115,16 @@ def _add_card(
     counters: dict[str, int] | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     ann.setdefault("name", name)
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        tapped=False,
-        phased_out=False,
-        counters=dict(counters or {}),
-        annotations=ann,
+    card = place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=f"oid-{ref}", printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        counters=dict(counters or {}), key_by="ref", zone_owner_mode="bf_controller",
     )
-    state.cards[ref] = card
     if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
         state.oracle_cache[ref] = {"name": name, "type_line": type_line}
-    pstate = state.players[owner if zone != "battlefield" else ctrl]
-    pstate.zones.setdefault(zone, []).append(ref)
     return card
 
 

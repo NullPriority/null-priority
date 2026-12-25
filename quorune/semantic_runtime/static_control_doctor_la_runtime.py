@@ -224,6 +224,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _log_event(
@@ -233,29 +234,16 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        event_id = len(events) + 1
-        events.append(
-            Event(
-                event_id=event_id,
-                revision=int(getattr(state, "revision", event_id) or event_id),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", actor) or actor,
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        revision_mode="next_id",
+        turn_sequence_fn=_current_turn_sequence,
+        turn_seq_arg="sink",
+    )
 
 
 def _parse_int_stat(value: Any) -> int | None:

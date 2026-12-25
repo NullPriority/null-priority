@@ -220,6 +220,7 @@ def legal_damage_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _log_event(
@@ -229,28 +230,15 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, event_type, message, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=event_type,
-                summary=message,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        sink,
+        actor,
+        event_type,
+        message,
+        details,
+        turn_sequence_fn=_current_turn_sequence,
+        active_player_fallback_actor=False,
+    )
 
 
 def _apply_damage_to_target(

@@ -65,6 +65,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from session_fixture_support import create_direct_state_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_37.json"
@@ -158,33 +159,15 @@ def _add_card(
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
     actual_oid = oracle_id or f"oid-{oid}"
-    rec = _make_record(
-        actual_oid,
-        name,
-        type_line=type_line,
-        power=power,
-        toughness=toughness,
-        mana_cost=mana_cost,
-        keywords=keywords,
+    engine.card_db.put(_make_record(
+        actual_oid, name, type_line=type_line, power=power,
+        toughness=toughness, mana_cost=mana_cost, keywords=keywords,
+    ))
+    return place_state_card(
+        engine.state, object_id=oid, ref=oid, oracle_id=actual_oid, printed_name=name,
+        zone=zone, owner=owner, controller=controller, tapped=tapped,
+        zone_owner_mode="bf_controller", zone_storage="zones_if_present", dedup_zone=True,
     )
-    engine.card_db.put(rec)
-    card = CardInstance(
-        object_id=oid,
-        ref=oid,
-        oracle_id=actual_oid,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-    )
-    engine.state.cards[card.object_id] = card
-    seat = card.controller if zone == "battlefield" else card.owner
-    if zone in engine.state.players[seat].zones:
-        zone_list = engine.state.players[seat].zones[zone]
-        if card.object_id not in zone_list:
-            zone_list.append(card.object_id)
-    return card
 
 
 def _push_trigger_stack(

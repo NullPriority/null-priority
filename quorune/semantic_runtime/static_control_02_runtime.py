@@ -17,6 +17,7 @@ from .intents import IntentPlan
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
 from .semantic_runtime_helpers_05 import (
     shared_is_player_targetable_by_protections,
     shared_is_targetable_by_keywords_and_protections,
@@ -666,54 +667,15 @@ def _move_card_safely(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            kwargs: dict[str, Any] = {}
-            if controller is not None:
-                kwargs["controller"] = controller
-            if tapped is not None:
-                kwargs["tapped"] = tapped
-            move_fn(object_id, dest, **kwargs)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None and callable(getattr(engine, "move_card", None)):
-        try:
-            kwargs = {}
-            if controller is not None:
-                kwargs["controller"] = controller
-            if tapped is not None:
-                kwargs["tapped"] = tapped
-            engine.move_card(object_id, dest, **kwargs)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-    # Fallback zone list manipulation for lightweight state tests
-    players = getattr(state, "players", None) or {}
-    card_owner = _card_owner(card)
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            old_list = zones.get(prev_zone)
-            if isinstance(old_list, list) and object_id in old_list:
-                old_list.remove(object_id)
-            dest_list = zones.get(dest.lower())
-            if isinstance(dest_list, list) and object_id not in dest_list:
-                dest_list.append(object_id)
-    card.zone = dest.lower()
-    if controller is not None:
-        card.controller = controller
-    if tapped is not None:
-        card.tapped = bool(tapped)
-    return True
+    return shared_move_card_by_oid_with_zones(
+        sink,
+        object_id,
+        dest,
+        controller=controller,
+        tapped=tapped,
+        catch_all=True,
+        fallback_owner_only=True,
+    )
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:

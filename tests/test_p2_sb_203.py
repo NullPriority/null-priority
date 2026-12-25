@@ -44,6 +44,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_state(
@@ -97,32 +98,20 @@ def _add_card(
     toughness: str | int | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann = dict(annotations or {})
     if type_line:
         ann.setdefault("type_line", type_line)
     if mana_value:
         ann.setdefault("mana_value", mana_value)
     if power is not None:
-        ann.setdefault("power", power)
+        ann.setdefault("power", str(power))
     if toughness is not None:
-        ann.setdefault("toughness", toughness)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+        ann.setdefault("toughness", str(toughness))
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        zone_owner_mode="bf_controller",
     )
-    state.cards[object_id] = card
-    zone_list = state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
 
 
 def _make_sink(state: SimpleNamespace, card_db: CardDatabase | None = None) -> SimpleNamespace:

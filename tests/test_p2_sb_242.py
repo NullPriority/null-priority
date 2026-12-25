@@ -29,6 +29,7 @@ from quorune.semantic_runtime.bounce_exile_03_runtime import (
     should_exile_instead_of_dying,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_02.json"
@@ -114,14 +115,14 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=f"stack_{ref}",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=ref,
-        context={"effects": [{"op": op, "controller": controller}]},
+        op=op,
+        effect_fields={"controller": controller},
     )
 
 

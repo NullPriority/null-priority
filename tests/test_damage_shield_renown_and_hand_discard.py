@@ -41,6 +41,7 @@ from quorune.semantic_runtime.damage_shield_renown_and_hand_discard import (
     execute_damage_shield_renown_and_hand_discard_intent,
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
+from stack_item_support import make_stack_item
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -118,10 +119,9 @@ def _make_host(state: GameState) -> SimpleNamespace:
 
 
 def _make_stack_item(controller: str, ref: str, label: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack:{ref}",
         ref=ref,
-        kind="spell",
         controller=controller,
         label=label,
     )

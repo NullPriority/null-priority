@@ -46,6 +46,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from quorune.tap_state import STUN_COUNTER_NAME
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 SPEC_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -111,25 +112,14 @@ def _add_card(
     entered_this_turn: bool = False,
     is_token: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
-        is_token=is_token,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations={"type_line": type_line},
+        tapped=tapped, is_token=is_token,
         entered_battlefield_turn_sequence=1 if entered_this_turn else 0,
         acquired_control_turn_count=0 if entered_this_turn else 1,
+        zone_owner_mode="controller",
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

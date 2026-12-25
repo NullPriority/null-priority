@@ -95,6 +95,7 @@ P2_B2_13_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 def _card_is_land(host: Any, card: Any) -> bool:
@@ -939,26 +940,15 @@ def _log_event(
     *,
     changed_objects: list[str] | tuple[str, ...] = (),
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            log_fn(actor, code, summary, dict(details), changed_objects=list(changed_objects))
-            return
-        except TypeError:
-            log_fn(actor, code, summary, dict(details))
-            return
-    events = getattr(sink.state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=getattr(sink.state, "turn_sequence", 0),
-            )
-        )
+    shared_log_event_minimal(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        use_sink_state=True,
+    )
 
 
 def _deterministic_shuffle(

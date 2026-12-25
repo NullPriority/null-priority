@@ -10,7 +10,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_46 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
-from capability_registry_support import build_cap_entry
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_with_cap_entries,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 ADAPTIVE_TRAINING_POST_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-adaptive-training-post"]["nodes"][0]["capability_deps"])
@@ -125,30 +128,16 @@ def _cap_entry(
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id not in existing_ids:
-            caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(_DEFAULT_REGISTRY_PATH, _NEW_CAPS, _cap_entry)
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(_cap_entry(card_name, cap_id, deps, rules))
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_registry_with_cap_entries(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        _cap_entry,
+        missing_cap=missing_cap,
+    )
 
 
 class P2WireSA46Tests(unittest.TestCase):

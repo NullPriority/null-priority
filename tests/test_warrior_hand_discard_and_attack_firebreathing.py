@@ -44,6 +44,7 @@ from quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing impo
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _FakeHost:
@@ -110,32 +111,16 @@ def _add_card(
     attacking: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     if attacking:
         ann["attacking"] = True
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=name,
-        marked_damage=0,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        annotations=ann,
+    card = place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=f"oid-{ref}", printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        key_by="ref", zone_storage="attr_if_present" if zone in ("hand", "graveyard") else "none",
     )
-    state.cards[ref] = card
-    if zone == "hand":
-        hand = getattr(state.players[owner], "hand", None)
-        if isinstance(hand, list):
-            hand.append(ref)
-    elif zone == "graveyard":
-        gy = getattr(state.players[owner], "graveyard", None)
-        if isinstance(gy, list):
-            gy.append(ref)
-    elif zone == "battlefield":
+    if zone == "battlefield":
         bf = getattr(state, "battlefield", None)
         if isinstance(bf, list):
             bf.append(ref)

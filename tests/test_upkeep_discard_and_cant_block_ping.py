@@ -36,6 +36,7 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
     execute_upkeep_discard_and_cant_block_ping_intent,
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
+from stack_item_support import make_stack_item
 
 
 class _FakeHost:
@@ -108,7 +109,7 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_ability", targets: tuple[str, ...] = (), context: dict[str, Any] | None = None) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
         kind=kind,

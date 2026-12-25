@@ -123,6 +123,7 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
 def _active_in_game_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -207,14 +208,7 @@ def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    if str(getattr(card, "zone", "") or "").casefold() != "battlefield":
-        return False
-    types, _, _ = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, casefold_zone=True, type_parts_fn=_card_type_parts)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

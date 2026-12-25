@@ -1,7 +1,10 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-67``."""
 
 from __future__ import annotations
-from capability_registry_support import promote_new_fragment_capabilities
+from capability_registry_support import (
+    promote_new_fragment_capabilities,
+    registry_without_cap_transitive,
+)
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -82,19 +85,10 @@ def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_without_cap_transitive(
+        Path("quorune/rules/capability-registry.json"),
+        cap_id,
+    )
 
 
 class P2WireSA67Tests(unittest.TestCase):

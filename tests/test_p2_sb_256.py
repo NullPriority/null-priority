@@ -39,6 +39,7 @@ from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import 
     bind_p2_b6_16_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item
 
 CURATOR_ORACLE_ID = "0e636c98-67c7-4f02-b909-5d43e276fa41"
 DEEPFATHOM_ORACLE_ID = "0c0d6c7e-a7cc-49e0-bf84-3fc33dd10b90"
@@ -126,7 +127,7 @@ def _make_stack_item(
     source_object_id: str = "obj_src",
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         ref=ref,
         stack_id="1",
         label=label,

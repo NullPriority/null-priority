@@ -43,6 +43,7 @@ from quorune.semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     bind_p2_b5_02_effect,
     find_active_all_hallows_eve_riders,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_02.json"
@@ -119,25 +120,14 @@ def _add_card(
     mana_cost: str = "{1}{G}",
     mana_value: int | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict = {"type_line": type_line, "mana_cost": mana_cost}
     if mana_value is not None:
         ann["mana_value"] = mana_value
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        zone_owner_mode="bf_controller", zone_storage="zones_if_present",
     )
-    state.cards[object_id] = card
-    if zone in state.players[ctrl if zone == "battlefield" else owner].zones:
-        state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
 
 
 class TestP2Sb182(unittest.TestCase):

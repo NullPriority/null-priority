@@ -41,6 +41,7 @@ from quorune.semantic_runtime.scaled_counters_and_multi_bounce import (
     execute_scaled_counters_and_multi_bounce_intent,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = (
@@ -135,15 +136,15 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=source_object_id,
         card_object_id=source_object_id,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b3_01_runtime ===
@@ -860,46 +861,25 @@ def _move_card_to_battlefield_tapped(
     tapped: bool = True,
 ) -> None:
     """Move a card onto the battlefield using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(card.object_id)
-    from_zone = str(getattr(card, "zone", "") or "")
-    owner_seat = _card_owner(card)
-
-    move_card = getattr(sink, "move_card", None)
-    if callable(move_card):
-        try:
-            move_card(oid, "battlefield", controller=controller, tapped=tapped)
-            return
-        except TypeError:
-            pass
-
-    if hasattr(sink, "state") and hasattr(sink, "card_db"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            zto = ZoneTransitionOwner(sink)
-            zto.move_card(oid, "battlefield", controller=controller, tapped=tapped)
-            return
-        except Exception:
-            pass
-
-    players = getattr(state, "players", None) or {}
-    if owner_seat in players and from_zone:
-        src_list = players[owner_seat].zones.get(from_zone, [])
-        if oid in src_list:
-            src_list.remove(oid)
-    for seat_player in players.values():
-        zlist = seat_player.zones.get(from_zone, []) if from_zone else []
-        if oid in zlist:
-            zlist.remove(oid)
-
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = bool(tapped)
-    if controller in players:
-        bf = players[controller].zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
+    shared_move_card_zone_dispatch(
+        sink,
+        card,
+        "battlefield",
+        owner_seat=_card_owner(card),
+        controller=controller,
+        tapped=tapped,
+        dispatch_order="sink_then_zto",
+        zto_guard="always",
+        zto_controller_mode="always",
+        sink_controller_mode="always",
+        zto_include_exiling=False,
+        sink_include_tapped=True,
+        zto_include_tapped=True,
+        catch_dispatch=True,
+        remove_mode="old_zone_all_players",
+        set_tapped_value=bool(tapped),
+        return_bool=False,
+    )
 
 
 def _first_opponent_seat(state: Any, controller: str) -> str:

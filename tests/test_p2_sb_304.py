@@ -42,6 +42,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 LIGHT_UP_OID = "4669926b-93f9-4d80-aee3-492fbf8e0a0a"
 SEARING_BLOOD_OID = "902b82fd-bb18-4833-b427-af8c9751f870"
@@ -107,23 +108,18 @@ def _add_card(
     controller: str | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
+    return place_state_card(
+        host.state,
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations={},
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=controller,
+        counters=counters,
+        copy_counters_direct=bool(counters),
     )
-    if counters:
-        card.counters = dict(counters)
-    host.state.cards[object_id] = card
-    host.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

@@ -53,6 +53,7 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     build_teamwork_declaration,
     validate_teamwork_payment,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_33.json"
@@ -121,7 +122,6 @@ def _add_card(
     toughness: str | None = "2",
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     annotations: dict = {}
     if type_line:
         annotations["type_line"] = type_line
@@ -129,22 +129,11 @@ def _add_card(
         annotations["power"] = power
     if toughness is not None:
         annotations["toughness"] = toughness
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=annotations,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=annotations, tapped=tapped,
+        str_object_id=True, zone_owner_mode="controller", zone_storage="zones_if_present",
     )
-    state.cards[str(object_id)] = card
-    if zone in state.players[ctrl].zones:
-        state.players[ctrl].zones[zone].append(str(object_id))
-    return card
 
 
 def _stack_item(

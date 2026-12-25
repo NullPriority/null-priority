@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top
 
 
 # === p2_b1_15_runtime ===
@@ -882,42 +883,12 @@ def _is_token(card: Any) -> bool:
 
 def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str]:
     """Draw the top card of ``actor``'s library into their hand (CR 121.1)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return False, ""
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False, ""
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return False, ""
-
-    top_id = str(library[-1])
-    card = _card_by_object_id_or_ref(state, top_id)
-    if card is None:
-        return False, ""
-
-    object_id = str(getattr(card, "object_id", top_id))
-    card_ref = str(getattr(card, "ref", object_id))
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=actor)
-        return True, card_ref
-    except Exception:
-        pass
-
-    library.pop()
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and object_id not in hand:
-        hand.append(object_id)
-    card.zone = "hand"
-    card.controller = actor
-    return True, card_ref
+    return shared_draw_one_card_zto_top(
+        sink,
+        actor,
+        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
+        return_mode="ok_ref",
+    )
 
 
 def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:

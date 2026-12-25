@@ -32,6 +32,7 @@ from .mana_casting_07_runtime import (
     parse_ordinary_mana_cost_requirements,
 )
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & dependency constants
@@ -98,24 +99,7 @@ def _program_has_op(program: Any, op: str) -> bool:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    if callable(getattr(host, "card_record", None)):
-        record = host.card_record(card)
-        tl = str(getattr(record, "type_line", None) or "")
-        if tl:
-            return tl
-    if callable(getattr(host, "_effective_card_data", None)):
-        data = host._effective_card_data(card) or {}
-        tl = str(data.get("type_line") or "")
-        if tl:
-            return tl
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and getattr(card, "printed_name", None):
-        rec = card_db.get(card.printed_name) if hasattr(card_db, "get") else None
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return shared_card_type_line_query(host, card, sources=("host_card_record", "eff", "db_get"))
 
 
 def _card_mana_cost(host: Any, card: Any) -> str | None:

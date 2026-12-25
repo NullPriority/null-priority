@@ -108,20 +108,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 
 
 def _card_type_line(card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = getattr(card, "card_record", None) or getattr(card, "record", None)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, dict):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    return ""
+    return shared_card_type_line_query(None, card, sources=("card", "record_attr", "ann"))
 
 
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
@@ -131,26 +118,7 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, dict):
-        if annotations.get("is_creature") is True:
-            return True
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            ctl = str(copied.get("type_line") or "")
-            if ctl and "creature" in type_parts(ctl)[0]:
-                return True
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = str(getattr(rec, "type_line", "") or "")
-        if rec_tl and "creature" in type_parts(rec_tl)[0]:
-            return True
-    return False
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=lambda h, c: _card_type_line(c), record_for_fn=_lookup_card_record, check_ann_is_creature=True, check_copied=True)
 
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
@@ -228,6 +196,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_09 import shared_card_type_line_query, shared_is_creature_predicate
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:

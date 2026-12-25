@@ -70,6 +70,8 @@ from quorune.session import CommanderSession
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
+    build_registered_semantics,
+    create_uniform_commander_session,
 )
 from runtime_assertion_support import legal_refs as _legal_refs
 
@@ -99,42 +101,23 @@ def _cloned_registry_with_sb01_trusted() -> CapabilityRegistry:
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB01 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = _cloned_registry_with_sb01_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=cap_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n3",
     )
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if prog.ability_id == "trigger:front:n3":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    target_keys = {
-        prog.key
-        for oid in _TARGET_ORACLE_IDS
-        for prog in sem.programs_for_oracle(oid)
-        if prog.ability_id == "trigger:front:n3"
-    }
-    p2_session.trust_program_keys(engine, target_keys)
-    session = CommanderSession._from_opening(db, decks, engine)
-    # Complete opening mulligans / setup into turn 1 priority for A if pending.
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB01 Test",
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
+    )
     return session, cap_reg
 
 

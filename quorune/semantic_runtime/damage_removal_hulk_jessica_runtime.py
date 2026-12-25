@@ -185,6 +185,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_safely_ac5233ae as _move_card_safely
@@ -223,27 +224,13 @@ def build_teamwork_declaration(
     threshold: int = HULK_SMASH_TEAMWORK_THRESHOLD,
 ) -> TeamworkDeclaration:
     """Build a ``TeamworkDeclaration`` from battlefield creature refs."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if declared is False or (declared is None and not creature_refs):
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    identities: list[FixedTapCostCandidate] = []
-    for ref in creature_refs:
-        card = _card_by_object_id_or_ref(host_or_query, str(ref))
-        if card is None:
-            raise ValueError(f"Unknown creature for teamwork: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(card.object_id),
-                object_ref=str(card.ref),
-                logical_object_id=str(getattr(card, "logical_object_id", card.object_id)),
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        creature_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=ValueError,
+        error_message="Unknown creature for teamwork: {ref}",
     )
 
 

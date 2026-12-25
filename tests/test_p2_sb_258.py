@@ -35,6 +35,7 @@ from quorune.semantic_runtime.damage_removal_faerie_ill_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 FAERIE_SLUMBER_PARTY_ORACLE_ID = "48ee9007-2d1c-446f-aee3-795d23028e06"
 ILL_TIMED_EXPLOSION_ORACLE_ID = "6e3b3a3f-e32f-4c72-a9fb-dd1e877876b6"
@@ -124,14 +125,14 @@ def _make_stack_item(
     controller: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=stack_id,
         label=label,
-        kind="spell",
         controller=controller,
         source_object_id=stack_id,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

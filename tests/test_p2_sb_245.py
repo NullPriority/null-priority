@@ -34,6 +34,7 @@ from quorune.semantic_runtime.draw_library_play_stolen_runtime import (
     bind_p2_b6_05_effect,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_05.json"
 
@@ -135,14 +136,14 @@ def _make_state(
 
 
 def _make_stack_item(op: str, controller: str = "p1", ref: str = "stack_ref_1") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id="1",
         label=op,
-        kind="spell",
         controller=controller,
         source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+        op=op,
+        effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

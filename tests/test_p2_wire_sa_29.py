@@ -13,7 +13,10 @@ from quorune.compiler.p2_wire_sa_29 import (
     VISION_CAPS,
     VISION_DEPS,
 )
-from capability_registry_support import registry_without_cap
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap,
+)
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 SPEAR_CAPS: tuple[str, ...] = (
     'monarch.become_controller',
@@ -119,36 +122,26 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], tuple[
 
 
 def _registry_with_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, _, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_29",
-                    "quorune.rules.p2_sa_29",
-                ],
-                summary=f"Dedicated sa-29 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-29 clause"],
-                positive_tests=["test_p2_wire_sa_29_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_29_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_29_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_29_ruling_tri_sentinel_each_opponent"],
-                privacy_tests=["test_p2_wire_sa_29_ruling_typhoid_mary_random_or_choose"],
-                replay_tests=["test_p2_wire_sa_29_ruling_ultimate_nullification_owner_bottom"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_29.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        (
+            (card_name, cap_id, deps, official_rules)
+            for card_name, cap_id, deps, _, official_rules in _WIRED_CAP_SPECS
+        ),
+        implementation_components=[
+            "quorune.compiler.p2_wire_sa_29",
+            "quorune.rules.p2_sa_29",
+        ],
+        summary_template="Dedicated sa-29 lowering for {card_name}.",
+        inputs=["oracle text matching canonical sa-29 clause"],
+        positive_tests=["test_p2_wire_sa_29_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_29_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_29_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_29_ruling_tri_sentinel_each_opponent"],
+        privacy_tests=["test_p2_wire_sa_29_ruling_typhoid_mary_random_or_choose"],
+        replay_tests=["test_p2_wire_sa_29_ruling_ultimate_nullification_owner_bottom"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_29.",
+    )
 
 
 class P2WireSa29CompilerTests(unittest.TestCase):

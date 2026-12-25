@@ -179,6 +179,7 @@ def _supports_full_teamwork_host(host: Any) -> bool:
 
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
 def _exile_card(
@@ -313,28 +314,13 @@ def build_teamwork_declaration(
     threshold: int = CRUEL_ALLIANCE_TEAMWORK_THRESHOLD,
 ) -> Any:
     """Build a ``TeamworkDeclaration`` pinning live object identities."""
-    from ..rules.activation_costs import FixedTapCostCandidate
-    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
-
-    if not declared:
-        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
-    state = _resolve_state(host_or_query)
-    identities: list[FixedTapCostCandidate] = []
-    for ref in tap_refs:
-        card = _card_by_object_id_or_ref(state, ref)
-        if card is None:
-            raise ValueError(f"Unknown creature for teamwork payment: {ref}")
-        identities.append(
-            FixedTapCostCandidate(
-                object_id=str(card.object_id),
-                object_ref=str(card.ref),
-                logical_object_id=str(getattr(card, "logical_object_id", None) or card.object_id),
-            )
-        )
-    return TeamworkDeclaration(
+    return shared_build_teamwork_declaration_explicit(
+        host_or_query,
+        tap_refs,
         threshold=threshold,
-        declared=True,
-        identities=tuple(identities),
+        declared=declared,
+        error_cls=ValueError,
+        error_message="Unknown creature for teamwork payment: {ref}",
     )
 
 

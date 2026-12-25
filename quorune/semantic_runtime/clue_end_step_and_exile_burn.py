@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -128,28 +129,8 @@ class BurnFromWithinIntent:
 # ---------------------------------------------------------------------------
 
 
-def _card_types_and_subtypes(
-    host_or_query: Any, card: Any
-) -> tuple[frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset()
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "")
-    types: set[str] = set()
-    subtypes: set[str] = set()
-    for face_line in (tl or "").split("//"):
-        left, _, right = face_line.partition("\u2014")
-        t_parts, _, _ = type_parts(left)
-        types.update(str(t).strip().lower() for t in t_parts if t)
-        if right:
-            for tok in right.replace("-", " ").split():
-                clean = tok.strip().lower()
-                if clean:
-                    subtypes.add(clean)
-    return frozenset(types), frozenset(subtypes)
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, record_for_fn=_card_record_for, split_faces=True, em_dash_subtypes=True, return_frozenset=True)
 
 
 def is_clue_artifact(host_or_query: Any, card: Any | None) -> bool:

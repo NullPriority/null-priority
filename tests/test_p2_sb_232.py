@@ -53,6 +53,7 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
     pending_animal_attendant_riders,
     record_creature_spell_cast,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_52.json"
@@ -127,28 +128,16 @@ def _add_card(
     is_token: bool = False,
     tapped: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict = {}
     if type_line:
         ann["type_line"] = type_line
     if is_token:
         ann["is_token"] = True
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
+        zone_owner_mode="bf_controller",
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2SB232(unittest.TestCase):

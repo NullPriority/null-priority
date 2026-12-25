@@ -31,6 +31,7 @@ from quorune.semantic_runtime.static_control_01_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item
 
 TRISKAIDEKAPHOBIA_OID = "d5b131c7-29d4-4745-95e3-70bdf9bf54b3"
 TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
@@ -114,14 +115,15 @@ def _add_card(
 
 
 def _make_stack_item(ref: str, op: str, controller: str, source_oid: str, kind: str = "spell") -> StackItem:
-    return StackItem(
+    return make_effect_stack_item(
         ref=ref,
         stack_id=str(ref),
         label=op,
         kind=kind,
         controller=controller,
         source_object_id=source_oid,
-        context={"effects": [{"op": op, "player": "$controller"}]},
+        op=op,
+        effect_fields={"player": "$controller"},
     )
 
 

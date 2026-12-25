@@ -11,6 +11,7 @@ from ..characteristic_evaluation import type_parts
 from ..tap_state import STUN_COUNTER_NAME
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
@@ -1095,37 +1096,25 @@ def _copy_spell_on_stack(
 
 
 def _move_card_to_battlefield_tapped(sink: Any, card: Any, controller: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            sink.move_card(oid, "battlefield", controller=controller, tapped=True)
-            return
-    except Exception:
-        pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(oid, "battlefield", controller=controller, tapped=True)
-        return
-    # Lightweight fallback for state-only mocks.
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    owner = getattr(card, "owner", None) or controller
-    players = getattr(state, "players", None) or {}
-    if old_zone and owner in players:
-        zlist = players[owner].zones.get(old_zone)
-        if isinstance(zlist, list) and oid in zlist:
-            zlist.remove(oid)
-    if controller in players:
-        bf = players[controller].zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = True
+    shared_move_card_zone_dispatch(
+        sink,
+        card,
+        "battlefield",
+        controller=controller,
+        tapped=True,
+        dispatch_order="zto_then_sink",
+        zto_guard="isinstance",
+        zto_controller_mode="always",
+        sink_controller_mode="always",
+        zto_include_exiling=False,
+        sink_include_tapped=True,
+        zto_include_tapped=True,
+        catch_dispatch=False,
+        remove_mode="owner_only",
+        set_tapped_value=True,
+        require_oid=True,
+        return_bool=False,
+    )
 
 
 # ---------------------------------------------------------------------------

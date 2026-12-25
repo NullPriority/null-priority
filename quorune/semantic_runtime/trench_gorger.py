@@ -187,6 +187,7 @@ def _ensure_annotations(card: Any) -> dict[str, Any]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _log_event(
@@ -196,27 +197,16 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(host_or_query, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(host_or_query)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "main1") or "main1"),
-                step=str(getattr(state, "step", "main1") or "main1"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(
+        host_or_query,
+        actor,
+        code,
+        summary,
+        details,
+        use_callable_check=True,
+        default_phase="main1",
+        default_step="main1",
+    )
 
 
 def _deterministic_shuffle_library(

@@ -91,6 +91,7 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _i
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -168,18 +169,17 @@ def _emit_event(
     changed_players: list[str],
     actor: str,
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-    if hasattr(sink, "state") and hasattr(sink.state, "annotations"):
-        if isinstance(sink.state.annotations, list):
-            sink.state.annotations.append(
-                {
-                    "code": code,
-                    "actor": actor,
-                    "details": dict(details),
-                    "changed_players": list(changed_players),
-                }
-            )
+    shared_emit_log_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        changed_players=changed_players,
+        fallback_annotations=True,
+        annotation_include_players=True,
+        always_append_annotations=True,
+    )
 
 
 # ---------------------------------------------------------------------------

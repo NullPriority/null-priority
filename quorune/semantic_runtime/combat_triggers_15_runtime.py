@@ -714,6 +714,7 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .semantic_runtime_helpers_03 import shared_pay_teamwork_if_needed
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
@@ -816,17 +817,17 @@ def _pay_teamwork_if_needed(
     teamwork_refs: tuple[str, ...],
     teamwork_already_paid: bool,
 ) -> list[str]:
-    if not used_teamwork or teamwork_already_paid:
-        return []
-    declaration = build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
-    candidates = validate_teamwork_payment(sink, actor, source_card, declaration)
-    tapped_refs: list[str] = []
-    for cand in candidates:
-        card = _card_by_object_id_or_ref(sink, cand.object_id)
-        if card is not None and not bool(getattr(card, "tapped", False)):
-            card.tapped = True
-            tapped_refs.append(str(card.ref))
-    return tapped_refs
+    return shared_pay_teamwork_if_needed(
+        sink,
+        actor=actor,
+        source_card=source_card,
+        threshold=threshold,
+        used_teamwork=used_teamwork,
+        teamwork_refs=teamwork_refs,
+        teamwork_already_paid=teamwork_already_paid,
+        validate_fn=validate_teamwork_payment,
+        recheck_tapped=True,
+    )
 
 
 def _execute_stunning_shot_counters(

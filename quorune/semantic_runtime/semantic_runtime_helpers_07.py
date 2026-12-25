@@ -550,3 +550,160 @@ def shared_move_card_to_owner_zone_simple(
         return_bool=return_bool,
         require_oid=require_oid,
     )
+
+
+def _try_oid_move_call(
+    move_fn: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    tapped: bool | None = None,
+    reason: str | None = None,
+    catch_all: bool = False,
+) -> bool:
+    """Invoke a ``move_card`` callable with optional kwargs and TypeError fallback."""
+    if not callable(move_fn):
+        return False
+    kwargs: dict[str, Any] = {}
+    if controller is not None:
+        kwargs["controller"] = controller
+    if tapped is not None:
+        kwargs["tapped"] = tapped
+    if reason is not None:
+        kwargs["reason"] = reason
+    try:
+        move_fn(object_id, dest, **kwargs)
+        return True
+    except TypeError:
+        try:
+            fallback_kwargs: dict[str, Any] = {}
+            if controller is not None:
+                fallback_kwargs["controller"] = controller
+            move_fn(object_id, dest, **fallback_kwargs)
+            return True
+        except Exception:
+            return False
+    except Exception:
+        if catch_all:
+            return False
+        raise
+
+
+def _update_zone_container(
+    container: Any,
+    object_id: str,
+    *,
+    remove: bool,
+) -> None:
+    if remove:
+        if isinstance(container, list) and object_id in container:
+            container.remove(object_id)
+        elif isinstance(container, set):
+            container.discard(object_id)
+    else:
+        if isinstance(container, list) and object_id not in container:
+            container.append(object_id)
+        elif isinstance(container, set):
+            container.add(object_id)
+
+
+def shared_move_card_by_oid_with_zones(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    tapped: bool | None = None,
+    reason: str | None = None,
+    engine_first: bool = False,
+    try_zto_first: bool = False,
+    check_old_zone_diff: bool = False,
+    catch_all: bool = True,
+    fallback_owner_only: bool = True,
+    fallback_dest_by_zone: bool = False,
+    fallback_update_zones: bool = True,
+    fallback_keep_prev_ctrl: bool = False,
+    pass_controller_none_to_engine: bool = False,
+) -> bool:
+    """Move card identified by ``object_id`` via sink/engine/ZTO with zone-container fallback."""
+    state = shared_resolve_state_87928090(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    prev_zone = str(getattr(card, "zone", "") or "").lower()
+    dest_l = dest.lower()
+
+    if check_old_zone_diff and prev_zone == dest_l and try_zto_first:
+        return False
+
+    if try_zto_first and hasattr(sink, "state") and hasattr(sink, "card_db"):
+        try:
+            from ..zone_transitions import ZoneTransitionOwner
+
+            zto = ZoneTransitionOwner(sink)
+            zto.move_card(object_id, dest, controller=controller)
+            return str(getattr(card, "zone", "") or "").lower() == dest_l
+        except Exception:
+            pass
+
+    engine = getattr(sink, "engine", None)
+    if engine_first:
+        move_fn = (
+            getattr(engine, "move_card", None)
+            if engine is not None
+            else getattr(sink, "move_card", None)
+        )
+        if _try_oid_move_call(move_fn, object_id, dest_l, controller=controller, tapped=tapped, reason=reason, catch_all=catch_all):
+            return str(getattr(card, "zone", "") or "").lower() == dest_l
+    else:
+        if _try_oid_move_call(getattr(sink, "move_card", None), object_id, dest, controller=controller, tapped=tapped, reason=reason, catch_all=catch_all):
+            return str(getattr(card, "zone", "") or "").lower() == dest_l
+        if engine is not None:
+            eng_move = getattr(engine, "move_card", None)
+            if callable(eng_move):
+                try:
+                    if pass_controller_none_to_engine or controller is not None:
+                        eng_kwargs: dict[str, Any] = {"controller": controller}
+                    else:
+                        eng_kwargs = {}
+                    if tapped is not None:
+                        eng_kwargs["tapped"] = tapped
+                    eng_move(object_id, dest, **eng_kwargs)
+                    return str(getattr(card, "zone", "") or "").lower() == dest_l
+                except Exception:
+                    pass
+
+    if check_old_zone_diff and prev_zone == dest_l:
+        return False
+
+    if fallback_update_zones:
+        players = getattr(state, "players", None) or {}
+        owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+        prev_ctrl = str(getattr(card, "controller", None) or owner_seat or "")
+        remove_seats = (owner_seat,) if fallback_owner_only else tuple(dict.fromkeys((prev_ctrl, owner_seat)))
+        for seat in remove_seats:
+            pstate = players.get(seat)
+            zones = getattr(pstate, "zones", None) if pstate is not None else None
+            if isinstance(zones, dict) or hasattr(zones, "get"):
+                _update_zone_container(zones.get(prev_zone), object_id, remove=True)
+        if fallback_owner_only:
+            target_seat = owner_seat
+        elif fallback_dest_by_zone and dest_l not in {"graveyard", "hand", "library", "exile"}:
+            target_seat = controller if controller is not None else prev_ctrl
+        else:
+            target_seat = owner_seat
+        t_pstate = players.get(target_seat)
+        t_zones = getattr(t_pstate, "zones", None) if t_pstate is not None else None
+        if isinstance(t_zones, dict) or hasattr(t_zones, "get"):
+            _update_zone_container(t_zones.get(dest_l), object_id, remove=False)
+
+    setattr(card, "zone", dest_l)
+    if controller is not None:
+        setattr(card, "controller", controller)
+    elif fallback_keep_prev_ctrl:
+        prev_ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", None) or "")
+        setattr(card, "controller", prev_ctrl)
+    if tapped is not None:
+        setattr(card, "tapped", bool(tapped))
+    return True

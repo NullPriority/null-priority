@@ -45,6 +45,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 PESTILENT_HAZE_OID = "b24d1540-ed8b-4df3-abfe-1b8492a58388"
 REDCAP_MELEE_OID = "1b78aa71-b554-45dc-a737-52cd74c3e7f1"
@@ -117,28 +118,17 @@ def _add_card(
     colors: tuple[str, ...] | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
     ann: dict[str, Any] = {}
     if type_line:
         ann["type_line"] = type_line
     if colors is not None:
         ann["colors"] = list(colors)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann,
+        counters=counters, copy_counters_direct=counters is not None,
+        zone_owner_mode="controller",
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

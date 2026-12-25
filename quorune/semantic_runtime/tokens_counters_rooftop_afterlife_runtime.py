@@ -73,6 +73,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -196,31 +197,9 @@ def _safe_log(sink: Any, actor: str, code: str, summary: str, details: dict[str,
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(controller, 1)
-            if isinstance(drawn, (list, tuple)) and drawn:
-                return str(drawn[0])
-            return None
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player = state.players.get(controller)
-    if player is None:
-        return None
-    library = player.zones.setdefault("library", [])
-    if not library:
-        return None
-    top_oid = library.pop(0)
-    card = state.cards.get(top_oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = controller
-    hand = player.zones.setdefault("hand", [])
-    if top_oid not in hand:
-        hand.append(top_oid)
-    return getattr(card, "ref", top_oid) if card is not None else top_oid
+    return shared_draw_one_card_via_draw_cards_or_pop(
+        sink, controller, dedup_hand=True, setdefault_library=True
+    )
 
 
 # ---------------------------------------------------------------------------
