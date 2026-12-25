@@ -45,6 +45,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-4c9f0d1ba0bc"
 GOLLUM_OID = "3fb5c9a6-3fab-4109-875b-83c92518c5eb"
@@ -125,22 +126,11 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
+        counters=counters, copy_counters_direct=True,
     )
-    if counters:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

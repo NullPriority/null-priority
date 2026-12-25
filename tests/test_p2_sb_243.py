@@ -44,6 +44,7 @@ from quorune.semantic_runtime.damage_removal_fire_necrotic_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_03.json"
 
@@ -106,24 +107,11 @@ def _add_card(
     ann: dict[str, Any] = {}
     if type_line:
         ann["type_line"] = type_line
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations=ann, marked_damage=marked_damage,
+        zone_owner_mode='bf_controller', insert_front=(zone == 'library' and position == 'bottom'),
     )
-    state.cards[object_id] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, [])
-    if zone == "library" and position == "bottom":
-        zone_list.insert(0, object_id)
-    else:
-        zone_list.append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:

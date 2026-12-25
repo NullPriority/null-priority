@@ -42,6 +42,7 @@ from quorune.semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_28.json"
@@ -123,20 +124,11 @@ def _add_card(
     type_line: str = "",
 ) -> CardInstance:
     annotations = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        sink.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=annotations,
+        zone_owner_mode='bf_controller', zone_storage='zones_strict',
     )
-    sink.state.cards[object_id] = card
-    sink.state.players[controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_stack_item(

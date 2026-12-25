@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _e
 from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_10 import shared_next_token_object_id
 
 
 # === p2_b2_33_runtime ===
@@ -902,13 +903,7 @@ def _move_card_to_zone(
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:
-    seq = len(getattr(state, "cards", None) or {}) + index + 1
-    candidate = f"{prefix}_{seq}"
-    cards = getattr(state, "cards", None) or {}
-    while candidate in cards:
-        seq += 1
-        candidate = f"{prefix}_{seq}"
-    return candidate
+    return shared_next_token_object_id(state, prefix, index=index, start_at_len=True)
 
 
 

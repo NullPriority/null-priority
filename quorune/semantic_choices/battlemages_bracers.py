@@ -53,11 +53,10 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or_item as _resolve_controller
-from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs
-
-
-def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+from .semantic_choice_helpers_02 import (
+    shared_extract_dedup_coerced_refs,
+    shared_resolve_source_ref as _resolve_source_ref,
+)
 
 
 def _snapshot_from_effect(effect: Mapping[str, Any]) -> dict[str, Any]:

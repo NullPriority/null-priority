@@ -43,8 +43,7 @@ def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
     return raw
 
 
-def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
 
 
 @dataclass(frozen=True)

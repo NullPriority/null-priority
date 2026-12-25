@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import create_deck_spec_engine
 
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -56,32 +57,32 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
 
 def _make_engine(seed: int = 137) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[
-            DeckEntry(RIDE_THE_AVALANCHE_NAME, 1, "mainboard"),
-            DeckEntry(SONG_OF_INSPIRATION_NAME, 1, "mainboard"),
-            DeckEntry("Llanowar Elves", 1, "mainboard"),
-            DeckEntry("Grizzly Bears", 1, "mainboard"),
-            DeckEntry("Hill Giant", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Island", 10, "mainboard"),
-        ],
-        commanders=[],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[
-            DeckEntry("Grizzly Bears", 1, "mainboard"),
-            DeckEntry("Forest", 20, "mainboard"),
-        ],
-        commanders=[],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"seat_a": deck_a, "seat_b": deck_b},
+        [
+            (
+                "seat_a",
+                "DeckA",
+                None,
+                [
+                    (RIDE_THE_AVALANCHE_NAME, 1),
+                    (SONG_OF_INSPIRATION_NAME, 1),
+                    ("Llanowar Elves", 1),
+                    ("Grizzly Bears", 1),
+                    ("Hill Giant", 1),
+                    ("Forest", 10),
+                    ("Island", 10),
+                ],
+            ),
+            (
+                "seat_b",
+                "DeckB",
+                None,
+                [("Grizzly Bears", 1), ("Forest", 20)],
+            ),
+        ],
+        seed=seed,
         first_player="seat_a",
-        config=GameConfig(seed=seed),
     )
     return engine, db
 

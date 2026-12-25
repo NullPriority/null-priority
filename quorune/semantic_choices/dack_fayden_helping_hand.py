@@ -6,11 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..object_predicate import ObjectQuerySpec
-from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
 from ..reveal_until_library_selection_model import read_reveal_until_prefix
 from ..rules.dack_fayden_helping_hand import CAPABILITY, OPERATION
-from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryIntent
 from ..semantic_runtime.permanent_goad_control import PermanentGoadControlIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
@@ -24,41 +22,17 @@ from .revealed_entry_choices import (
     ENTRY_INPUTS,
     PENDING_ENTRY_CHOICE,
     complete_revealed_entry_choice,
-    revealed_entry_inputs,
+)
+from .semantic_choice_helpers_02 import (
+    shared_library_selection_identity_dict as _identity_dict,
+    shared_revealed_library_entry_intent as _entry_intent,
 )
 
 _CREATURE_QUERY = ObjectQuerySpec(zones=("library",), types_any=("creature",))
 
 
-def _identity_dict(row) -> dict[str, str]:
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref).to_dict()
-
-
 def _shuffle_intent(actor: str, label: str) -> ShuffleLibraryIntent:
     return ShuffleLibraryIntent(actor, actor, label)
-
-
-def _entry_intent(effect, query, actor: str, selected_refs: tuple[str, ...], reason: str) -> RevealedBattlefieldMoveIntent:
-    retained = revealed_entry_inputs(effect, selected_refs)
-    orders = retained.get("timestamp_orders", ())
-    if not isinstance(orders, (tuple, list)) or any(
-        not isinstance(row, (tuple, list)) or len(row) != 2 or not isinstance(row[1], (tuple, list))
-        for row in orders
-    ):
-        raise SemanticChoiceError("Invalid entry timestamp order")
-    return RevealedBattlefieldMoveIntent(
-        actor=actor,
-        object_refs=selected_refs,
-        expected_zones=("library",),
-        destination="battlefield",
-        reason=reason,
-        owned_only=True,
-        battlefield_controller=PublicBattlefieldController.ACTOR,
-        timestamp_orders=tuple((seat, tuple(refs)) for seat, refs in orders),
-        aura_targets=FrozenMap(retained["aura_targets"]),
-        battle_protectors=FrozenMap(retained["battle_protectors"]),
-        replacement_selections=tuple(retained["replacement_selections"]),
-    )
 
 
 def _goad_control_intent(actor: str, context, assignments: list[dict[str, str]]) -> PermanentGoadControlIntent:
@@ -182,7 +156,7 @@ class DackFaydenHelpingHandChoice:
                     or row.logical_object_id != item["logical_object_id"]
                 ):
                     raise SemanticChoiceError("A revealed creature card changed before entering the battlefield")
-            intent = _entry_intent(effect, context.query, actor, selected_refs, context.stack_label)
+            intent = _entry_intent(effect, actor, selected_refs, context.stack_label)
             next_effect = FrozenMap({
                 "op": OPERATION,
                 "schema_version": 1,

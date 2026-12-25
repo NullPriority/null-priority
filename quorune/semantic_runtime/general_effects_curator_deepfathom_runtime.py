@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -153,14 +154,7 @@ from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _e
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    ann = getattr(state, "annotations", None)
-    if not isinstance(ann, list):
-        ann = []
-        try:
-            setattr(state, "annotations", ann)
-        except Exception:
-            pass
-    return ann
+    return shared_ensure_annotations_list(state, suppress_setattr_errors=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -219,13 +213,7 @@ def _move_card_to_zone(
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        setattr(card, "counters", counters)
-    new_val = int(counters.get("+1/+1", 0)) + amount
-    counters["+1/+1"] = new_val
-    return new_val
+    return shared_add_plus_one_counter(card, amount)
 
 
 # ---------------------------------------------------------------------------

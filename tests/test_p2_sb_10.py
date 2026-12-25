@@ -90,6 +90,7 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
+    build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
     create_uniform_commander_session,
@@ -127,47 +128,26 @@ def _cloned_registry_with_sb10_trusted() -> CapabilityRegistry:
 
 def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _cloned_registry_with_sb10_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    ops = {
+        PLASMA_CASTER_COIN_OP,
+        REX_COMBAT_OP,
+        REX_EXILE_OP,
+        SYNTH_ATTACK_OP,
+        "p2_b1_15_rex_brain_exile_activations",
+    }
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-    )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            is_sb10 = (
-                any(
-                    isinstance(e, dict) and e.get("op") in {
-                        PLASMA_CASTER_COIN_OP,
-                        REX_COMBAT_OP,
-                        REX_EXILE_OP,
-                        SYNTH_ATTACK_OP,
-                        "p2_b1_15_rex_brain_exile_activations",
-                    }
-                    for e in prog.effects
-                )
-                or REX_STATIC_CAPABILITY in (prog.capability_dependencies or ())
-                or PLASMA_CASTER_ATTACK_CAPABILITY in (prog.capability_dependencies or ())
-                or (oid == SYNTH_ORACLE_ID and prog.event == "activate")
-            )
-            if is_sb10:
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB10 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        promote_predicate=lambda prog: (
+            any(isinstance(e, dict) and e.get("op") in ops for e in prog.effects)
+            or REX_STATIC_CAPABILITY in (prog.capability_dependencies or ())
+            or PLASMA_CASTER_ATTACK_CAPABILITY in (prog.capability_dependencies or ())
+            or (prog.oracle_id == SYNTH_ORACLE_ID and prog.event == "activate")
+        ),
     )
     return session, cap_reg
 

@@ -31,6 +31,7 @@ from quorune.semantic_runtime.static_control_05_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 UGLUK_ORACLE_ID = "ebd6a3a0-ae8d-44e6-8d0b-048da6dd1f03"
 YOU_CANNOT_PASS_ORACLE_ID = "8e94ccdb-5978-440b-b7cd-11c7ca6b2c98"
@@ -100,20 +101,10 @@ def _add_card(
     ann: dict = {"type_line": type_line}
     if keywords:
         ann["keywords"] = list(keywords)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=ann, zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

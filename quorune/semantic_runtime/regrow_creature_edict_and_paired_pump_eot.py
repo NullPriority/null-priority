@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
+from .semantic_runtime_helpers_10 import shared_active_seats, shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,27 +131,11 @@ from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _active_seats(host_or_query: Any) -> tuple[str, ...]:
-    seats = getattr(host_or_query, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats if str(s))
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys() if str(s))
-    return ()
+    return shared_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, Mapping) and zone_name in zones:
-        z = zones[zone_name]
-        if isinstance(z, list):
-            return z
-    return None
+    return shared_zone_list(pstate, zone_name, mapping_ok=True, require_key_in_zones=True)
 
 
 def _move_card_to_zone(

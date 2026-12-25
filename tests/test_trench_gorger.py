@@ -28,6 +28,7 @@ from quorune.semantic_runtime.trench_gorger import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import place_state_card
 
 TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
@@ -98,19 +99,11 @@ def _add_card(
     type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller or owner, annotations={'type_line': type_line},
+        assign_annotations_after=True,
     )
-    card.annotations = {"type_line": type_line}
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(source_ref: str, controller: str) -> StackItem:

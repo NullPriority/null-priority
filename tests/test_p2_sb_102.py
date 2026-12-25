@@ -61,6 +61,7 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -99,23 +100,11 @@ def _add_card(
 ) -> CardInstance:
     ctrl = controller or owner
     oid = f"obj_{ref}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        counters=dict(counters or {}),
-        annotations=dict(annotations or {}),
+    return place_state_card(
+        engine.state, object_id=oid, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
+        counters=dict(counters or {}), zone_owner_mode='bf_controller', zone_storage='zones_strict',
     )
-    engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
-    return card
 
 
 def _add_token_creature(

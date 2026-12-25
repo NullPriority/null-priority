@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -162,23 +163,14 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     """Return True iff ``card`` is currently on the battlefield, not phased
     out, and has the creature card type.
     """
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    zone = str(getattr(card, "zone", "") or "").casefold()
-    if zone != "battlefield":
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    if "creature" in types:
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        extra = ann.get("added_types")
-        if isinstance(extra, (list, tuple, set, frozenset)):
-            if any(str(t).casefold() == "creature" for t in extra):
-                return True
-    return False
+    return shared_is_battlefield_creature(
+        host_or_query,
+        card,
+        check_phased_out=True,
+        casefold_zone=True,
+        type_parts_fn=_card_type_parts,
+        ann_added_types_fallback=True,
+    )
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:

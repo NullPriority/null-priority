@@ -58,26 +58,7 @@ from .semantic_choice_helpers_01 import (
 
 
 # === p2_b3_48_choices ===
-def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        items = [raw]
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        raise SemanticChoiceError(f"{field_name} must be a list or tuple of object refs")
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError(f"{field_name} entries must be non-empty strings")
-        if item not in legal_set:
-            raise SemanticChoiceError(f"Illegal ref {item!r} in {field_name}")
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return tuple(result)
+from .semantic_choice_helpers_02 import shared_normalize_ref_list as _normalize_ref_list
 
 
 # ---------------------------------------------------------------------------

@@ -43,6 +43,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_10 import shared_active_seats
 
 FOR_THE_ANCESTORS_NAME = "For the Ancestors"
 FOR_THE_ANCESTORS_TEMPLATE_ID = "for-the-ancestors-choose-type-look-six-v1"
@@ -127,15 +128,7 @@ def _all_seats(host: Any, state: Any) -> list[str]:
 
 
 def _active_seats(host: Any, state: Any) -> set[str]:
-    active = getattr(host, "active_seats", None)
-    if active is not None:
-        return {str(s) for s in active}
-    players = getattr(state, "players", None) or {}
-    return {
-        str(seat)
-        for seat, pstate in players.items()
-        if getattr(pstate, "in_game", True)
-    }
+    return shared_active_seats(host, state, filter_in_game=True, return_type=set)
 
 
 def _card_key(card: Any) -> str:

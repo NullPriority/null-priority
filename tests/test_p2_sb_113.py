@@ -60,6 +60,7 @@ from quorune.semantic_runtime.static_control_fiery_frenetic_runtime import (
     resolve_frenetic_sliver_end_step_returns,
 )
 from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_53.json"
@@ -93,20 +94,12 @@ def _add_card(
     tapped: bool = False,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
+    return place_state_card(
+        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations={'type_line': type_line} if type_line else {}, tapped=tapped,
+        zone_owner_mode='controller', assign_annotations_after=True, set_tapped_after=True,
     )
-    card.tapped = tapped
-    card.annotations = {"type_line": type_line} if type_line else {}
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl].zones.setdefault(zone, []).append(card.object_id)
-    return card
 
 
 def _find_seed_for_fiery_gambit(

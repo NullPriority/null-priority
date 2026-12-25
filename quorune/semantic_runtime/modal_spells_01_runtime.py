@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_card_type_line_query,
 )
+from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 
 # === p2_b2_11_runtime ===
@@ -726,11 +727,7 @@ def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:
-    tl = _card_type_line(card, db)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return bool({str(t).lower() for t in types} & PERMANENT_TYPES)
+    return shared_is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
 
 
 def _is_multicolored(card: Any, db: Any | None = None) -> bool:

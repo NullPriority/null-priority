@@ -14,7 +14,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -44,6 +44,7 @@ from quorune.semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     find_active_all_hallows_eve_riders,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_02.json"
@@ -74,36 +75,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    state = GameState(
-        game_id="test-p2-sb-182",
-        config=GameConfig(seed=1),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
-    return state
+    return _make_history_state("test-p2-sb-182", seats=seats, seed=1, turn_seq=turn_seq)
 
 
 def _add_card(

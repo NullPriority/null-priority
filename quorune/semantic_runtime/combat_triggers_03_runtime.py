@@ -41,6 +41,7 @@ from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_has_keyword,
 )
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_is_permanent_card
 
 
 # === p2_b2_27_runtime ===
@@ -624,27 +625,7 @@ P2_B5_17_OPS: frozenset[str] = frozenset(
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types = type_parts(tl)[0]
-        if any(t in _PERMANENT_TYPES for t in types):
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if any(
-            annotations.get(flag) is True
-            for flag in (
-                "is_artifact",
-                "is_battle",
-                "is_creature",
-                "is_enchantment",
-                "is_land",
-                "is_planeswalker",
-                "is_permanent",
-            )
-        ):
-            return True
-    return False
+    return shared_is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
 
 
 
@@ -675,13 +656,7 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any] | None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        setattr(card, "counters", counters)
-    new_val = int(counters.get("+1/+1", 0) or 0) + amount
-    counters["+1/+1"] = new_val
-    return new_val
+    return shared_add_plus_one_counter(card, amount, coerce_none=True)
 
 
 def _place_in_library_position(sink: Any, card: Any, owner_seat: str, position: str) -> int:

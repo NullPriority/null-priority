@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
@@ -27,6 +27,7 @@ from quorune.semantic_runtime.combat_triggers_vigor_agrus_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 VIGOR_MORTIS_OID = "6de27cba-5500-4448-abef-68e69fe519dc"
 AGRUS_KOS_OID = "e758aecd-6ce1-42f6-9716-32871e3bfa41"
@@ -43,27 +44,13 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("exile", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-339",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-339",
+        active_player=None,
+        turn_sequence=None,
+        zones=("battlefield", "graveyard", "hand", "library", "exile", "stack"),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 

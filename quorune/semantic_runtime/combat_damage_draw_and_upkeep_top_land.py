@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_creature_on_battlefield_unphased,
     shared_iter_card_refs_for_seat_sorted,
 )
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -134,20 +135,7 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 def _player_zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    """Return the mutable zone list for ``zone_name``, preferring
-    ``PlayerState.zones[zone_name]`` over legacy list attributes.
-    """
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        z = zones.get(zone_name)
-        if isinstance(z, list):
-            return z
-    attr = getattr(pstate, zone_name, None)
-    if isinstance(attr, list):
-        return attr
-    return None
+    return shared_zone_list(pstate, zone_name, fallback_attr=True)
 
 
 def _has_shroud(card: Any) -> bool:

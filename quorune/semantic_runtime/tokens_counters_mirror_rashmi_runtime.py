@@ -31,6 +31,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_09 import shared_lookup_card_record
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -405,12 +406,7 @@ def _extract_target_ref(item: Any, *, field_label: str) -> str:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    if ref in state.cards:
-        return state.cards[ref]
-    for card in state.cards.values():
-        if card.ref == ref:
-            return card
-    return None
+    return shared_find_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True)
 
 
 def _default_opponent_for(state: Any, controller: str) -> str | None:

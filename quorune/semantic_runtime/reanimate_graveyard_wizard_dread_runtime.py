@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -88,15 +89,7 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats) if isinstance(stats, Mapping) else {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    return shared_ensure_stats_list(pstate, key, copy_mapping=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event

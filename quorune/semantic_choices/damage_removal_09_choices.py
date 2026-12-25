@@ -86,27 +86,11 @@ from .model import choice_source_binding
 
 
 # === p2_b4_31_choices ===
+from .semantic_choice_helpers_02 import shared_normalize_ref_list
+
+
 def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        items = [raw]
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        raise SemanticChoiceError(f"{field_name} must be a list or tuple of object refs")
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError(f"{field_name} entries must be non-empty strings")
-        if item not in legal_set:
-            raise SemanticChoiceError(f"Illegal ref {item!r} in {field_name}")
-        if item in seen:
-            raise SemanticChoiceError(f"Duplicate ref {item!r} in {field_name}")
-        seen.add(item)
-        result.append(item)
-    return tuple(result)
+    return shared_normalize_ref_list(raw, legal_set, field_name=field_name, reject_duplicates=True)
 
 
 

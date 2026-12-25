@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_effective_card_data_query,
 )
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 
 # === p2_b3_01_runtime ===
@@ -702,15 +703,7 @@ def _mana_value(host_or_query: Any, card: Any) -> int:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if stats is None:
-        stats = {}
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = []
-        stats[key] = entries
-    return entries
+    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _battlefield_cards_for_seat(host_or_query: Any, seat: str) -> list[Any]:

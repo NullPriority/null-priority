@@ -33,6 +33,7 @@ from typing import Any, Mapping, Sequence
 from ..errors import GameRuleError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_09 import shared_card_type_set_query
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -158,7 +159,7 @@ def greatest_artifact_mana_value(host: Any, controller: str) -> int:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    return next((c for c in state.cards.values() if c.ref == ref), None)
+    return shared_find_card_by_ref(state, ref, guard_empty_ref=False)
 
 
 def _current_turn(state: Any) -> int:

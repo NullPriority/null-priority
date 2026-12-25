@@ -30,6 +30,7 @@ from quorune.semantic_runtime.combat_triggers_12_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -100,20 +101,11 @@ def _add_card(
     type_line: str = "",
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line} if type_line else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations={'type_line': type_line} if type_line else {},
+        zone_owner_mode='private_owner', zone_storage='zones_strict',
     )
-    state.cards[object_id] = card
-    state.players[owner if zone in ("library", "graveyard", "hand", "exile") else ctrl].zones[zone].append(object_id)
-    return card
 
 
 def _make_trigger_item(stack_id: str, ref: str, controller: str, source_object_id: str, op: str) -> StackItem:

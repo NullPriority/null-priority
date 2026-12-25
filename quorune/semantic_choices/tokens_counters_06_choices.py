@@ -88,10 +88,7 @@ from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 
 # === p2_b2_30_choices ===
-def _reason(continuation: Any, default: str) -> str:
-    frame = getattr(continuation, "semantic_frame", None)
-    label = getattr(frame, "label", None)
-    return str(label) if isinstance(label, str) and label else default
+from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
 
 
 

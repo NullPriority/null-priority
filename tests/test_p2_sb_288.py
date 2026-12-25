@@ -14,7 +14,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,6 +34,7 @@ from quorune.semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     bind_p2_b6_48_effect,
 )
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 GOBLIN_ORACLE_ID = "9369f131-3356-4926-9a9f-88a636305bd0"
 INTERPRET_ORACLE_ID = "834554f6-3b65-44fd-b1d1-8495b740dbfc"
@@ -65,23 +66,13 @@ class _FakeSink:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_288",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_288",
+        active_player=None,
+        seed=42,
+        turn_sequence=turn_sequence,
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _make_card(

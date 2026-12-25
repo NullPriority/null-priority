@@ -15,15 +15,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -54,6 +46,7 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     validate_teamwork_payment,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_33.json"
@@ -71,39 +64,18 @@ class _FakeSink:
 
 
 def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) -> GameState:
-    seat_list = list(seats) if seats else ["p1", "p2"]
-    active_seat = active or seat_list[0]
-    players = {}
-    for seat in seat_list:
-        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-213",
-        config=GameConfig(seed=42),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seat_list},
-        commander_oracle_ids={seat: [] for seat in seat_list},
-        turn_order=seat_list,
-        current_turn=None,
-        last_normal_turn_player=None,
+    seat_tuple = seats if seats else ("p1", "p2")
+    active_seat = active or seat_tuple[0]
+    return _make_history_state(
+        "test-p2-sb-213",
+        seats=seat_tuple,
+        seed=42,
+        turn_seq=turn_sequence,
+        life=40,
         active_player=active_seat,
         priority_player=active_seat,
         phase="main",
         step="precombat_main",
-        turn_sequence=turn_sequence,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
     )
 
 

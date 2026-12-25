@@ -78,6 +78,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
 from session_fixture_support import (
+    build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     add_engine_card,
     create_uniform_commander_session,
@@ -91,27 +92,19 @@ _TARGET_ORACLE_IDS = (WARP_WORLD_ORACLE_ID, CLAVILENO_ORACLE_ID, DEEPROOT_HISTOR
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB23 Test",
+        seed=seed,
         capability_registry=cap_reg,
-        capability_profile="commander_review",
         promote_exact_runtime_handlers=True,
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
-    )
-    ensure_clavileno_demon_dies_program(sem)
-
-    session = create_uniform_commander_session(
-        db,
-        deck_name="P2 SB23 Test",
-        seed=seed,
-        semantics=sem,
+        pre_promote=ensure_clavileno_demon_dies_program,
+        pass_trust_keys=False,
     )
     return session, cap_reg
 

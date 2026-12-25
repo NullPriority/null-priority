@@ -72,6 +72,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -96,37 +97,21 @@ def _build_session(
     seed: int = 49,
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb49_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB49 Test",
         seats=seats,
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=trusted_reg,
+        promote_predicate=lambda prog: (
+            _is_sb49_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
     return session, trusted_reg
 

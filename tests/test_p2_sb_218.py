@@ -49,6 +49,7 @@ from quorune.semantic_runtime.tokens_counters_casey_donatello_runtime import (
     DonatelloScienceLessonIntent,
     bind_p2_b5_38_effect,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 
 class _DummySink:
@@ -98,23 +99,11 @@ def _add_card(
     tapped: bool = False,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations={'type_line': type_line}, tapped=tapped,
+        zone_owner_mode='private_owner', set_tapped_after=True,
     )
-    card.tapped = tapped
-    state.cards[object_id] = card
-    target_seat = owner if zone in ("library", "hand", "graveyard", "exile") else ctrl
-    zlist = state.players[target_seat].zones.setdefault(zone, [])
-    zlist.append(object_id)
-    return card
 
 
 class TestP2Sb218(unittest.TestCase):

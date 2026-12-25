@@ -55,6 +55,7 @@ from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     has_ruinous_powers_play_permission,
 )
 from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_deck(name: str, commander: str = "Isamaru, Hound of Konda") -> DeckDefinition:
@@ -88,20 +89,13 @@ def _add_card(
     oid = f"obj-{card_name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
     ref = f"card-{len(engine.state.cards) + 1}"
     ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
+    card = place_state_card(
+        engine.state, object_id=oid, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        zone=zone, owner=owner, controller=ctrl, zone_owner_mode='bf_controller',
+        zone_storage='non_stack_strict',
     )
-    card.annotations["type_line"] = rec.type_line
-    card.annotations["mana_cost"] = rec.mana_cost or ""
-    engine.state.cards[oid] = card
-    if zone != "stack":
-        engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(oid)
+    card.annotations['type_line'] = rec.type_line
+    card.annotations['mana_cost'] = rec.mana_cost or ''
     return card
 
 

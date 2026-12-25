@@ -35,6 +35,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 VENOM_CONNOISSEUR_OID = "03ebc100-68ac-4d53-adc2-d537212f7d31"
 BURN_THE_ACCURSED_OID = "b5aae42b-3fde-4f10-b85e-882c528badef"
@@ -114,21 +115,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations=dict(annotations) if annotations else {}, tapped=tapped, str_object_id=True,
     )
-    state.cards[str(object_id)] = card
-    state.players[owner].zones.setdefault(zone, []).append(str(object_id))
-    return card
 
 
 def _make_stack_item(

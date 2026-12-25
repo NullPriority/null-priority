@@ -75,6 +75,7 @@ from quorune.semantic_runtime.mana_casting_02_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -101,40 +102,19 @@ def _build_session(
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
-
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    extra_oracle_ids: list[str] = []
+    extra_oracle_ids: set[str] = set()
     if include_platinum_angel:
         pa_rec = db.lookup("Platinum Angel")
         records.append(pa_rec)
-        extra_oracle_ids.append(pa_rec.oracle_id)
-
-    register_generated_programs(
+        extra_oracle_ids.add(pa_rec.oracle_id)
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for oid in (*_TARGET_ORACLE_IDS, *extra_oracle_ids):
-        for prog in list(sem.programs_for_oracle(oid)):
-            if oid in extra_oracle_ids or _is_sb15_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB15 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        promote_predicate=lambda prog: prog.oracle_id in extra_oracle_ids or _is_sb15_program(prog),
     )
     return session, trusted_reg
 

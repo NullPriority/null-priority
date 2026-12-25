@@ -31,6 +31,7 @@ from quorune.semantic_runtime.damage_removal_invoke_savra_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 INVOKE_OID = "2037659f-2efe-4321-afaf-961bbec35e9e"
 SAVRA_OID = "641db975-cf94-44c6-a391-f540a952e0d8"
@@ -89,21 +90,12 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
+    return place_state_card(
+        state, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
         annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    zone_seat = ctrl if zone == "battlefield" else owner
-    state.players[zone_seat].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

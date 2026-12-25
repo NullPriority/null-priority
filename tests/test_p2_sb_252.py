@@ -37,6 +37,7 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
     record_spell_cast_for_alania,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from tests.engine_card_fixture_support import place_state_card
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -134,22 +135,12 @@ def _add_card(
     mana_value: int = 0,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line, "mana_value": mana_value},
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller or owner,
+        annotations={'type_line': type_line, 'mana_value': mana_value},
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
 
 
 class TestP2Sb252(unittest.TestCase):

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
@@ -45,6 +45,7 @@ from quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing impo
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 class _FakeHost:
@@ -77,26 +78,16 @@ def _make_state(
     phase: str = "combat",
     step: str = "declare_attackers",
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-warrior-discard-firebreath",
+    return _make_basic_state(
+        "test-warrior-discard-firebreath",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=life,
+        phase=phase,
+        step=step,
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    state.phase = phase
-    state.step = step
-    return state
 
 
 def _add_card(

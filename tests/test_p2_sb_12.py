@@ -81,6 +81,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import TriggerProcessingOwner
 from session_fixture_support import (
+    build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     create_uniform_commander_session,
 )
@@ -124,55 +125,27 @@ def _build_session(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _cloned_registry_with_sb12_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-    )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            tests = prog.tests or ("tests.test_p2_sb_12",)
-            provenance = dict(prog.provenance or {})
-            provenance.setdefault("source_oracle_hash", "test")
-            provenance.setdefault("source_rulings_hash", "test")
-            provenance.setdefault("authored_by", "p2-sb-12")
-            provenance.setdefault("review_status", "tested")
-            if prog.capability_closure is not None:
-                closure = dict(prog.capability_closure)
-                closure["trusted"] = True
-                closure["blockers"] = []
-                updated = replace(
-                    prog,
-                    trust_level="trusted",
-                    requires_arbiter=False,
-                    tests=tests,
-                    provenance=provenance,
-                    capability_closure=closure,
-                )
-            else:
-                updated = replace(
-                    prog,
-                    trust_level="trusted",
-                    requires_arbiter=False,
-                    tests=tests,
-                    provenance=provenance,
-                )
-            sem.put(updated)
-            target_keys.add(prog.key)
 
-    session = create_uniform_commander_session(
+    def _provenance(prog, _closure):
+        provenance = dict(prog.provenance or {})
+        provenance.setdefault("source_oracle_hash", "test")
+        provenance.setdefault("source_rulings_hash", "test")
+        provenance.setdefault("authored_by", "p2-sb-12")
+        provenance.setdefault("review_status", "tested")
+        return provenance
+
+    session = build_promoted_uniform_session(
         db,
+        records,
         deck_name="P2 SB12 Test",
         seats=seats,
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        promote_predicate=lambda _prog: True,
+        promote_provenance_updater=_provenance,
+        promote_default_tests=["tests.test_p2_sb_12"],
+        preserve_none_closure=True,
     )
     return session, cap_reg
 

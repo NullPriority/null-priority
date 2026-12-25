@@ -93,10 +93,7 @@ def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> Fro
     return FrozenMap(rows)
 
 
-def _reason(continuation: Any, default: str) -> str:
-    frame = getattr(continuation, "semantic_frame", None)
-    label = getattr(frame, "label", None)
-    return str(label) if isinstance(label, str) and label else default
+from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
 
 
 @dataclass(frozen=True, slots=True)

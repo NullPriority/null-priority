@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
+from .semantic_runtime_helpers_10 import shared_active_seats, shared_is_permanent_card
 
 
 # === p2_b3_08_runtime ===
@@ -131,9 +132,7 @@ def _card_mana_value(host: Any, card: Any) -> int | None:
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    eff = host._effective_card_data(card)
-    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
-    return bool(PERMANENT_TYPES.intersection(t.casefold() for t in types))
+    return shared_is_permanent_card(host, card, PERMANENT_TYPES, type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")), lowercase_types=True)
 
 
 def is_legal_desecrate_exile_target(host: Any, card: Any | None, actor: str, opponent: str) -> bool:
@@ -398,8 +397,7 @@ def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:
-    eliminated = set(getattr(state, "eliminated_players", ()) or ())
-    return tuple(p for p in getattr(state, "turn_order", ()) if p not in eliminated)
+    return shared_active_seats(state, check_direct=False, source="turn_order", filter_eliminated=True, stringify=False)
 
 
 # ---------------------------------------------------------------------------

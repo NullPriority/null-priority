@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_04 import (
     shared_is_creature_via_type_line,
     shared_card_ref as _card_ref,
 )
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -152,14 +153,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, Mapping):
-        target = zones.get(zone_name)
-        if isinstance(target, list):
-            return target
-    return None
+    return shared_zone_list(pstate, zone_name, mapping_ok=True)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:

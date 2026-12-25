@@ -11,7 +11,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -52,6 +52,7 @@ from quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip impor
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 class _FakeHost:
@@ -75,24 +76,14 @@ def _make_state(
     *,
     turn_number: int = 2,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-entwine-lands-goblin-death",
+    return _make_basic_state(
+        "test-entwine-lands-goblin-death",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=40,
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    return state
 
 
 def _add_card(

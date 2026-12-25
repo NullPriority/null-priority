@@ -35,6 +35,7 @@ from quorune.semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 LLANOWAR_ELVES_OID = "68954295-54e3-4303-a6bc-fc4547a4e3a3"
@@ -111,20 +112,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    inst = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={} if annotations is None else dict(annotations),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations={} if annotations is None else dict(annotations), zone_owner_mode='controller',
     )
-    state.cards[object_id] = inst
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return inst
 
 
 def _make_stack_item(

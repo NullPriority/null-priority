@@ -10,7 +10,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -33,6 +33,7 @@ from quorune.semantic_runtime.draw_library_09_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 CASE_OID = "575d067a-83a0-49e7-8a74-e3e46a946c8c"
 DEATHBONNET_OID = "c92d6f26-5856-42dc-9ee5-21292d78a1fb"
@@ -93,29 +94,14 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players: dict[str, PlayerState] = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-            "stack": [],
-        }
-        players[seat] = ps
-    return GameState(
-        game_id="test_p2_sb_298",
-        config=GameConfig(seed=298),
-        players=players,
-        turn_order=list(seats),
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_298",
+        seats=seats,
+        active_player=None,
+        seed=298,
+        turn_sequence=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command", "stack"),
         deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 

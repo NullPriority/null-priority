@@ -30,6 +30,7 @@ from quorune.semantic_runtime.damage_removal_09_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 CLOSING_STATEMENT_OID = "79ac7b6a-1c25-45f6-84b4-5c4a78d6fd6e"
 CONTACT_OTHER_PLANE_OID = "a352cc67-eae8-4fa5-abba-507821c4cf47"
@@ -86,22 +87,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=oid, ref=ref, oracle_id=oracle_id, printed_name=printed_name, zone=zone,
+        owner=owner, controller=ctrl, annotations=dict(annotations or {}),
+        zone_owner_mode='bf_controller', dedup_zone=True,
     )
-    state.cards[oid] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, [])
-    if oid not in zone_list:
-        zone_list.append(oid)
-    return card
 
 
 def _make_stack_item(

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_12_choices import (
@@ -33,6 +33,7 @@ from quorune.semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 HEXGOLD_SLASH_ORACLE_ID = "573a3afb-3a2a-41b7-ac1a-9685b90bffa3"
 CHANDRAS_PYRELING_ORACLE_ID = "5291deb9-0b89-42c2-bde6-26f88931c3f4"
@@ -65,23 +66,14 @@ class _MiniHost:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_282",
-        config=GameConfig(seed=282),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test_p2_sb_282",
+        active_player=None,
+        seed=282,
+        turn_sequence=turn_sequence,
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _make_card(

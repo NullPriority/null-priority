@@ -19,6 +19,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_10 import shared_next_token_object_id
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -97,13 +98,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
-    cards = getattr(state, "cards", None) or {}
-    idx = 1
-    while True:
-        candidate = f"tok_{prefix}_{idx}"
-        if candidate not in cards:
-            return candidate
-        idx += 1
+    return shared_next_token_object_id(state, prefix, template="tok_{prefix}_{idx}")
 
 
 def _next_token_ref(state: Any, prefix: str) -> str:

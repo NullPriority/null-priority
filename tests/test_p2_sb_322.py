@@ -35,6 +35,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 WILDWOOD_TRACKER_OID = "4ca31946-72ef-4c45-a7bb-494a99dc2982"
 EXHUME_OID = "fbe61f74-1b3c-4e12-8758-7029872c9ff1"
@@ -102,22 +103,11 @@ def _add_card(
     annotations: dict = {}
     if type_line:
         annotations["type_line"] = type_line
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=annotations,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
 
 
 def _make_stack_item(

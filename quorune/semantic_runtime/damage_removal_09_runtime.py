@@ -22,6 +22,7 @@ from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b6_59_runtime ===
@@ -551,13 +552,7 @@ def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
 
 
 def _add_plus_one_counter(card: Any, count: int = 1) -> int:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        card.counters = counters
-    new_val = int(counters.get("+1/+1", 0)) + count
-    counters["+1/+1"] = new_val
-    return new_val
+    return shared_add_plus_one_counter(card, count)
 
 
 # ---------------------------------------------------------------------------

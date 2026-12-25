@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_10 import shared_active_seat
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,17 +85,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 def _active_seat(state: Any) -> str:
-    for attr in ("active_player", "active_seat", "current_player"):
-        val = getattr(state, attr, None)
-        if val:
-            return str(val)
-    turn_order = tuple(getattr(state, "turn_order", ()) or ())
-    if turn_order:
-        return str(turn_order[0])
-    players = getattr(state, "players", None) or {}
-    if players:
-        return str(next(iter(players.keys())))
-    return ""
+    return shared_active_seat(state, attrs=("active_player", "active_seat", "current_player"), use_players_fallback=True)
 
 
 def _opponents_in_apnap_order(state: Any, controller: str) -> tuple[str, ...]:

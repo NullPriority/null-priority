@@ -90,6 +90,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -124,51 +125,29 @@ def _is_sb44_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _provenance(prog, _closure):
+        prov = dict(prog.provenance or {})
+        prov.setdefault("source_oracle_hash", "p2-b2-29-oracle")
+        prov.setdefault("source_rulings_hash", "p2-b2-29-rulings")
+        prov.setdefault("authored_by", "p2-sb-44")
+        prov["review_status"] = "trusted"
+        return prov
+
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    ensure_tezzeret_discount_program(sem, db.by_oracle_id(TEZZERET_ORACLE_ID), trust_level="provisional")
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb44_program(prog):
-                prov = dict(prog.provenance or {})
-                prov.setdefault("source_oracle_hash", "p2-b2-29-oracle")
-                prov.setdefault("source_rulings_hash", "p2-b2-29-rulings")
-                prov.setdefault("authored_by", "p2-sb-44")
-                prov["review_status"] = "trusted"
-                if prog.capability_dependencies and prog.capability_closure is not None:
-                    closure = dict(prog.capability_closure)
-                    closure["trusted"] = True
-                    closure["blockers"] = []
-                else:
-                    closure = None
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        provenance=prov,
-                        tests=list(prog.tests) if prog.tests else ["tests.test_p2_sb_44"],
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB44 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        pre_promote=lambda sem: ensure_tezzeret_discount_program(
+            sem, db.by_oracle_id(TEZZERET_ORACLE_ID), trust_level="provisional"
+        ),
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb44_program(prog),
+        promote_provenance_updater=_provenance,
+        promote_default_tests=["tests.test_p2_sb_44"],
+        preserve_none_closure=True,
         opening_mode="keep_and_advance_a_main",
     )
     return session, trusted_reg

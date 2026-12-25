@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from .semantic_runtime_helpers_08 import shared_emit_event_safe_log_or_event
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref, shared_is_permanent_card
 
 
 # === p2_b3_21_runtime ===
@@ -141,8 +142,7 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    types, _, _ = _card_type_parts(host, card)
-    return bool(types & PERMANENT_CARD_TYPES)
+    return shared_is_permanent_card(host, card, PERMANENT_CARD_TYPES, type_parts_fn=_card_type_parts)
 
 
 def _is_nonland_permanent(host: Any, card: Any) -> bool:
@@ -233,12 +233,7 @@ def _extract_target_ref(item: Any, label: str) -> str:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    if ref in state.cards:
-        return state.cards[ref]
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref or getattr(card, "object_id", None) == ref:
-            return card
-    return None
+    return shared_find_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True, match_object_id=True)
 
 
 def _find_woodwurm_attack_semantic_key(host: Any) -> str | None:

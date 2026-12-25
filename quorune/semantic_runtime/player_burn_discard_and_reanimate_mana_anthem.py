@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -186,14 +187,7 @@ def _card_in_player_zone(
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        if zone_name not in zones or not isinstance(zones[zone_name], list):
-            zones[zone_name] = list(zones.get(zone_name) or ())
-        return zones[zone_name]
-    raise SemanticNodeError(
-        f"PlayerState for {getattr(pstate, 'seat', '?')!r} lacks mutable zones dict"
-    )
+    return shared_ensure_zone_list(pstate, zone_name, coerce_iterables=True, missing_zones_error=SemanticNodeError)
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:

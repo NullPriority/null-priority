@@ -40,6 +40,7 @@ from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import 
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 CURATOR_ORACLE_ID = "0e636c98-67c7-4f02-b909-5d43e276fa41"
 DEEPFATHOM_ORACLE_ID = "0c0d6c7e-a7cc-49e0-bf84-3fc33dd10b90"
@@ -103,20 +104,10 @@ def _add_card(
     controller: str = "p1",
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller, annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

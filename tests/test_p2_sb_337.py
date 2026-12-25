@@ -35,6 +35,7 @@ from quorune.semantic_runtime.draw_library_06_runtime import (
     is_green_creature_spell,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 MOMIR_OID = "6202d1cf-5359-4783-846d-7f35460e42b4"
 PONTIFF_OID = "3620ef25-d9e2-4460-b25f-592ff7df681b"
@@ -92,22 +93,10 @@ def _add_card(
         anns["type_line"] = type_line
     if colors is not None:
         anns["colors"] = list(colors)
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_state_card(
+        state, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller or owner, annotations=anns, dedup_zone=True,
     )
-    state.cards[object_id] = card
-    zone_list = state.players[owner].zones.setdefault(zone, [])
-    if object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
 
 
 def _make_trigger_item(

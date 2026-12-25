@@ -18,6 +18,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 
 # === p2_b2_17_runtime ===
@@ -1056,17 +1057,7 @@ def _is_active_player(player: Any) -> bool:
 
 
 def _find_card_by_ref(sink: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    cards = getattr(sink.state, "cards", None)
-    if not isinstance(cards, Mapping):
-        return None
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if getattr(card, "ref", None) == ref or getattr(card, "object_id", None) == ref:
-            return card
-    return None
+    return shared_find_card_by_ref(sink, ref, unwrap_state=True, require_mapping=True, direct_lookup=True, match_object_id=True)
 
 
 

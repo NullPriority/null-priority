@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,12 +123,7 @@ from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
-    zones = getattr(player, "zones", None)
-    if isinstance(zones, Mapping):
-        zone = zones.get(zone_name)
-        if isinstance(zone, list):
-            return zone
-    return None
+    return shared_zone_list(player, zone_name, mapping_ok=True)
 
 
 def _is_legal_battlefield_creature(

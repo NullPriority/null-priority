@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,20 +68,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 def _current_turn_sequence(host_or_query: Any) -> int:
-    state = _resolve_state(host_or_query)
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    current_turn = getattr(state, "current_turn", None)
-    seq = getattr(current_turn, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    turn_history = getattr(state, "turn_history", None)
-    seq = getattr(turn_history, "turn_sequence", None)
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        return seq
-    return 0
+    return int(shared_current_turn_sequence(host_or_query, resolve_state_fn=_resolve_state, check_nested_turn_objs=True, default=0) or 0)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref

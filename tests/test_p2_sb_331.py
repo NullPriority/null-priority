@@ -34,6 +34,7 @@ from quorune.semantic_runtime.static_control_15_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 PACK_MASTIFF_OID = "f62d4437-bac6-49c8-9aeb-07de78551df7"
 WAKEROOT_ELEMENTAL_OID = "edc6db57-3519-4649-9c4a-5cf264cce26f"
@@ -119,22 +120,12 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations=dict(annotations) if annotations else {}, tapped=tapped,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

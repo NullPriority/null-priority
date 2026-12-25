@@ -51,6 +51,7 @@ from quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce
     qualifying_restore_the_peace_creatures,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 _PINNED_CANDIDATE_DB = Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
@@ -138,26 +139,15 @@ def _add_card(
         ann["power"] = power
     if dealt_damage_this_turn:
         ann["dealt_damage_this_turn"] = True
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id or f"oid-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        tapped=False,
-        phased_out=phased_out,
-        marked_damage=marked_damage,
-        annotations=ann,
+    card = place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=oracle_id or f'oid-{ref}', printed_name=name,
+        zone=zone, owner=owner, controller=ctrl, annotations=ann, marked_damage=marked_damage,
+        phased_out=phased_out, key_by='ref', zone_storage='zones_if_present',
     )
     if loyalty:
-        setattr(card, "loyalty", loyalty)
+        setattr(card, 'loyalty', loyalty)
     if defense:
-        setattr(card, "defense", defense)
-    state.cards[ref] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(ref)
+        setattr(card, 'defense', defense)
     return card
 
 

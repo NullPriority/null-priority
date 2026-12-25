@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
@@ -43,6 +43,7 @@ from quorune.semantic_runtime.battlemages_bracers import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 BATTLEMAGES_BRACERS_ORACLE_ID = "bd56225e-8c80-4328-9ca0-0fff4969573d"
 
@@ -77,21 +78,13 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("A", "B", "C", "D")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-battlemages-bracers",
-        config=GameConfig(seed=20261221),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-battlemages-bracers",
+        seats=seats,
+        active_player=seats[0],
+        seed=20261221,
+        turn_sequence=1,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
 
 
 def _make_host(state: GameState) -> SimpleNamespace:

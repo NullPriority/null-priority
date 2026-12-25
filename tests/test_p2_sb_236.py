@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.mana_casting_07_runtime import (
@@ -41,6 +41,7 @@ from quorune.semantic_runtime.mana_casting_07_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _WIRE_SPEC_PATH = (
     Path(__file__).resolve().parents[1]
@@ -74,24 +75,15 @@ def _make_state(
     cards: dict[str, CardInstance] | None = None,
     turn_sequence: int = 1,
 ) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    state = GameState(
-        game_id="game_sb_236",
-        config=GameConfig(seed=236),
-        turn_order=["p1", "p2"],
-        players={"p1": p1, "p2": p2},
+    return _make_basic_state(
+        "game_sb_236",
+        active_player="p1",
+        seed=236,
+        turn_sequence=turn_sequence,
+        life=40,
         cards=dict(cards or {}),
         deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = "p1"
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _make_card(

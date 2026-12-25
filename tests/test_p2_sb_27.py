@@ -84,6 +84,7 @@ from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
+    build_promoted_uniform_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
     add_engine_card,
     create_uniform_commander_session,
@@ -109,36 +110,21 @@ def _is_sb27_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _pre_promote(sem: SemanticRegistry) -> None:
+        ensure_death_in_heaven_chapter_programs(sem)
+        ensure_displaced_dinosaurs_program(sem)
+        ensure_doomsday_confluence_program(sem)
+
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    ensure_death_in_heaven_chapter_programs(sem)
-    ensure_displaced_dinosaurs_program(sem)
-    ensure_doomsday_confluence_program(sem)
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb27_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB27 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        pre_promote=_pre_promote,
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb27_program(prog),
     )
     return session, trusted_reg
 

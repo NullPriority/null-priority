@@ -42,6 +42,7 @@ from quorune.semantic_runtime.damage_removal_brightflame_cerebral_runtime import
     bind_p2_b7_41_effect,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 BRIGHTFLAME_OID = "6473eac1-6786-47dd-8124-9f1c4b790ddf"
 CEREBRAL_VORTEX_OID = "c68b4003-e539-4b88-acc9-e95c100173c0"
@@ -90,23 +91,12 @@ def _add_card(
     colors: tuple[str, ...] = (),
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref_{object_id}",
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line, "colors": list(colors)},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref_{object_id}', oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations={'type_line': type_line, 'colors': list(colors)},
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    if zone == "battlefield":
-        state.players[ctrl].zones.setdefault("battlefield", []).append(object_id)
-    else:
-        state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2SB341(unittest.TestCase):

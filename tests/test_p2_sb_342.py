@@ -28,6 +28,7 @@ from quorune.semantic_runtime.modal_spells_dimir_drown_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 OID_DIMIR_CHARM = "4d99e786-585d-4026-9253-19741fb357de"
 OID_DROWN_IN_FILTH = "59af03ba-28d0-4f15-b877-2cf3c81d66e1"
@@ -81,20 +82,11 @@ def _add_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
+    return place_state_card(
+        state, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller or owner,
         annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

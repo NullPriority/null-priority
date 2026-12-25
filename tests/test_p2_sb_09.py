@@ -70,6 +70,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from runtime_assertion_support import legal_refs as _legal_refs
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -106,33 +107,15 @@ def _cloned_registry_with_sb09_trusted() -> CapabilityRegistry:
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _cloned_registry_with_sb09_trusted()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-    )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if prog.ability_id == "trigger:front:n2":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB09 Test",
         fillers=(("Forest", 40),),
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        promote_predicate=lambda prog: prog.ability_id == "trigger:front:n2",
     )
     return session, cap_reg
 

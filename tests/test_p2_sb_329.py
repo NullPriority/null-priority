@@ -34,6 +34,7 @@ from quorune.semantic_runtime.static_control_10_runtime import (
     count_controlled_lands,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 FIRES_OID = "27e27681-9221-4e64-8c78-e153a86bc6e0"
 CLOVER_OID = "370d67f6-8d43-46ca-ae6c-00799bb0bd0c"
@@ -79,20 +80,11 @@ def _add_card(
     zone: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=owner,
         annotations=annotations if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=owner,
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2SB329(unittest.TestCase):

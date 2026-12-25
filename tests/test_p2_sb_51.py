@@ -84,6 +84,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
 from session_fixture_support import (
+    build_registered_semantics,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -108,29 +109,21 @@ def _lookup_optional(db: CardDatabase, name: str):
 
 def _build_session(db: CardDatabase, seed: int = 5101) -> tuple[CommanderSession, CapabilityRegistry]:
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=trusted_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        promote_predicate=lambda prog: (
+            _is_sb51_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb51_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
     target_keys.add(ensure_eighth_doctor_program(sem, trust_level="trusted"))
 
     session = create_uniform_commander_session(

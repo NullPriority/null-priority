@@ -38,6 +38,7 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     should_trigger_fairgrounds_trumpeter,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_29.json"
@@ -97,22 +98,12 @@ def _add_card(
     annotations: dict | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=controller,
-        controller=controller,
-        tapped=tapped,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=controller, controller=controller,
+        annotations=dict(annotations or {}), tapped=tapped, zone_owner_mode='controller',
+        zone_storage='zones_if_present',
     )
-    state.cards[object_id] = card
-    if zone in state.players[controller].zones:
-        state.players[controller].zones[zone].append(object_id)
-    return card
 
 
 class TestP2Sb269(unittest.TestCase):

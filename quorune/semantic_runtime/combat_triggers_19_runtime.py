@@ -32,6 +32,7 @@ from .semantic_runtime_helpers_05 import (
     shared_legal_battlefield_creatures_for_relation,
 )
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .semantic_runtime_helpers_10 import shared_next_token_object_id
 
 
 # === p2_b6_47_runtime ===
@@ -99,11 +100,7 @@ def _is_battlefield_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
-    cards = getattr(state, "cards", None) or {}
-    idx = len(cards) + 1
-    while f"tok-{prefix}-{idx}" in cards:
-        idx += 1
-    return f"tok-{prefix}-{idx}"
+    return shared_next_token_object_id(state, prefix, start_at_len=True, template="tok-{prefix}-{idx}")
 
 
 def _create_token(

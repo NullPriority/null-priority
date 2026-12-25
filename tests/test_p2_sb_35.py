@@ -102,6 +102,7 @@ from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
+    build_registered_semantics,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -131,26 +132,18 @@ def _build_session(
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + list(extra_records)
-    register_generated_programs(
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_duel",
+        trust_level="provisional",
+        promote_predicate=lambda prog: (
+            prog.oracle_id in _TARGET_ORACLE_IDS
+            and (_is_sb35_program(prog) or prog.key == f"{CLARA_OSWALD_ORACLE_ID}:static:front:n2")
+        ),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb35_program(prog) or prog.key == f"{CLARA_OSWALD_ORACLE_ID}:static:front:n2":
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
 
     # Register static runtime SemanticPrograms for Clara front:n1 and Ian front:n1
     # (which have no handler descriptor in the declarative wire spec).

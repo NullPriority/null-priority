@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
+from .semantic_runtime_helpers_10 import shared_active_seat, shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -129,14 +130,7 @@ def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
-    for attr in ("active_player", "active_seat"):
-        val = getattr(state, attr, None)
-        if isinstance(val, str) and val:
-            return val
-    turn_order = getattr(state, "turn_order", None)
-    if turn_order:
-        return str(turn_order[0])
-    return fallback
+    return shared_active_seat(state, require_str=True, fallback=fallback)
 
 
 def _ordered_opponents(state: Any, controller: str) -> tuple[str, ...]:
@@ -285,11 +279,7 @@ def _create_token_copy(
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[str] | None:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None
-    z = zones.get(zone_name)
-    return z if isinstance(z, list) else None
+    return shared_zone_list(pstate, zone_name)
 
 
 def _hand_card_refs(host_or_query: Any, player: str) -> tuple[str, ...]:

@@ -49,6 +49,7 @@ from quorune.semantic_runtime.draw_library_doomsday_doorman_runtime import (
     half_life_rounded_up,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_27.json"
@@ -80,21 +81,11 @@ def _add_card(
     owner: str,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller or owner, zone_storage='zones_if_present',
+        str_object_id=True,
     )
-    state.cards[str(object_id)] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(str(object_id))
-    return card
 
 
 class TestP2Sb207(unittest.TestCase):

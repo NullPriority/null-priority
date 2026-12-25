@@ -33,6 +33,7 @@ from quorune.semantic_runtime.damage_removal_consuming_burning_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 CONSUMING_TIDE_OID = "24cd8f54-c1d4-4040-93bf-a7b9b719ac30"
 BURNING_HANDS_OID = "51a0d1c2-ff29-4ac9-84a2-ad4f566fee8d"
@@ -95,23 +96,13 @@ def _add_card(
     is_token: bool = False,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
         annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        is_token=is_token,
+        marked_damage=marked_damage, is_token=is_token, counters=counters,
+        zone_owner_mode='controller', copy_counters_direct=True,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

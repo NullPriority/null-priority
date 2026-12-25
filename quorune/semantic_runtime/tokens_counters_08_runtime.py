@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _ge
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b1_15_runtime ===
@@ -914,11 +915,7 @@ def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> None:
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        counters["+1/+1"] = int(counters.get("+1/+1", 0)) + amount
-    else:
-        card.counters = {"+1/+1": amount}
+    shared_add_plus_one_counter(card, amount)
 
 
 # ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import pathlib
 import unittest
 from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_14_choices import (
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     WaterbendingLessonIntent,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_43.json"
@@ -81,26 +82,20 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    card_map: dict[str, CardInstance] = {}
-    for card in cards or ():
-        card_map[card.object_id] = card
-        bucket_owner = card.controller if card.zone == "battlefield" else card.owner
-        if bucket_owner in players:
-            players[bucket_owner].zones.setdefault(card.zone, []).append(card.object_id)
-    state = GameState(
-        game_id="test_p2_sb_223",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards=card_map,
+    state = _make_basic_state(
+        "test_p2_sb_223",
+        seats=seats,
+        active_player=active_player,
+        seed=42,
+        turn_sequence=turn_sequence,
         deck_names={seat: f"deck_{seat}" for seat in seats},
         commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = active_player
-    state.turn_sequence = turn_sequence
+    for card in cards or ():
+        state.cards[card.object_id] = card
+        bucket_owner = card.controller if card.zone == "battlefield" else card.owner
+        if bucket_owner in state.players:
+            state.players[bucket_owner].zones.setdefault(card.zone, []).append(card.object_id)
     return state
 
 

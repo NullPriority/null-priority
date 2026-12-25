@@ -51,6 +51,7 @@ from capability_registry_support import (
     promote_fragment_entries_registry,
     registry_excluding_caps,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
@@ -128,19 +129,11 @@ def _add_card(
     ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    card = CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        phased_out=phased_out,
-        annotations=ann,
+    return place_state_card(
+        state, object_id=ref, ref=ref, oracle_id=f'oid-{ref}', printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations=ann, phased_out=phased_out, key_by='ref',
+        zone_storage='none',
     )
-    state.cards[ref] = card
-    return card
 
 
 def _make_stack_item(

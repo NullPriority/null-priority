@@ -14,15 +14,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-    TurnHistory,
-)
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -45,6 +37,7 @@ from quorune.semantic_runtime.static_control_12_runtime import (
     bind_p2_b5_37_effect,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_37.json"
@@ -80,36 +73,18 @@ def _make_state(
     step: str = "main",
     seed: int = 12345,
 ) -> GameState:
-    players: dict[str, PlayerState] = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-217",
-        config=GameConfig(seed=seed),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
+    state = _make_history_state(
+        "test-p2-sb-217",
+        seats=seats,
+        seed=seed,
+        life=40,
         active_player=active_player,
         priority_player=active_player,
         phase=phase,
         step=step,
-        stack=[],
-        events=[],
-        turn_history=TurnHistory(turn_sequence=1),
-        current_turn=None,
-        last_normal_turn_player=None,
     )
+    state.turn_history.turn_sequence = 1
+    return state
 
 
 def _add_card(

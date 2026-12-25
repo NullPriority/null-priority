@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.forced_block_lure_and_counter_scaled_burn import (
     AvalancheTuskerChoiceHandler,
@@ -43,6 +43,7 @@ from quorune.semantic_runtime.forced_block_lure_and_counter_scaled_burn import (
 )
 from stack_item_support import make_stack_item as _build_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 class _FakeHost:
@@ -73,26 +74,16 @@ def _make_state(
     life: int = 40,
     turn_number: int = 1,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-forced-block-lure-counter-burn",
+    return _make_basic_state(
+        "test-forced-block-lure-counter-burn",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=life,
+        phase="combat",
+        step="declare_attackers",
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    state.phase = "combat"
-    state.step = "declare_attackers"
-    return state
 
 
 def _add_card(

@@ -150,13 +150,14 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
+from .semantic_runtime_helpers_09 import (
+    shared_card_subtypes_with_annotations,
+    shared_is_battlefield_creature,
+)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 # ---------------------------------------------------------------------------

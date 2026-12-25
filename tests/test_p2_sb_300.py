@@ -39,6 +39,7 @@ from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 SCRAP_WELDER_OID = "4ebce651-ef95-4a96-b720-a23757d641c8"
 SOUL_TRANSFER_OID = "1e46c709-5278-44f3-9f0e-f71bd9558339"
@@ -115,21 +116,11 @@ def _add_card(
     rec = db.by_oracle_id(oracle_id)
     assert rec is not None, f"Missing oracle_id in DB: {oracle_id}"
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"obj:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=rec.name,
-        marked_damage=0,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f'obj:{object_id}', oracle_id=oracle_id,
+        printed_name=rec.name, zone=zone, owner=owner, controller=ctrl,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    target_seat = ctrl if zone == "battlefield" else owner
-    state.players[target_seat].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

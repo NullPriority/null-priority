@@ -64,6 +64,7 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,20 +105,10 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     obj_id = ref or f"test:{seat}:{name.replace(' ', '_').lower()}:{len(engine.state.cards) + 1}"
-    card = CardInstance(
-        object_id=obj_id,
-        ref=obj_id,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return place_state_card(
+        engine.state, object_id=obj_id, ref=obj_id, oracle_id=rec.oracle_id, printed_name=rec.name,
+        zone=zone, owner=seat, controller=seat, dedup_zone=True,
     )
-    engine.state.cards[card.object_id] = card
-    zone_ids = engine.state.players[seat].zones.setdefault(zone, [])
-    if card.object_id not in zone_ids:
-        zone_ids.append(card.object_id)
-    return card
 
 
 class P2Sb80WireAndFragmentTests(unittest.TestCase):

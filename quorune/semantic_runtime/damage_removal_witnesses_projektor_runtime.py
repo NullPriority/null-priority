@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_10 import shared_active_seat
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,18 +105,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 
 
 def _active_seat(host_or_query: Any) -> str:
-    state = _resolve_state(host_or_query)
-    current_turn = getattr(state, "current_turn", None)
-    active = getattr(current_turn, "active_player", None)
-    if isinstance(active, str) and active:
-        return active
-    turn_order = getattr(state, "turn_order", None) or ()
-    if turn_order:
-        return str(turn_order[0])
-    players = getattr(state, "players", None) or {}
-    if players:
-        return str(next(iter(players.keys())))
-    return ""
+    return shared_active_seat(host_or_query, resolve_state_fn=_resolve_state, check_current_turn=True, use_players_fallback=True)
 
 
 def _apnap_seats(host_or_query: Any, seats: list[str] | tuple[str, ...]) -> tuple[str, ...]:
