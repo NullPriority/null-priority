@@ -655,10 +655,12 @@ def _owner_receipt_inventory(
     *,
     required: bool,
     database: Path | None = None,
+    manifest_specs: Sequence[GeneratorSpec] | None = None,
 ) -> dict[str, str]:
     inventory: dict[str, str] = {}
     receipt_root = ROOT / _RECEIPT_RELATIVE_ROOT / "owners"
     source_commit = _source_commit()
+    dependency_specs = manifest_specs if manifest_specs is not None else specs
     for spec in specs:
         if spec.reuse_policy != "safe":
             continue
@@ -692,7 +694,7 @@ def _owner_receipt_inventory(
             )
         artifact = OwnerArtifactReceipt.from_dict(raw_artifact)
         revalidate_owner_receipt(
-            spec, artifact, specs=specs, input_groups=load_input_groups(), root=ROOT,
+            spec, artifact, specs=dependency_specs, input_groups=load_input_groups(), root=ROOT,
             database=database if spec.database_identity == "pinned-card-database" else None,
             attested_database_builder_fingerprint=envelope.get("database_builder_input_fingerprint"),
         )

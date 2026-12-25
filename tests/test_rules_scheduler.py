@@ -5098,6 +5098,19 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.assertEqual([], _transition_measurements(records={}, coverage={}, bundles=[]))
             read_frontier.assert_not_called()
 
+    def _read_frontier_blob(self, object_id: str) -> bytes | None:
+        env = {**os.environ, 'GIT_NO_LAZY_FETCH': '1'}
+        completed = subprocess.run(
+            ['git', 'cat-file', 'blob', object_id],
+            cwd=ROOT,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if completed.returncode == 0:
+            return completed.stdout
+        return _remote_git_blob(object_id)
+
     def _conservative_frontier_advance(self):
         history=json.loads((ROOT/'coverage/harvest-outcome-history.json').read_text(encoding='utf-8'))
         path='coverage/card-unlock-frontier.json.gz'
@@ -5108,10 +5121,13 @@ class RulesSchedulerTests(unittest.TestCase):
             after=entry['head_receipt']['blobs'][path]['git_blob_oid']
             if before==after:
                 continue
-            raw=subprocess.check_output(['git','cat-file','blob',before],cwd=ROOT)
+            raw=self._read_frontier_blob(before)
+            after_raw=self._read_frontier_blob(after) if raw is not None else None
+            if raw is None or after_raw is None:
+                continue
             from quorune.frontier_storage import unpack_frontier_document
             original=unpack_frontier_document(json.loads(gzip.decompress(raw)))
-            current=unpack_frontier_document(json.loads(gzip.decompress(subprocess.check_output(['git','cat-file','blob',after],cwd=ROOT))))
+            current=unpack_frontier_document(json.loads(gzip.decompress(after_raw)))
             if original['fingerprint']!=current['fingerprint']:
                 return entry,original,raw
         self.fail('Expected an immutable conservative main-frontier advance in the journal')
