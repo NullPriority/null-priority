@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import (
+    shared_card_type_parts_resolved,
     shared_is_graveyard_creature_owned_by,
     shared_iter_card_refs_for_seat_sorted,
 )
@@ -124,21 +125,7 @@ def _card_type_parts(
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     """Return (types, subtypes, supertypes) in casefolded lowercase."""
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw_types = annotations.get("types") or ()
-            raw_subtypes = annotations.get("subtypes") or ()
-            raw_supertypes = annotations.get("supertypes") or ()
-            return (
-                frozenset(str(t).casefold() for t in raw_types if str(t)),
-                frozenset(str(s).casefold() for s in raw_subtypes if str(s)),
-                frozenset(str(sp).casefold() for sp in raw_supertypes if str(sp)),
-            )
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(tl)
-    return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, ann_parts_fallback=True, normalize="none")
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:

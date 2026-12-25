@@ -26,6 +26,7 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,40 +94,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    if db is not None and getattr(card, "printed_name", None):
-        try:
-            rec = db.lookup(card.printed_name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_oid_mode="direct", db_lookup_mode="direct")
 
 
 def _card_mana_value(host: Any, card: Any) -> int:

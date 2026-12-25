@@ -116,20 +116,7 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    state = _resolve_state(sink)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return None
-    library = player.zones.get("library", [])
-    if not library:
-        return None
-    oid = library.pop(0)
-    card = getattr(state, "cards", {}).get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-    player.zones.setdefault("hand", []).append(oid)
-    return str(getattr(card, "ref", oid) if card is not None else oid)
+    return shared_draw_one_card_direct(sink, seat)
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +154,7 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
+from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 # ---------------------------------------------------------------------------

@@ -45,7 +45,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
-from session_fixture_support import fetch_rulings
+from session_fixture_support import fetch_rulings, all_blockers as _all_blockers
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
@@ -77,14 +77,6 @@ def _registry_without(base: CapabilityRegistry, cap_id: str) -> CapabilityRegist
     stripped = CapabilityRegistry(raw)
     stripped.mark_evidence_verified(base.evidence_fingerprint)
     return stripped
-
-
-def _all_blockers(ir: object) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals  # type: ignore[attr-defined]
-        for blocker in residual.blockers
-    }
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

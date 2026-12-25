@@ -113,6 +113,7 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -341,26 +342,7 @@ def _move_card(sink: Any, card: Any, dest_zone: str, *, controller: str, tapped:
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    lib = (getattr(pstate, "zones", None) or {}).get("library")
-    if not isinstance(lib, list):
-        return False
-    if len(lib) <= 1:
-        return True
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(lib)
-    else:
-        import random
-
-        seed = getattr(getattr(state, "config", None), "seed", 0)
-        turn_seq = getattr(state, "turn_sequence", 0)
-        random.Random(f"{seed}:{turn_seq}:{seat}:shuffle:{len(lib)}").shuffle(lib)
-    return True
+    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{getattr(st, 'turn_sequence', 0)}:{seat}:shuffle:{len(lib)}", check_shuffle_callable=True))
 
 
 def _next_incubator_seq(state: Any, controller: str) -> int:

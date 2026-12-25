@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 BATROC_ENTRY_COUNTERS_CAPABILITY = 'replacement.etb.batroc_multikicker_plus_one_counters'
 BATROC_ENTRY_COUNTERS_CAPS: tuple[str, ...] = ('casting.multikicker.fixed_mana', 'quantity_expression.multikicker_count', 'replacement.etb.batroc_multikicker_plus_one_counters', 'replacement.multikicker.named_entry_counters')
 BATROC_ETB_DAMAGE_CAPABILITY = 'trigger.etb.batroc_damage_power_up_to_x_kicked_targets'
@@ -36,7 +36,6 @@ from quorune.rules.p2_sa_19 import (
     resolve_damocles_base_villainous_choice,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -89,36 +88,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "613.1f"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_19",
-                    "quorune.rules.p2_sa_19",
-                ],
-                summary=f"Dedicated sa-19 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-19 clause"],
-                positive_tests=["test_p2_wire_sa_19_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_19_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_19_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_19_damocles_and_crystal"],
-                privacy_tests=["test_p2_wire_sa_19_batroc_and_black_bolt"],
-                replay_tests=["test_p2_wire_sa_19_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_19.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2c', '613.1f'],
+        implementation_components=['quorune.compiler.p2_wire_sa_19', 'quorune.rules.p2_sa_19'],
+        summary_template='Dedicated sa-19 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-19 clause'],
+        positive_tests=['test_p2_wire_sa_19_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_19_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_19_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_19_damocles_and_crystal'],
+        privacy_tests=['test_p2_wire_sa_19_batroc_and_black_bolt'],
+        replay_tests=['test_p2_wire_sa_19_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_19.',
+    )
 
 
 class P2WireSA19CompilerTests(unittest.TestCase):

@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b2_01_runtime ===
@@ -541,27 +542,7 @@ P2_B5_24_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if hasattr(host_or_query, "_effective_card_data"):
-        try:
-            data = host_or_query._effective_card_data(card)
-            if isinstance(data, Mapping) and data.get("type_line"):
-                return str(data["type_line"])
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        name = getattr(card, "printed_name", None) or ""
-        if name:
-            try:
-                row = card_db.lookup(name)
-                if row is not None and getattr(row, "type_line", None):
-                    return str(row.type_line)
-            except Exception:
-                pass
-    return str(getattr(card, "type_line", "") or "")
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "db", "card_fallback_str"), db_attrs=("card_db",), db_lookups=("lookup",), db_lookup_mode="direct", require_str=False, require_strip=False)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

@@ -94,6 +94,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
@@ -157,29 +158,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=0,
-                turn_sequence=_current_turn_sequence(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
 
 
 def _combat_object_ids(state: Any) -> set[str]:

@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b2_30_runtime ===
@@ -696,33 +697,7 @@ P2_B4_19_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct")
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:

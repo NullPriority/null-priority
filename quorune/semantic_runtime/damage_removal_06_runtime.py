@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 # === p2_b5_03_runtime ===
@@ -150,22 +151,7 @@ def _is_basic_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _shuffle_library(sink: Any, seat: str) -> None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return
-    lib = zones.get("library")
-    if not isinstance(lib, list) or len(lib) <= 1:
-        return
-    rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        random.Random(0).shuffle(lib)
+    shared_shuffle_library(sink, seat, seed_fn=lambda _sk, _st, _lib: 0, return_mode="none", check_zones_dict=True)
 
 
 

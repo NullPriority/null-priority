@@ -9,6 +9,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from .condition_schema_common import combat_player_damage_condition
+from .dependency_validators import has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 from .event_outcome_shapes import PLAYER_LOSS_CAPABILITY
 from .source_references import SourceReferenceSpec
@@ -91,14 +92,10 @@ def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
     if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(event_condition())
+        not has_plain_battlefield_event(program, EVENT, event_condition())
         or not isinstance(program.target_schema, Mapping)
         or type(program.target_schema.get("count")) is not int
         or thaw_value(FrozenMap(program.target_schema)) != TARGET_SCHEMA
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
         or len(program.effects) != 1
     ):

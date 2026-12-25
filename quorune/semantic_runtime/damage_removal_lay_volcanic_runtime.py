@@ -88,27 +88,7 @@ def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[s
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    if card is None:
-        return None
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    if getattr(card, "is_token", False):
-        return 0.0
-    return None
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, keys=("mana_value", "cmc"), return_type="float", default=None, check_none=True, token_zero=True)
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
@@ -132,41 +112,16 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_06 import (
+    shared_card_mana_value_lookup,
+    shared_draw_one_card_via_draw_cards_end,
+    shared_move_card_to_exile_zto,
+)
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to exile using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "exile", exiling_controller=actor)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("exile", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_exile_zto(sink, card, exiling_controller=actor)
 
 
 def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
@@ -204,30 +159,7 @@ def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw the top card of ``controller``'s library (end of library list)."""
-    state = _resolve_state(sink)
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        before_hand = list(state.players[controller].zones.get("hand", ()))
-        draw_fn(controller, 1)
-        after_hand = list(state.players[controller].zones.get("hand", ()))
-        new_oids = [oid for oid in after_hand if oid not in before_hand]
-        return new_oids[0] if new_oids else None
-
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return None
-    library = pstate.zones.setdefault("library", [])
-    if not library:
-        return None
-    oid = library.pop()
-    hand = pstate.zones.setdefault("hand", [])
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = controller
-    return oid
+    return shared_draw_one_card_via_draw_cards_end(sink, controller, strict_player_lookup=True)
 
 
 # ---------------------------------------------------------------------------

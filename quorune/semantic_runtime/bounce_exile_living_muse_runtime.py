@@ -28,7 +28,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_top_n_library_cards
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered, shared_top_n_library_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,38 +93,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        state = _resolve_state(host_or_query)
-        card_db = getattr(state, "card_db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup) and getattr(card, "oracle_id", None):
-            row = lookup(card.oracle_id)
-            if isinstance(row, Mapping):
-                tl = row.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            elif row is not None:
-                tl = getattr(row, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "db", "ann", "card"), eff_catch=False, db_fn=lambda h: getattr(h, "card_db", None) or getattr(_resolve_state(h), "card_db", None), db_lookups=("by_oracle_id",), allow_mapping_entry=True, db_catch=False)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:

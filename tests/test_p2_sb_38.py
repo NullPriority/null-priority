@@ -78,6 +78,7 @@ from quorune.suspend import suspend_upkeep_trigger_items
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -204,31 +205,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name_or_oid: str,
-    seat: str = "A",
-    zone: str = "battlefield",
-    *,
-    controller: str | None = None,
-    by_oid: bool = False,
-    ref: str | None = None,
-    is_token: bool = False,
-    object_kind: str | None = None,
-    face_down: bool = False,
-) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(
-        engine,
-        record,
-        seat,
-        zone,
-        controller=controller,
-        ref=ref,
-        is_token=is_token,
-        object_kind=object_kind,
-        face_down=face_down,
-    )
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _clear_library(engine: CommanderEngine, seat: str) -> None:

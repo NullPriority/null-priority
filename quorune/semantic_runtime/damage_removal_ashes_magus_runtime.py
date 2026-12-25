@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -180,11 +181,7 @@ def _is_nonbasic_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    anns = getattr(card, "annotations", None)
-    return isinstance(anns, Mapping) and anns.get("is_creature") is True
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:

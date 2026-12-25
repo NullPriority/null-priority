@@ -23,6 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -72,19 +73,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann"), eff_catch=False)
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:

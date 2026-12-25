@@ -22,6 +22,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,24 +82,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(card_db, "by_oracle_id"):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for_1d70c5ca(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

@@ -2,6 +2,7 @@
 from _quorune_rules_native import native_narset_plus
 from ..mana_restriction_model import canonical_mana_spend_restriction
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import has_prefixed_battlefield_activation
 
 CAPABILITY='mana.production.narset_noncreature_loyalty_choice'
 MECHANIC='narset-life-restricted-three-color-mana'
@@ -28,10 +29,8 @@ def node_capabilities(actual,target_schema,mechanics):
 def runtime_dependencies(program):
     marked=CAPABILITY in getattr(program,'capability_dependencies',()) or any(FIELD in e for e in program.effects)
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('activate','battlefield') or not program.ability_id.startswith('ability:')
-            or not node_capabilities(program.effects,program.target_schema,program.coverage)
-            or len(program.handlers)!=1 or program.cost_schema is None or program.event_condition is not None
-            or program.trigger_limit is not None):
+    if (not has_prefixed_battlefield_activation(program)
+            or not node_capabilities(program.effects,program.target_schema,program.coverage)):
         raise ValueError('Restricted loyalty mana requires its exact two ordered results')
     from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
     from ..compiler.activated_costs import activated_ability_cost

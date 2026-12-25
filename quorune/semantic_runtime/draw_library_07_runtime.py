@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 # === p2_b3_05_runtime ===
@@ -425,36 +426,7 @@ def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
     """Deterministically shuffle ``seat``'s library (CR 701.20)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False
-    lib = zones.get("library")
-    if not isinstance(lib, list):
-        return False
-    if len(lib) <= 1:
-        return True
-
-    rng = getattr(sink, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        config = getattr(state, "config", None)
-        base_seed = getattr(config, "seed", 0) if config is not None else 0
-        events = getattr(state, "events", None) or ()
-        derived_seed = (
-            int(base_seed or 0)
-            + _current_turn_sequence(state) * 9973
-            + len(events) * 31
-            + hash(seat) % 997
-        )
-        local_rng = random.Random(derived_seed)
-        local_rng.shuffle(lib)
-    return True
+    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True))
 
 
 def _card_in_player_zone(state: Any, card: Any, seat: str, zone: str) -> bool:

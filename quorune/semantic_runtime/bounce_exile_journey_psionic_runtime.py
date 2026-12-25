@@ -29,7 +29,11 @@ from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_line_ordered,
+    shared_validate_tap_replicate_fact,
+)
+from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,39 +110,11 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None:
-        try:
-            rec = db.lookup(card.printed_name)
-        except Exception:
-            rec = None
-        if rec is not None and isinstance(getattr(rec, "type_line", None), str):
-            return rec.type_line
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("lookup",), db_lookup_mode="direct", require_strip=False)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return frozenset(), frozenset(), frozenset()
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-        frozenset(s.lower() for s in supertypes),
-    )
+    return shared_card_type_parts_lower(host, card, type_line_fn=_card_type_line)
 
 
 def is_land_card(host: Any, card: Any) -> bool:

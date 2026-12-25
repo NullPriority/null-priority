@@ -57,40 +57,23 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_enum_from_mapping_or_attr
 
 
 def _extract_vote_value(response: Any) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get("vote")
-    else:
-        raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values"):
-            vals = getattr(response, "values")
-            if isinstance(vals, Mapping):
-                raw = vals.get("vote")
-    if not isinstance(raw, str):
-        raise SemanticChoiceError("Vote response must be 'redhorn_pass' or 'mines_of_moria'")
-    val = raw.strip().casefold().replace(" ", "_")
-    if val not in TRAVEL_THROUGH_CARADHRAS_VOTE_OPTIONS:
-        raise SemanticChoiceError(f"Illegal Travel Through Caradhras vote: {raw!r}")
-    return val
+    return shared_extract_enum_from_mapping_or_attr(
+        response, "vote", TRAVEL_THROUGH_CARADHRAS_VOTE_OPTIONS, replace_spaces=True,
+        type_error="Vote response must be 'redhorn_pass' or 'mines_of_moria'",
+        illegal_error="Illegal Travel Through Caradhras vote: {raw!r}",
+    )
 
 
 def _extract_color_value(response: Any) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get("color")
-    else:
-        raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values"):
-            vals = getattr(response, "values")
-            if isinstance(vals, Mapping):
-                raw = vals.get("color")
-    if not isinstance(raw, str):
-        raise SemanticChoiceError("Color response must be one of W, U, B, R, G")
-    val = raw.strip().upper()
-    if val not in SANCTUM_OF_THE_SUN_COLORS:
-        raise SemanticChoiceError(f"Illegal Sanctum of the Sun color: {raw!r}")
-    return val
+    return shared_extract_enum_from_mapping_or_attr(
+        response, "color", SANCTUM_OF_THE_SUN_COLORS, upper=True,
+        type_error="Color response must be one of W, U, B, R, G",
+        illegal_error="Illegal Sanctum of the Sun color: {raw!r}",
+    )
 
 
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_477bc153 as _extract_selected_refs

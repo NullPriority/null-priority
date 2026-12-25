@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 
 ADARKAR_DELAYED_RETURN_CAPABILITY = "activation.vigilance.adarkar_delayed_dies_return"
 AMBASSADOR_PARLEY_CAPABILITY = "trigger.vigilance.parley_beginning_combat_counters"
@@ -33,7 +33,6 @@ from quorune.rules.p2_vigilance_util import (
     resolve_yennett_attack_trigger,
     vigilance_can_attack_and_activate_tap,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -115,38 +114,21 @@ _EXPECTED_ORACLE_IDS: dict[str, str] = {
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["602.2", "603.2", "702.20b"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_vigilance_util",
-                    "quorune.rules.p2_vigilance_util",
-                ],
-                summary=f"Dedicated p2-vigilance lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-vigilance clause"],
-                positive_tests=["test_p2_wire_vigilance_util_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_vigilance_util_fail_closed_without_caps_or_none"],
-                interaction_tests=[
-                    "test_p2_wire_vigilance_util_preserves_already_exact_nodes_and_marks_wired_non_lowerable"
-                ],
-                multiplayer_tests=["test_p2_wire_vigilance_util_all_cards_exact_with_caps"],
-                privacy_tests=["test_p2_wire_vigilance_util_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_vigilance_util_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_vigilance_util.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['602.2', '603.2', '702.20b'],
+        implementation_components=['quorune.compiler.p2_wire_vigilance_util', 'quorune.rules.p2_vigilance_util'],
+        summary_template='Dedicated p2-vigilance lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-vigilance clause'],
+        positive_tests=['test_p2_wire_vigilance_util_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_vigilance_util_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_vigilance_util_preserves_already_exact_nodes_and_marks_wired_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_vigilance_util_all_cards_exact_with_caps'],
+        privacy_tests=['test_p2_wire_vigilance_util_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_vigilance_util_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_vigilance_util.',
+    )
 
 
 class P2WireVigilanceUtilCompilerTests(unittest.TestCase):

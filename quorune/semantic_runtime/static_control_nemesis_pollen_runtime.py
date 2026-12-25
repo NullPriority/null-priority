@@ -110,39 +110,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c4
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_type, payload)
-            return
-        except TypeError:
-            pass
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            actor = str(payload.get("controller") or getattr(sink, "actor", "") or "")
-            log_fn(actor, event_type, event_type, dict(payload))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=event_type,
-                    summary=event_type,
-                    details=dict(payload),
-                    turn_sequence=int(payload.get("turn_sequence") or _current_turn_sequence(sink)),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"kind": event_type, "type": event_type, "payload": payload})
+    shared_emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
 
 
 def _move_card(
@@ -225,6 +193,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_06 import shared_emit_typed_event
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:

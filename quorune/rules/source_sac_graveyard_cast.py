@@ -4,6 +4,7 @@ from _quorune_rules_native import (
     native_turn_result_fields,
 )
 from ..replacement.immutable import thaw_value
+from .dependency_validators import require_original_battlefield_activation
 from .loyalty_graveyard_cast import (
     LOYALTY_GRAVEYARD_CAST_FIELD,loyalty_graveyard_cast_effect,loyalty_graveyard_targets,
 )
@@ -54,12 +55,7 @@ def node_capabilities(effects,target_schema,active_zone,cost_schema,ability=None
 
 def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(FIELD in e for e in program.effects):return ()
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    if ((program.event,program.active_zone)!=('activate','battlefield') or len(program.handlers)!=1
-            or program.event_condition is not None or program.trigger_limit is not None
-            or program.provenance.get('granted_only')):
-        raise ValueError('The source-sacrifice graveyard permission requires its original activation')
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program, 'The source-sacrifice graveyard permission requires its original activation')
     required=node_capabilities(program.effects,program.target_schema,program.active_zone,program.cost_schema,ability)
     if (not required or ability.builtin_semantic_key!=program.key or program.ability_id!=f'ability:{ability.ability_id}'
             or thaw_value(ability.target_schema)!=loyalty_graveyard_targets()):

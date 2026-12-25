@@ -98,7 +98,7 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_bool_strict
+from .semantic_choice_helpers_02 import shared_extract_bool_strict, shared_extract_unique_str_refs
 
 
 # === p2_b3_36_choices ===
@@ -394,38 +394,15 @@ def _extract_bool(response: Any) -> bool:
 
 
 def _extract_ref_tuple(response: Any, legal_set: set[str]) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    raw: Any = response
-    if isinstance(response, Mapping):
-        for key in ("target_refs", "selected_refs", "refs", "object_refs"):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            raw = ()
-    if isinstance(raw, str):
-        items = [raw] if raw else []
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
-    else:
-        raise SemanticChoiceError(f"target_refs must be a sequence of refs, got {type(raw).__name__}")
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError("target_refs entries must be non-empty strings")
-        if item not in legal_set:
-            raise SemanticChoiceError(f"Illegal target permanent ref {item!r}")
-        if item in seen:
-            raise SemanticChoiceError(f"Duplicate target permanent ref {item!r}")
-        seen.add(item)
-        result.append(item)
-    if len(result) > LORTHOS_MAX_TARGETS:
-        raise SemanticChoiceError(
-            f"{LORTHOS_NAME} allows at most {LORTHOS_MAX_TARGETS} targets, got {len(result)}"
-        )
-    return tuple(result)
+    return shared_extract_unique_str_refs(
+        response, "target_refs", ("selected_refs", "refs", "object_refs"),
+        allow_str=True, strict_type=True, legal_set=legal_set, max_items=LORTHOS_MAX_TARGETS,
+        bad_seq_error="target_refs must be a sequence of refs, got {type}",
+        bad_entry_error="target_refs entries must be non-empty strings",
+        illegal_error="Illegal target permanent ref {item!r}",
+        duplicate_error="Duplicate target permanent ref {item!r}",
+        max_error=f"{LORTHOS_NAME} allows at most {LORTHOS_MAX_TARGETS} targets, got {{length}}",
+    )
 
 
 

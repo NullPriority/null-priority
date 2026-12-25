@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..linked_exile_return_model import ExiledObjectIdentity, validate_linked_ability_binding
 from ..replacement.immutable import FrozenMap
 from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
+from .dependency_validators import has_plain_battlefield_event
 from .rdup_5_common import controller_upkeep_condition
 
 FIELD = "linked_death_upkeep_return"
@@ -108,10 +109,9 @@ def program_dependencies(program):
     else:
         event, condition, required = (("creature.dies", DEATH_CONDITION, DEATH_DEPENDENCIES) if phase == "exile"
                                       else ("step.begin", UPKEEP_CONDITION, RETURN_DEPENDENCIES))
-    if (FrozenMap(effect) != FrozenMap(instruction(pair, phase, version=version)) or program.event != event
-            or FrozenMap(program.event_condition or {}) != FrozenMap(condition or {})
-            or program.active_zone != "battlefield" or program.cost_schema is not None
-            or program.target_schema != expected_target or program.handlers or program.trigger_limit is not None):
+    if (FrozenMap(effect) != FrozenMap(instruction(pair, phase, version=version))
+            or not has_plain_battlefield_event(program, event, condition)
+            or program.target_schema != expected_target):
         raise ValueError("Linked death upkeep lost its exact original event and scope")
     return required
 

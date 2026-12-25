@@ -39,9 +39,9 @@ from quorune.rules.p2_sa_15 import (
     resolve_venser_mode_copy_spell,
     should_trigger_plan_first_noncreature,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -82,82 +82,42 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 )
 
 
-def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [dict(entry) for entry in raw["capabilities"]]
-    by_id = {entry["id"]: entry for entry in caps}
-    existing_ids = set(by_id)
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            if status != "trusted":
-                by_id[cap_id]["status"] = status
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                status=status,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_15",
-                    "quorune.rules.p2_sa_15",
-                ],
-                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-15 clause"],
-                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_15', 'quorune.rules.p2_sa_15'],
+        summary_template='Dedicated p2-sa-15 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-15 clause'],
+        positive_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_15_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_15_preserves_omnath_and_venser_flash'],
+        multiplayer_tests=['test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller'],
+        privacy_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_15.',
+        status=status,
+        update_existing_status=True,
+    )
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cid, deps, official_rules in _WIRED_CAP_SPECS:
-        if cid == cap_id or cid in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cid,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_15",
-                    "quorune.rules.p2_sa_15",
-                ],
-                summary=f"Dedicated p2-sa-15 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-15 clause"],
-                positive_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_15_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_15_preserves_omnath_and_venser_flash"],
-                multiplayer_tests=["test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller"],
-                privacy_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_sa_15_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_15.",
-            )
-        )
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in caps:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in caps if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_15', 'quorune.rules.p2_sa_15'],
+        summary_template='Dedicated p2-sa-15 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-15 clause'],
+        positive_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_15_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_15_preserves_omnath_and_venser_flash'],
+        multiplayer_tests=['test_p2_wire_sa_15_ruling_proteus_staff_owner_vs_controller'],
+        privacy_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_sa_15_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_15.',
+        exclude=cap_id,
+        strip_dependents=True,
+    )
 
 
 class P2WireSa15CompilerTests(unittest.TestCase):

@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -102,17 +103,7 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_lookup_card_record)
 
 
 def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:

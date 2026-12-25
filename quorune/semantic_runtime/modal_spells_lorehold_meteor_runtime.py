@@ -117,32 +117,11 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    from ..entity_models import Event
-
-    events.append(
-        Event(
-            event_id=len(events) + 1,
-            revision=int(getattr(state, "revision", 0) or 0),
-            turn_sequence=_current_turn_sequence(state),
-            active_player=str(getattr(state, "active_player", actor) or actor),
-            phase=str(getattr(state, "phase", "main1") or "main1"),
-            step=str(getattr(state, "step", "main1") or "main1"),
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-    )
+    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
 
 
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _deal_damage_to_permanent(

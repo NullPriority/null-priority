@@ -6,11 +6,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 # Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
 _SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
@@ -55,25 +55,8 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
     return registry_without_caps(base, *cap_ids)
 
 
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireB23CombatUtilTests(unittest.TestCase):

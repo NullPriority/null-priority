@@ -19,7 +19,11 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_05 import (
+    shared_apply_damage_to_permanent,
+    shared_card_type_line_ordered,
+    shared_card_type_parts_resolved,
+)
 
 
 # === p2_b2_24_runtime ===
@@ -662,26 +666,14 @@ def _card_db_entry(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if not tl and isinstance(entry, Mapping):
-            tl = entry.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "ann"), record_for_fn=_card_db_entry, allow_mapping_entry=True, require_strip=False)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return type_parts(_card_type_line(host_or_query, card))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:

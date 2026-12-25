@@ -6,12 +6,12 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.rules.p2_zone_cast import P2_ZONE_CAST_CAPABILITIES
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
 CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
@@ -76,25 +76,8 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
     return registry_without_caps(base, *cap_ids)
 
 
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 class P2WireZoneCastTests(unittest.TestCase):

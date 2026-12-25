@@ -28,7 +28,10 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_04 import (
+    shared_is_creature_via_type_line,
+    shared_card_ref as _card_ref,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -184,11 +187,7 @@ def _effective_keywords(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _effective_type_line(host_or_query, card)
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_effective_type_line)
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:

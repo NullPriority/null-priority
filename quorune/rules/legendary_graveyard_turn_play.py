@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from _quorune_rules_native import native_fixed_activation_profile, native_legendary_graveyard_play_text, native_turn_result_fields
 from ..activation_cost_choice import CostChoice
 from ..continuous_effect_state import ResolutionEffectSource
+from .dependency_validators import activation_matches_program, require_original_battlefield_activation
 from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
@@ -72,16 +73,9 @@ def runtime_dependencies(program):
         for effect in program.effects
     ):
         return ()
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    if ((program.event,program.active_zone)!=('activate','battlefield') or len(program.handlers)!=1
-            or program.event_condition is not None or program.trigger_limit is not None or program.provenance.get('granted_only')):
-        raise ValueError('Legendary graveyard play requires its original activation')
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program, 'Legendary graveyard play requires its original activation')
     required=node_capabilities(program.effects,program.target_schema,program.active_zone,program.cost_schema)
-    if (not required or not valid_ability(ability) or ability.builtin_semantic_key!=program.key
-            or program.ability_id!=f'ability:{ability.ability_id}'
-            or FrozenMap(activated_ability_cost(ability))!=FrozenMap(program.cost_schema)):
+    if (not required or not valid_ability(ability) or not activation_matches_program(program, ability)):
         raise ValueError('Legendary graveyard play lost its exact selection price')
     return required
 

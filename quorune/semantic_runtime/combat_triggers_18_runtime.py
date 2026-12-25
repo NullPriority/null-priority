@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f a
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 # === p2_b7_01_runtime ===
@@ -106,19 +107,7 @@ def _is_citizen(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | float:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "mana_value" in ann:
-        raw_mv = ann["mana_value"]
-        if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-            fval = float(raw_mv)
-            return int(fval) if fval.is_integer() else round(fval, 4)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        raw_mv = getattr(rec, "mana_value", None)
-        if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-            fval = float(raw_mv)
-            return int(fval) if fval.is_integer() else round(fval, 4)
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), return_type="int_or_round", require_key_in_ann=True, round_decimals=4)
 
 
 

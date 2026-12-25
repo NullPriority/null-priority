@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 
 # === p2_b4_47_runtime ===
@@ -867,18 +868,7 @@ P2_B6_07_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    type_line = ""
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        type_line = str(getattr(rec, "type_line", "") or "")
-    if not type_line:
-        annotations = getattr(card, "annotations", None) or {}
-        if isinstance(annotations, Mapping):
-            type_line = str(annotations.get("type_line", "") or "")
-    if not type_line:
-        type_line = str(getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("rec", "ann", "card"), type_parts_fn=type_parts, record_for_fn=_card_record_for, container="set", normalize="none")
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:

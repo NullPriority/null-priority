@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -153,22 +154,7 @@ def _card_name(card: Any) -> str:
 
 
 def _card_type_line(state: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("type_line"):
-        return str(anns["type_line"])
-    direct = getattr(card, "type_line", None)
-    if direct:
-        return str(direct)
-    db = getattr(state, "db", None)
-    oid = getattr(card, "oracle_id", None)
-    if db is not None and oid:
-        try:
-            row = db.by_oracle_id(oid) if hasattr(db, "by_oracle_id") else None
-            if row is not None and getattr(row, "type_line", None):
-                return str(row.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(state, card, steps=("ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="hasattr", require_str=False, require_strip=False)
 
 
 def _card_keywords(card: Any) -> set[str]:

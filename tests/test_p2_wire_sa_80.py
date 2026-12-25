@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 HANCOCK_CAPABILITY = "static.pump.zombie_or_mutant_by_source_counters"
 HAROLD_AND_BOB_CAPABILITY = "trigger.dies.self_return_as_aura_enchant_forest_mana_rad"
 HELIOS_ONE_CAPABILITY = "activation.energy.pay_x_sacrifice_destroy_nonland_mv_x"
@@ -99,7 +99,6 @@ from quorune.rules.p2_sa_80 import (
     should_radroach_graveyard_trigger,
     state_replay_hash,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -155,36 +154,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for _card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_specs.sa_71_80",
-                    "quorune.rules.p2_sa_80",
-                ],
-                summary=f"Dedicated sa-80 lowering for {_card_name}.",
-                inputs=["oracle text matching canonical sa-80 clause"],
-                positive_tests=["test_p2_wire_sa_80_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_80_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_80_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_80_infesting_radroach_combat_rad_and_mill_batch_ruling"],
-                privacy_tests=["test_p2_wire_sa_80_harold_and_bob_aura_return_and_token_ruling"],
-                replay_tests=["test_p2_wire_sa_80_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_71_80.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_specs.sa_71_80', 'quorune.rules.p2_sa_80'],
+        summary_template='Dedicated sa-80 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-80 clause'],
+        positive_tests=['test_p2_wire_sa_80_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_80_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_80_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_80_infesting_radroach_combat_rad_and_mill_batch_ruling'],
+        privacy_tests=['test_p2_wire_sa_80_harold_and_bob_aura_return_and_token_ruling'],
+        replay_tests=['test_p2_wire_sa_80_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_71_80.json.',
+    )
 
 
 class P2WireSa80CompilerTests(unittest.TestCase):

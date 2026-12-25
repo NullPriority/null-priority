@@ -12,7 +12,10 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_parts_resolved,
+    shared_player_state_direct as _player_state,
+)
 from .semantic_runtime_helpers_01 import (
     shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker,
     shared_card_controller_0e92d43a as _card_controller,
@@ -140,11 +143,7 @@ def _card_oid_of(card: Any) -> str:
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        tl = str(getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(tl)
-    return frozenset(types), frozenset(subtypes), frozenset(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn", "card"), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_on_battlefield_active(card: Any) -> bool:

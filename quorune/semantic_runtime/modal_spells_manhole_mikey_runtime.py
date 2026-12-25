@@ -120,6 +120,7 @@ def _card_is_creature_or_land(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
@@ -157,25 +158,7 @@ def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) ->
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    state = _resolve_state(sink)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return None
-    library = player.zones.get("library", [])
-    if not library:
-        return None
-    hand = player.zones.setdefault("hand", [])
-    cards = getattr(state, "cards", {}) or {}
-    oid = library.pop(0)
-    card = cards.get(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-        drawn_ref = str(getattr(card, "ref", oid))
-    else:
-        drawn_ref = str(oid)
-    hand.append(oid)
-    return drawn_ref
+    return shared_draw_one_card_direct(sink, seat)
 
 
 # ---------------------------------------------------------------------------

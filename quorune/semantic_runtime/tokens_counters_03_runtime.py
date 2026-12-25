@@ -25,7 +25,10 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .semantic_runtime_helpers_05 import (
+    shared_card_has_type_via_parts,
+    shared_card_type_line_ordered,
+)
 
 
 # === p2_b1_18_runtime ===
@@ -483,19 +486,7 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    data = _effective_data(host_or_query, card)
-    tl = data.get("type_line")
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card"), eff_fn=_effective_data)
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:

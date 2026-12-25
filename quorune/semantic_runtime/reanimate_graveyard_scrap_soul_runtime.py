@@ -116,47 +116,22 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(mana_cost):
-        sym = symbol.strip().upper()
-        if not sym or sym in ("X", "Y", "Z"):
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return shared_mana_value_from_cost(mana_cost)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Compute a card's mana value (CR 202.3) using card DB or mana cost."""
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
-        cmc = getattr(rec, "cmc", None)
-        if isinstance(cmc, (int, float)) and not isinstance(cmc, bool):
-            return int(cmc)
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str):
-            return _mana_value_from_cost(mc)
-    mc = getattr(card, "mana_cost", None)
-    if isinstance(mc, str):
-        return _mana_value_from_cost(mc)
-    return 0
+    return shared_card_mana_value_with_cost_fallback(host_or_query, card, record_for_fn=_card_record, mana_value_from_cost_fn=_mana_value_from_cost, check_card_first=False)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
+from .semantic_runtime_helpers_06 import (
+    shared_card_mana_value_with_cost_fallback,
+    shared_mana_value_from_cost,
+)
 
 
 def _move_card(

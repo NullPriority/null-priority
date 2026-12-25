@@ -1,5 +1,6 @@
 """One controlled creature's committed Connive offers a fixed token payment."""
 from _quorune_rules_native import native_controlled_creature_connive_payment
+from .dependency_validators import has_plain_battlefield_event
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 
@@ -30,10 +31,10 @@ def runtime_dependencies(program):
             or program.event=='permanent.connives' or contains_nested_key(program.event_condition,'conniver_is_creature'))
     if not marked:return ()
     _,effects,target,_=payment_template()
-    if ((program.event,program.active_zone)!=('permanent.connives','battlefield')
-            or not program.ability_id.startswith('trigger:') or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
+    if (not has_plain_battlefield_event(program,'permanent.connives',condition())
+            or not program.ability_id.startswith('trigger:')
             or tuple(FrozenMap(e) for e in program.effects)!=tuple(FrozenMap(e) for e in effects)
-            or FrozenMap(program.target_schema or {})!=FrozenMap(target or {}) or program.cost_schema is not None
-            or program.handlers or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            or FrozenMap(program.target_schema or {})!=FrozenMap(target or {})
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise ValueError('Controlled-creature connive payment requires its exact original event and result')
     return DEPENDENCIES

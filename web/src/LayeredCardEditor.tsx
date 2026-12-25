@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "./api";
+import { fetchPngFile } from "./fetchSameOriginBlob";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { composeTransparentCard, type LetteringProofRows } from "./cardLettering";
 import { defaultOverartLettering, overartTrimInset, suggestOverartLettering } from "./overartGeometry";
@@ -52,7 +53,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     setError("");
     try {
       const file = useCurrent
-        ? new File([await (await fetch(currentArtwork)).blob()], "backing.png", { type: "image/png" })
+        ? await fetchPngFile(currentArtwork, "backing.png")
         : backing!;
       setResult(await composeTransparentCard(file, foreground, face, title, Number(row),
         titleSource ? { file: titleSource, bounds: titleBounds } : undefined, isOverartBlank ? layout : undefined, inset,

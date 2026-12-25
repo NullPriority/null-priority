@@ -36,6 +36,7 @@ from quorune.rules.p2_sa_21 import (
     state_replay_hash,
 )
 from capability_registry_fixture import wire_capability_entry
+from capability_registry_support import build_wired_capability_registry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -104,43 +105,23 @@ def _strip_cap_and_dependents(caps: list[dict], cap_id: str) -> list[dict]:
     return [entry for entry in caps if entry["id"] not in removed]
 
 
-def _registry_with_fragment_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for _card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id == exclude or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_21",
-                    "quorune.rules.p2_sa_21",
-                ],
-                summary=f"Dedicated sa-21 lowering for {_card_name}.",
-                inputs=["oracle text matching canonical sa-21 clause"],
-                positive_tests=["test_p2_wire_sa_21_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_21_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_21_preserves_already_exact_cards_and_nodes"],
-                multiplayer_tests=[
-                    "test_p2_wire_sa_21_galactus_most_life_ties_and_silver_surfer_suppression"
-                ],
-                privacy_tests=[
-                    "test_p2_wire_sa_21_genesis_ultimatum_rulings_aura_privacy_and_deferred_etb"
-                ],
-                replay_tests=["test_p2_wire_sa_21_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_21.",
-            )
-        )
-    if exclude is not None:
-        caps = _strip_cap_and_dependents(caps, exclude)
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, exclude: str | None=None) -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_21', 'quorune.rules.p2_sa_21'],
+        summary_template='Dedicated sa-21 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-21 clause'],
+        positive_tests=['test_p2_wire_sa_21_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_21_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_21_preserves_already_exact_cards_and_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_21_galactus_most_life_ties_and_silver_surfer_suppression'],
+        privacy_tests=['test_p2_wire_sa_21_genesis_ultimatum_rulings_aura_privacy_and_deferred_etb'],
+        replay_tests=['test_p2_wire_sa_21_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_21.',
+        exclude=exclude,
+        strip_dependents=True,
+    )
 
 
 def _registry_with_untrusted_cap(target_cap_id: str) -> CapabilityRegistry:

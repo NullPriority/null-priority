@@ -65,8 +65,8 @@ from quorune.rules.p2_sa_40 import (
     resolve_special_move_spell,
     resolve_swift_demise_spell,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -115,36 +115,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_40",
-                    "quorune.rules.p2_sa_40",
-                ],
-                summary=f"Dedicated sa-40 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-40 clause"],
-                positive_tests=["test_p2_wire_sa_40_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_40_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_40_preserves_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_40_ruling_shellshock_and_shredder"],
-                privacy_tests=["test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"],
-                replay_tests=["test_p2_wire_sa_40_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_40.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2c'],
+        implementation_components=['quorune.compiler.p2_wire_sa_40', 'quorune.rules.p2_sa_40'],
+        summary_template='Dedicated sa-40 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-40 clause'],
+        positive_tests=['test_p2_wire_sa_40_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_40_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_40_preserves_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_40_ruling_shellshock_and_shredder'],
+        privacy_tests=['test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier'],
+        replay_tests=['test_p2_wire_sa_40_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_40.',
+    )
 
 
 def _strip_with_dependents(

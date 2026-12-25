@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 # === p2_b7_14_runtime ===
@@ -77,19 +78,7 @@ P2_B7_14_OPS: frozenset[str] = frozenset(
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    if card is None:
-        return None
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        mv = ann.get("mana_value")
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return int(mv)
-    return None
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), default=None, check_none=True)
 
 
 

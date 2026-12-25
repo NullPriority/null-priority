@@ -32,6 +32,7 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,11 +123,7 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        return (frozenset(), frozenset(), frozenset())
-    types, subtypes, supertypes = type_parts(type_line)
-    return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_spell_stack_item(stack_item: Any) -> bool:

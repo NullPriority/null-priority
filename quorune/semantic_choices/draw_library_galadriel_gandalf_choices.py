@@ -36,23 +36,15 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_enum_from_mapping_or_attr
 
 
 def _extract_vote_value(response: Any) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get("vote")
-    else:
-        raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values"):
-            vals = getattr(response, "values")
-            if isinstance(vals, Mapping):
-                raw = vals.get("vote")
-    if not isinstance(raw, str):
-        raise SemanticChoiceError("Vote response must be 'dominion' or 'guidance'")
-    val = raw.strip().casefold()
-    if val not in GALADRIEL_VOTE_OPTIONS:
-        raise SemanticChoiceError(f"Illegal Galadriel vote choice: {raw!r}")
-    return val
+    return shared_extract_enum_from_mapping_or_attr(
+        response, "vote", GALADRIEL_VOTE_OPTIONS,
+        type_error="Vote response must be 'dominion' or 'guidance'",
+        illegal_error="Illegal Galadriel vote choice: {raw!r}",
+    )
 
 
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_477bc153 as _extract_selected_refs

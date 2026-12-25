@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -72,24 +73,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printing = getattr(card, "printing", None)
-    if printing is not None:
-        tl = getattr(printing, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "printing"), eff_catch=False)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

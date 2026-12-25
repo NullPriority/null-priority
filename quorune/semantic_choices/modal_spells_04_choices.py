@@ -45,6 +45,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_HANDLER_ID,
@@ -404,15 +405,9 @@ class DoomsdayConfluenceChoiceHandler:
 
 # === p2_b4_40_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get(field_name, ())
-    else:
-        raw = response
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(r) for r in raw if r)
-    return ()
+    return shared_extract_validated_ref_list(
+        response, field_name, source_mode="mapping_or_self", seq_mode="coerced", return_empty_on_bad_type=True,
+    )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:

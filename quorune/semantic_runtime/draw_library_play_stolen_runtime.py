@@ -104,6 +104,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card
 
 
 from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _log_event(
@@ -113,29 +114,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=_active_player_seat(sink),
-                phase="",
-                step="",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", active_player_fn=_active_player_seat)
 
 
 def _in_game_seats(host_or_query: Any) -> tuple[str, ...]:

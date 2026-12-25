@@ -39,6 +39,7 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
+from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,16 +82,7 @@ SCALED_COUNTERS_AND_MULTI_BOUNCE_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    for line in str(tl).split("//"):
-        left = line.partition("\u2014")[0].partition("--")[0]
-        if "creature" in type_parts(left)[0]:
-            return True
-    return False
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, split_double_face=True)
 
 
 from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targeting_block

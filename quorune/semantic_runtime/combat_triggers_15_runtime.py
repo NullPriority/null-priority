@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b3_38_runtime ===
@@ -107,15 +108,7 @@ def _is_on_battlefield(state: Any, card: Any | None, *, logical_object_id: str |
 
 
 def _card_type_line(state: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    return ""
+    return shared_card_type_line_ordered(state, card, steps=("card", "ann"))
 
 
 def _is_creature_on_battlefield(state: Any, card: Any) -> bool:

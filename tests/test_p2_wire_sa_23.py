@@ -39,8 +39,8 @@ from quorune.rules.p2_sa_23 import (
     resolve_killmonger_combat_damage,
     state_replay_hash,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -111,78 +111,40 @@ _CARD_MISSING_CAP_CHECK: tuple[tuple[str, str], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_23",
-                    "quorune.rules.p2_sa_23",
-                ],
-                summary=f"Dedicated sa-23 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-23 clause"],
-                positive_tests=["test_p2_wire_sa_23_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_23_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_23_jocasta_and_killmonger_rulings"],
-                privacy_tests=["test_p2_wire_sa_23_kang_prime_suspend_ruling"],
-                replay_tests=["test_p2_wire_sa_23_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_23.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_23', 'quorune.rules.p2_sa_23'],
+        summary_template='Dedicated sa-23 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-23 clause'],
+        positive_tests=['test_p2_wire_sa_23_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_23_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_23_jocasta_and_killmonger_rulings'],
+        privacy_tests=['test_p2_wire_sa_23_kang_prime_suspend_ruling'],
+        replay_tests=['test_p2_wire_sa_23_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_23.',
+    )
 
 
 def _registry_without_cap(missing_cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    dropped = {missing_cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for row in raw["capabilities"]:
-            cid = row["id"]
-            if cid not in dropped and dropped.intersection(row.get("dependencies", ())):
-                dropped.add(cid)
-                changed = True
-    caps = [entry for entry in raw["capabilities"] if entry["id"] not in dropped]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id == missing_cap_id or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_23",
-                    "quorune.rules.p2_sa_23",
-                ],
-                summary=f"Dedicated sa-23 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-23 clause"],
-                positive_tests=["test_p2_wire_sa_23_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_23_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_23_jocasta_and_killmonger_rulings"],
-                privacy_tests=["test_p2_wire_sa_23_kang_prime_suspend_ruling"],
-                replay_tests=["test_p2_wire_sa_23_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_23.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_23', 'quorune.rules.p2_sa_23'],
+        summary_template='Dedicated sa-23 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-23 clause'],
+        positive_tests=['test_p2_wire_sa_23_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_23_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_23_jocasta_and_killmonger_rulings'],
+        privacy_tests=['test_p2_wire_sa_23_kang_prime_suspend_ruling'],
+        replay_tests=['test_p2_wire_sa_23_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_23.',
+        exclude=missing_cap_id,
+        strip_dependents=True,
+        strip_before_add=True,
+    )
 
 
 class P2WireSa23CompilerTests(unittest.TestCase):

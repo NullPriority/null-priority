@@ -29,6 +29,10 @@ from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
+from .semantic_runtime_helpers_06 import (
+    shared_draw_one_card_via_move,
+    shared_move_card_to_zone_zto_fallback,
+)
 
 
 # === p2_b1_17_runtime ===
@@ -875,50 +879,12 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> bool:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        if destination == "battlefield":
-            owner.move_card(oid, "battlefield", controller=controller or _card_owner(card))
-        else:
-            owner.move_card(oid, destination)
-        return True
-    except Exception:
-        pass
-    return _move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=_card_owner(card),
-        controller=controller,
-    )
+    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card from ``seat``'s library into their hand."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None
-    lib = zones.get("library")
-    if not isinstance(lib, list) or not lib:
-        return None
-    top_id = str(lib[0])
-    card = _card_by_object_id_or_ref(state, top_id)
-    if card is None:
-        lib.pop(0)
-        return top_id
-    _move_card_to_zone(sink, card, "hand")
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or top_id)
+    return shared_draw_one_card_via_move(sink, seat, card_by_id_or_ref_fn=_card_by_object_id_or_ref, move_card_to_zone_fn=_move_card_to_zone, include_object_id_fallback=True)
 
 
 def _create_robot_villain_token(sink: Any, controller: str, source_ref: str) -> Any:

@@ -142,6 +142,7 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_06 import shared_draw_cards_list
 
 
 def _bounce_permanents_to_owners_hands(
@@ -206,39 +207,7 @@ def _bounce_permanents_to_owners_hands(
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
-    if count <= 0:
-        return []
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        res = draw_fn(seat, count)
-        if isinstance(res, (list, tuple)):
-            return [str(x) for x in res]
-        return []
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    cards = getattr(state, "cards", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return []
-    library = zones.get("library")
-    hand = zones.setdefault("hand", [])
-    drawn: list[str] = []
-    if not isinstance(library, list) or not isinstance(hand, list):
-        return drawn
-    for _ in range(count):
-        if not library:
-            break
-        oid = library.pop(0)
-        card = cards.get(oid)
-        if card is not None:
-            card.zone = "hand"
-            card.controller = seat
-        hand.append(oid)
-        drawn.append(str(oid))
-    return drawn
+    return shared_draw_cards_list(sink, seat, count, check_zone_types=True)
 
 
 # ---------------------------------------------------------------------------

@@ -37,6 +37,7 @@ import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from runtime_assertion_support import legal_refs as _legal_refs
+from session_fixture_support import add_engine_card
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -233,17 +234,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name_or_oid: str,
-    seat: str = "A",
-    zone: str = "battlefield",
-    *,
-    by_oid: bool = False,
-    is_token: bool = False,
-) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(engine, record, seat, zone, is_token=is_token)
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _add_synthetic(

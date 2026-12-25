@@ -22,6 +22,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_line_ordered,
+    shared_card_type_parts_resolved,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -97,26 +101,14 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    entry = _lookup_card_record(host_or_query, card)
-    if entry is not None:
-        tl = getattr(entry, "type_line", None)
-        if not tl and isinstance(entry, Mapping):
-            tl = entry.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if isinstance(tl, str) and tl:
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "ann"), record_for_fn=_lookup_card_record, allow_mapping_entry=True, require_strip=False)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return type_parts(_card_type_line(host_or_query, card))
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, normalize="none")
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

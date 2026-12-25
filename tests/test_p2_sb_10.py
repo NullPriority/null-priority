@@ -89,7 +89,10 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
+from session_fixture_support import (
+    pass_until_choice_or_clear as _pass_until_choice_or_clear,
+    add_engine_card,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -203,9 +206,8 @@ def _attach_card(engine: CommanderEngine, record: CardRecord, seat: str, zone: s
     return card
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", *, by_oid: bool = False) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(engine, record, seat, zone)
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _add_real_creature(engine: CommanderEngine, seat: str, zone: str, name: str = "Grizzly Bears") -> CardInstance:

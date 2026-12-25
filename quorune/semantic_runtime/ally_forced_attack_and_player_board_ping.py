@@ -39,6 +39,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Reckless Cohort constants
@@ -86,11 +87,7 @@ def _card_zone(card: Any) -> str:
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    type_line = _card_type_line(host, card)
-    if not type_line:
-        return ((), (), ())
-    card_types, subtypes, supertypes = type_parts(type_line)
-    return (tuple(card_types), tuple(subtypes), tuple(supertypes))
+    return shared_card_type_parts_resolved(host, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=_card_type_line, container="tuple", normalize="none")
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:

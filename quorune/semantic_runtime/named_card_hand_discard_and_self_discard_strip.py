@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -166,41 +167,7 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    if card is None:
-        return frozenset(), frozenset(), frozenset()
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    type_line = ""
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                type_line = tl.strip()
-    if not type_line:
-        type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, subtypes, supertypes = type_parts(type_line)
-        return (
-            frozenset(str(t).casefold() for t in types),
-            frozenset(str(s).casefold() for s in subtypes),
-            frozenset(str(s).casefold() for s in supertypes),
-        )
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        types = frozenset(str(t).casefold() for t in (ann.get("types") or ()) if t)
-        subtypes = frozenset(str(s).casefold() for s in (ann.get("subtypes") or ()) if s)
-        supertypes = frozenset(
-            str(s).casefold() for s in (ann.get("supertypes") or ()) if s
-        )
-        return types, subtypes, supertypes
-    return frozenset(), frozenset(), frozenset()
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("eff", "type_line_fn", "rec", "ann"), type_parts_fn=type_parts, type_line_fn=_card_type_line, record_for_fn=_card_record_for, require_card=True, eff_catch=False, eff_require_strip=True, ann_parts_fallback=True)
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:

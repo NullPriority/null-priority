@@ -62,15 +62,30 @@ def add_engine_card(
     attach_card: Callable[..., CardInstance],
     by_oid: bool = False,
     ref: str | None = None,
+    require_record: bool = False,
+    **attach_kwargs: object,
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return attach_card(engine, record, seat, zone, ref=ref)
+    if require_record:
+        assert record is not None, f"Card not found: {name_or_oid}"
+    if ref is not None:
+        attach_kwargs["ref"] = ref
+    return attach_card(engine, record, seat, zone, **attach_kwargs)
 
 
 def all_blockers(card_ir: object) -> set[str]:
     return {
         blocker
         for residual in card_ir.material_residuals  # type: ignore[attr-defined]
+        for blocker in residual.blockers
+    }
+
+
+def all_face_blockers(card_ir: object) -> set[str]:
+    return {
+        blocker
+        for face in card_ir.faces  # type: ignore[attr-defined]
+        for residual in face.residuals
         for blocker in residual.blockers
     }
 

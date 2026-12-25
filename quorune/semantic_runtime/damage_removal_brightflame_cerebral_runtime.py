@@ -110,28 +110,11 @@ def _normalize_colors(raw: Any) -> frozenset[str]:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    if card is None:
-        return frozenset()
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        if "colors" in annotations:
-            return _normalize_colors(annotations.get("colors"))
-        if "color" in annotations:
-            return _normalize_colors(annotations.get("color"))
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                return _normalize_colors(getattr(entry, "colors", ()))
-            except Exception:
-                pass
-    return frozenset()
+    return shared_card_colors_from_ann_or_db(host_or_query, card, normalize_fn=_normalize_colors, check_color_key=True)
 
 
 from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:

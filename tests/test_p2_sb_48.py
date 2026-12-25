@@ -86,6 +86,7 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -219,15 +220,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name: str,
-    seat: str,
-    zone: str,
-    *,
-    is_token: bool = False,
-) -> CardInstance:
-    return _attach_card(engine, engine.card_db.lookup(name), seat, zone, is_token=is_token)
+def _add_card(engine: CommanderEngine, name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> None:

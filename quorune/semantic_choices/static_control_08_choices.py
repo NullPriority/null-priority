@@ -1062,36 +1062,17 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 # === p2_b7_17_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .semantic_choice_helpers_02 import shared_extract_str_pair_for_keys
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
 
 
 def _extract_target_pair(response: Any) -> tuple[str, str]:
-    if isinstance(response, Mapping):
-        boost = response.get("boost_target_ref")
-        shrink = response.get("shrink_target_ref")
-        if isinstance(boost, str) and isinstance(shrink, str):
-            return boost, shrink
-        for key in ("targets", "selected_refs", "refs", "values"):
-            if key in response:
-                raw = response[key]
-                if (
-                    isinstance(raw, (list, tuple))
-                    and len(raw) == 2
-                    and isinstance(raw[0], str)
-                    and isinstance(raw[1], str)
-                ):
-                    return raw[0], raw[1]
-    if (
-        isinstance(response, (list, tuple))
-        and len(response) == 2
-        and isinstance(response[0], str)
-        and isinstance(response[1], str)
-    ):
-        return response[0], response[1]
-    raise SemanticChoiceError(
-        f"Expected two distinct creature target refs for {ROOKIE_MISTAKE_NAME}, got {response!r}"
+    return shared_extract_str_pair_for_keys(
+        response, ("boost_target_ref", "shrink_target_ref"),
+        ("targets", "selected_refs", "refs", "values"),
+        unsupported_error=f"Expected two distinct creature target refs for {ROOKIE_MISTAKE_NAME}, got {{response!r}}",
     )
 
 

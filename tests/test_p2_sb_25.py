@@ -94,6 +94,7 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -199,19 +200,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name_or_oid: str,
-    seat: str = "A",
-    zone: str = "battlefield",
-    *,
-    by_oid: bool = False,
-    ref: str | None = None,
-    is_token: bool = False,
-    owner: str | None = None,
-) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token, owner=owner)
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _resolve_stack_with_choices(

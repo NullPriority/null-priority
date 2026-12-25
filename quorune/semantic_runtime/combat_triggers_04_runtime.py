@@ -14,6 +14,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b2_31_runtime ===
@@ -610,39 +611,7 @@ def _card_by_ref(host_or_sink: Any, ref: str) -> Any | None:
 
 
 def _card_type_line(host_or_sink: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    eff = getattr(host_or_sink, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host_or_sink, "db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id:
-        for lookup_name in ("by_oracle_id", "lookup_by_oracle_id"):
-            fn = getattr(db, lookup_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(oracle_id)
-                    if rec is not None and getattr(rec, "type_line", None):
-                        return str(rec.type_line)
-                except Exception:
-                    pass
-    return ""
+    return shared_card_type_line_ordered(host_or_sink, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id", "lookup_by_oracle_id"), require_card=True)
 
 
 def _card_mana_value(host_or_sink: Any, card: Any) -> int:

@@ -8,7 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b45 handlers to p2_wire_specs/sb_2.json.
 SURGE_TO_VICTORY_CAPABILITY = 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast'
 SURGE_TO_VICTORY_CAPS = ('card.exile.public_graveyard', 'spell.exile_gy.pump_mv_delayed_combat_copy_free_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -51,7 +51,6 @@ from quorune.rules.p2_b45 import (
     warring_triad_is_creature_on_entry,
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -117,36 +116,21 @@ _PRESERVED_EXACT_NODES: dict[str, dict[str, str]] = {
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2", "613.1"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b45",
-                    "quorune.rules.p2_b45",
-                ],
-                summary=f"Dedicated p2-b45 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b45 clause"],
-                positive_tests=["test_p2_wire_b45_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b45_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b45_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b45_ruling_tempt_with_glory_apnap"],
-                privacy_tests=["test_p2_wire_b45_ruling_temur_war_shaman_manifest_privacy"],
-                replay_tests=["test_p2_wire_b45_replay_hash_determinism"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b45.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '613.1'],
+        implementation_components=['quorune.compiler.p2_wire_b45', 'quorune.rules.p2_b45'],
+        summary_template='Dedicated p2-b45 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b45 clause'],
+        positive_tests=['test_p2_wire_b45_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b45_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b45_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b45_ruling_tempt_with_glory_apnap'],
+        privacy_tests=['test_p2_wire_b45_ruling_temur_war_shaman_manifest_privacy'],
+        replay_tests=['test_p2_wire_b45_replay_hash_determinism'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b45.',
+    )
 
 
 class P2WireB45CompilerTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap_transitive
+from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b40 handlers to p2_wire_specs/sb_2.json.
 PRIMORDIAL_MIST_CAPABILITY = 'permanent.manifest.end_step_optional_and_exile_play'
 PRIMORDIAL_MIST_CAPS = ('keyword_action.manifest.card', 'permanent.exile.effect', 'permanent.manifest.end_step_optional_and_exile_play', 'trigger.placement.apnap', 'zone.change.destination_replacement')
@@ -48,7 +48,6 @@ from quorune.rules.p2_b40 import (
     resolve_rejoin_the_fight,
     should_trigger_primordial_mist_end_step,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 
 _PINNED_DB = resolve_pinned_card_db()
@@ -95,41 +94,24 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _registry_with_fragment_caps(*, cap_status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [dict(entry) for entry in raw["capabilities"]]
-    by_id = {entry["id"]: entry for entry in caps}
-    existing_ids = set(by_id)
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            if cap_status != "trusted":
-                by_id[cap_id]["status"] = cap_status
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                status=cap_status,
-                official_rules=["603.2", "608.2", "701.40"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_b40",
-                    "quorune.rules.p2_b40",
-                ],
-                summary=f"Dedicated p2-b40 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b40 clause"],
-                positive_tests=["test_p2_wire_b40_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b40_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b40_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_b40_ruling_reign_of_the_pit_and_rejoin"],
-                privacy_tests=["test_p2_wire_b40_ruling_primordial_mist"],
-                replay_tests=["test_p2_wire_b40_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b40.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+def _registry_with_fragment_caps(*, cap_status: str='trusted') -> CapabilityRegistry:
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2', '701.40'],
+        implementation_components=['quorune.compiler.p2_wire_b40', 'quorune.rules.p2_b40'],
+        summary_template='Dedicated p2-b40 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-b40 clause'],
+        positive_tests=['test_p2_wire_b40_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_b40_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_b40_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_b40_ruling_reign_of_the_pit_and_rejoin'],
+        privacy_tests=['test_p2_wire_b40_ruling_primordial_mist'],
+        replay_tests=['test_p2_wire_b40_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b40.',
+        status=cap_status,
+        update_existing_status=True,
+    )
 
 
 class P2WireB40CompilerTests(unittest.TestCase):

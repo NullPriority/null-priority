@@ -1,5 +1,6 @@
 import type { Profile } from "./DeckTypography";
 import type { ArtworkFace } from "./ArtworkCardFace";
+import { fetchPngFile } from "./fetchSameOriginBlob";
 import { glyphFor } from "./ManaText";
 import { manaOutlineFromArtwork, roundGoldBevel } from "./overartFinish";
 import { overartTrim, type OverartLetteringLayout } from "./overartGeometry";
@@ -539,7 +540,7 @@ function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, 
 /** Same transparent-ink process as Overframe, using the studio’s own layout and typography. */
 export async function studioLetteringPng(backing: string, face: ArtworkFace, style: string,
   options: { layout?: string; flavor?: string; typography?: Profile } = {}): Promise<string> {
-  const image = await decodeFile(new File([await (await fetch(backing)).blob()], "proof.png", { type: "image/png" }));
+  const image = await decodeFile(await fetchPngFile(backing, "proof.png"));
   const { naturalWidth: w, naturalHeight: h } = image;
   const substrate = drawing(w, h);
   substrate.ctx.drawImage(image, 0, 0);

@@ -92,21 +92,7 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_2713b122
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return integer mana value of ``card`` (CR 202.3; 0 for lands/unknown)."""
-    if card is None:
-        return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            raw = ann.get(key)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return max(0, int(raw))
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for key in ("mana_value", "cmc"):
-            raw = getattr(rec, key, None)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return max(0, int(raw))
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), keys=("mana_value", "cmc"), clamp_nonneg=True, check_none=True)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -122,6 +108,7 @@ def _next_object_id(state: Any) -> str:
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _move_creatures_to_owners_hands(

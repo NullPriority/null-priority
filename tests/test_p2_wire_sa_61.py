@@ -35,6 +35,7 @@ from quorune.rules.p2_sa_61 import (
     resolve_skyfisher_spider_dies_trigger,
 )
 from common import resolve_pinned_card_db
+from session_fixture_support import all_blockers as _all_blockers
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_61_capabilities.json")
@@ -110,13 +111,6 @@ def _compile(db: CardDatabase, name: str, registry: CapabilityRegistry | None):
         capability_registry=registry,
         capability_profile=PROFILE,
     )
-
-
-def _all_blockers(ir) -> set[str]:
-    out: set[str] = set()
-    for res in ir.material_residuals:
-        out.update(res.blockers)
-    return out
 
 
 class P2WireSa61Tests(unittest.TestCase):

@@ -29,6 +29,7 @@ from typing import Any
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
+from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,12 +107,7 @@ def _reveal_card_to_active_seats(sink: Any, card: Any) -> list[str]:
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> list[str]:
-    if hasattr(sink, "draw"):
-        return list(sink.draw(player, 1, reason=reason))
-    if hasattr(sink, "_draw_cards"):
-        sink._draw_cards(player, 1, reason=reason)
-        return []
-    raise SemanticNodeError(f"Sink {type(sink).__name__!r} does not support drawing cards")
+    return shared_draw_one_card_strict(sink, player, reason=reason)
 
 
 # ---------------------------------------------------------------------------

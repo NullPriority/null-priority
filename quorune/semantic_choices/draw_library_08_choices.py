@@ -84,6 +84,7 @@ from ..semantic_runtime.draw_library_emergent_exponential_runtime import (
     _legal_creature_battlefield_refs,
 )
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .semantic_choice_helpers_02 import shared_extract_flat_single_ref_or_empty
 from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_CAPABILITY,
     GRAVEN_LORE_HANDLER_ID,
@@ -815,20 +816,10 @@ P2_B2_37_CHOICE_HANDLERS = (
 
 # === p2_b7_10_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "target_ref", "ref", "value", "choice"):
-            if key in response:
-                val = response[key]
-                if val is None or val == "" or val == [] or val == ():
-                    return None
-                if isinstance(val, str):
-                    return val
-                if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                    return val[0]
-        return None
-    return _extract_single_ref(response, field_name)
+    return shared_extract_flat_single_ref_or_empty(
+        response, field_name, ("selected_ref", "target_ref", "ref", "value", "choice"),
+        allow_empty=True, empty_value=None, return_empty_on_miss=True,
+    )
 
 
 def _resolve_x_value(item: Any, effect: Mapping[str, Any]) -> int:

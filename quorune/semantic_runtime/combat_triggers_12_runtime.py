@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
+from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
 
 
 # === p2_b2_07_runtime ===
@@ -711,29 +712,7 @@ P2_B6_25_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if isinstance(oracle_id, str) and oracle_id:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                rec = by_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    lookup = getattr(card_db, "lookup", None)
-    if callable(lookup):
-        try:
-            return lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_card_record_for(host_or_query, card, require_str_oracle_id=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -741,18 +720,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw_types = ann.get("types")
-        if isinstance(raw_types, (list, tuple, set, frozenset)):
-            if any(str(t).lower() == "creature" for t in raw_types):
-                return True
-    return False
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, check_ann_types=True)
 
 
 def _next_object_id(state: Any, prefix: str = "tok") -> str:

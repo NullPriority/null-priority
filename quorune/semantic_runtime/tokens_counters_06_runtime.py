@@ -23,6 +23,8 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b2_28_runtime ===
@@ -852,17 +854,11 @@ P2_B4_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", "") or ""
-        if tl:
-            return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "card_fallback_str"), record_for_fn=_card_record, require_str=False, require_strip=False)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    types, _subtypes, _supertypes = type_parts(_card_type_line(host_or_query, card))
-    return "creature" in types
+    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:

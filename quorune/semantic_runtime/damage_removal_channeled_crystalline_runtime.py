@@ -26,7 +26,10 @@ from ..continuous_effect_model import (
 )
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .semantic_runtime_helpers_05 import (
+    shared_card_has_type_via_parts,
+    shared_card_type_line_ordered,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -99,28 +102,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c7
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overlay = ann.get(CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY)
-        if isinstance(overlay, Mapping):
-            otl = overlay.get("type_line")
-            if isinstance(otl, str) and otl.strip():
-                return otl
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_overlay", "eff", "ann", "card"), ann_overlay_key=CRYSTALLINE_RESONANCE_COPY_OVERLAY_KEY, eff_catch=False)
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:

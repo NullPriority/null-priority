@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,18 +85,7 @@ from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    entry = _card_db_entry(host_or_query, card)
-    tl = getattr(entry, "type_line", None) if entry is not None else None
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_db_entry, require_card=True)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

@@ -121,97 +121,22 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        actor = str(details.get("controller") or details.get("player") or "")
-        try:
-            log_fn(actor, code, summary, dict(details))
-            return
-        except Exception:
-            pass
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(code, dict(details))
-            return
-        except TypeError:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=code,
-                    summary=summary,
-                    details=dict(details),
-                    turn_sequence=_current_turn_sequence(sink),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": code, "summary": summary, "details": dict(details)})
+    shared_emit_coded_event(sink, code, summary, details, turn_sequence_fn=_current_turn_sequence)
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_06 import (
+    shared_card_colors_ordered,
+    shared_emit_coded_event,
+)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(
-                _COLOR_NAME_TO_LETTER.get(str(c).strip().lower(), str(c).strip().upper())
-                for c in copied["colors"]
-                if str(c).strip()
-            )
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(
-                    _COLOR_NAME_TO_LETTER.get(str(c).strip().lower(), str(c).strip().upper())
-                    for c in raw
-                    if str(c).strip()
-                )
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(
-                _COLOR_NAME_TO_LETTER.get(str(c).strip().lower(), str(c).strip().upper())
-                for c in raw_colors
-                if str(c).strip()
-            )
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    mana_cost = str(getattr(card, "mana_cost", "") or "")
-    if not mana_cost and isinstance(anns, Mapping):
-        mana_cost = str(anns.get("mana_cost") or "")
-    if not mana_cost:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rec_colors = getattr(rec, "colors", None)
-            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-                return tuple(
-                    _COLOR_NAME_TO_LETTER.get(str(c).strip().lower(), str(c).strip().upper())
-                    for c in rec_colors
-                    if str(c).strip()
-                )
-            mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return shared_card_colors_ordered(host_or_query, card, record_for_fn=_lookup_card_record, color_map=_COLOR_NAME_TO_LETTER, check_card_mana_cost_before_rec=True)
 
 
 def normalize_color(value: Any) -> tuple[str, str] | None:

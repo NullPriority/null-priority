@@ -19,6 +19,7 @@ from .context import SemanticNodeError
 from ..entity_models import CardInstance, Event, StackItem
 from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
+from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 
 
 # === p2_b3_06_runtime ===
@@ -95,19 +96,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
-    eff = host._effective_card_data(card) if hasattr(host, "_effective_card_data") else {}
-    raw = eff.get("mana_value")
-    if raw is None:
-        raw = eff.get("cmc")
-    if raw is None:
-        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, (int, float)):
-        return int(raw)
-    return None
+    return shared_effective_card_mana_value(host, card, check_hasattr=True, require_integer_float=False)
 
 
 def is_wilfred_eligible_card(type_line: str, mana_value: int | None) -> bool:
