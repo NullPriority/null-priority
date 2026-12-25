@@ -27,6 +27,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -77,24 +78,11 @@ def _make_card(
     annotations: dict | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    if type_line:
-        ann["type_line"] = type_line
-    if keywords:
-        ann["keywords"] = list(keywords)
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        marked_damage=0,
-        annotations=ann,
-        counters=dict(counters or {}),
+    return build_card_instance(
+        str(object_id), ref, oracle_id, name, owner,
+        controller=controller, zone=zone, counters=counters or {},
+        type_line=type_line or None, keywords=keywords or None, annotations=annotations,
     )
-    return card
 
 
 def _make_sink(state: SimpleNamespace) -> SimpleNamespace:

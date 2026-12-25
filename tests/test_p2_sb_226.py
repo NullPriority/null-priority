@@ -12,6 +12,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -45,19 +46,9 @@ def _make_card(
     type_line: str = "",
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    if type_line:
-        ann.setdefault("type_line", type_line)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line or None, annotations=annotations, ann_mode="setdefault",
     )
 
 

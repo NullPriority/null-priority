@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904
 from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_08 import shared_append_state_event
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
@@ -955,30 +956,16 @@ def _append_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    from ..entity_models import Event
-
-    events = getattr(state, "events", None)
-    if not isinstance(events, list):
-        return
-    event_id = len(events) + 1
-    revision = int(getattr(state, "revision", 0) or 0)
-    turn_sequence = _current_turn_sequence(state)
-    active_player = str(getattr(state, "active_player", None) or actor or "")
-    phase = str(getattr(state, "phase", None) or "main")
-    step = str(getattr(state, "step", None) or "")
-    events.append(
-        Event(
-            event_id=event_id,
-            revision=revision,
-            turn_sequence=turn_sequence,
-            active_player=active_player,
-            phase=phase,
-            step=step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
+    shared_append_state_event(
+        state,
+        code=code,
+        summary=summary,
+        details=details,
+        actor=actor,
+        active_player=str(getattr(state, "active_player", None) or actor or ""),
+        phase=str(getattr(state, "phase", None) or "main"),
+        step=str(getattr(state, "step", None) or ""),
+        turn_sequence=_current_turn_sequence(state),
     )
 
 

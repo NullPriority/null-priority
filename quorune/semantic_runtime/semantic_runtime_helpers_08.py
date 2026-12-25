@@ -65,12 +65,30 @@ def shared_draw_one_card_via_draw_cards_or_pop(
     state_override: Any = None,
     require_hand_list: bool = False,
     cast_ref_str: bool = False,
+    hand_last_on_draw_cards: bool = False,
+    card_by_id_or_ref_fn: Callable[[Any, str], Any] | None = None,
 ) -> str | None:
     """Draw one card via ``sink.draw_cards`` (or ``draw_card``), else pop from library."""
     draw_fn = getattr(sink, "draw_cards", None)
     if callable(draw_fn):
         try:
             drawn = draw_fn(actor, 1, reason=reason) if reason is not None else draw_fn(actor, 1)
+            if hand_last_on_draw_cards:
+                state_after = shared_resolve_state_87928090(sink) if resolve_state else sink.state
+                pstate_after = (getattr(state_after, "players", None) or {}).get(actor)
+                if pstate_after is not None:
+                    hand_after = (getattr(pstate_after, "zones", None) or {}).get("hand") or []
+                    if hand_after:
+                        last_oid = hand_after[-1]
+                        if card_by_id_or_ref_fn is not None:
+                            last_card = card_by_id_or_ref_fn(sink, last_oid)
+                            return (
+                                str(getattr(last_card, "ref", last_oid))
+                                if last_card is not None
+                                else str(last_oid)
+                            )
+                        return str(last_oid)
+                return None
             if isinstance(drawn, (list, tuple)) and drawn:
                 return str(drawn[0])
             return None
@@ -104,7 +122,11 @@ def shared_draw_one_card_via_draw_cards_or_pop(
     oid = library.pop() if from_end else library.pop(0)
     if not from_end and not return_card_ref:
         oid = str(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
+    card = (
+        card_by_id_or_ref_fn(sink, oid)
+        if card_by_id_or_ref_fn is not None
+        else (getattr(state, "cards", None) or {}).get(oid)
+    )
     if require_card and card is None:
         return None
     if isinstance(hand, list) and (not dedup_hand or oid not in hand):
@@ -127,18 +149,24 @@ def shared_draw_one_card_zto_top(
     sink: Any,
     actor: str,
     *,
-    card_by_id_or_ref_fn: Callable[[Any, str], Any],
+    card_by_id_or_ref_fn: Callable[[Any, str], Any] | None = None,
     return_mode: str = "empty_flag",
     untap_on_fallback: bool = False,
-) -> tuple[str | None, bool] | tuple[bool, str]:
-    """Draw the top card (``library[-1]``) via ``ZoneTransitionOwner`` with pop fallback.
+    from_front: bool = False,
+    mark_empty_stat: bool = False,
+) -> tuple[str | None, bool] | tuple[bool, str] | str | None:
+    """Draw the top card (``library[-1]`` or ``library[0]`` if ``from_front``) via ``ZoneTransitionOwner`` with pop fallback.
 
     ``return_mode="empty_flag"`` returns ``(card_ref_or_none, was_empty)``.
     ``return_mode="ok_ref"`` returns ``(drew_ok, card_ref_or_empty)``.
+    ``return_mode="object_id"`` returns ``object_id`` or ``None``.
     """
-    empty_ret: tuple[str | None, bool] | tuple[bool, str] = (
-        (None, True) if return_mode == "empty_flag" else (False, "")
-    )
+    if return_mode == "object_id":
+        empty_ret: tuple[str | None, bool] | tuple[bool, str] | str | None = None
+    elif return_mode == "empty_flag":
+        empty_ret = (None, True)
+    else:
+        empty_ret = (False, "")
     state = shared_resolve_state_87928090(sink)
     players = getattr(state, "players", None) or {}
     pstate = players.get(actor)
@@ -149,35 +177,59 @@ def shared_draw_one_card_zto_top(
         return empty_ret
     library = zones.get("library")
     if not isinstance(library, list) or not library:
+        if mark_empty_stat:
+            stats = getattr(pstate, "stats", None)
+            if isinstance(stats, dict):
+                stats["empty_library_draw_attempted"] = True
         return empty_ret
 
-    top_id = str(library[-1]) if return_mode == "ok_ref" else library[-1]
-    card = card_by_id_or_ref_fn(state, str(top_id))
+    raw_top = library[0] if from_front else library[-1]
+    top_id = str(raw_top) if return_mode == "ok_ref" else raw_top
+    card = (
+        card_by_id_or_ref_fn(state, str(top_id))
+        if card_by_id_or_ref_fn is not None
+        else (getattr(state, "cards", None) or {}).get(top_id)
+    )
     if return_mode == "ok_ref" and card is None:
         return False, ""
 
     object_id = str(getattr(card, "object_id", top_id)) if card is not None else str(top_id)
     card_ref = str(getattr(card, "ref", object_id)) if card is not None else object_id
+    success_ret: tuple[str | None, bool] | tuple[bool, str] | str | None
+    if return_mode == "object_id":
+        success_ret = str(top_id)
+    elif return_mode == "empty_flag":
+        success_ret = (card_ref, False)
+    else:
+        success_ret = (True, card_ref)
 
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
+    if card is not None or return_mode != "object_id":
+        try:
+            from ..zone_transitions import ZoneTransitionOwner
 
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=actor)
-        return (card_ref, False) if return_mode == "empty_flag" else (True, card_ref)
-    except Exception:
-        pass
+            owner = ZoneTransitionOwner(sink)
+            owner.move_card(top_id if return_mode == "object_id" else object_id, "hand", controller=actor)
+            return success_ret
+        except Exception:
+            pass
 
-    library.pop()
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and object_id not in hand:
-        hand.append(object_id)
+    if from_front:
+        if return_mode == "object_id":
+            if top_id in library:
+                library.remove(top_id)
+        elif library:
+            library.pop(0)
+    else:
+        library.pop()
+    hand = zones.setdefault("hand", []) if return_mode != "object_id" else zones.get("hand")
+    if isinstance(hand, list) and (top_id if return_mode == "object_id" else object_id) not in hand:
+        hand.append(top_id if return_mode == "object_id" else object_id)
     if card is not None:
         card.zone = "hand"
         card.controller = actor
         if untap_on_fallback:
             card.tapped = False
-    return (card_ref, False) if return_mode == "empty_flag" else (True, card_ref)
+    return success_ret
 
 
 def shared_shuffle_library_with_method(
@@ -651,6 +703,8 @@ def shared_shuffle_library_in_place(
                 pass
     if rng_order == "state":
         rng = getattr(state, "rng", None)
+    elif rng_order == "sink":
+        rng = getattr(sink, "rng", None)
     elif rng_order == "sink_then_engine":
         rng = getattr(sink, "rng", None)
         if rng is None:
@@ -696,3 +750,147 @@ def shared_next_token_object_id_from_len(state: Any, prefix: str) -> str:
     while f"{prefix}_{seq}" in cards:
         seq += 1
     return f"{prefix}_{seq}"
+
+
+def shared_append_state_event(
+    state: Any,
+    *,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    actor: str | None,
+    active_player: str | None,
+    phase: str,
+    step: str,
+    turn_sequence: int,
+    visibility: list[str] | None = None,
+    changed_objects: list[str] | None = None,
+) -> None:
+    """Append a typed ``Event`` with ``event_id = len(state.events) + 1`` directly to ``state.events``."""
+    events = getattr(state, "events", None)
+    if not isinstance(events, list):
+        return
+    kwargs: dict[str, Any] = {
+        "event_id": len(events) + 1,
+        "revision": int(getattr(state, "revision", 0) or 0),
+        "turn_sequence": turn_sequence,
+        "active_player": active_player,
+        "phase": phase,
+        "step": step,
+        "actor": actor,
+        "code": code,
+        "summary": summary,
+        "details": dict(details),
+    }
+    if visibility is not None:
+        kwargs["visibility"] = visibility
+    if changed_objects is not None:
+        kwargs["changed_objects"] = changed_objects
+    events.append(Event(**kwargs))
+
+
+def shared_draw_cards_from_library(
+    sink: Any,
+    seat: str,
+    count: int,
+    *,
+    try_sink_draw_cards: bool = False,
+    resolve_state: bool = True,
+    set_zone: bool = True,
+    set_controller: bool = True,
+    setdefault_hand: bool = False,
+    add_to_hand_fn: Callable[[Any, str, Any], Any] | None = None,
+    return_refs_tuple: bool = False,
+) -> int | tuple[str, ...]:
+    """Draw up to ``count`` cards from the front of ``seat``'s library (``pop(0)``)."""
+    empty: int | tuple[str, ...] = () if return_refs_tuple else 0
+    if count <= 0:
+        return empty
+    if try_sink_draw_cards:
+        draw_fn = getattr(sink, "draw_cards", None)
+        if callable(draw_fn):
+            try:
+                draw_fn(seat, count)
+                return count
+            except Exception:
+                pass
+    state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return empty
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") if set_zone or not try_sink_draw_cards else zones.get("library", [])
+    if not isinstance(library, list):
+        return empty
+    hand = zones.setdefault("hand", []) if setdefault_hand else zones.get("hand", [])
+    cards = getattr(state, "cards", None) or {}
+    drawn_refs: list[str] = []
+    drawn_count = 0
+    for _ in range(count):
+        if not library:
+            break
+        oid = library.pop(0)
+        card = cards.get(oid) if set_zone else None
+        if card is not None:
+            card.zone = "hand"
+            if set_controller:
+                card.controller = seat
+            drawn_refs.append(str(getattr(card, "ref", oid)))
+        elif return_refs_tuple:
+            drawn_refs.append(str(oid))
+        if add_to_hand_fn is not None:
+            add_to_hand_fn(pstate, "hand", oid)
+        else:
+            hand.append(oid)
+        drawn_count += 1
+    return tuple(drawn_refs) if return_refs_tuple else drawn_count
+
+
+def shared_draw_cards_via_move(
+    sink: Any,
+    seat: str,
+    count: int,
+    *,
+    move_fn: Callable[[Any, Any], Any],
+    from_end: bool = True,
+    card_lookup_fn: Callable[[Any, str], Any] | None = None,
+    resolve_state: bool = True,
+    return_refs_list: bool = False,
+    break_on_falsy_move: bool = False,
+) -> int | list[str]:
+    """Draw up to ``count`` cards by delegating each transition to ``move_fn(sink, card)``."""
+    empty: int | list[str] = [] if return_refs_list else 0
+    if count <= 0:
+        return empty
+    state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return empty
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return empty
+    library = zones.get("library")
+    if not isinstance(library, list):
+        return empty
+    cards = getattr(state, "cards", None) or {}
+    drawn_refs: list[str] = []
+    drawn_count = 0
+    for _ in range(count):
+        if not library:
+            break
+        oid = library[-1] if from_end else library[0]
+        card = cards.get(oid)
+        if card is None and card_lookup_fn is not None:
+            card = card_lookup_fn(state, str(oid))
+        if card is None:
+            library.pop() if from_end else library.pop(0)
+            continue
+        moved = move_fn(sink, card)
+        if break_on_falsy_move and not moved:
+            break
+        if return_refs_list:
+            drawn_refs.append(str(getattr(card, "ref", oid)))
+        drawn_count += 1
+    return drawn_refs if return_refs_list else drawn_count

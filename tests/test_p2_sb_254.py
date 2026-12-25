@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from quorune.model import CardInstance, Event, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -87,21 +88,9 @@ def _make_card(
     power: int | None = None,
     toughness: int | None = None,
 ) -> CardInstance:
-    ann: dict = {"type_line": type_line}
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    return CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner or controller,
-        controller=controller,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner or controller,
+        controller=controller, zone=zone, type_line=type_line, power=power, toughness=toughness,
     )
 
 

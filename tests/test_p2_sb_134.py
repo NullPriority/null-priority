@@ -60,7 +60,7 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -95,19 +95,11 @@ def _put_card_in_zone(
     type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        annotations={"type_line": type_line},
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        owner=owner, controller=controller, zone=zone, annotations={"type_line": type_line},
+        zone_owner_mode="bf_controller", zone_storage="strict",
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
 
 
 def _find_seed_with_distinct_rolls(actor: str = "A") -> tuple[int, tuple[int, int]]:

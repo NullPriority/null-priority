@@ -42,7 +42,7 @@ from quorune.semantic_runtime.combat_triggers_11_runtime import (
     build_teamwork_declaration,
     clear_thwip_eot_buffs,
 )
-from tests.engine_card_fixture_support import make_namespace_card_sink
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_card_sink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_24.json"
@@ -63,25 +63,10 @@ def _make_card(
     toughness: int | None = None,
     keywords: list[str] | None = None,
 ) -> CardInstance:
-    ann: dict[str, object] = {}
-    if type_line:
-        ann["type_line"] = type_line
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    if keywords is not None:
-        ann["keywords"] = list(keywords)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line or None,
+        power=power, toughness=toughness, keywords=keywords,
     )
 
 

@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
+from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
 
 # ---------------------------------------------------------------------------
@@ -179,37 +180,13 @@ def _move_card_to_zone(
     controller: str | None = None,
     to_bottom: bool = False,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", "") or "")
-    target_controller = controller or str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn) and not to_bottom:
-        try:
-            move_fn(oid, destination, controller=target_controller)
-            return
-        except Exception:
-            pass
-
-    old_zone = getattr(card, "zone", None)
-    owner = str(getattr(card, "owner", "") or target_controller)
-    players = getattr(state, "players", {}) or {}
-    if old_zone and owner in players:
-        old_list = players[owner].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_owner = owner if destination in ("library", "hand", "graveyard", "exile") else target_controller
-    if dest_owner in players:
-        dest_list = players[dest_owner].zones.setdefault(destination, [])
-        if isinstance(dest_list, list):
-            if oid in dest_list:
-                dest_list.remove(oid)
-            if to_bottom:
-                dest_list.insert(0, oid)
-            else:
-                dest_list.append(oid)
-    card.zone = destination
-    if destination == "battlefield" and target_controller:
-        card.controller = target_controller
+    shared_move_card_to_zone_positioned(
+        sink,
+        card,
+        destination,
+        controller=controller,
+        insert_at_front=to_bottom,
+    )
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.reanimate_graveyard_02_choices import (
@@ -154,19 +155,9 @@ def _make_card(
     power: str | None = None,
     toughness: str | None = None,
 ) -> tuple[CardInstance, tuple[str, str, str, str | None, str | None]]:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    card = build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, counters={},
     )
-    if getattr(card, "counters", None) is None:
-        card.counters = {}
     return card, (oracle_id, name, type_line, power, toughness)
 
 

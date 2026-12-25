@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
+from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
 
 
 # === p2_b5_37_runtime ===
@@ -771,34 +772,16 @@ def _move_card_to_owner_hand(sink: Any, card: Any) -> bool:
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> list[str]:
     """Draw up to ``count`` cards for ``player_seat`` and return drawn refs."""
-    if count <= 0:
-        return []
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
-    if pstate is None:
-        return []
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return []
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return []
-    drawn_refs: list[str] = []
-    cards = getattr(state, "cards", None) or {}
-    for _ in range(count):
-        if not library:
-            break
-        oid = library[-1]
-        card = cards.get(oid) or _card_by_object_id_or_ref(state, str(oid))
-        if card is None:
-            library.pop()
-            continue
-        if _move_card_to_owner_hand(sink, card):
-            drawn_refs.append(str(getattr(card, "ref", oid)))
-        else:
-            break
-    return drawn_refs
+    return shared_draw_cards_via_move(
+        sink,
+        player_seat,
+        count,
+        move_fn=_move_card_to_owner_hand,
+        from_end=True,
+        card_lookup_fn=_card_by_object_id_or_ref,
+        return_refs_list=True,
+        break_on_falsy_move=True,
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------

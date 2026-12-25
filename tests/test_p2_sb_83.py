@@ -48,7 +48,7 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     spell_has_convoke_p2_b3_23,
 )
 from stack_item_support import make_stack_item
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_23.json"
@@ -86,28 +86,18 @@ def _place_permanent(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("O")
-    oid = engine._stable_runtime_id("card", f"{seat}-{name}-{ref}")
     ann = {"type_line": type_line or rec.type_line}
     if extra_annotations:
         ann.update(extra_annotations)
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id or rec.oracle_id,
-        printed_name=rec.name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
-        tapped=tapped,
+    return place_card_instance(
+        engine, object_id=engine._stable_runtime_id("card", f"{seat}-{name}-{ref}"), ref=ref,
+        oracle_id=oracle_id or rec.oracle_id, printed_name=rec.name, owner=seat, controller=seat,
+        zone="battlefield", tapped=tapped, annotations=ann,
         zone_timestamp=int(getattr(engine.state, "timestamp_sequence", 0)) + 1,
-        entered_battlefield_turn_sequence=int(getattr(engine.state, "turn_sequence", 1)),
-        known_to=list(engine.state.turn_order),
-        revealed_to=list(engine.state.turn_order),
-        annotations=ann,
+        entered_turn=int(getattr(engine.state, "turn_sequence", 1)),
+        known_to=list(engine.state.turn_order), revealed_to=list(engine.state.turn_order),
+        zone_owner_mode="controller", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    engine.state.players[seat].zones["battlefield"].append(oid)
-    return card
 
 
 def _make_stack_item(engine: CommanderEngine, seat: str, label: str, *, context: dict | None = None) -> StackItem:

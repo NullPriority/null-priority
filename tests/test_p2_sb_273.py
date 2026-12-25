@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -32,6 +32,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 UGLUK_ORACLE_ID = "ebd6a3a0-ae8d-44e6-8d0b-048da6dd1f03"
 YOU_CANNOT_PASS_ORACLE_ID = "8e94ccdb-5978-440b-b7cd-11c7ca6b2c98"
@@ -65,23 +66,7 @@ class _MockSink:
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test_p2_sb_273",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test_p2_sb_273', active_player=None, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

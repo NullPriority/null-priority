@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield
+from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -204,32 +205,26 @@ def legal_any_target_refs(host_or_query: Any, controller: str = "") -> tuple[str
     creatures/planeswalkers/battles on the battlefield without shroud, or
     opponents' hexproof). Used only at cast/resolution time.
     """
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    refs: list[str] = []
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        for seat, pstate in players.items():
-            if not _is_player_in_game(state, seat):
-                continue
-            if str(seat) != controller and _player_has_untargetable_restriction(pstate):
-                continue
-            refs.append(str(seat))
-    for card in _iter_state_cards(host_or_query):
-        if not _is_damageable_permanent(host_or_query, card):
-            continue
+    def _player_ok(st: Any, seat: str, pstate: Any) -> bool:
+        return _is_player_in_game(st, seat) and not (
+            seat != controller and _player_has_untargetable_restriction(pstate)
+        )
+
+    def _card_ok(hq: Any, card: Any) -> bool:
+        if not _is_damageable_permanent(hq, card):
+            return False
         if _card_has_untargetable_keyword(card):
-            ctrl = _card_controller(card)
-            if str(ctrl) != controller:
-                continue
-            keywords = {str(k).casefold() for k in (getattr(card, "keywords", None) or ())}
-            if bool(getattr(card, "shroud", False)) or "shroud" in keywords:
-                continue
-        ref = _card_ref(card)
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+            if str(_card_controller(card)) != controller:
+                return False
+            kws = {str(k).casefold() for k in (getattr(card, "keywords", None) or ())}
+            if bool(getattr(card, "shroud", False)) or "shroud" in kws:
+                return False
+        return True
+
+    return shared_legal_any_target_refs(
+        host_or_query, resolve_state_fn=_resolve_state, player_filter_fn=_player_ok,
+        cards_fn=_iter_state_cards, card_filter_fn=_card_ok, ref_fn=_card_ref,
+    )
 
 
 def classify_target_kind(host_or_query: Any, target_ref: str) -> str:

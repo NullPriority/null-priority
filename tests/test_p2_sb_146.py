@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers
 from quorune.semantic_choices.damage_removal_07_choices import (
     ChanneledForceAdditionalCostChoiceHandler,
@@ -64,33 +65,13 @@ def _make_card(
     loyalty: str | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ann: dict[str, object] = {}
-    if type_line:
-        ann["type_line"] = type_line
-    if mana_cost:
-        ann["mana_cost"] = mana_cost
-    if oracle_text:
-        ann["oracle_text"] = oracle_text
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    if loyalty is not None:
-        ann["loyalty"] = loyalty
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    ann: dict[str, object] = {"oracle_text": oracle_text} if oracle_text else {}
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, counters=counters, annotations=ann,
+        type_line=type_line or None, mana_cost=mana_cost or None,
+        power=power, toughness=toughness, loyalty=loyalty,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    return card
 
 
 class _MiniHost:

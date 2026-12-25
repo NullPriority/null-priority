@@ -44,6 +44,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 GIANT_OPPORTUNITY_OID = "395aa62e-0786-4bd8-a88f-998e4700742e"
 HEIR_OID = "6bcdbded-46f0-44b9-86ad-edd6414e7ef6"
@@ -118,14 +119,10 @@ def _add_card(
 
 
 def _stack_item(ref: str, op: str, controller: str = "p1") -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=f"stack_{ref}",
-        label=op,
-        kind="spell",
-        controller=controller,
-        source_object_id=None,
-        context={"effects": [{"op": op, "controller": controller}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=f"stack_{ref}", label=op, kind="spell",
+        controller=controller, source_object_id=None,
+        op=op, effect_fields={"controller": controller},
     )
 
 

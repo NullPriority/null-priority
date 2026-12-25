@@ -25,6 +25,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -192,18 +193,10 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in pstate.zones.get("hand", []):
-        card = cards.get(oid)
-        if card is not None and getattr(card, "zone", None) == "hand" and getattr(card, "ref", None):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_hand_cards(
+        host_or_query, controller, resolve_state_fn=_resolve_state,
+        source="zone", require_hand_zone=True,
+    )
 
 
 # ---------------------------------------------------------------------------

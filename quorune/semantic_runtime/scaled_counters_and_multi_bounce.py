@@ -40,6 +40,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
+from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -143,16 +144,12 @@ def legal_opponent_creature_refs(
     *,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    refs: list[str] = []
-    for card in _iter_state_cards(host_or_query):
-        if is_legal_opponent_creature_target(
-            host_or_query,
-            card,
-            controller=controller,
-            source_ref=source_ref,
-        ):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_opponent_creature_refs(
+        host_or_query, controller, iter_cards_fn=_iter_state_cards,
+        predicate_fn=lambda hq, c: is_legal_opponent_creature_target(
+            hq, c, controller=controller, source_ref=source_ref
+        ),
+    )
 
 
 def legal_player_seats(host_or_query: Any) -> tuple[str, ...]:

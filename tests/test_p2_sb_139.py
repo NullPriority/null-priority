@@ -68,7 +68,7 @@ from quorune.semantic_runtime.tokens_counters_13_runtime import (
     roll_wild_endeavor_two_d4,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
-from session_fixture_support import create_deck_spec_engine
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_19.json"
@@ -100,20 +100,11 @@ def _place_on_battlefield(
 ) -> CardInstance:
     rec = db.lookup(card_name)
     assert rec is not None, f"Missing card in pinned DB: {card_name}"
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone="battlefield",
-        marked_damage=0,
-        annotations={},
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=owner, zone="battlefield",
+        zone_owner_mode="owner", zone_storage="strict",
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[owner].zones["battlefield"].append(card.object_id)
-    return card
 
 
 def _add_basic_lands_to_library(

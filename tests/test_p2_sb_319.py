@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.mana_casting_experimental_pollywog_runtime import 
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state
 
 EXPERIMENTAL_OVERLOAD_OID = "7851e4c8-020c-4a3d-88ed-0c97609cdfed"
 POLLYWOG_SYMBIOTE_OID = "0a766368-c982-4cba-9638-c7a56978c240"
@@ -64,23 +65,14 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            p.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-319",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return make_basic_state(
+        "test-p2-sb-319",
+        active_player=None,
+        seed=None,
+        turn_sequence=None,
+        zones=("stack",),
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 

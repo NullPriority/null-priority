@@ -40,7 +40,7 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     missing_crystalline_giant_counters,
     queue_crystalline_giant_combat_trigger,
 )
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_44.json"
@@ -88,21 +88,11 @@ def _put_permanent(
     face_down: bool = False,
 ) -> CardInstance:
     rec = engine.card_db.lookup(card_name)
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone="battlefield",
-        is_token=is_token,
-        face_down=face_down,
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=controller, zone="battlefield", is_token=is_token, face_down=face_down,
+        zone_owner_mode="controller", zone_storage="strict",
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[ctrl].zones["battlefield"].append(object_id)
-    return card
 
 
 def _count_clues(engine: CommanderEngine, seat: str) -> int:

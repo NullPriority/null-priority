@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.tokens_counters_06_choices import (
     TayamEtbVigilanceCounterChoiceHandler,
@@ -57,28 +58,13 @@ def _make_card(
     marked_damage: int = 0,
     extra_ann: dict | None = None,
 ) -> CardInstance:
-    ann: dict = {
-        "type_line": type_line,
-        "mana_cost": mana_cost,
-        "oracle_text": oracle_text,
-        "keywords": list(keywords),
-    }
+    ann: dict = {"type_line": type_line, "mana_cost": mana_cost, "oracle_text": oracle_text, "keywords": list(keywords)}
     if extra_ann:
         ann.update(extra_ann)
-    c = CardInstance(
-        object_id=obj_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        obj_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage, counters=counters, annotations=ann,
     )
-    if counters is not None:
-        c.counters = dict(counters)
-    return c
 
 
 def _make_state(

@@ -23,6 +23,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -117,33 +118,10 @@ def _is_instant_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw = annotations.get("mana_value")
-            if raw is None:
-                raw = annotations.get("cmc")
-    if raw is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if raw is None:
-        return None
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, float):
-        return int(raw) if raw.is_integer() else None
-    s = str(raw).strip()
-    if s.isdigit():
-        return int(s)
-    try:
-        f = float(s)
-        return int(f) if f.is_integer() else None
-    except ValueError:
-        return None
+    return shared_card_mana_value(
+        host_or_query, card, sources=("card_mv", "ann_mv", "ann_cmc", "rec_mv"),
+        record_for_fn=_lookup_card_record, parse_str=True, missing=None,
+    )
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:

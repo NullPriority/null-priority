@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -27,7 +26,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.effect_discard_library_top import (
@@ -42,7 +40,11 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
-from capability_registry_support import registry_excluding_caps
+from capability_registry_support import (
+    build_cap_entry,
+    build_registry_from_entries,
+    registry_excluding_caps,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -53,38 +55,26 @@ def _registry_without(*cap_ids: str) -> CapabilityRegistry:
 
 
 def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependencies: list[str]) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    if not any(row["id"] == cap_id for row in raw["capabilities"]):
-        raw["capabilities"].append({
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "privacy", "replay"],
-            "dependencies": dependencies,
-            "official_rules": official_rules,
-            "blockers": [],
-            "applicability": {
-                "summary": "Proposed capability for isolated Wave 4 test verification.",
-                "inputs": ["effect-caused hand discard"],
-                "outputs": ["optional library-top destination replacement"],
-                "exclusions": ["cost discards", "cleanup discards"],
-            },
-            "implementation_components": ["quorune.rules.effect_discard_library_top"],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Fails closed when unregistered or downgraded.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Removing effect-origin guard allows cost discards to replace.",
-            "positive_tests": ["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
-            "negative_tests": ["test_repl4_library_of_leng_fail_closed_under_default_registry_and_cost_discard"],
-            "interaction_tests": ["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
-            "multiplayer_tests": ["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
-            "privacy_tests": ["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
-            "replay_tests": ["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
-        })
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    entry = build_cap_entry(
+        cap_id=cap_id,
+        official_rules=official_rules,
+        dependencies=dependencies,
+        required_evidence=["positive", "negative", "privacy", "replay"],
+        summary="Proposed capability for isolated Wave 4 test verification.",
+        inputs=["effect-caused hand discard"],
+        outputs=["optional library-top destination replacement"],
+        exclusions=["cost discards", "cleanup discards"],
+        implementation_components=["quorune.rules.effect_discard_library_top"],
+        dependency_fail_closed_rationale="Fails closed when unregistered or downgraded.",
+        implementation_mutation_rationale="Removing effect-origin guard allows cost discards to replace.",
+        positive_tests=["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
+        negative_tests=["test_repl4_library_of_leng_fail_closed_under_default_registry_and_cost_discard"],
+        interaction_tests=["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
+        multiplayer_tests=["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
+        privacy_tests=["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
+        replay_tests=["test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy"],
+    )
+    return build_registry_from_entries([entry], replace_existing=False, evidence_fingerprint="0" * 64)
 
 
 class ReplacementFamilyWave4P1Tests(unittest.TestCase):

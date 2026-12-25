@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -35,6 +35,7 @@ from quorune.semantic_runtime.static_control_10_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 FIRES_OID = "27e27681-9221-4e64-8c78-e153a86bc6e0"
 CLOVER_OID = "370d67f6-8d43-46ca-ae6c-00799bb0bd0c"
@@ -52,21 +53,7 @@ class _FakeSink:
 
 
 def _make_state(*, active_seat: str = "P1") -> GameState:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    return GameState(
-        game_id="test-p2-sb-329",
-        config=GameConfig(),
-        players=players,
-        turn_order=["P1", "P2"],
-        cards={},
-        deck_names={"P1": "Deck1", "P2": "Deck2"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        current_turn=SimpleNamespace(active_seat=active_seat),
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-329', seats=('P1', 'P2'), active_player=None, seed=None, turn_sequence=None, deck_names={'P1': 'Deck1', 'P2': 'Deck2'}, current_turn=SimpleNamespace(active_seat=active_seat))
 
 
 def _add_card(

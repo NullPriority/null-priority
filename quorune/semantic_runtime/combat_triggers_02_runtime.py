@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_numeric_power
 
 
 # === p2_b2_04_runtime ===
@@ -857,25 +858,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        try:
-            return int(stat_fn(card.object_id, "power"))
-        except Exception:
-            pass
-    data = _effective_card_data(host_or_query, card)
-    raw = data.get("power")
-    base = 0
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        base = int(raw)
-    elif isinstance(raw, str):
-        stripped = raw.strip()
-        if stripped.lstrip("-").isdigit():
-            base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return shared_numeric_power(host_or_query, card, effective_card_data_fn=_effective_card_data)
 
 
 def _is_creature_attacking(host_or_query: Any, card: Any) -> bool:

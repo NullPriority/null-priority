@@ -21,7 +21,7 @@ import json
 import pathlib
 import unittest
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
@@ -48,6 +48,7 @@ from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_04.json"
@@ -78,24 +79,7 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True, life=40)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, life=40)
-    state = GameState(
-        game_id="test-p2-sb-244",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = 1
-    state.active_player = "p1"
-    state.phase = "main1"
-    state.step = "main"
-    return state
+    return make_basic_state('test-p2-sb-244', life=40, phase='main1', step='main', deck_names={'p1': 'deck1', 'p2': 'deck2'}, commander_empty_tuple=True)
 
 
 def _add_card(

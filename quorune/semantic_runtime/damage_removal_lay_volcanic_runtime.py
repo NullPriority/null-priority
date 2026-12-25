@@ -22,6 +22,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
+from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
@@ -126,35 +127,13 @@ def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
 
 def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
     """Move ``card`` from hand to the bottom of its owner's library (index 0)."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "library",
-            controller=owner,
-            position="bottom",
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    for p in players.values():
-        hand = p.zones.get("hand", [])
-        if oid in hand:
-            hand.remove(oid)
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        library = dest_player.zones.setdefault("library", [])
-        if oid in library:
-            library.remove(oid)
-        library.insert(0, oid)
-    card.zone = "library"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_library_bottom(
+        sink,
+        card,
+        owner,
+        remove_mode="hand_all_players",
+    )
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_04 import (
     shared_battlefield_creature_refs_from_cards,
     shared_ensure_annotations_list_bucket,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -229,43 +230,7 @@ def apply_necrotic_wound_death_replacement(
 # ---------------------------------------------------------------------------
 
 def _move_card_to_library_bottom(sink: Any, card: Any, owner: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "library",
-            controller=owner,
-            position="bottom",
-            reason=FIRE_PROPHECY_NAME,
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("library", [])
-        if oid in dest_zone:
-            dest_zone.remove(oid)
-        dest_zone.insert(0, oid)
-    card.zone = "library"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_library_bottom(sink, card, owner, reason=FIRE_PROPHECY_NAME)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:

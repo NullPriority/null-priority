@@ -26,6 +26,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_10 import shared_top_library_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -175,18 +176,9 @@ def _move_card_to_zone(
 
 
 def _top_library_card(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, Mapping):
-        return None
-    lib = zones.get("library")
-    if not isinstance(lib, list) or not lib:
-        return None
-    top_id = str(lib[0])
-    return _card_by_object_id_or_ref(state, top_id)
+    return shared_top_library_card(
+        state, seat, require_list=True, card_lookup_fn=_card_by_object_id_or_ref,
+    )
 
 
 def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str:

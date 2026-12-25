@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -29,6 +29,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
@@ -65,26 +66,7 @@ class _FakeHost:
 
 
 def _make_state(seed: int = 42) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in ("p1", "p2")
-    }
-    state = GameState(
-        game_id="test-trench-gorger",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck-p1", "p2": "deck-p2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = "p1"
-    state.turn_sequence = 1
-    state.phase = "main1"
-    state.step = "main1"
-    return state
+    return make_basic_state('test-trench-gorger', seed=seed, phase='main1', step='main1')
 
 
 def _add_card(

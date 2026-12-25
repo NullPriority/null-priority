@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
+from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b3_34_runtime ===
@@ -769,26 +770,10 @@ def _stack_item_by_ref(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    if card is None:
-        return None
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_mv = annotations.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return float(ann_mv)
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                mv = getattr(entry, "mana_value", None)
-                if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                    return float(mv)
-            except Exception:
-                pass
-    return None
+    return shared_card_mana_value(
+        host_or_query, card, sources=("ann_mv", "db_by_oid"),
+        return_float=True, missing=None,
+    )
 
 
 def count_controlled_lands(host_or_query: Any, controller: str) -> int:

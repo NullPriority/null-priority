@@ -20,6 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
+from .semantic_runtime_helpers_10 import shared_card_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,47 +131,9 @@ def _legal_mass_manipulation_refs(
 
 
 def _card_power(host_or_query: Any, card: Any, effect: Mapping[str, Any], item: Any) -> int | None:
-    for key in ("attacker_power", "power_override", "power"):
-        raw = effect.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("attacker_power", "power_override", "power"):
-            raw = context.get(key)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                return raw
-    if card is None:
-        return None
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        ann_power = annotations.get("power")
-        if isinstance(ann_power, int) and not isinstance(ann_power, bool):
-            return ann_power
-        if isinstance(ann_power, str):
-            try:
-                return int(ann_power)
-            except ValueError:
-                pass
-        base_p = annotations.get("base_power")
-        mod_p = annotations.get("power_mod", 0)
-        if isinstance(base_p, int) and not isinstance(base_p, bool):
-            return base_p + (mod_p if isinstance(mod_p, int) and not isinstance(mod_p, bool) else 0)
-    oracle_id = getattr(card, "oracle_id", None)
-    card_db = getattr(host_or_query, "card_db", None)
-    if oracle_id and card_db is not None:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                entry = by_oid(oracle_id)
-                raw_p = getattr(entry, "power", None)
-                if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-                    return raw_p
-                if isinstance(raw_p, str):
-                    return int(raw_p)
-            except Exception:
-                pass
-    return None
+    return shared_card_power(
+        host_or_query, card, effect=effect, item=item, check_base_power_mod=True,
+    )
 
 
 def _resolve_attacker_card(

@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -308,23 +309,11 @@ def legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[s
     """Return sorted refs of all creatures on the battlefield controlled by an
     opponent of *controller*. Already-tapped creatures ARE legal targets.
     """
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = _card_ref(card)
-        if not ref or ref in seen:
-            continue
-        if _card_zone(card) != "battlefield":
-            continue
-        if not _is_creature_card(host_or_query, card):
-            continue
-        card_ctrl = _card_controller(card)
-        if not card_ctrl or card_ctrl == controller:
-            continue
-        seen.add(ref)
-        refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_legal_opponent_creature_refs(
+        host_or_query, controller, iter_cards_fn=_iter_state_cards,
+        ref_fn=_card_ref, controller_fn=_card_controller,
+        check_battlefield_zone=True, is_creature_fn=_is_creature_card,
+    )
 
 
 def _get_freeze_locks(state: Any) -> list[dict[str, Any]]:

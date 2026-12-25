@@ -9,6 +9,7 @@ from quorune.compiled_cast_timing import compiled_conditional_flash_stack_effect
 from quorune.deck_copy_limits import DeckCopyLimitSpec
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_runtime.activation_restrictions import (
     ActivationRestrictionContext,
     SemanticNodeError,
@@ -40,16 +41,9 @@ def _make_card(
     annotations: dict | None = None,
     face_down: bool = False,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle-{ref}",
-        printed_name=name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        annotations=dict(annotations or {}),
-        face_down=face_down,
+    return build_card_instance(
+        object_id, ref, f"oracle-{ref}", name, owner,
+        controller=controller, zone=zone, annotations=annotations, face_down=face_down,
     )
 
 

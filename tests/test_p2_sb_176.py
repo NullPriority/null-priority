@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_08_choices import (
@@ -54,16 +55,8 @@ def _make_card(
     zone: str = "battlefield",
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, annotations=annotations,
     )
 
 

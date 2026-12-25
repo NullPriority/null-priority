@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_resolve_mana_value,
 )
+from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -139,20 +140,7 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if not sym or sym == "X":
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            numeric = [int(p) for p in parts if p.isdigit()]
-            total += max(numeric) if numeric else 1
-        else:
-            total += 1
-    return total
+    return shared_mana_value_from_cost(mana_cost)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:

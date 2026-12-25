@@ -13,6 +13,7 @@ import unittest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -51,16 +52,8 @@ def _make_card(
     controller: str = "p1",
     type_line: str = "Creature — Human",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner, controller=controller, zone=zone, type_line=type_line,
     )
 
 

@@ -24,6 +24,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_host_card_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -95,28 +96,10 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    getter = getattr(host_or_query, "card_record", None)
-    if callable(getter):
-        try:
-            rec = getter(card)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        card_db = getattr(host_or_query, "db", None)
-    if card_db is not None:
-        for method_name in ("lookup", "get_by_name", "get"):
-            fn = getattr(card_db, method_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(card.printed_name)
-                    if rec is not None:
-                        return rec
-                except Exception:
-                    continue
-    return None
+    return shared_host_card_record(
+        host_or_query, card, db_attrs=("card_db", "db"),
+        lookup_order=(("lookup", "printed_name"), ("get_by_name", "printed_name"), ("get", "printed_name")),
+    )
 
 
 def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:

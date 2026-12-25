@@ -36,7 +36,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import create_uniform_commander_session
+from session_fixture_support import create_uniform_commander_session, place_card_instance
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -60,31 +60,18 @@ def _add_card(
 ) -> CardInstance:
     seq = getattr(engine, "_tezzeret_test_seq", 0) + 1
     engine._tezzeret_test_seq = seq  # type: ignore[attr-defined]
-    object_id = f"tezobj{seq:08d}"
     safe = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe}-{seq:04d}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        is_token=False,
-        zone_timestamp=engine._next_zone_timestamp(),
-        counters=dict(counters or {}),
+    return place_card_instance(
+        engine, object_id=f"tezobj{seq:08d}", ref=ref or f"{seat}-{safe}-{seq:04d}",
+        oracle_id=record.oracle_id, printed_name=record.name, owner=seat, controller=seat,
+        zone=zone, initial_identity=IdentitySnapshot.capture(record),
+        zone_timestamp=engine._next_zone_timestamp(), counters=dict(counters or {}),
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=(
-            max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None
-        ),
+        entered_turn=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
+        zone_owner_mode="owner", zone_storage="strict",
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _build_session(

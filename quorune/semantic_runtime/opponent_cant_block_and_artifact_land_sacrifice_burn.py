@@ -26,7 +26,10 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_07 import shared_move_card_state_only
-from .semantic_runtime_helpers_10 import shared_current_turn_sequence
+from .semantic_runtime_helpers_10 import (
+    shared_current_turn_sequence,
+    shared_legal_opponent_creature_refs,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -208,17 +211,11 @@ def _is_player_eliminated(pstate: Any) -> bool:
 
 def legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by opponents of controller."""
-    refs: list[str] = []
-    for card in _iter_state_cards(host_or_query):
-        if not _is_battlefield_creature(host_or_query, card):
-            continue
-        card_ctrl = _card_controller(card)
-        if not card_ctrl or card_ctrl == controller:
-            continue
-        ref = _card_ref(card)
-        if ref:
-            refs.append(ref)
-    return tuple(sorted(set(refs)))
+    return shared_legal_opponent_creature_refs(
+        host_or_query, controller, iter_cards_fn=_iter_state_cards,
+        ref_fn=_card_ref, controller_fn=_card_controller,
+        is_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_target_player_seats(host_or_query: Any, controller: str = "") -> tuple[str, ...]:

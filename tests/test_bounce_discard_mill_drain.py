@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -44,6 +44,7 @@ from scripts.build_test_database import build_fixture_database
 from stack_item_support import make_stack_item
 from capability_registry_support import build_cap_entry, build_registry_from_entries
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -92,21 +93,7 @@ class _TestSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), seed: int = 17) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=20) for seat in seats}
-    state = GameState(
-        game_id="test-bounce-discard-mill-drain",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
+    return make_basic_state('test-bounce-discard-mill-drain', seats=seats, active_player=seats[0], seed=seed, life=20)
 
 
 def _add_card(

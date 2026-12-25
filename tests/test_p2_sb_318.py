@@ -13,14 +13,7 @@ import re
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -44,6 +37,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state
 
 TAVERN_SWINDLER_OID = "81674138-08d0-4126-9e6d-27f6e7dd2403"
 BACK_FOR_MORE_OID = "670df8be-21cd-49d8-92e3-d7cc38b256d6"
@@ -82,31 +76,7 @@ def _strip_reminder_text(oracle_text: str) -> str:
 
 
 def _make_state(*, seed: int = 42, life_p1: int = 20, life_p2: int = 20) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    players["p1"].life = life_p1
-    players["p2"].life = life_p2
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-    config = GameConfig()
-    config.seed = seed
-    return GameState(
-        game_id="test-p2-sb-318",
-        config=config,
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-318', active_player=None, seed=seed, turn_sequence=None, lives={'p1': life_p1, 'p2': life_p2}, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

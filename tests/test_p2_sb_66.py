@@ -66,7 +66,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.tap_state import untap_permanent
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
+from session_fixture_support import build_registered_semantics, create_uniform_commander_session, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,22 +104,12 @@ def _place_on_battlefield(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     rec = engine.card_db.by_oracle_id(oracle_id)
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
-        tapped=tapped,
-        counters=dict(counters or {}),
+    return place_card_instance(
+        engine, object_id=object_id, ref=object_id, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=seat, controller=seat, zone="battlefield", tapped=tapped,
+        counters=dict(counters or {}), zone_owner_mode="owner",
+        zone_storage="strict", dedup_zone=True,
     )
-    engine.state.cards[object_id] = card
-    bf = engine.state.players[seat].zones["battlefield"]
-    if object_id not in bf:
-        bf.append(object_id)
-    return card
 
 
 def _place_in_library_top(engine, seat: str, card_name: str, object_id: str) -> CardInstance:

@@ -54,19 +54,12 @@ from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     execute_p2_b3_37_intent,
     has_ruinous_powers_play_permission,
 )
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, make_deck
 from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_deck(name: str, commander: str = "Isamaru, Hound of Konda") -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        commanders=(commander,),
-        entries=(
-            DeckEntry(name=commander, quantity=1, board="commander"),
-            DeckEntry(name="Plains", quantity=40),
-        ),
-    )
+    return make_deck(name, commander, [("Plains", 40)])
 
 
 def _make_engine(seed: int = 42, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> tuple[CardDatabase, CommanderEngine]:

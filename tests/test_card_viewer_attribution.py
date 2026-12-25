@@ -35,6 +35,7 @@ from quorune.declaration_rule_effects import (
     live_opponent_attack_query,
 )
 from quorune.model import CardInstance, GoadDesignation
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.projection import StateProjector
@@ -94,20 +95,10 @@ def _make_card(
     attached_to: str | None = None,
     logical_suffix: str = "@1",
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        face_down=face_down,
-        phased_out=phased_out,
-        attached_to=attached_to,
-        zone_change_counter=1,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        zone=zone, face_down=face_down, phased_out=phased_out, attached_to=attached_to, zone_change_counter=1,
     )
-    return card
 
 
 def _make_projector(

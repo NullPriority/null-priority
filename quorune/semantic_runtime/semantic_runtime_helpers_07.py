@@ -854,3 +854,148 @@ def shared_move_card_state_only(
             _append(getattr(pstate, zone_name, None))
     if append_global_attr:
         _append(getattr(state, zone_name, None))
+
+
+def shared_move_card_to_library_bottom(
+    sink: Any,
+    card: Any,
+    owner: str,
+    *,
+    object_id: str | None = None,
+    use_zto: bool = True,
+    reason: str | None = None,
+    remove_mode: Literal["old_ctrl_else_scan", "hand_all_players", "owner_all_zones"] = "old_ctrl_else_scan",
+    allow_tuple_library: bool = False,
+    set_controller: bool = True,
+    reset_tapped: bool = True,
+) -> None:
+    """Move ``card`` (or ``object_id``) to the bottom (index 0) of ``owner``'s library."""
+    oid = str(object_id if object_id is not None else getattr(card, "object_id", ""))
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        kwargs: dict[str, Any] = {"controller": owner, "position": "bottom"}
+        if reason is not None:
+            kwargs["reason"] = reason
+        if use_zto:
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(sink).move_card(oid, "library", **kwargs)
+        else:
+            move_fn(oid, "library", **kwargs)
+        return
+
+    state = shared_resolve_state_87928090(sink)
+    if card is None:
+        card = (getattr(state, "cards", None) or {}).get(oid)
+        if card is None:
+            return
+    players = getattr(state, "players", {}) or {}
+    if remove_mode == "owner_all_zones":
+        player = players[owner]
+        for zlist in player.zones.values():
+            if isinstance(zlist, list) and oid in zlist:
+                zlist.remove(oid)
+        lib = player.zones["library"]
+        if isinstance(lib, list):
+            lib.insert(0, oid)
+        elif allow_tuple_library:
+            player.zones["library"] = (oid, *tuple(lib))
+    else:
+        if remove_mode == "hand_all_players":
+            for pstate in players.values():
+                hand = pstate.zones.get("hand", [])
+                if oid in hand:
+                    hand.remove(oid)
+        else:
+            old_zone = str(getattr(card, "zone", "") or "")
+            old_controller = str(getattr(card, "controller", None) or owner)
+            _remove_from_players_zones(
+                players,
+                oid,
+                old_zone=old_zone,
+                old_controller=old_controller,
+                owner=owner,
+                remove_mode="old_ctrl_else_scan",
+            )
+        dest_player = players.get(owner)
+        if dest_player is not None:
+            dest_zone = dest_player.zones.setdefault("library", [])
+            if oid in dest_zone:
+                dest_zone.remove(oid)
+            dest_zone.insert(0, oid)
+    card.zone = "library"
+    if set_controller:
+        card.controller = owner
+    if reset_tapped:
+        card.tapped = False
+
+
+def shared_move_card_to_zone_positioned(
+    sink: Any,
+    card: Any,
+    destination: str,
+    *,
+    controller: str | None = None,
+    insert_at_front: bool = False,
+    dispatch_sink: bool = True,
+    public_zones_to_owner: bool = True,
+    remove_mode: Literal["owner_only", "seats_all_occurrences"] = "owner_only",
+    set_controller_mode: Literal["bf_if_truthy", "bf_else_owner"] = "bf_if_truthy",
+    reset_tapped_outside_bf: bool = False,
+) -> None:
+    """Move ``card`` to ``destination`` with optional front insertion (index 0) and lightweight fallback."""
+    state = shared_resolve_state_87928090(sink)
+    oid = str(getattr(card, "object_id", "") or "")
+    target_controller = controller or str(getattr(card, "controller", "") or getattr(card, "owner", "") or "")
+    if dispatch_sink and not insert_at_front:
+        move_fn = getattr(sink, "move_card", None)
+        if callable(move_fn):
+            try:
+                move_fn(oid, destination, controller=target_controller)
+                return
+            except Exception:
+                pass
+
+    old_zone = str(getattr(card, "zone", "") or "")
+    owner = str(getattr(card, "owner", "") or target_controller)
+    old_ctrl = str(getattr(card, "controller", "") or target_controller)
+    players = getattr(state, "players", {}) or {}
+    if remove_mode == "seats_all_occurrences":
+        if old_zone:
+            for pseat in (old_ctrl, owner, target_controller):
+                pstate = players.get(pseat)
+                if pstate is not None and old_zone in pstate.zones:
+                    while oid in pstate.zones[old_zone]:
+                        pstate.zones[old_zone].remove(oid)
+    else:
+        _remove_from_players_zones(
+            players,
+            oid,
+            old_zone=old_zone,
+            old_controller=old_ctrl,
+            owner=owner,
+            remove_mode="owner_only",
+        )
+
+    dest_seat = (
+        owner
+        if public_zones_to_owner and destination in ("library", "hand", "graveyard", "exile")
+        else target_controller
+    )
+    if dest_seat in players:
+        dest_list = players[dest_seat].zones.setdefault(destination, [])
+        if isinstance(dest_list, list):
+            if oid in dest_list:
+                dest_list.remove(oid)
+            if insert_at_front:
+                dest_list.insert(0, oid)
+            else:
+                dest_list.append(oid)
+
+    card.zone = destination
+    if set_controller_mode == "bf_else_owner":
+        card.controller = target_controller if destination == "battlefield" else owner
+    elif destination == "battlefield" and target_controller:
+        card.controller = target_controller
+    if reset_tapped_outside_bf and destination != "battlefield":
+        card.tapped = False

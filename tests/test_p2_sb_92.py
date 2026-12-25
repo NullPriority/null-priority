@@ -57,19 +57,16 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     bind_p2_b3_32_effect,
     execute_p2_b3_32_intent,
 )
+from session_fixture_support import make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_32.json"
 
 
 def _make_deck(name: str, commander: str, extras: list[tuple[str, int]] | None = None) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commander")]
-    remaining = 99
-    for card_name, qty in (extras or []):
-        entries.append(DeckEntry(card_name, qty, "mainboard"))
-        remaining -= qty
-    entries.append(DeckEntry("Swamp", remaining, "mainboard"))
-    return DeckDefinition(name=name, commanders=(commander,), entries=tuple(entries))
+    fillers = list(extras or [])
+    fillers.append(("Swamp", 99 - sum(qty for _, qty in fillers)))
+    return make_deck(name, commander, fillers)
 
 
 def _move_named_card(engine: CommanderEngine, seat: str, card_name: str, destination: str, *, from_zone: str | None = None):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from session_fixture_support import place_card_instance
 
 """Focused CR 400 (400.6, 400.7f-i) and CR 407 (407.1, 407.2, 407.4) verification tests."""
 
@@ -63,24 +64,13 @@ def _pick_record(engine, predicate, *, label: str):
 
 
 def _spawn_card(engine, record, *, owner="A", controller=None, zone="battlefield", ref=None, counter=1):
-    ctrl = owner if controller is None else controller
     oid = f"b8w9-{record.oracle_id[:8]}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref or f"B8W9-{len(engine.state.cards) + 1}",
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        zone_change_counter=counter,
+    return place_card_instance(
+        engine, object_id=oid, ref=ref or f"B8W9-{len(engine.state.cards) + 1}",
+        oracle_id=record.oracle_id, printed_name=record.name, owner=owner, controller=controller,
+        zone=zone, zone_change_counter=counter,
+        zone_owner_mode="bf_controller", zone_storage="if_present",
     )
-    engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    elif zone in engine.state.players[owner].zones:
-        engine.state.players[owner].zones[zone].append(oid)
-    return card
 
 
 def _put_stack_spell(engine, card, *, item_ref="S-B8W9-1", kind="spell"):

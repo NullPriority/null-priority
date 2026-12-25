@@ -51,7 +51,7 @@ from quorune.semantic_runtime.draw_library_zurzoth_crooked_runtime import (
     bind_p2_b3_52_effect,
     execute_p2_b3_52_intent,
 )
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_52.json"
@@ -93,23 +93,12 @@ def _put_card_on_battlefield(
     rec = db.lookup(card_name)
     oid = _next_oid()
     card_ref = ref or f"test-{card_name.lower().replace(' ', '-').replace(',', '')}-{oid}"
-    inst = CardInstance(
-        object_id=oid,
-        ref=card_ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone="battlefield",
-        marked_damage=0,
-        annotations={
-            "type_line": rec.type_line,
-            **(dict(annotations) if annotations else {}),
-        },
+    return place_card_instance(
+        engine, object_id=oid, ref=card_ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=owner, zone="battlefield",
+        annotations={"type_line": rec.type_line, **(dict(annotations) if annotations else {})},
+        zone_owner_mode="owner", zone_storage="strict",
     )
-    engine.state.cards[oid] = inst
-    engine.state.players[owner].zones["battlefield"].append(oid)
-    return inst
 
 
 def _card_by_ref(engine: CommanderEngine, ref: str) -> CardInstance | None:

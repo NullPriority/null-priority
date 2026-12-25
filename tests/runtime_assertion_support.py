@@ -18,9 +18,11 @@ def make_basic_state(
     *,
     seats: tuple[str, ...] = ("p1", "p2"),
     active_player: str | None = "p1",
-    seed: int = 42,
+    seed: int | None = 42,
     turn_sequence: int | None = 1,
     life: int | None = None,
+    lives: Mapping[str, int] | None = None,
+    mana_pool: Mapping[str, int] | None = None,
     phase: str | None = None,
     step: str | None = None,
     priority_player: str | None = None,
@@ -28,20 +30,32 @@ def make_basic_state(
     cards: dict[str, Any] | None = None,
     deck_names: Mapping[str, str] | None = None,
     commander_oracle_ids: Mapping[str, Any] | None = None,
+    commander_empty_tuple: bool = False,
     turn_order: tuple[str, ...] | list[str] | None = None,
+    current_turn: Any = None,
+    last_normal_turn_player: str | None = None,
     config: GameConfig | None = None,
 ) -> GameState:
     player_kwargs: dict[str, Any] = {"in_game": True}
     if life is not None:
         player_kwargs["life"] = life
     players = {seat: PlayerState(seat=seat, name=seat, **player_kwargs) for seat in seats}
+    if lives:
+        for seat, value in lives.items():
+            if seat in players:
+                players[seat].life = value
+    if mana_pool is not None:
+        for player in players.values():
+            player.mana_pool = dict(mana_pool)
     if zones:
         for player in players.values():
             for zone in zones:
                 player.zones.setdefault(zone, [])
+    empty_commanders: list[Any] | tuple[Any, ...] = () if commander_empty_tuple else []
+    resolved_config = config if config is not None else (GameConfig() if seed is None else GameConfig(seed=seed))
     state = GameState(
         game_id=game_id,
-        config=config if config is not None else GameConfig(seed=seed),
+        config=resolved_config,
         players=players,
         turn_order=list(seats) if turn_order is None else turn_order,
         cards={} if cards is None else cards,
@@ -51,12 +65,12 @@ def make_basic_state(
             else dict(deck_names)
         ),
         commander_oracle_ids=(
-            {seat: [] for seat in seats}
+            {seat: empty_commanders.copy() if isinstance(empty_commanders, list) else empty_commanders for seat in seats}
             if commander_oracle_ids is None
             else dict(commander_oracle_ids)
         ),
-        current_turn=None,
-        last_normal_turn_player=None,
+        current_turn=current_turn,
+        last_normal_turn_player=last_normal_turn_player,
     )
     if active_player is not None:
         state.active_player = active_player

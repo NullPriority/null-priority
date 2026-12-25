@@ -16,6 +16,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
@@ -69,21 +70,10 @@ def _make_card(
     keywords: list[str] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    anns = dict(annotations or {})
-    if type_line:
-        anns.setdefault("type_line", type_line)
-    if keywords:
-        anns.setdefault("keywords", list(keywords))
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, annotations=annotations,
+        type_line=type_line or None, keywords=keywords or None, ann_mode="setdefault",
     )
 
 

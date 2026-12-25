@@ -33,6 +33,7 @@ from quorune.aura.runtime import (
 )
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, PlayerState
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.state_based_execution import (
     commit_state_based_zone_and_attachment_changes,
     prepare_state_based_pass,
@@ -50,14 +51,8 @@ def _make_card(
     controller: str | None = None,
     zone: str = "battlefield",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle:{object_id}",
-        printed_name=object_id,
-        owner=owner,
-        controller=owner if controller is None else controller,
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, f"oracle:{object_id}", object_id, owner, controller=controller, zone=zone,
     )
 
 

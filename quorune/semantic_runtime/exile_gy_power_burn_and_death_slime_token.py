@@ -30,7 +30,10 @@ from .semantic_runtime_helpers_04 import (
     shared_is_creature_via_type_line,
     shared_card_ref as _card_ref,
 )
-from .semantic_runtime_helpers_10 import shared_zone_list
+from .semantic_runtime_helpers_10 import (
+    shared_effective_type_line,
+    shared_zone_list,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -181,19 +184,10 @@ def _ensure_card_counters(card: Any) -> dict[str, int]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    eff = _effective_card_data(host_or_query, card)
-    if eff is not None:
-        tl = getattr(eff, "type_line", None)
-        if tl is None and isinstance(eff, Mapping):
-            tl = eff.get("type_line")
-        if tl:
-            return str(tl)
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    return shared_effective_type_line(
+        host_or_query, card, sources=("eff_fn", "tl_fn", "card"),
+        eff_data_fn=_effective_card_data, type_line_fn=_card_type_line,
+    )
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

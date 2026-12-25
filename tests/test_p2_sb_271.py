@@ -17,9 +17,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
     Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -46,6 +44,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-4c9f0d1ba0bc"
 GOLLUM_OID = "3fb5c9a6-3fab-4109-875b-83c92518c5eb"
@@ -94,23 +93,14 @@ class _StubSink:
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test-p2-sb-271",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
+    return make_basic_state(
+        "test-p2-sb-271",
+        active_player=None,
+        turn_sequence=turn_sequence,
+        zones=("stack",),
         deck_names={"p1": "d1", "p2": "d2"},
         commander_oracle_ids={"p1": None, "p2": None},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(

@@ -31,6 +31,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import keep_all, resolve_pinned_card_db
 from capability_registry_support import registry_appending_fragment
+from session_fixture_support import place_card_instance
 
 _ROOT = Path(__file__).resolve().parent.parent
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "topography_tracker.json"
@@ -121,25 +122,15 @@ def _spawn_card(
     phased_out: bool = False,
 ) -> CardInstance:
     rec = db.lookup(name)
-    seat = controller or owner
-    obj_id = f"test:{name}:{len(engine.state.cards) + 1}"
-    ref = f"T{len(engine.state.cards) + 1}"
-    card = CardInstance(
+    return place_card_instance(
+        engine, object_id=f"test:{name}:{len(engine.state.cards) + 1}",
+        ref=f"T{len(engine.state.cards) + 1}", oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=controller, zone=zone, phased_out=phased_out,
         initial_identity=IdentitySnapshot.capture(rec),
-        object_id=obj_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=seat,
-        zone=zone,
-        phased_out=phased_out,
         known_to=list(engine.seats) if zone != "library" else [owner],
         revealed_to=list(engine.seats) if zone == "battlefield" else [],
+        zone_owner_mode="library_owner", zone_storage="strict",
     )
-    engine.state.cards[obj_id] = card
-    engine.state.players[owner if zone == "library" else seat].zones[zone].append(obj_id)
-    return card
 
 
 def _set_library_top(engine: CommanderEngine, seat: str, cards: list[CardInstance]) -> None:

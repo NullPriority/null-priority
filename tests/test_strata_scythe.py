@@ -36,6 +36,7 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from tests.engine_card_fixture_support import build_card_instance
 
 STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 
@@ -69,17 +70,10 @@ def _make_card(
     phased_out: bool = False,
     attached_to: str | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        zone_change_counter=1,
-        phased_out=phased_out,
-        attached_to=attached_to,
+    card = build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, zone_change_counter=1,
+        phased_out=phased_out, attached_to=attached_to,
     )
     _TEST_TYPE_LINES[object_id] = type_line
     return card

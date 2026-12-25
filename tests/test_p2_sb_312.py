@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -35,6 +35,7 @@ from quorune.semantic_runtime.draw_library_graven_karfell_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 GRAVEN_LORE_OID = "0d9df234-520c-40aa-a37d-070181cf695c"
 KARFELL_HARBINGER_OID = "0507a9d2-cbad-4a7b-b888-fbd5ac1ed02f"
@@ -59,27 +60,7 @@ class _DummyHost:
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("exile", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-312",
-        config=GameConfig(),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-        turn_sequence=turn_sequence,
-    )
+    return make_basic_state('test-p2-sb-312', active_player=None, seed=None, turn_sequence=turn_sequence, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'}, commander_empty_tuple=True)
 
 
 def _add_card(

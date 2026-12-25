@@ -22,7 +22,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _e
 from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
+from .semantic_runtime_helpers_10 import (
+    shared_card_mana_value,
+    shared_next_token_object_id,
+)
 
 
 # === p2_b2_33_runtime ===
@@ -119,29 +122,11 @@ def _mana_pairs_from_mapping(raw: Mapping[str, Any] | None) -> tuple[tuple[str, 
 
 def _card_mana_value(sink: Any, card: Any) -> int:
     """Compute mana value of an exiled card (CR 202.3e: X is 0 in exile)."""
-    rec = None
-    try:
-        rec = sink.card_record(card)
-    except Exception:
-        rec = None
-    mana_cost = ""
-    if rec is not None:
-        mana_cost = str(getattr(rec, "mana_cost", "") or "")
-        if mana_cost:
-            try:
-                return max(0, int(mana_value_from_cost(mana_cost)))
-            except Exception:
-                pass
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-    raw_cost = str(getattr(card, "printed_mana_cost", "") or "")
-    if raw_cost:
-        try:
-            return max(0, int(mana_value_from_cost(raw_cost)))
-        except Exception:
-            pass
-    return 0
+    return int(shared_card_mana_value(
+        sink, card, sources=("rec_cost", "rec_mv", "printed_cost"),
+        mv_from_cost_fn=mana_value_from_cost, require_int_float=True,
+        clamp_nonneg=True, catch_all=True,
+    ))
 
 
 def _extract_imprint_ability_fragments(

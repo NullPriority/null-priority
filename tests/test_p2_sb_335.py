@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.combat_triggers_18_runtime import (
@@ -35,6 +35,7 @@ from quorune.semantic_runtime.combat_triggers_18_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 DEMONFIRE_OID = "314a5c76-1a68-433b-a383-1834400254a8"
 RUBBLEBELT_RAIDERS_OID = "7904dd02-f231-4538-b1bb-81bce69309b1"
@@ -53,23 +54,7 @@ class _FakeSink:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    state = GameState(
-        game_id="test-p2-sb-335",
-        config=GameConfig(),
-        players=players,
-        turn_order=["P1", "P2"],
-        cards={},
-        deck_names={"P1": "Deck1", "P2": "Deck2"},
-        commander_oracle_ids={"P1": [], "P2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-335', seats=('P1', 'P2'), active_player=None, seed=None, turn_sequence=turn_sequence, deck_names={'P1': 'Deck1', 'P2': 'Deck2'})
 
 
 def _add_card(

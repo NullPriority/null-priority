@@ -28,6 +28,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -146,19 +147,10 @@ def _is_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    return None
+    return shared_card_mana_value(
+        host_or_query, card, sources=("ann_mv", "ann_cmc", "rec_mv", "rec_cmc"),
+        record_for_fn=_card_record_for, return_float=True, missing=None,
+    )
 
 
 def _nonneg_int(val: Any) -> int | None:

@@ -28,6 +28,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -174,24 +175,17 @@ def _next_stack_id(state: Any) -> int:
 
 
 def _move_card_to_library_bottom(sink: Any, owner: str, object_id: str) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(object_id, "library", controller=owner, position="bottom")
-        return
-    state = sink.state
-    card = state.cards.get(object_id)
-    if card is None:
-        return
-    player = state.players[owner]
-    for zone_name, zone_list in player.zones.items():
-        if isinstance(zone_list, list) and object_id in zone_list:
-            zone_list.remove(object_id)
-    lib = player.zones["library"]
-    if isinstance(lib, list):
-        lib.insert(0, object_id)
-    else:
-        player.zones["library"] = (object_id, *tuple(lib))
-    card.zone = "library"
+    shared_move_card_to_library_bottom(
+        sink,
+        None,
+        owner,
+        object_id=object_id,
+        use_zto=False,
+        remove_mode="owner_all_zones",
+        allow_tuple_library=True,
+        set_controller=False,
+        reset_tapped=False,
+    )
 
 
 # ---------------------------------------------------------------------------

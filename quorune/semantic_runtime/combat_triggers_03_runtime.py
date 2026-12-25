@@ -41,7 +41,11 @@ from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_has_keyword,
 )
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_is_permanent_card
+from .semantic_runtime_helpers_10 import (
+    shared_add_plus_one_counter,
+    shared_is_permanent_card,
+    shared_legal_hand_cards,
+)
 
 
 # === p2_b2_27_runtime ===
@@ -758,18 +762,10 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of cards currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_hand(card):
-            continue
-        if _card_owner(card) != seat:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref and ref not in refs:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_hand_cards(
+        host_or_query, seat, resolve_state_fn=_resolve_state,
+        source="scan", owner_fn=_card_owner, sort_unique=False,
+    )
 
 
 def owner_of_card_ref(host_or_query: Any, ref: str) -> str:

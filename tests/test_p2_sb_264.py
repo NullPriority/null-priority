@@ -34,6 +34,7 @@ from quorune.semantic_runtime.tokens_counters_rooftop_afterlife_runtime import (
     rooftop_bypass_trigger_batches,
 )
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import place_card_instance
 
 SPEC_PATH = (
     pathlib.Path(__file__).resolve().parent.parent
@@ -105,24 +106,12 @@ def _add_card(
     is_token: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=controller,
-        is_token=is_token,
-        entered_battlefield_turn_sequence=state.turn_sequence,
+    return place_card_instance(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        owner=owner, controller=controller, zone=zone, is_token=is_token,
+        annotations=annotations, entered_turn=state.turn_sequence,
+        zone_owner_mode="library_owner", zone_storage="setdefault",
     )
-    state.cards[object_id] = card
-    state.players[owner if zone == "library" else controller].zones.setdefault(zone, []).append(
-        object_id
-    )
-    return card
 
 
 class TestP2Sb264(unittest.TestCase):

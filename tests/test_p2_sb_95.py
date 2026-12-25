@@ -64,18 +64,11 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     resolve_out_of_the_tombs_upkeep,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 def _make_deck(commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(commander, 1, "commander")]
-    for name, qty in fillers:
-        entries.append(DeckEntry(name, qty, "mainboard"))
-    return DeckDefinition(
-        name=f"deck-{commander.lower().replace(' ', '-')}",
-        commanders=(commander,),
-        entries=tuple(entries),
-    )
+    return make_deck(f"deck-{commander.lower().replace(' ', '-')}", commander, fillers)
 
 
 def _make_engine(db: CardDatabase, seed: int = 95) -> CommanderEngine:

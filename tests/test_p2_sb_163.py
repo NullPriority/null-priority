@@ -61,18 +61,11 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
     choose_random_pile_index,
     resolve_whims_player_order,
 )
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 def _make_deck(name: str, commander: str, basic: str) -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        entries=[
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(basic, 99, "mainboard"),
-        ],
-        commanders=[commander],
-    )
+    return make_deck(name, commander, [(basic, 99)])
 
 
 def _create_engine(seed: int = 42, *, player_count: int = 3) -> CommanderEngine:

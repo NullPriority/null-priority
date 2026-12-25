@@ -81,7 +81,7 @@ from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
-from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck
+from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck, place_card_instance
 
 _TARGET_ORACLE_IDS = (
     REVERSE_POLARITY_ORACLE_ID,
@@ -141,21 +141,11 @@ def _spawn_card(
     zone: str = "battlefield",
 ) -> CardInstance:
     rec = db.lookup(name)
-    ctrl = controller or owner
-    oid = f"obj:{engine._next_ref('C')}"
-    ref = engine._next_ref("C")
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
+    return place_card_instance(
+        engine, object_id=f"obj:{engine._next_ref('C')}", ref=engine._next_ref("C"),
+        oracle_id=rec.oracle_id, printed_name=rec.name, owner=owner, controller=controller,
+        zone=zone, zone_owner_mode="private_owner", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner if zone in {"library", "hand", "graveyard", "exile"} else ctrl].zones[zone].append(oid)
-    return card
 
 
 def _push_spell(

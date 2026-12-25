@@ -30,7 +30,11 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from .semantic_runtime_helpers_08 import shared_emit_event_safe_log_or_event
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref, shared_is_permanent_card
+from .semantic_runtime_helpers_10 import (
+    shared_card_mana_value,
+    shared_find_card_by_ref,
+    shared_is_permanent_card,
+)
 
 
 # === p2_b3_21_runtime ===
@@ -152,34 +156,11 @@ def _is_nonland_permanent(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return non-negative integer mana value for ``card`` (CR 202.3)."""
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            mv = getattr(result, "mana_value", None)
-            if mv is not None:
-                return max(0, int(mv))
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
-        return max(0, int(chars["mana_value"]))
-
-    card_db = getattr(host, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id and hasattr(card_db, "by_oracle_id"):
-        record = card_db.by_oracle_id(oracle_id)
-        if record is not None and getattr(record, "mana_value", None) is not None:
-            return max(0, int(record.mana_value))
-    if card_db is not None and hasattr(card_db, "lookup") and getattr(card, "printed_name", None):
-        try:
-            record = card_db.lookup(card.printed_name)
-            if record is not None and getattr(record, "mana_value", None) is not None:
-                return max(0, int(record.mana_value))
-        except Exception:
-            pass
-    return 0
+    return int(shared_card_mana_value(
+        host, card,
+        sources=("public_query_bf", "chars_mv", "db_by_oid", "db_lookup_name"),
+        clamp_nonneg=True,
+    ))
 
 
 def _card_power(host: Any, card: Any) -> int:

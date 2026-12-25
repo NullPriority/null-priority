@@ -30,6 +30,7 @@ import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 import _quorune_rules_native
 from quorune.attack_transition_engine_adapter import attack_transition_stack_items
@@ -238,21 +239,11 @@ def _make_trigger_item(
     context: dict,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        source_object_id=source.object_id,
-        semantic_key=semantic_key,
-        visibility=list(engine.seats),
-        context=context,
-        targets=list(targets),
+    return _build_engine_stack_item(
+        engine, kind=kind, controller=controller, label=label,
+        source=source, semantic_key=semantic_key, context=context,
+        targets=list(targets), append_to_stack=True,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _set_hand_size(engine: CommanderEngine, seat: str, target_count: int) -> None:

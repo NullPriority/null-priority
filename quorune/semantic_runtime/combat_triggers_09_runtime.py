@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
@@ -759,23 +760,16 @@ def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:
     if callable(shuffle_fn):
         shuffle_fn(controller)
         return True
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None) or {}
-    lib = zones.get("library")
-    if not isinstance(lib, list) or len(lib) <= 1:
-        return isinstance(lib, list)
-    rng = getattr(sink, "rng", None)
-    if rng is None or not callable(getattr(rng, "shuffle", None)):
-        config = getattr(state, "config", None)
-        seed = getattr(config, "seed", 0)
-        turn_seq = _current_turn_sequence(state)
-        rng = random.Random(f"{seed}:{controller}:{turn_seq}:p2_b6_45_shuffle:{len(lib)}")
-    rng.shuffle(lib)
-    return True
+    return shared_shuffle_library_in_place(
+        sink,
+        controller,
+        seed_fn=lambda state, lib: (
+            f"{getattr(getattr(state, 'config', None), 'seed', 0)}:{controller}:"
+            f"{_current_turn_sequence(state)}:p2_b6_45_shuffle:{len(lib)}"
+        ),
+        skip_if_len_le_one=True,
+        rng_order="sink",
+    )
 
 
 def _move_land_to_battlefield(sink: Any, card: Any, controller: str) -> None:

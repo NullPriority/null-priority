@@ -68,7 +68,7 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     spend_blue_as_any_color,
 )
 from quorune.semantics import SemanticRegistry
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -118,41 +118,20 @@ def _put_on_battlefield(
     toughness: str | None = None,
     is_commander: bool = False,
 ) -> CardInstance:
-    ctrl = controller or owner
-    oid = f"obj-{ref}"
-    resolved_oracle_id = oracle_id
-    if resolved_oracle_id is None:
-        resolved_oracle_id = engine.card_db.lookup(name).oracle_id
-    copy_overrides: dict[str, object] = {
-        "name": name,
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-    }
+    resolved_oracle_id = oracle_id if oracle_id is not None else engine.card_db.lookup(name).oracle_id
+    copy_overrides: dict[str, object] = {"name": name, "type_line": type_line, "oracle_text": oracle_text}
     if power is not None:
         copy_overrides["power"] = power
     if toughness is not None:
         copy_overrides["toughness"] = toughness
-    annotations: dict[str, object] = {
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-        "copy_overrides": copy_overrides,
-    }
+    annotations: dict[str, object] = {"type_line": type_line, "oracle_text": oracle_text, "copy_overrides": copy_overrides}
     if is_commander:
         annotations["is_commander"] = True
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=resolved_oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone="battlefield",
-        is_commander=is_commander,
-        annotations=annotations,
+    return place_card_instance(
+        engine, object_id=f"obj-{ref}", ref=ref, oracle_id=resolved_oracle_id, printed_name=name,
+        owner=owner, controller=controller, zone="battlefield", is_commander=is_commander,
+        annotations=annotations, zone_owner_mode="controller", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
 
 
 class _SimpleQuery:

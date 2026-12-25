@@ -52,7 +52,7 @@ from quorune.semantic_runtime.tokens_counters_01_runtime import (
     execute_p2_b4_04_intent,
 )
 from quorune.semantics import SemanticRegistry
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -100,24 +100,11 @@ def _put_card_in_zone(
     type_line: str,
     oracle_id: str,
 ) -> CardInstance:
-    ctrl = controller or owner
-    oid = f"obj_{ref}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        annotations={
-            "type_line": type_line,
-        },
+    return place_card_instance(
+        engine, object_id=f"obj_{ref}", ref=ref, oracle_id=oracle_id, printed_name=name,
+        owner=owner, controller=controller, zone=zone, annotations={"type_line": type_line},
+        zone_owner_mode="bf_controller", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    target_seat = ctrl if zone == "battlefield" else owner
-    engine.state.players[target_seat].zones[zone].append(oid)
-    return card
 
 
 def _find_card_by_ref(engine: CommanderEngine, ref: str) -> CardInstance:

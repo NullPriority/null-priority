@@ -24,6 +24,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -169,11 +170,10 @@ def _deterministic_flip_coin(
 
 def legal_opponent_creature_refs(host: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield controlled by opponents of ``actor``."""
-    refs: list[str] = []
-    for card in host.state.cards.values():
-        if _is_creature_on_battlefield(host, card) and card.controller != actor:
-            refs.append(card.ref)
-    return tuple(sorted(set(refs)))
+    return shared_legal_opponent_creature_refs(
+        host, actor, is_creature_fn=_is_creature_on_battlefield,
+        require_nonempty_ctrl=False,
+    )
 
 
 def legal_all_creature_refs(host: Any) -> tuple[str, ...]:

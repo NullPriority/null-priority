@@ -24,6 +24,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_card_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -112,25 +113,10 @@ def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any, explicit_power: int | None = None) -> int | None:
-    if isinstance(explicit_power, int) and not isinstance(explicit_power, bool):
-        return explicit_power
-    if card is None:
-        return None
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        raw_ann = annotations.get("power")
-        if isinstance(raw_ann, int) and not isinstance(raw_ann, bool):
-            return raw_ann
-        if isinstance(raw_ann, str) and raw_ann.strip().lstrip("-").isdigit():
-            return int(raw_ann.strip())
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        raw_p = getattr(entry, "power", None)
-        if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-            return raw_p
-        if isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
-            return int(raw_p.strip())
-    return None
+    return shared_card_power(
+        host_or_query, card, explicit_power=explicit_power,
+        db_entry_fn=_card_db_entry, strip_str=True,
+    )
 
 
 def matches_sarkhans_unsealing_power_4_6(

@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -232,16 +233,10 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = _resolve_card_db(host_or_query)
-    if db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if not oid:
-        return None
-    by_oid = getattr(db, "by_oracle_id", None)
-    if callable(by_oid):
-        return by_oid(oid)
-    return None
+    return shared_lookup_card_record(
+        host_or_query, card, resolve_db_fn=_resolve_card_db,
+        lookup_order=(("by_oracle_id", "oracle_id_raw"),), catch_all=False,
+    )
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

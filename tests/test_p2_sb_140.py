@@ -56,17 +56,12 @@ from quorune.semantic_runtime.bounce_exile_living_muse_runtime import (
     living_lore_exiled_links,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_uniform_commander_engine
 
 
 def _make_engine(seed: int = 140) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB140 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {"P1": deck, "P2": deck}
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_uniform_commander_engine(db, deck_name="P2 SB140 Test", fillers=(("Island", 40),), seats=("P1", "P2"), seed=seed)
 
 
 def _place_card(

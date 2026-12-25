@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -41,6 +41,7 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 EZIO_ORACLE_ID = "2127a245-d664-45cb-8ed1-0024de1a10df"
 BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
@@ -71,28 +72,7 @@ class _FakeSink:
 
 
 def _make_state(seed: int = 262) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-262",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=("p1", "p2"),
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-        turn_sequence=3,
-    )
+    return make_basic_state('test-p2-sb-262', active_player=None, seed=seed, turn_sequence=3, zones=('stack',), deck_names={'p1': 'D1', 'p2': 'D2'}, commander_empty_tuple=True, turn_order=('p1', 'p2'))
 
 
 def _add_card(

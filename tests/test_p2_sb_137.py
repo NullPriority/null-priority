@@ -19,6 +19,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_07_choices import (
@@ -98,16 +99,8 @@ def _make_card(
     zone: str,
 ) -> CardInstance:
     rec = db.lookup(name)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        marked_damage=0,
-        annotations={},
+    return build_card_instance(
+        object_id, ref, rec.oracle_id, rec.name, owner, controller=controller, zone=zone,
     )
 
 

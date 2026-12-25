@@ -131,23 +131,29 @@ def make_engine_stack_item(
     source_object_id: str | None = _UNSET,
     source: CardInstance | None = _UNSET,
     card_object_id: str | None = _UNSET,
+    semantic_key: str | None = _UNSET,
     include_visibility: bool = True,
     context: dict[str, Any] | None = _UNSET,
+    append_to_stack: bool = False,
 ) -> StackItem:
     """Construct a StackItem backed by an engine's ref generator and seats."""
     item_ref = engine._next_ref("S") if ref is None else ref
     resolved_source_oid = source_object_id
     if source is not _UNSET:
         resolved_source_oid = source.object_id if source is not None else None
-    return make_stack_item(
+    item = make_stack_item(
         stack_id=engine._stable_runtime_id("stack", item_ref),
         ref=item_ref,
         kind=kind,
         controller=controller,
         label=label,
+        semantic_key=semantic_key,
         visibility=list(engine.seats) if include_visibility else _UNSET,
         targets=targets,
         source_object_id=resolved_source_oid,
         card_object_id=card_object_id,
         context=context,
     )
+    if append_to_stack:
+        engine.state.stack.append(item)
+    return item

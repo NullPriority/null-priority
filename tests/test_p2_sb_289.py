@@ -12,7 +12,7 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_05_runtime import (
@@ -32,6 +32,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 MULTIPLE_CHOICE_OID = "b4d23acf-ff1f-4a6a-9ede-2667a99e9665"
 NOT_FORGOTTEN_OID = "e0fa6d08-1808-4a29-b1e4-5cec9d31d798"
@@ -40,21 +41,7 @@ NOT_FORGOTTEN_OID = "e0fa6d08-1808-4a29-b1e4-5cec9d31d798"
 def _make_state(
     seats: tuple[str, ...] = ("alice", "bob"),
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    return GameState(
-        game_id="test_p2_sb_289_game",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test_p2_sb_289_game', seats=seats, active_player=None, turn_sequence=None, deck_names={seat: f'deck_{seat}' for seat in seats})
 
 
 def _add_card(

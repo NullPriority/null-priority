@@ -36,6 +36,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -208,23 +209,12 @@ def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return deterministic sorted tuple of legal 'any target' refs:
     in-game players plus creatures, planeswalkers, and battles on battlefield.
     """
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    refs: list[str] = []
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        for seat in sorted(players.keys()):
-            if _is_in_game_player(state, str(seat)):
-                refs.append(str(seat))
-    perm_refs: list[str] = []
-    for card in _iter_state_cards(host_or_query):
-        if _is_legal_damage_permanent(host_or_query, card):
-            ref = _card_ref_of(card)
-            if ref:
-                perm_refs.append(ref)
-    refs.extend(sorted(set(perm_refs)))
-    return tuple(refs)
+    return shared_legal_any_target_refs(
+        host_or_query, resolve_state_fn=_resolve_state, sort_seats=True,
+        player_filter_fn=lambda st, seat, _ps: _is_in_game_player(st, seat),
+        cards_fn=_iter_state_cards, card_filter_fn=_is_legal_damage_permanent,
+        ref_fn=_card_ref_of, sort_perms=True,
+    )
 
 
 def is_legal_any_target(host_or_query: Any, target_ref: str) -> bool:

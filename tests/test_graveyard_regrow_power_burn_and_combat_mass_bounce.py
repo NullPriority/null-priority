@@ -11,7 +11,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -52,6 +52,7 @@ from quorune.semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 _PINNED_CANDIDATE_DB = Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
@@ -96,24 +97,7 @@ def _make_state(
     *,
     starting_life: int = 20,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=starting_life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-regrow-burn-combat-bounce",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 2
-    return state
+    return make_basic_state('test-regrow-burn-combat-bounce', seats=seats, active_player=seats[0], seed=None, turn_sequence=2, life=starting_life)
 
 
 def _add_card(

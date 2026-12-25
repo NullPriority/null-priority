@@ -13,6 +13,7 @@ import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -141,7 +142,6 @@ def _place_spell_on_stack(engine: CommanderEngine, seat: str, name: str) -> tupl
 
 
 def _make_trigger_item(engine: CommanderEngine, seat: str, source: CardInstance, *, extra_context: dict | None = None) -> StackItem:
-    ref = engine._next_ref("S")
     ctx = {
         "currently_resolving": True,
         "source_logical_object_id": source.logical_object_id,
@@ -149,19 +149,10 @@ def _make_trigger_item(engine: CommanderEngine, seat: str, source: CardInstance,
     }
     if extra_context:
         ctx.update(extra_context)
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind="triggered_ability",
-        controller=seat,
-        label=f"{source.printed_name} trigger",
-        card_object_id=None,
-        source_object_id=source.object_id,
-        visibility=list(engine.seats),
-        context=ctx,
+    return _build_engine_stack_item(
+        engine, controller=seat, label=f"{source.printed_name} trigger",
+        source=source, card_object_id=None, context=ctx, append_to_stack=True,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _choice_ctx(engine: CommanderEngine, actor: str, stack_controller: str) -> SimpleNamespace:

@@ -60,7 +60,7 @@ from quorune.semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     chaos_channeler_roll,
     execute_p2_b4_12_intent,
 )
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -116,19 +116,12 @@ def _put_card_on_battlefield(
 ) -> CardInstance:
     rec = db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name}"
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
+    return place_card_instance(
+        engine, object_id=object_id, ref=f"ref:{object_id}", oracle_id=rec.oracle_id,
+        printed_name=rec.name, owner=seat, controller=seat, zone="battlefield",
         annotations={"type_line": rec.type_line},
+        zone_owner_mode="owner", zone_storage="strict",
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[seat].zones["battlefield"].append(card.object_id)
-    return card
 
 
 def _find_seed_for_frenzy_mode(
