@@ -29,6 +29,8 @@ Covers:
 """
 from __future__ import annotations
 
+from fake_query_host_support import RecordingCardHost
+
 import unittest
 
 from dataclasses import dataclass, field
@@ -126,20 +128,18 @@ class _StubState(StubTurnState):
     seed: str = "test-seed-42"
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         state: _StubState,
         active_seats: tuple[str, ...] | None = None,
         card_db: _StubCardDb | None = None,
     ) -> None:
-        self.state = state
-        self.active_seats = active_seats or state.turn_order
-        self.card_db = card_db or _StubCardDb()
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+        super().__init__(
+            state,
+            card_db=card_db or _StubCardDb(),
+            active_seats=active_seats or state.turn_order,
+        )
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
@@ -157,9 +157,6 @@ class _StubHost:
             "oracle_text": oracle_text,
             "keywords": keywords,
         }
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
 
 
 def _make_state(

@@ -45,6 +45,7 @@ import random
 from typing import Any
 
 from ..errors import GameRuleError
+from .dependency_validators import is_creature_mapping
 from .p2_common import apnap_order, non_empty_str, state_replay_hash
 
 FAMILY_ID = "p2-b47"
@@ -152,13 +153,7 @@ def _is_enchantment(card: Mapping[str, Any]) -> bool:
 
 
 def _is_creature(card: Mapping[str, Any]) -> bool:
-    if card.get("is_creature") is True:
-        return True
-    type_line = str(card.get("type_line", "")).casefold()
-    if "creature" in type_line:
-        return True
-    types = {str(t).casefold() for t in card.get("types", ())}
-    return "creature" in types
+    return is_creature_mapping(card, types_before_type_line=False, strip_types=False)
 
 
 def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:

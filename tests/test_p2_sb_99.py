@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
+from session_fixture_support import create_deck_spec_engine
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -65,29 +66,15 @@ def _db_path() -> str:
 
 
 def _make_engine(db: CardDatabase, seed: int = 99) -> CommanderEngine:
-    decks = {
-        "P1": DeckDefinition(
-            name="P1",
-            entries=(
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry(MANA_CANNONS_NAME, 1, "main"),
-                DeckEntry(ARCHPRIEST_NAME, 1, "main"),
-                DeckEntry("Mountain", 20, "main"),
-                DeckEntry("Plains", 20, "main"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        ),
-        "P2": DeckDefinition(
-            name="P2",
-            entries=(
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Mountain", 20, "main"),
-                DeckEntry("Plains", 20, "main"),
-            ),
-            commanders=("Isamaru, Hound of Konda",),
-        ),
-    }
-    return CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
+    return create_deck_spec_engine(
+        db,
+        [
+            ("P1", "P1", "Isamaru, Hound of Konda", ((MANA_CANNONS_NAME, 1), (ARCHPRIEST_NAME, 1), ("Mountain", 20), ("Plains", 20))),
+            ("P2", "P2", "Isamaru, Hound of Konda", (("Mountain", 20), ("Plains", 20))),
+        ],
+        seed=seed,
+        first_player="P1",
+    )
 
 
 def _place_card(

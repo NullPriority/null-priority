@@ -782,3 +782,104 @@ def build_promoted_uniform_session(
         opening_mode=opening_mode,
         max_opening_steps=max_opening_steps,
     )
+
+
+def build_registered_direct_engine(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    game_id: str,
+    seed: int,
+    seats: Sequence[str],
+    capability_registry: object | None = None,
+    capability_profile: str = "commander_review",
+    trust_level: str | None = None,
+    promote_exact_trigger_programs: bool = False,
+    promote_exact_effect_programs: bool = False,
+    promote_exact_runtime_handlers: bool = False,
+    promote_exact_capability_declarations: bool = False,
+    promote_all_provisional: bool = False,
+    promote_predicate: Callable[[object], bool] | None = None,
+    promote_provenance_updater: Callable[[object, dict[str, object]], dict[str, object]] | None = None,
+    starting_life: int | None = None,
+    phase: str = "precombat_main",
+    step: str = "precombat_main",
+    review_profile: str | None = "commander_review",
+    rad_trigger_version: int | None = None,
+) -> tuple[CommanderEngine, SemanticRegistry]:
+    from quorune.rules.capabilities import load_default_capability_registry
+
+    cap_reg = capability_registry if capability_registry is not None else load_default_capability_registry()
+    sem, _ = build_registered_semantics(
+        db,
+        records,
+        capability_registry=cap_reg,
+        capability_profile=capability_profile,
+        trust_level=trust_level,
+        promote_exact_trigger_programs=promote_exact_trigger_programs,
+        promote_exact_effect_programs=promote_exact_effect_programs,
+        promote_exact_runtime_handlers=promote_exact_runtime_handlers,
+        promote_exact_capability_declarations=promote_exact_capability_declarations,
+        promote_all_provisional=promote_all_provisional,
+        promote_predicate=promote_predicate,
+        promote_provenance_updater=promote_provenance_updater,
+    )
+    engine = create_direct_state_engine(
+        db,
+        game_id=game_id,
+        seed=seed,
+        seats=seats,
+        starting_life=starting_life,
+        phase=phase,
+        step=step,
+        review_profile=review_profile,
+        rad_trigger_version=rad_trigger_version,
+        semantics=sem,
+    )
+    return engine, sem
+
+
+def build_registered_uniform_engine(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    deck_name: str,
+    commander: str = "Isamaru, Hound of Konda",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    seats: Sequence[str] = ("A", "B"),
+    seed: int = 1,
+    capability_registry: object | None = None,
+    capability_profile: str = "commander_review",
+    trust_level: str | None = "provisional",
+    promote_exact_trigger_programs: bool = False,
+    promote_exact_effect_programs: bool = False,
+    promote_exact_runtime_handlers: bool = False,
+    promote_exact_capability_declarations: bool = False,
+    promote_all_provisional: bool = False,
+    promote_predicate: Callable[[object], bool] | None = None,
+) -> CommanderEngine:
+    from quorune.rules.capabilities import load_default_capability_registry
+
+    cap_reg = capability_registry if capability_registry is not None else load_default_capability_registry()
+    sem, _ = build_registered_semantics(
+        db,
+        records,
+        capability_registry=cap_reg,
+        capability_profile=capability_profile,
+        trust_level=trust_level,
+        promote_exact_trigger_programs=promote_exact_trigger_programs,
+        promote_exact_effect_programs=promote_exact_effect_programs,
+        promote_exact_runtime_handlers=promote_exact_runtime_handlers,
+        promote_exact_capability_declarations=promote_exact_capability_declarations,
+        promote_all_provisional=promote_all_provisional,
+        promote_predicate=promote_predicate,
+    )
+    return create_uniform_commander_engine(
+        db,
+        deck_name=deck_name,
+        commander=commander,
+        fillers=fillers,
+        seats=seats,
+        seed=seed,
+        semantics=sem,
+    )

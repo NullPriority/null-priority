@@ -43,39 +43,10 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     execute_p2_b5_28_intent,
 )
 from fake_runtime_support import ConfigurableEventSink
+from stub_state_support import StubMutableCardDB as _FakeCardDB
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_28.json"
-
-
-class _FakeCardDB:
-    def __init__(self) -> None:
-        self._by_oid: dict[str, SimpleNamespace] = {}
-        self._by_name: dict[str, SimpleNamespace] = {}
-
-    def register(
-        self,
-        oracle_id: str,
-        name: str,
-        type_line: str,
-        power: str | None = None,
-        toughness: str | None = None,
-    ) -> None:
-        rec = SimpleNamespace(
-            oracle_id=oracle_id,
-            name=name,
-            type_line=type_line,
-            power=power,
-            toughness=toughness,
-        )
-        self._by_oid[oracle_id] = rec
-        self._by_name[name] = rec
-
-    def get_by_oracle_id(self, oracle_id: str) -> SimpleNamespace | None:
-        return self._by_oid.get(oracle_id)
-
-    def lookup(self, name: str) -> SimpleNamespace | None:
-        return self._by_name.get(name)
 
 
 class _FakeSink(ConfigurableEventSink):

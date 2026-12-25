@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import find_fixture_card, keep_all, load_assets, make_session
+from fake_query_host_support import RowsQueryStub
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.activation_cost_modifiers import (
     FixedActivationCostModifierSpec,
@@ -92,18 +93,9 @@ ALL_IN_GAME_ZONES = (
 )
 
 
-class _StubChoiceQuery:
+class _StubChoiceQuery(RowsQueryStub):
     def __init__(self, rows: tuple[ObjectQueryResult, ...], active_seats: tuple[str, ...] = ("A", "B", "C", "D")):
-        self._rows = rows
-        self.active_seats = active_seats
-
-    def objects(self, *, zones=(), controller=None):
-        return tuple(
-            row
-            for row in self._rows
-            if (not zones or row.zone in zones)
-            and (controller is None or row.controller == controller)
-        )
+        super().__init__(rows, active_seats=active_seats, return_tuple=True)
 
 
 def _creature_row(

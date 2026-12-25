@@ -40,7 +40,7 @@ from quorune.semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     ruxa_pt_bonus_for_creature,
     strip_reminder_text,
 )
-from session_fixture_support import place_card_instance
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 
 class _DummyContext:
@@ -50,29 +50,14 @@ class _DummyContext:
 
 def _make_engine(seed: int = 142):
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="p2-sb-142-a",
-        entries=[
-            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
-            DeckEntry("Revival Experiment", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Swamp", 10, "mainboard"),
-        ],
-        commanders=("Ruxa, Patient Professor",),
-    )
-    deck_b = DeckDefinition(
-        name="p2-sb-142-b",
-        entries=[
-            DeckEntry("Ruxa, Patient Professor", 1, "commander"),
-            DeckEntry("Forest", 10, "mainboard"),
-        ],
-        commanders=("Ruxa, Patient Professor",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b},
+        [
+            ("P1", "p2-sb-142-a", "Ruxa, Patient Professor", (("Revival Experiment", 1), ("Forest", 10), ("Swamp", 10))),
+            ("P2", "p2-sb-142-b", "Ruxa, Patient Professor", (("Forest", 10),)),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
     )
 
 

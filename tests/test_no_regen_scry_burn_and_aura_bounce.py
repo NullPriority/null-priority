@@ -39,6 +39,7 @@ from quorune.semantic_runtime.no_regen_scry_burn_and_aura_bounce import (
     is_rage_of_purphoros_regen_prohibited,
 )
 from tests.common import resolve_pinned_card_db
+from stub_state_support import StubMinimalStackItem as _FakeItem
 
 
 def _resolve_pinned_db() -> CardDatabase:
@@ -102,15 +103,6 @@ class _FakeState:
 
     def log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self.emit(actor, code, summary, details)
-
-
-@dataclass
-class _FakeItem:
-    ref: str
-    controller: str
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
 
 
 def _make_base_state() -> _FakeState:

@@ -12,6 +12,7 @@ from ..bounded_hand_cast_model import (
     NONHAND_PERMANENT_VERSION, BoundedHandCastSpec,
 )
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import card_mana_value_from_host
 from .p2_common import PERMANENT_TYPES as _ALL_PERMANENT_TYPES, normalize_tokens, primary_types
 from .rdup_1_common import GatedNodeSpec, compile_gated_faces
 
@@ -184,11 +185,7 @@ def _card_name(host: Any, card: Any) -> str:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    data = host._effective_card_data(card)
-    mv = data.get("mana_value")
-    if mv is None:
-        mv = data.get("cmc", 0)
-    return int(mv)
+    return card_mana_value_from_host(host, card, fallback_cmc=True)
 
 
 def _card_types(host: Any, card: Any) -> frozenset[str]:

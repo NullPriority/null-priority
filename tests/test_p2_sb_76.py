@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_query_host_support import filter_query_rows
+
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, StackItem
 from quorune.replacement.immutable import FrozenMap
@@ -181,24 +183,18 @@ class _FakeQuery:
         self.active_seats = seats
 
     def objects(self, *, zones: tuple[str, ...] = (), owner: str | None = None):
-        out = []
-        for card in self._sink.state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            out.append(
-                SimpleNamespace(
-                    ref=card.ref,
-                    object_id=card.object_id,
-                    logical_object_id=getattr(card, "logical_object_id", card.object_id),
-                    owner=card.owner,
-                    controller=card.controller,
-                    zone=card.zone,
-                    token=bool(getattr(card, "is_token", False)),
-                )
+        return [
+            SimpleNamespace(
+                ref=card.ref,
+                object_id=card.object_id,
+                logical_object_id=getattr(card, "logical_object_id", card.object_id),
+                owner=card.owner,
+                controller=card.controller,
+                zone=card.zone,
+                token=bool(getattr(card, "is_token", False)),
             )
-        return out
+            for card in filter_query_rows(self._sink.state.cards.values(), zones=zones, owner=owner)
+        ]
 
 
 def _drive_choice(handler, sink: _FakeSink, initial_effect: dict, stack_ref: str, controller: str, responder):

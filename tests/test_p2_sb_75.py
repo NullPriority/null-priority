@@ -59,7 +59,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from quorune.zone_transition_model import sacrifice_transition_is_prohibited
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_engine, place_card_instance
+from session_fixture_support import build_registered_uniform_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -78,15 +78,15 @@ def _build_engine(
     seed: int = 7501,
 ) -> CommanderEngine:
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, _ = build_registered_semantics(
+    return build_registered_uniform_engine(
         db,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB75 Test",
+        seats=seats,
+        seed=seed,
         capability_registry=_integrated_registry(),
-        capability_profile="commander_review",
         promote_predicate=_is_sb75_program,
     )
-    return create_uniform_commander_engine(db, deck_name="P2 SB75 Test", seats=seats, seed=seed, semantics=sem)
 
 
 def _put_card_on_battlefield(

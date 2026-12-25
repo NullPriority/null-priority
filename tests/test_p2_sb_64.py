@@ -61,7 +61,7 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session, place_card_instance
+from session_fixture_support import build_promoted_uniform_session, place_card_instance
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -89,26 +89,17 @@ def _is_sb64_program(prog) -> bool:
 
 
 def _build_session(db: CardDatabase, seed: int = 6401) -> tuple[CommanderSession, SemanticRegistry]:
-    default_reg = load_default_capability_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=_is_sb64_program,
-    )
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB64 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=load_default_capability_registry(),
+        promote_predicate=_is_sb64_program,
         opening_mode="first_action",
     )
-    return session, sem
+    return session, session.engine.semantics
 
 
 def _place_permanent(

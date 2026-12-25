@@ -894,3 +894,329 @@ def shared_draw_cards_via_move(
             drawn_refs.append(str(getattr(card, "ref", oid)))
         drawn_count += 1
     return drawn_refs if return_refs_list else drawn_count
+
+
+def shared_draw_one_card_direct_pop(
+    sink: Any,
+    seat: str,
+    *,
+    reason: str | None = None,
+    from_end: bool = False,
+    draw_cards_return_mode: str = "none",
+    catch_type_error_without_reason: bool = False,
+    require_hand_list: bool = False,
+    dedup_hand: bool = False,
+    setdefault_hand: bool = False,
+    set_controller: bool = False,
+    record_known_to: bool = False,
+    mark_empty_attr: bool = False,
+    return_mode: str = "card_ref",
+    use_sink_state: bool = False,
+    library_fn: Callable[[Any, str], list[Any]] | None = None,
+) -> str | None:
+    """Draw one card via ``sink.draw_cards`` or direct ``library.pop`` fallback."""
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        if draw_cards_return_mode == "lib_before_ref":
+            state = shared_resolve_state_87928090(sink)
+            lib_before = list(library_fn(state, seat)) if library_fn is not None else []
+            draw_fn(seat, 1)
+            if lib_before:
+                oid = lib_before[-1]
+                card = (getattr(state, "cards", None) or {}).get(oid)
+                return str(card.ref) if card is not None and getattr(card, "ref", None) else oid
+            return None
+        if reason is not None and catch_type_error_without_reason:
+            try:
+                draw_fn(seat, 1, reason=reason)
+            except TypeError:
+                draw_fn(seat, 1)
+        elif reason is not None:
+            draw_fn(seat, 1, reason=reason)
+        else:
+            draw_fn(seat, 1)
+        return "draw_cards" if draw_cards_return_mode == "literal" else None
+
+    state = sink.state if use_sink_state else shared_resolve_state_87928090(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if library_fn is not None:
+        library: Any = library_fn(state, seat)
+    else:
+        if pstate is None:
+            return None
+        zones = getattr(pstate, "zones", None)
+        if not isinstance(zones, Mapping):
+            return None
+        library = zones.get("library")
+        if require_hand_list and not isinstance(zones.get("hand"), list):
+            return None
+        if not isinstance(library, list):
+            return None
+    if not library:
+        if mark_empty_attr and pstate is not None and hasattr(pstate, "drew_from_empty_library"):
+            pstate.drew_from_empty_library = True
+        return None
+    oid = library.pop() if from_end else library.pop(0)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if pstate is not None:
+        zones = getattr(pstate, "zones", None)
+        hand = zones.setdefault("hand", []) if setdefault_hand else (zones.get("hand") if isinstance(zones, Mapping) else None)
+        if isinstance(hand, list) and (not dedup_hand or oid not in hand):
+            hand.append(oid)
+    if card is not None:
+        card.zone = "hand"
+        if set_controller:
+            card.controller = seat
+        if record_known_to:
+            known = list(getattr(card, "known_to", ()))
+            if seat not in known:
+                known.append(seat)
+            card.known_to = known
+        if return_mode == "card_ref":
+            return card.ref
+        if return_mode == "str_card_ref_or_oid":
+            return str(card.ref)
+    if return_mode == "str_oid":
+        return str(oid)
+    return oid
+
+
+def shared_draw_one_card_move_fallback(
+    sink: Any,
+    seat: str,
+    *,
+    reason: str | None = None,
+    from_end: bool = True,
+    hand_diff: bool = False,
+    try_draw_method: bool = False,
+    draw_return_mode: str = "drawn_first",
+    catch_all_draw_errors: bool = False,
+    move_fn: Callable[[Any, Any], Any] | None = None,
+    move_kwargs: Mapping[str, Any] | None = None,
+    use_card_object_id_for_move: bool = False,
+    on_moved_fn: Callable[[Any], None] | None = None,
+    use_sink_state: bool = False,
+) -> str | None:
+    """Draw one card via ``sink.draw_cards`` (or ``sink.draw``), falling back to ``move_card``."""
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        if hand_diff:
+            state_hd = sink.state if use_sink_state else shared_resolve_state_87928090(sink)
+            before = set(state_hd.players[seat].zones.get("hand", ()))
+            draw_fn(seat, 1)
+            after = list(state_hd.players[seat].zones.get("hand", ()))
+            for oid in after:
+                if oid not in before:
+                    card = state_hd.cards.get(oid)
+                    return card.ref if card is not None else oid
+            return None
+        try:
+            drawn = draw_fn(seat, 1, reason=reason) if reason is not None else draw_fn(seat, 1)
+            if draw_return_mode == "seat":
+                return seat
+            return str(drawn[0]) if drawn else None
+        except Exception as exc:
+            if not catch_all_draw_errors and not isinstance(exc, TypeError):
+                raise
+    if try_draw_method:
+        draw_one = getattr(sink, "draw", None)
+        if callable(draw_one):
+            try:
+                draw_one(seat)
+                return seat
+            except Exception:
+                pass
+    state = sink.state if use_sink_state else shared_resolve_state_87928090(sink)
+    pstate = state.players.get(seat)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    library = zones.get("library", ()) if isinstance(zones, Mapping) else ()
+    if not library:
+        return None
+    top_oid = library[-1] if from_end else library[0]
+    card = state.cards.get(top_oid)
+    if use_card_object_id_for_move and card is None:
+        return None
+    if move_fn is not None:
+        if card is None:
+            return None
+        move_fn(sink, card)
+    else:
+        target_id = card.object_id if use_card_object_id_for_move else top_oid
+        kwargs = dict(move_kwargs) if move_kwargs else {}
+        sink.move_card(target_id, "hand", **kwargs)
+    if on_moved_fn is not None and card is not None:
+        on_moved_fn(card)
+    return card.ref if card is not None else top_oid
+
+
+def shared_create_clue_token_instance(
+    state: Any,
+    controller: str,
+    *,
+    oid_prefix: str,
+    ref_prefix: str,
+    oracle_id: str,
+    type_line: str,
+    extra_annotations: Mapping[str, Any],
+    set_is_token_attr: bool = False,
+) -> str:
+    """Create a Clue token ``CardInstance`` directly in ``state.cards`` and controller's battlefield."""
+    from ..entity_models import CardInstance
+
+    cards = getattr(state, "cards", None)
+    if not isinstance(cards, dict):
+        return ""
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None and not set_is_token_attr:
+        return ""
+    seq = len(cards) + 1
+    while f"{oid_prefix}{seq}" in cards:
+        seq += 1
+    oid = f"{oid_prefix}{seq}"
+    ref = f"{ref_prefix}{seq}"
+    annotations: dict[str, Any] = {"is_token": True, "type_line": type_line}
+    annotations.update(extra_annotations)
+    token = CardInstance(
+        object_id=oid,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name="Clue",
+        marked_damage=0,
+        annotations=annotations,
+        zone="battlefield",
+        owner=controller,
+        controller=controller,
+    )
+    if set_is_token_attr and hasattr(token, "is_token"):
+        try:
+            token.is_token = True
+        except Exception:
+            pass
+    cards[oid] = token
+    if pstate is not None:
+        pstate.zones.setdefault("battlefield", []).append(oid)
+    return ref
+
+
+def shared_controlled_creature_refs(
+    host_or_query: Any,
+    controller: str,
+    *,
+    is_creature_fn: Callable[..., bool] | None = None,
+    is_creature_row_fn: Callable[[Any], bool] | None = None,
+    is_on_battlefield_fn: Callable[..., bool] | None = None,
+    iter_cards_fn: Callable[[Any], Sequence[Any]] | None = None,
+    controller_fn: Callable[[Any], Any] | None = None,
+    use_query_objects: bool = False,
+    query_filter_controller: bool = False,
+    query_fallback_oid: bool = False,
+    pass_host_to_on_battlefield: bool = False,
+    dedup: bool = False,
+    sort_refs: bool = False,
+    cast_ref_str: bool = False,
+) -> tuple[str, ...]:
+    """Return refs of battlefield creatures controlled by ``controller``."""
+    refs: list[str] = []
+    if use_query_objects and hasattr(host_or_query, "objects"):
+        for row in host_or_query.objects(zones=("battlefield",), controller=controller):
+            if query_filter_controller and getattr(row, "controller", None) != controller:
+                continue
+            if is_creature_row_fn is not None and not is_creature_row_fn(row):
+                continue
+            ref = getattr(row, "ref", None) or (getattr(row, "object_id", None) if query_fallback_oid else None)
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+        return tuple(refs)
+    if iter_cards_fn is not None:
+        cards: Any = iter_cards_fn(host_or_query)
+    else:
+        state = getattr(host_or_query, "state", None)
+        if state is None:
+            return ()
+        cards = state.cards.values()
+    seen: set[str] = set()
+    for card in cards:
+        ref_raw = getattr(card, "ref", None)
+        ref = str(ref_raw or "") if cast_ref_str else ref_raw
+        if not isinstance(ref, str) or not ref or (dedup and ref in seen):
+            continue
+        if is_on_battlefield_fn is not None:
+            on_bf = is_on_battlefield_fn(host_or_query, card) if pass_host_to_on_battlefield else is_on_battlefield_fn(card)
+            if not on_bf:
+                continue
+        card_ctrl = controller_fn(card) if controller_fn is not None else getattr(card, "controller", None)
+        if card_ctrl != controller:
+            continue
+        if is_creature_fn is not None and not is_creature_fn(host_or_query, card):
+            continue
+        if dedup:
+            seen.add(ref)
+        refs.append(ref)
+    if sort_refs:
+        refs.sort()
+    return tuple(refs)
+
+
+def shared_resolve_defending_player(
+    host: Any,
+    item: Any,
+    *,
+    controller: str | None = None,
+    source_card: Any = None,
+    exclude_controller: bool = False,
+    check_target_cards: bool = False,
+    check_source_annotations: bool = False,
+    opponent_fallback_fn: Callable[[Any, str], Sequence[str]] | None = None,
+) -> str | None:
+    """Resolve the defending player from trigger context, combat attackers, or source annotations."""
+    context = getattr(item, "context", None)
+    ctx = context if isinstance(context, Mapping) else {}
+    active = host.active_seats
+    for key in ("defending_player", "defender", "attacking_player_target", "attack_target"):
+        if key == "attack_target" and not check_target_cards:
+            continue
+        candidate = ctx.get(key)
+        if not isinstance(candidate, str) or not candidate:
+            continue
+        if candidate in active and (not exclude_controller or candidate != controller):
+            return candidate
+        if check_target_cards and key != "defending_player":
+            target_card = host._resolve_object(item.controller, candidate, zones={"battlefield"})
+            if target_card is not None and target_card.controller in active:
+                return target_card.controller
+    combat = getattr(host.state, "combat", None)
+    attackers = getattr(combat, "attackers", None) if combat is not None else None
+    if isinstance(attackers, Mapping):
+        info: Any = None
+        if source_card is not None:
+            info = attackers.get(source_card.object_id) or attackers.get(source_card.ref)
+        else:
+            source_obj_id = getattr(item, "source_object_id", None)
+            if source_obj_id:
+                info = attackers.get(source_obj_id)
+        if isinstance(info, Mapping):
+            target = info.get("defender") or info.get("target") or info.get("defending_player")
+        elif info is not None and not isinstance(info, str):
+            target = getattr(info, "defending_player", None) or getattr(info, "defender", None) or getattr(info, "target", None)
+        else:
+            target = info
+        if isinstance(target, str) and target:
+            if target in active and (not exclude_controller or target != controller):
+                return target
+            if check_target_cards:
+                target_card = host._resolve_object(item.controller, target, zones={"battlefield"})
+                if target_card is not None and target_card.controller in active:
+                    return target_card.controller
+    if check_source_annotations and source_card is not None:
+        ann = getattr(source_card, "annotations", None)
+        if isinstance(ann, Mapping):
+            ann_def = ann.get("defending_player") or ann.get("attacking_player")
+            if isinstance(ann_def, str) and ann_def in active:
+                return ann_def
+    if opponent_fallback_fn is not None and controller is not None:
+        opponents = opponent_fallback_fn(host, controller)
+        return opponents[0] if opponents else None
+    return None

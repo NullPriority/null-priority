@@ -52,7 +52,7 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import build_registered_semantics, create_direct_state_engine
+from session_fixture_support import build_registered_direct_engine
 from tests.engine_card_fixture_support import place_state_card
 
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_sb_04.json"
@@ -90,31 +90,19 @@ def _make_engine(
             }
         return prov
 
-    cap_reg = load_default_capability_registry()
     records = [card_db.lookup(name) for name in cards_to_register]
-    sem, _ = build_registered_semantics(
+    return build_registered_direct_engine(
         card_db,
         records,
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
+        game_id=f"p2-sb-04-{seed}",
+        seed=seed,
+        seats=[f"p{i}" for i in range(1, seat_count + 1)],
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_all_provisional=promote_provisional_for_test,
         promote_provenance_updater=_provenance if promote_provisional_for_test else None,
-    )
-    seats = [f"p{i}" for i in range(1, seat_count + 1)]
-    engine = create_direct_state_engine(
-        card_db,
-        game_id=f"p2-sb-04-{seed}",
-        seed=seed,
-        seats=seats,
         starting_life=40,
-        phase="precombat_main",
-        step="precombat_main",
-        review_profile="commander_review",
-        semantics=sem,
     )
-    return engine, sem
 
 
 def _add_card(

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain import (
@@ -82,26 +84,13 @@ class _FakeGameState(StubTurnState):
     cards: dict[str, Any] = field(default_factory=dict)
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: _FakeGameState,
         records: dict[str, _FakeCardRecord] | None = None,
     ) -> None:
-        self.state = state
-        self._records = records or {}
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _FakeCardInstance) -> _FakeCardRecord | None:
-        return self._records.get(card.printed_name)
-
-    def _type_parts(
-        self, type_line: str
-    ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
+        super().__init__(state, records=records or {})
 
     def card_record_for(self, card: _FakeCardInstance) -> _FakeCardRecord | None:
         return self._records.get(card.printed_name)

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.shuffle_top_free_cast_and_land_destroy_mill import (
@@ -85,28 +87,12 @@ class _StubCardDb:
         return None
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.card_db = _StubCardDb(state)
-        self.log: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state, card_db=_StubCardDb(state), log_attr="log", copy_details=False)
 
     def _effective_card_data(self, card: _StubCard) -> _StubRecord:
         return card.record
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        from quorune.characteristic_evaluation import type_parts
-
-        return type_parts(type_line)
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.log.append((actor, code, summary, details))
 
 
 def _make_card(

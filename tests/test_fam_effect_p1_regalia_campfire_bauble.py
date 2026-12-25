@@ -4,7 +4,7 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
-from capability_registry_support import extend_registry_with_templates
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -44,21 +44,12 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    _common = {
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-    }
-    return extend_registry_with_templates(
+    return extend_registry_with_trusted_templates(
         ROOT / "quorune/rules/capability-registry.json",
         [
             (
                 CONTROLLER_REDIRECTION_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": ["damage.prevention.order", "damage.replacement.order"],
                     "official_rules": ["608.2b", "614.1", "614.9", "615.1", "615.5"],
                     "implementation_components": [
@@ -71,9 +62,7 @@ def _build_extended_registry() -> CapabilityRegistry:
             ),
             (
                 "zone.move.owned_commanders_and_shuffle_graveyard",
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": ["zone.shuffle.whole_graveyard", "zone.change.destination_replacement"],
                     "official_rules": ["400.7", "608.2b", "701.24a", "903.3", "903.9b"],
                     "implementation_components": [
@@ -85,9 +74,7 @@ def _build_extended_registry() -> CapabilityRegistry:
             ),
             (
                 LOOK_RANDOM_HAND_CARD_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": ["target.revalidate_resolution", "trigger.delayed.fixed_next_turn_draw"],
                     "official_rules": ["402.3", "608.2b", "608.2c", "608.2h"],
                     "implementation_components": [

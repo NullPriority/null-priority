@@ -9,6 +9,8 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.unblocked_top_library_peek_and_counter_strip_pump import (
@@ -74,35 +76,26 @@ class _StubStackItem(StubStackItem):
     kind: str = "ability"
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         state: _StubState,
         card_db: _StubCardDB | None = None,
     ) -> None:
-        self.state = state
-        self.card_db = card_db or _StubCardDB()
-        self.active_seats = tuple(state.turn_order)
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {
-            "name": card.printed_name,
-            "type_line": str(card.annotations.get("type_line") or card.type_line),
-        }
+        super().__init__(
+            state,
+            card_db=card_db or _StubCardDB(),
+            active_seats=state.turn_order,
+            log_attr="events",
+        )
 
     def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        from quorune.characteristic_evaluation import type_parts
-
-        types, subtypes, supertypes = type_parts(type_line)
+        types, subtypes, supertypes = super()._type_parts(type_line)
         return (
             frozenset(str(t).casefold() for t in types),
             frozenset(str(s).casefold() for s in subtypes),
             frozenset(str(s).casefold() for s in supertypes),
         )
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.events.append((actor, code, summary, dict(details)))
 
 
 def _make_coral_host(

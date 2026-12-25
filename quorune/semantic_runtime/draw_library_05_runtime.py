@@ -795,26 +795,17 @@ def _share_card_type(types_a: frozenset[str], types_b: frozenset[str]) -> bool:
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> str | None:
     """Draw a single card for ``player`` using engine draw if available, else zone move."""
-    if hasattr(sink, "draw_cards"):
-        try:
-            sink.draw_cards(player, 1, reason=reason)
-            return None
-        except TypeError:
-            sink.draw_cards(player, 1)
-            return None
-    pstate = sink.state.players[player]
-    lib = pstate.zones["library"]
-    if not lib:
-        return None
-    oid = lib.pop(0)
-    card = sink.state.cards[oid]
-    card.zone = "hand"
-    pstate.zones["hand"].append(oid)
-    known = list(getattr(card, "known_to", ()))
-    if player not in known:
-        known.append(player)
-    card.known_to = known
-    return card.ref
+    from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
+
+    return shared_draw_one_card_direct_pop(
+        sink,
+        player,
+        reason=reason,
+        draw_cards_return_mode="none",
+        catch_type_error_without_reason=True,
+        record_known_to=True,
+        use_sink_state=True,
+    )
 
 
 # ---------------------------------------------------------------------------

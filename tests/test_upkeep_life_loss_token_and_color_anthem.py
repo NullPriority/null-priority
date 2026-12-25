@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.upkeep_life_loss_token_and_color_anthem import (
     FirstResponseChoiceHandler,
@@ -90,21 +91,16 @@ class _FakeState:
         return type_parts(type_line)
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append((actor, code, summary, dict(details)))
+        super().__init__(
+            state,
+            log_to_state_events=True,
+            delegate_card_data_to_state=True,
+        )
 
     def log_event(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self._log(actor, code, summary, details)
-
-    def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        return self.state._effective_card_data(card)
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return self.state._type_parts(type_line)
 
 
 @dataclass

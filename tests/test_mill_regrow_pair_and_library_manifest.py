@@ -49,6 +49,7 @@ from stack_item_support import make_stack_item
 from stub_state_support import (
     TupleLogHost,
     StubCard as _StubCard,
+    StubExtendedState as _StubState,
 )
 
 PINNED_DB = pathlib.Path(
@@ -61,17 +62,6 @@ class _StubPlayer:
     zones: dict[str, list[str]] = field(default_factory=dict)
     life: int = 40
     in_game: bool = True
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    active_player: str = "P1"
-    turn_sequence: int = 1
-    revision: int = 1
-    phase: str = "main1"
-    step: str = "main1"
 
 
 class _StubSink(TupleLogHost):

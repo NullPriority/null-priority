@@ -10,7 +10,11 @@ from pathlib import Path
 import sys
 from typing import Any
 import unittest
-from stub_state_support import StubTurnState
+from stub_state_support import (
+    StubFiveZonePlayer as _StubPlayer,
+    StubMinimalStackItem as _StubStackItem,
+    StubTurnState,
+)
 
 TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
@@ -78,16 +82,6 @@ def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    in_game: bool = True
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {"battlefield": [], "graveyard": [], "hand": [], "exile": [], "library": []}
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class _StubState(StubTurnState):
     cards: dict[str, Any] = field(default_factory=dict)
     turn_sequence: int = 3
@@ -108,14 +102,6 @@ class _StubDelayedTrigger:
     source_logical_object_id: str | None
     once: bool
     expires_turn_sequence: int | None
-
-
-@dataclass
-class _StubStackItem:
-    ref: str
-    controller: str
-    card_object_id: str | None = None
-    context: dict[str, Any] = field(default_factory=dict)
 
 
 class _StubHost:

@@ -65,41 +65,12 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from session_fixture_support import create_direct_state_engine
+from stub_state_support import StubMutableCardDB as _StubCardDB
 from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_37.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_52.json"
-
-
-class _StubCardDB:
-    """Minimal in-memory CardDatabase stub for synthetic CommanderEngine unit fixtures."""
-
-    def __init__(self) -> None:
-        self._by_oid: dict[str, CardRecord] = {}
-        self._by_name: dict[str, CardRecord] = {}
-        self.db_path = Path("stub.sqlite3")
-        self.source_sha256 = "0" * 64
-
-    def put(self, rec: CardRecord) -> CardRecord:
-        self._by_oid[rec.oracle_id] = rec
-        self._by_name[rec.name.casefold()] = rec
-        return rec
-
-    def get_by_oracle_id(self, oracle_id: str) -> CardRecord | None:
-        return self._by_oid.get(oracle_id)
-
-    def by_oracle_id(self, oracle_id: str) -> CardRecord | None:
-        return self._by_oid.get(oracle_id)
-
-    def get_by_name(self, name: str) -> CardRecord | None:
-        return self._by_name.get(name.casefold())
-
-    def by_name(self, name: str) -> CardRecord | None:
-        return self._by_name.get(name.casefold())
-
-    def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
-        return ()
 
 
 def _make_record(

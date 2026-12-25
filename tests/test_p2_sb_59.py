@@ -64,7 +64,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.turn_history_model import TurnHistoryEvent
-from session_fixture_support import build_registered_semantics, create_uniform_commander_engine, place_card_instance
+from session_fixture_support import build_registered_uniform_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_51.json"
@@ -75,30 +75,24 @@ _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(str(resolve_pinned_card_db()))
-    registry = load_default_capability_registry()
     ramirez_rec = db.by_oracle_id(RAMIREZ_ORACLE_ID)
     cyber_rec = db.by_oracle_id(CYBER_CONTROLLER_ORACLE_ID)
     island_rec = db.lookup("Island")
     isamaru_rec = db.lookup("Isamaru, Hound of Konda")
     assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None and isamaru_rec is not None
-    semantics, _ = build_registered_semantics(
+    engine = build_registered_uniform_engine(
         db,
         (ramirez_rec, cyber_rec),
-        capability_registry=registry,
-        capability_profile="commander_review",
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
-    )
-    engine = create_uniform_commander_engine(
-        db,
         deck_name="P2 SB59 Test",
         commander=isamaru_rec.name,
         fillers=[(island_rec.name, 40)],
         seats=seats,
         seed=59059,
-        semantics=semantics,
+        trust_level=None,
+        promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_exact_capability_declarations=True,
     )
     engine.state.turn_history = TurnHistory(
         turn_sequence=engine.state.turn_sequence,

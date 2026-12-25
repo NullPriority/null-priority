@@ -45,6 +45,7 @@ from .p2_sa_77 import resolve_rad_counter_trigger
 from ..rad_counter_model import RADIATION_CAUSE
 from ..replacement.model import ReplacementClass, ReplacementEffect, SetField
 from ..semantic_runtime.life_replacements import from_radiation
+from .dependency_validators import require_int
 
 FAMILY_ID = "p2-b1-w03"
 
@@ -77,9 +78,7 @@ WASTELAND_SURVIVAL_GUIDE_EQUIP_COST = "{1}"
 
 
 def _require_int(value: Any, label: str) -> int:
-    if type(value) is not int:
-        raise ValueError(f"{label} must be an int")
-    return value
+    return require_int(value, label, noun="an int")
 
 
 def _require_bool(value: Any, label: str) -> bool:

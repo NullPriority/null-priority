@@ -8,6 +8,8 @@ from pathlib import Path
 import unittest
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.semantic_choices.exile_gy_power_burn_and_death_slime_token import (
     EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_CHOICE_HANDLERS,
     CorpseLungeChoiceHandler,
@@ -133,7 +135,7 @@ class FakeStackItem:
     mana_spent_counts: dict[str, int] | None = None
 
 
-class FakeHost:
+class FakeHost(RecordingCardHost):
     def __init__(
         self,
         players: dict[str, FakePlayer],
@@ -142,28 +144,10 @@ class FakeHost:
         card_db: FakeCardDB | None = None,
         turn_sequence: int = 1,
     ) -> None:
-        self.state = FakeState(
-            players=players,
-            cards=cards,
-            turn_sequence=turn_sequence,
-        )
-        self.card_db = card_db or FakeCardDB()
-        self.logs: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        self.logs.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details or {}),
-            }
+        super().__init__(
+            FakeState(players=players, cards=cards, turn_sequence=turn_sequence),
+            card_db=card_db or FakeCardDB(),
+            log_mode="dict",
         )
 
     def _effective_card_data(self, card: FakeCard) -> FakeCardRecord | None:
@@ -178,14 +162,6 @@ class FakeHost:
                 toughness=str(card.toughness) if card.toughness is not None else None,
             )
         return None
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        left, _, right = type_line.partition("\u2014")
-        tokens = {t.casefold() for t in left.split() if t.strip()}
-        subtypes = {t.casefold() for t in right.split() if t.strip()}
-        supertypes = tokens & {"legendary", "basic", "snow", "world"}
-        types = tokens - supertypes
-        return types, subtypes, supertypes
 
 
 def _make_base_players() -> dict[str, FakePlayer]:

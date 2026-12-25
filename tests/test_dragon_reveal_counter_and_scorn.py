@@ -44,6 +44,10 @@ from quorune.semantic_runtime.dragon_reveal_counter_and_scorn import (
 )
 from stack_item_support import make_stack_item as _build_stack_item
 from fake_runtime_support import FakeDictLogSink
+from stub_state_support import (
+    StubExtendedState as _StubState,
+    StubFlatZonePlayer as _StubPlayer,
+)
 
 
 @dataclass
@@ -56,26 +60,6 @@ class _StubCard:
     controller: str
     counters: dict[str, int] = field(default_factory=dict)
     annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 40
-    in_game: bool = True
-    battlefield: list[str] = field(default_factory=list)
-    hand: list[str] = field(default_factory=list)
-    graveyard: list[str] = field(default_factory=list)
-    mana_pool: dict[str, int] = field(default_factory=dict)
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stack: list[StackItem] = field(default_factory=list)
-    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _StubSink(FakeDictLogSink):

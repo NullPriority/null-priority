@@ -208,3 +208,155 @@ def validate_effect_field_trigger_program(
     ):
         raise ValueError(error_message)
     return deps
+
+
+def require_int(
+    value: Any,
+    label: str,
+    *,
+    error_cls: type[Exception] = ValueError,
+    noun: str = "an integer",
+    include_repr: bool = False,
+    minimum: int | None = None,
+) -> int:
+    """Validate that value is an exact int (excluding bool) and optional lower bound."""
+    if type(value) is not int:
+        detail = f", got {value!r}" if include_repr else ""
+        raise error_cls(f"{label} must be {noun}{detail}")
+    if minimum is not None and value < minimum:
+        raise error_cls(f"{label} must be >= {minimum}, got {value}")
+    return value
+
+
+def is_creature_mapping(
+    obj: Mapping[str, Any],
+    *,
+    flag_is_authoritative: bool = False,
+    types_key: str = "types",
+    types_before_type_line: bool = True,
+    types_authoritative: bool = False,
+    strip_types: bool = True,
+) -> bool:
+    """Return True when a card/object mapping represents a creature."""
+    flag = obj.get("is_creature")
+    if flag_is_authoritative:
+        if flag is not None:
+            return bool(flag)
+    elif flag is True:
+        return True
+
+    def _has_creature_type() -> bool | None:
+        raw_types = obj.get(types_key)
+        if types_authoritative:
+            if not isinstance(raw_types, (list, tuple, set)) or not raw_types:
+                return None
+        elif raw_types is None:
+            return None
+        matched = any(
+            (str(t).strip() if strip_types else str(t)).casefold() == "creature"
+            for t in raw_types
+        )
+        return matched if types_authoritative else (True if matched else None)
+
+    def _type_line_has_creature() -> bool:
+        return "creature" in str(obj.get("type_line", "")).casefold()
+
+    if types_before_type_line:
+        found = _has_creature_type()
+        return _type_line_has_creature() if found is None else found
+    return _type_line_has_creature() or bool(_has_creature_type())
+
+
+def card_mana_value_from_host(
+    host: Any,
+    card: Any,
+    *,
+    fallback_cmc: bool = False,
+    fallback_record: bool = False,
+    fallback_card_attrs: tuple[str, ...] = (),
+    clamp_nonneg: bool = False,
+    ignore_parse_errors: bool = False,
+    numeric_only: bool = False,
+    strict_nonneg_int: bool = False,
+    strict_optional: bool = False,
+    guard_host: bool = False,
+    error_message: str | None = None,
+) -> int | None:
+    """Resolve a card's mana value from a host's effective card data with explicit fallback modes."""
+    if strict_nonneg_int:
+        if not guard_host or (host is not None and hasattr(host, "_effective_card_data")):
+            try:
+                mv = host._effective_card_data(card).get("mana_value")
+                if type(mv) is int and mv >= 0:
+                    return mv
+            except Exception:
+                if not guard_host:
+                    raise
+        for attr in fallback_card_attrs:
+            val = getattr(card, attr, None)
+            if type(val) is int and val >= 0:
+                return val
+        return 0
+    data = host._effective_card_data(card)
+    mv = data.get("mana_value")
+    if numeric_only:
+        for key in ("mana_value", "cmc") if fallback_cmc else ("mana_value",):
+            candidate = data.get(key)
+            if isinstance(candidate, (int, float)):
+                return int(candidate)
+        for attr in fallback_card_attrs:
+            candidate = getattr(card, attr, None)
+            if type(candidate) in (int, float):
+                return int(candidate)
+        return 0
+    if mv is None and fallback_cmc:
+        mv = data.get("cmc")
+    if error_message is not None:
+        if type(mv) is bool or not isinstance(mv, (int, float)) or mv < 0:
+            raise ValueError(error_message)
+        return int(mv)
+    if strict_optional:
+        if isinstance(mv, bool) or mv is None:
+            return None
+        if isinstance(mv, int):
+            return mv
+        if isinstance(mv, float) and mv.is_integer():
+            return int(mv)
+        return None
+    if mv is None:
+        if not fallback_record:
+            return 0
+        mv = getattr(host.card_record(card), "mana_value", 0) or 0
+    try:
+        result = int(mv)
+    except (TypeError, ValueError):
+        if ignore_parse_errors:
+            return 0
+        raise
+    return max(0, result) if clamp_nonneg else result
+
+
+def card_mana_value_from_mapping(
+    card: Mapping[str, Any] | None,
+    *,
+    allow_none: bool = False,
+    clamp_nonneg: bool = False,
+    missing_error: str | None = None,
+    invalid_error: str | None = None,
+) -> int | None:
+    """Resolve a card's mana value from a card mapping with optional strict validation."""
+    if card is None:
+        if allow_none:
+            return None
+        raise ValueError(missing_error or "card mapping is missing mana_value")
+    if "mana_value" in card:
+        mv = card["mana_value"]
+        if invalid_error is not None and (
+            isinstance(mv, bool) or not isinstance(mv, (int, float)) or mv < 0
+        ):
+            raise ValueError(invalid_error)
+        result = int(mv)
+        return max(0, result) if clamp_nonneg else result
+    if missing_error is not None:
+        raise ValueError(missing_error)
+    return 0

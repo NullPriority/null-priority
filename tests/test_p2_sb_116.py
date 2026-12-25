@@ -46,21 +46,11 @@ from quorune.semantic_runtime.static_control_11_runtime import (
     sample_coins_with_krarks_thumb,
     simulate_mirror_march_flips,
 )
+from stub_state_support import StubFiveZonePlayer as _FakeZonePlayer
 
 # Real DB oracle_ids
 BEAR_NAME = "Grizzly Bears"
 BEAR_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
-
-
-class _FakeZonePlayer:
-    def __init__(self) -> None:
-        self.zones: dict[str, list[int]] = {
-            "battlefield": [],
-            "exile": [],
-            "graveyard": [],
-            "hand": [],
-            "library": [],
-        }
 
 
 class _FakeCard:

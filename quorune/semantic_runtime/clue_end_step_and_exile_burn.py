@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_08 import shared_create_clue_token_instance
 from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 
 # ---------------------------------------------------------------------------
@@ -451,38 +452,20 @@ def resolve_death_destination(
 
 
 def _create_clue_token(sink: Any, state: Any, controller: str, source_ref: str) -> str:
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ""
-    seq = len(getattr(state, "cards", {}) or {}) + 1
-    oid = f"token-clue-{controller}-{seq}"
-    ref = f"ref-clue-{controller}-{seq}"
-    while oid in (getattr(state, "cards", None) or {}):
-        seq += 1
-        oid = f"token-clue-{controller}-{seq}"
-        ref = f"ref-clue-{controller}-{seq}"
-    from ..entity_models import CardInstance
-
-    clue = CardInstance(
-        object_id=oid,
-        ref=ref,
+    _ = sink
+    return shared_create_clue_token_instance(
+        state,
+        controller,
+        oid_prefix=f"token-clue-{controller}-",
+        ref_prefix=f"ref-clue-{controller}-",
         oracle_id="token-clue",
-        printed_name="Clue",
-        marked_damage=0,
-        annotations={
-            "is_token": True,
-            "type_line": "Artifact \u2014 Clue",
+        type_line="Artifact \u2014 Clue",
+        extra_annotations={
             "types": ["artifact"],
             "subtypes": ["clue"],
             "created_by_ref": source_ref,
         },
-        zone="battlefield",
-        owner=controller,
-        controller=controller,
     )
-    state.cards[oid] = clue
-    pstate.zones.setdefault("battlefield", []).append(oid)
-    return ref
 
 
 def _execute_briarbridge_investigate(

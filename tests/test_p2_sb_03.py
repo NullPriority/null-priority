@@ -48,7 +48,7 @@ from quorune.semantic_runtime.life_replacements import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import build_registered_semantics, create_direct_state_engine, place_card_instance
+from session_fixture_support import build_registered_direct_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,31 +104,22 @@ def _make_engine(
     starting_life: int = 20,
     rad_trigger_version: int | None = RAD_TRIGGER_VERSION,
 ) -> tuple[CommanderEngine, SemanticRegistry]:
-    cap_reg = cap_registry or load_default_capability_registry()
     records = [card_db.lookup(name) for name in cards_to_register]
-    sem, _ = build_registered_semantics(
+    return build_registered_direct_engine(
         card_db,
         records,
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
+        game_id=f"p2-sb-03-{seed}",
+        seed=seed,
+        seats=[f"p{i}" for i in range(1, seat_count + 1)],
+        capability_registry=cap_registry,
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_all_provisional=True,
-    )
-    seats = [f"p{i}" for i in range(1, seat_count + 1)]
-    engine = create_direct_state_engine(
-        card_db,
-        game_id=f"p2-sb-03-{seed}",
-        seed=seed,
-        seats=seats,
         starting_life=starting_life,
         phase=phase,
         step=step,
-        review_profile="commander_review",
         rad_trigger_version=rad_trigger_version,
-        semantics=sem,
     )
-    return engine, sem
 
 
 def _put_card(

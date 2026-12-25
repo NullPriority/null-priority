@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import unittest
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
@@ -64,24 +66,13 @@ class _StubState(StubTurnState):
     cards: dict[str, Any] = field(default_factory=dict)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, semantics: dict[str, Any] | None = None) -> None:
-        self.state = state
+        super().__init__(state, log_mode="kind_dict")
         self.semantics = semantics or {}
-        self.logs: list[dict[str, Any]] = []
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "mana_cost": card.mana_cost,
-        }
 
     def semantic_program_is_current_trusted(self, program: Any) -> bool:
         return bool(getattr(program, "trusted", True))
-
-    def _log(self, actor: str, kind: str, message: str, payload: dict[str, Any], **kwargs: Any) -> None:
-        self.logs.append({"actor": actor, "kind": kind, "message": message, "payload": dict(payload)})
 
 
 def _make_surveil_result(card: _StubCard, destination: str | None = None, dest_logical: str | None = None) -> Any:

@@ -12,6 +12,7 @@ from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasi
 from quorune.commander_cast_counts import command_zone_tax, physical_cast_count, record_commander_cast
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState
+from tests.engine_card_fixture_support import place_state_card
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.copied_flip_faces import current_flipped_status
@@ -164,22 +165,23 @@ def _place_card(
 ) -> CardInstance:
     _ensure_engine_test_registry(engine)
     object_id = f"obj:{ref}"
-    card = CardInstance(
+    card = place_state_card(
+        engine.state,
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
-        is_commander=is_commander,
+        annotations=annotations,
         tapped=tapped,
+        is_commander=is_commander,
         entered_battlefield_turn_sequence=entered_turn,
         zone_timestamp=engine._next_zone_timestamp(),
-        annotations=dict(annotations or {}),
+        zone_owner_mode="owner",
+        zone_storage="zones_strict",
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
 
     engine._p2_test_records[oracle_id] = minimal_card_record(
         oracle_id=oracle_id,

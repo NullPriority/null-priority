@@ -65,7 +65,7 @@ from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card
 from tests.fake_query_host_support import EngineQueryStub
 
@@ -86,14 +86,14 @@ def _build_engine(
     seed: int = 11101,
 ) -> CommanderEngine:
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, _ = build_registered_semantics(
+    return build_registered_uniform_engine(
         db,
         records,
-        trust_level="provisional",
+        deck_name="P2 SB111 Test",
+        seats=seats,
+        seed=seed,
         capability_registry=_integrated_registry(),
-        capability_profile="commander_review",
     )
-    return create_uniform_commander_engine(db, deck_name="P2 SB111 Test", seats=seats, seed=seed, semantics=sem)
 
 
 def _add_card(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from fixture_event_log import append_mapping_fixture_event
@@ -316,3 +318,130 @@ class StubCardDB:
 
     def by_oracle_id(self, oracle_id: str) -> Any | None:
         return self._by_oid.get(oracle_id)
+
+
+@dataclass
+class StubStatCard(StubCard):
+    """Keyword-constructed card stub adding P/T, colors, and logical/zone metadata."""
+
+    power: int | None = None
+    toughness: int | None = None
+    colors: list[str] = field(default_factory=list)
+    logical_object_id: str = ""
+    zone_change_counter: int = 0
+
+    def __post_init__(self) -> None:
+        if not self.logical_object_id:
+            self.logical_object_id = self.object_id
+
+
+@dataclass
+class StubFlatZonePlayer:
+    """Player stub exposing flat zone lists instead of a nested ``zones`` dict."""
+
+    seat: str
+    life: int = 40
+    in_game: bool = True
+    battlefield: list[str] = field(default_factory=list)
+    hand: list[str] = field(default_factory=list)
+    graveyard: list[str] = field(default_factory=list)
+    mana_pool: dict[str, int] = field(default_factory=dict)
+    stats: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class StubMinimalStackItem:
+    """Flexible stack-item stub whose fields all default for keyword construction."""
+
+    ref: str = ""
+    controller: str = ""
+    stack_id: str = ""
+    label: str = ""
+    kind: str = "spell"
+    card_object_id: str | None = None
+    source_object_id: str = ""
+    card_ref: str = ""
+    x_value: int | None = None
+    targets: tuple[str, ...] = ()
+    context: dict[str, Any] = field(default_factory=dict)
+    mana_spent_counts: dict[str, int] | None = None
+
+
+@dataclass
+class StubExtendedState:
+    """Defaulted state stub covering turn, zone-list, stack, effect, and seq fields."""
+
+    players: dict[str, Any] = field(default_factory=dict)
+    cards: dict[str, Any] = field(default_factory=dict)
+    turn_order: list[str] = field(default_factory=list)
+    turn_sequence: int = 1
+    turn_number: int = 1
+    active_player: str = "P1"
+    revision: int = 1
+    phase: str = "main1"
+    step: str = "main1"
+    rng_seed: int = 42
+    battlefield: list[str] = field(default_factory=list)
+    graveyard: list[str] = field(default_factory=list)
+    hand: list[str] = field(default_factory=list)
+    exile: list[str] = field(default_factory=list)
+    stack: list[Any] = field(default_factory=list)
+    annotations: list[dict[str, Any]] = field(default_factory=list)
+    continuous_effects: list[Any] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+    events: list[Any] = field(default_factory=list)
+    next_timestamp: int = 1
+    timestamp_sequence: int = 0
+    next_object_seq: int = 100
+    next_effect_seq: int = 1
+
+    def record_event(
+        self, kind: str, *, actor: str = "", summary: str = "", data: Any = None
+    ) -> None:
+        self.events.append(
+            {"kind": kind, "actor": actor, "summary": summary, "data": data}
+        )
+
+
+class StubMutableCardDB(StubCardDB):
+    """Mutable in-memory CardDatabase stub supporting ``put`` and ``register``."""
+
+    def __init__(self, records: dict[str, Any] | None = None) -> None:
+        super().__init__(records)
+        self.db_path = Path("stub.sqlite3")
+        self.source_sha256 = "0" * 64
+
+    def put(self, rec: Any) -> Any:
+        self._by_oid[rec.oracle_id] = rec
+        self._by_name[rec.name.strip().casefold()] = rec
+        return rec
+
+    def register(
+        self,
+        oracle_id: str,
+        name: str,
+        type_line: str,
+        power: str | None = None,
+        toughness: str | None = None,
+    ) -> Any:
+        return self.put(
+            SimpleNamespace(
+                oracle_id=oracle_id,
+                name=name,
+                type_line=type_line,
+                power=power,
+                toughness=toughness,
+            )
+        )
+
+    def get_by_oracle_id(self, oracle_id: str) -> Any | None:
+        return self.by_oracle_id(oracle_id)
+
+    def get_by_name(self, name: str) -> Any | None:
+        return self.lookup(name)
+
+    def by_name(self, name: str) -> Any | None:
+        return self.lookup(name)
+
+    def rulings_for_oracle(self, oracle_id: str) -> tuple[object, ...]:
+        return ()

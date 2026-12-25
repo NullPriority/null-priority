@@ -66,6 +66,7 @@ from ..suspend import (
     SUSPEND_UPKEEP_SEMANTIC_KEY,
 )
 from ..util import stable_json
+from .dependency_validators import require_int
 from .p2_common import non_empty_str, split_type_line
 
 
@@ -136,9 +137,7 @@ def _require_nonempty_str(value: Any, label: str) -> str:
 
 
 def _require_int(value: Any, label: str) -> int:
-    if type(value) is not int:
-        raise P2ZoneCastError(f"{label} must be an integer")
-    return value
+    return require_int(value, label, error_cls=P2ZoneCastError)
 
 
 # ---------------------------------------------------------------------------

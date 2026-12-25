@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
@@ -93,16 +95,18 @@ _FakeGameState = StubTurnState
 _FakeStackItem = StubStackItem
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: _FakeGameState,
         records: dict[str, _FakeCardRecord] | None = None,
     ) -> None:
-        self.state = state
-        self.active_seats = state.turn_order
-        self.card_db = _FakeCardDB(records)
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(
+            state,
+            card_db=_FakeCardDB(records),
+            active_seats=state.turn_order,
+            log_attr="events",
+        )
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
         return {
@@ -114,15 +118,6 @@ class _FakeHost:
             "colors": card.colors,
             "keywords": card.keywords,
         }
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        self.events.append((actor, code, summary, dict(details or {})))
 
 
 def _make_base_state() -> _FakeGameState:

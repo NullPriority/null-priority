@@ -17,6 +17,7 @@ from .rdup_2_common import (
     validate_resolving_trigger,
     validate_trigger_program,
 )
+from .dependency_validators import card_mana_value_from_host
 
 
 OPERATION = "exile"
@@ -100,14 +101,7 @@ def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
 
 
 def _card_mana_value(host, card) -> int:
-    data = host._effective_card_data(card)
-    mv = data.get("mana_value")
-    if mv is None:
-        return 0
-    try:
-        return max(0, int(mv))
-    except (TypeError, ValueError):
-        return 0
+    return card_mana_value_from_host(host, card, clamp_nonneg=True, ignore_parse_errors=True)
 
 
 def apply_lucky_slots(host, effect: Mapping, *, actor: str, operation: str, reason: str):

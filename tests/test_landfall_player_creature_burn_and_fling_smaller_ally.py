@@ -8,6 +8,8 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 import pytest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -86,12 +88,9 @@ class _StubCardDb:
         return self._records.get(name)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, records: dict[str, _StubRecord]) -> None:
-        self.state = state
-        self._records = records
-        self.card_db = _StubCardDb(records)
-        self.logs: list[dict[str, Any]] = []
+        super().__init__(state, card_db=_StubCardDb(records), records=records, log_mode="dict")
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         rec = self._records.get(card.printed_name)
@@ -107,11 +106,6 @@ class _StubHost:
 
     def card_record(self, card: _StubCard) -> _StubRecord | None:
         return self._records.get(card.printed_name)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append(
-            {"actor": actor, "code": code, "summary": summary, "details": dict(details)}
-        )
 
 
 def _base_records() -> dict[str, _StubRecord]:

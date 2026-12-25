@@ -45,44 +45,15 @@ ZARA_RUNTIME_DEPS: tuple[str, ...] = (
 
 def _resolve_defending_player(host: Any, item: Any, source_card: Any) -> str | None:
     """Resolve defending player for Zara's attack trigger (Ruling 65045)."""
-    ctx = item.context if isinstance(item.context, Mapping) else {}
-    raw_defending = ctx.get("defending_player")
-    if isinstance(raw_defending, str) and raw_defending in host.active_seats:
-        return raw_defending
+    from .semantic_runtime_helpers_08 import shared_resolve_defending_player
 
-    # Check attack event recipient snapshot on context.
-    defender_ref = ctx.get("defender") or ctx.get("attacking_player_target") or ctx.get("attack_target")
-    if isinstance(defender_ref, str) and defender_ref:
-        if defender_ref in host.active_seats:
-            return defender_ref
-        target_card = host._resolve_object(item.controller, defender_ref, zones={"battlefield"})
-        if target_card is not None and target_card.controller in host.active_seats:
-            return target_card.controller
-
-    # Fall back to live combat state on the attacking source if available.
-    combat_attackers = getattr(getattr(host.state, "combat", None), "attackers", None)
-    if isinstance(combat_attackers, Mapping) and source_card is not None:
-        info = combat_attackers.get(source_card.object_id) or combat_attackers.get(source_card.ref)
-        target = None
-        if isinstance(info, Mapping):
-            target = info.get("defender") or info.get("target") or info.get("defending_player")
-        elif info is not None:
-            target = getattr(info, "defending_player", None) or getattr(info, "defender", None) or getattr(info, "target", None)
-        if isinstance(target, str) and target:
-            if target in host.active_seats:
-                return target
-            target_card = host._resolve_object(item.controller, target, zones={"battlefield"})
-            if target_card is not None and target_card.controller in host.active_seats:
-                return target_card.controller
-
-    # Check annotations/attack_target on source card as final fallback.
-    if source_card is not None:
-        ann = getattr(source_card, "annotations", None)
-        if isinstance(ann, Mapping):
-            ann_def = ann.get("defending_player") or ann.get("attacking_player")
-            if isinstance(ann_def, str) and ann_def in host.active_seats:
-                return ann_def
-    return None
+    return shared_resolve_defending_player(
+        host,
+        item,
+        source_card=source_card,
+        check_target_cards=True,
+        check_source_annotations=True,
+    )
 
 
 def bind_zara_attack_trigger(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:

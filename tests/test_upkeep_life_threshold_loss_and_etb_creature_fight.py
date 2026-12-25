@@ -26,6 +26,7 @@ from quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight 
     execute_upkeep_life_threshold_loss_and_etb_creature_fight_intent,
 )
 from stub_state_support import StubPlayer as _StubPlayer
+from fake_query_host_support import RecordingCardHost
 
 
 @dataclass
@@ -55,7 +56,7 @@ class _StubItem:
     context: dict[str, Any] = field(default_factory=dict)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         players: dict[str, _StubPlayer],
@@ -65,22 +66,10 @@ class _StubHost:
         self.players = players
         self.cards = cards or {}
         self.turn_sequence = turn_sequence
-        self.events: list[tuple[Any, ...]] = []
-        self.state = self
+        super().__init__(self, log_attr="events")
 
     def _log(self, *args: Any, **kwargs: Any) -> None:
         self.events.append((args, kwargs))
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "power": card.power,
-            "toughness": card.toughness,
-        }
-
-    def _type_parts(self, type_line: str) -> tuple[Any, Any, Any]:
-        return type_parts(type_line)
 
 
 class VampireLaceratorTests(unittest.TestCase):
