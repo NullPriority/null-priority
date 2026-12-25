@@ -106,7 +106,8 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 
 
 def _is_token_card(card: Any) -> bool:

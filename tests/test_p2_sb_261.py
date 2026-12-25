@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import FakeLogsSink
 from quorune.carddb import CardDatabase
 from quorune.model import GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -73,14 +74,8 @@ def _make_harness(card_db: CardDatabase):
     state.phase = "main1"
     state.step = "main"
 
-    class _Host:
-        def __init__(self, st, db):
-            self.state = st
-            self.card_db = db
-            self.logs = []
-
-        def _log(self, actor, code, summary, details):
-            self.logs.append((actor, code, summary, dict(details)))
+    class _Host(FakeLogsSink):
+        pass
 
     return _Host(state, card_db)
 

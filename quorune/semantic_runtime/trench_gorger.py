@@ -34,7 +34,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
-from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -88,7 +87,19 @@ def _resolve_state(host_or_query: Any) -> Any:
 
 
 def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
-    return shared_card_by_ref(_resolve_state(host_or_query), card_ref, direct_lookup_first=True, match_object_id=True)
+    if not card_ref:
+        return None
+    cards = getattr(_resolve_state(host_or_query), "cards", None)
+    if not cards:
+        return None
+    if isinstance(cards, Mapping):
+        direct = cards.get(card_ref)
+        if direct is not None:
+            return direct
+    for card in cards.values():
+        if getattr(card, "ref", None) == card_ref or getattr(card, "object_id", None) == card_ref:
+            return card
+    return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

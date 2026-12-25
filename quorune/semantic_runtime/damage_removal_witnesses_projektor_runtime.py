@@ -26,9 +26,6 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -415,7 +412,21 @@ def players_with_most_creatures(host_or_query: Any) -> tuple[int, tuple[str, ...
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``seat``'s hand."""
-    return shared_legal_zone_card_refs(host_or_query, seat, "hand", resolve_state_fn=_resolve_state, dedupe=False)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def does_projektor_inspector_trigger(

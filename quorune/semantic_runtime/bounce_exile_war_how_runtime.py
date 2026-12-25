@@ -39,9 +39,6 @@ from .context import card_has_semantic_capability, SemanticNodeError, shared_req
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_card_by_ref,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,7 +100,18 @@ P2_B3_04_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(host, ref, unwrap_state=True, direct_lookup_fallback=True)
+    if not ref:
+        return None
+    state = getattr(host, "state", host)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    if isinstance(cards, Mapping):
+        return cards.get(ref)
+    return None
 
 
 def _card_type_line(host: Any, card: Any) -> str:

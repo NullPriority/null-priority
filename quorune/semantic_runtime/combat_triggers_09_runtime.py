@@ -21,7 +21,6 @@ from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
 from ..object_query import is_battlefield_creature
 
 
@@ -768,10 +767,27 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_basic_lands_in_library(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    return shared_legal_zone_card_refs(
-        host_or_query, controller, "library", resolve_state_fn=_resolve_state,
-        filter_fn=_is_basic_land, fallback_scan=True,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None:
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            return
+        if _is_basic_land(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("library") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
+        for card in cards.values():
+            if getattr(card, "zone", None) == "library" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(sorted(refs))
 
 
 def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:

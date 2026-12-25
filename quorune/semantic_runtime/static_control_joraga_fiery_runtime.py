@@ -20,9 +20,6 @@ from typing import Any, Mapping
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..target_predicates import battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -221,10 +218,18 @@ def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
 
 
 def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, host_or_query=host_or_query,
-        record_for_fn=_card_record_for, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords"))):
+        return True
+    if host_or_query is not None:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None and _seq(getattr(rec, "keywords", None)):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------

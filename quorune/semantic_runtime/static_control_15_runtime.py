@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from ..characteristic_evaluation import type_parts
 
 
@@ -999,7 +998,14 @@ def is_land_controlled_by(
 ) -> bool:
     """Return True iff ``card`` is a land on the battlefield controlled by
     ``controller`` (CR 115.1a)."""
-    return shared_is_land_controlled_by(host_or_query, card, controller, card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or not controller:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    if str(getattr(card, "controller", "") or "") != controller:
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "land" in types
 
 
 def legal_controlled_land_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

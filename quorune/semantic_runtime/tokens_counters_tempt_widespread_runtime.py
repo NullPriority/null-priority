@@ -99,15 +99,40 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, db_attrs=("card_db", "db"),
-        lookup_order=(("by_oracle_id", "oracle_id"), ("get_by_oracle_id", "oracle_id"), ("lookup", "name"), ("by_name", "name"), ("get", "name")),
-    )
+    if card is None:
+        return None
+    db = getattr(host_or_query, "card_db", None)
+    if db is None:
+        db = getattr(host_or_query, "db", None)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    oid_arg = str(oracle_id) if oracle_id else ""
+    name_arg = str(name) if name else ""
+    for method_name, arg in (
+        ("by_oracle_id", oid_arg),
+        ("get_by_oracle_id", oid_arg),
+        ("lookup", name_arg),
+        ("by_name", name_arg),
+        ("get", name_arg),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 from .event_logging import emit_coded_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:

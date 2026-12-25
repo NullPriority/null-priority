@@ -122,7 +122,44 @@ def _next_object_id(state: Any) -> str:
     return str((max(numeric) if numeric else 1000) + 1)
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
+def _move_card_to_zone(
+    sink: Any,
+    card: Any,
+    destination: str,
+    dest_controller: str,
+) -> None:
+    state = _resolve_state(sink)
+    oid = str(getattr(card, "object_id", ""))
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or dest_controller)
+
+    if callable(getattr(sink, "move_card", None)):
+        from ..zone_transitions import ZoneTransitionOwner
+
+        ZoneTransitionOwner(sink).move_card(
+            oid, destination, controller=dest_controller
+        )
+        return
+
+    players = getattr(state, "players", {}) or {}
+    if old_zone and old_controller in players:
+        src_zone = players[old_controller].zones.get(old_zone, [])
+        if oid in src_zone:
+            src_zone.remove(oid)
+    elif old_zone:
+        for p in players.values():
+            src_zone = p.zones.get(old_zone, [])
+            if oid in src_zone:
+                src_zone.remove(oid)
+                break
+    dest_player = players.get(dest_controller)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault(destination, [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
+    card.zone = destination
+    card.controller = dest_controller
+    card.tapped = False
 
 
 def _move_creatures_to_owners_hands(

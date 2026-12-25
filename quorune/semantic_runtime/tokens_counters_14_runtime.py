@@ -25,7 +25,13 @@ from .context import (
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref

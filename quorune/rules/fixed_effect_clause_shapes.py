@@ -18,6 +18,7 @@ from .resolution_characteristic_shapes import fixed_resolution_characteristic_ca
 
 """Capability closure for generic two-clause effect sequences."""
 
+from importlib import import_module
 from typing import Any, Iterable, Mapping, Sequence
 from .untargeted_untap_shapes import fixed_land_untap_choice_capabilities
 from .library_order_shapes import fixed_library_order_capabilities
@@ -296,72 +297,83 @@ def _contains_target_reference(value: Any) -> bool:
     return False
 
 
-def closed_effect_component_capabilities(
-    effects: Sequence[Mapping[str, Any]],
-    *,
-    target_schema: Mapping[str, Any] | None,
-    mechanics: set[str],
-) -> tuple[str, ...]:
+def _lazy_attr(module_name: str, attr: str):
+    return getattr(import_module(module_name, __package__), attr)
+
+
+def _optional_controlled_token_copy_capabilities(effects, target_schema, mechanics):
+    from ..token_copy_recipes import OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY, validate_optional_controlled_token_copy
+
+    if target_schema is not None or "cr-111-tokens" not in mechanics:
+        return ()
+    try:
+        validate_optional_controlled_token_copy(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    return (OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY,)
+
+
+def _single_effect_component_route(effects, target_schema, mechanics):
+    if len(effects) != 1:
+        return None
+    effect = effects[0]
     from ..extra_combat_model import extra_combat_node_capabilities, uses_paid_attacking_combat
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_node_capabilities
     from .library_top_turn_life_play import (
         LIBRARY_TOP_LIFE_PLAY_TURN_FIELD, library_top_life_play_turn_node_capabilities,
     )
 
-    if len(effects) == 1 and LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in effects[0]:
+    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in effect:
         return library_top_life_play_turn_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
-
-    if len(effects) == 1 and uses_paid_attacking_combat(effects[0]):
-        return extra_combat_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if len(effects) == 1 and TURN_LAND_PLAY_ALLOWANCE_FIELD in effects[0]:
+    if uses_paid_attacking_combat(effect):
+        return extra_combat_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if TURN_LAND_PLAY_ALLOWANCE_FIELD in effect:
         return turn_land_plays_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
-    if (len(effects) == 1 and effects[0].get("op") == "copy_all_tokens"
-            and "schema_version" in effects[0]):
-        from ..token_copy_recipes import OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY, validate_optional_controlled_token_copy
+    if effect.get("op") == "copy_all_tokens" and "schema_version" in effect:
+        return _optional_controlled_token_copy_capabilities(effects, target_schema, mechanics)
+    from ..delayed_triggers import FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost
 
-        if target_schema is not None or "cr-111-tokens" not in mechanics:
-            return ()
-        try:
-            validate_optional_controlled_token_copy(effects[0])
-        except (TypeError, ValueError):
-            return ()
-        return (OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY,)
-    from ..delayed_triggers import (
-        FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost,
-    )
-
-    if ("cr-603-handling-triggered-abilities" in mechanics and target_schema is None and len(effects) == 1
-            and effects[0].get("op") == "delayed_trigger" and fixed_next_upkeep_payment_cost(effects[0]) is not None):
+    if ("cr-603-handling-triggered-abilities" in mechanics and target_schema is None
+            and effect.get("op") == "delayed_trigger" and fixed_next_upkeep_payment_cost(effect) is not None):
         return (FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, "trigger.placement.apnap")
+    return None
 
-    optional_payment = fixed_optional_mana_payment_node_capabilities(
-        effects=effects,
-        target_schema=target_schema,
-        mechanic_ids=mechanics,
-    )
-    if optional_payment:
-        return optional_payment
-    optional = fixed_optional_effect_node_capabilities(
-        effects=effects,
-        target_schema=target_schema,
-        mechanic_ids=mechanics,
-    )
-    if optional:
-        return optional
+
+def closed_effect_component_capabilities(
+    effects: Sequence[Mapping[str, Any]],
+    *,
+    target_schema: Mapping[str, Any] | None,
+    mechanics: set[str],
+) -> tuple[str, ...]:
+    single = _single_effect_component_route(effects, target_schema, mechanics)
+    if single is not None:
+        return single
+    for optional_resolver in (
+        fixed_optional_mana_payment_node_capabilities,
+        fixed_optional_effect_node_capabilities,
+    ):
+        owned = optional_resolver(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        if owned:
+            return owned
     from .target_player_sequences import target_player_sequence_node_capabilities
     from .target_set_result_sequences import target_set_result_sequence_capabilities
-    for resolver in (target_player_sequence_node_capabilities,target_set_result_sequence_capabilities):
-        owned=resolver(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
-        if owned:return owned
+
+    for resolver in (target_player_sequence_node_capabilities, target_set_result_sequence_capabilities):
+        owned = resolver(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+        if owned:
+            return owned
     dependencies: set[str] = set()
     for resolver in _COMPONENT_RESOLVERS:
         component_mechanics = mechanics
         if resolver is fixed_token_creation_node_capabilities:
             from .token_creation_capability_shapes import token_creation_component_mechanics
+
             component_mechanics = token_creation_component_mechanics(effects, mechanics)
         elif resolver is self_regeneration_node_capabilities:
             component_mechanics = {
@@ -462,13 +474,7 @@ def _load_optional_mana_payment_deps() -> tuple[Any, ...]:
     return _OPTIONAL_MANA_PAYMENT_DEPS
 
 
-def fixed_optional_mana_payment_node_capabilities(
-    *,
-    effects: Sequence[Mapping[str, Any]],
-    target_schema: Mapping[str, Any] | None,
-    mechanic_ids: Iterable[str],
-) -> tuple[str, ...]:
-    """Recognize one positive fixed-mana wrapper around one closed effect."""
+def _dispatch_optional_mana_payment(effects, target_schema, mechanic_ids, deps):
     (
         marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
         capped_life_gain_draw_node_capabilities, life_gain_life_draw_node_capabilities,
@@ -482,73 +488,80 @@ def fixed_optional_mana_payment_node_capabilities(
         liliana_front_dependencies, liliana_minus_x_dependencies,
         marks_activation_copy_payment, nonmana_activation_copy_node_dependencies,
         fixed_payment_versions,
-    ) = _OPTIONAL_MANA_PAYMENT_DEPS if _OPTIONAL_MANA_PAYMENT_DEPS is not None else _load_optional_mana_payment_deps()
+    ) = deps
+    routes = (
+        (lambda: marks_paid_entrant_artifact_copy(effects),
+         lambda: paid_entrant_artifact_copy_node_dependencies(effects, target_schema)),
+        (lambda: any("shared_type_return" in e for e in effects),
+         lambda: _lazy_attr(".shared_return_shapes", "shared_return_dependencies")(
+             effects=effects, target_schema=target_schema,
+         )),
+        (lambda: any(e.get("schema_version") == 13 and e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION for e in effects),
+         lambda: _lazy_attr(".optional_sacrifice_stats", "optional_sacrifice_stat_node_capabilities")(
+             effects=effects, target_schema=target_schema,
+         )),
+        (lambda: any(uses_life_gain_life_draw(e) for e in effects),
+         lambda: life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)),
+        (lambda: any("energy_result" in e for e in effects),
+         lambda: _lazy_attr("..semantic_choices.energy_entry", "requirements")(effects, target_schema)),
+        (lambda: any(e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and e.get("schema_version") == 63 for e in effects),
+         lambda: _lazy_attr("..semantic_choices.energy_source_maintenance", "requirements")(effects, target_schema)),
+        (lambda: any(uses_entrant_x_payment(e) for e in effects),
+         lambda: entrant_x_node_capabilities(effects=effects, target_schema=target_schema)),
+        (lambda: any(uses_capped_life_gain_draw(e) for e in effects),
+         lambda: capped_life_gain_draw_node_capabilities(effects=effects, target_schema=target_schema)),
+        (lambda: any("life_gain_counter_result_version" in e for e in effects),
+         lambda: _lazy_attr(".life_gain_counted_results", "life_gain_counter_payment_node_capabilities")(
+             effects=effects, target_schema=target_schema,
+         )),
+        (lambda: any(e.get("action") == "attacker_discard_draw" for e in effects),
+         lambda: _optional_action_dependencies(effects, target_schema, "attack_discard")),
+        (lambda: any(e.get("action") == "attack_sacrifice_combat_mana" for e in effects),
+         lambda: _optional_action_dependencies(effects, target_schema, "attack_sacrifice_combat_mana")),
+        (lambda: any(e.get("op") == YANGCHEN_CH1_OPERATION for e in effects),
+         lambda: yangchen_ch1_dependencies(effects, target_schema)),
+        (lambda: any(uses_airbend_other_nonland(e) for e in effects),
+         lambda: airbend_other_nonland_dependencies(effects, target_schema)),
+        (lambda: any(e.get("op") == BRYNHILDR_CH1_OPERATION for e in effects),
+         lambda: brynhildr_ch1_dependencies(effects, target_schema)),
+        (lambda: any(BRYNHILDR_HASTE_FIELD in e for e in effects),
+         lambda: brynhildr_ch23_dependencies(effects, target_schema)),
+        (lambda: any(e.get("action") == "etb_discard_draw_nonland_tokens" for e in effects),
+         lambda: _optional_action_dependencies(effects, target_schema, "etb_discard_draw_nonland_tokens")),
+        (lambda: any(e.get("binding_id") == LILIANA_FRONT_BINDING for e in effects),
+         lambda: liliana_front_dependencies(effects, target_schema)),
+        (lambda: isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema,
+         lambda: liliana_minus_x_dependencies(effects, target_schema)),
+        (lambda: any(e.get("schema_version") == 5 and e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION for e in effects),
+         lambda: _lazy_attr(".commander_learn_shapes", "commander_learn_node_capabilities")(
+             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+         )),
+        (lambda: any(marks_activation_copy_payment(e) for e in effects),
+         lambda: nonmana_activation_copy_node_dependencies(effects, target_schema)),
+        (lambda: any(e.get("schema_version") in fixed_payment_versions and e.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION for e in effects),
+         lambda: _lazy_attr(".fixed_effect_payment_shapes", "fixed_effect_payment_node_capabilities")(
+             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+         )),
+    )
+    for matches, handler in routes:
+        if matches():
+            return handler()
+    return None
 
-    if marks_paid_entrant_artifact_copy(effects):
-        return paid_entrant_artifact_copy_node_dependencies(effects, target_schema)
 
-    if any("shared_type_return" in effect for effect in effects):
-        from .shared_return_shapes import shared_return_dependencies
-        return shared_return_dependencies(effects=effects, target_schema=target_schema)
-
-    if any(effect.get('schema_version') == 13 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
-        from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
-        return optional_sacrifice_stat_node_capabilities(effects=effects, target_schema=target_schema)
-
-    if any(uses_life_gain_life_draw(effect) for effect in effects):
-        return life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)
-    if any("energy_result" in effect for effect in effects):
-        from ..semantic_choices.energy_entry import requirements
-        return requirements(effects, target_schema)
-    if any(effect.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION and effect.get("schema_version") == 63 for effect in effects):
-        from ..semantic_choices.energy_source_maintenance import requirements
-        return requirements(effects, target_schema)
-    if any(uses_entrant_x_payment(effect) for effect in effects):
-        return entrant_x_node_capabilities(effects=effects, target_schema=target_schema)
-    if any(uses_capped_life_gain_draw(effect) for effect in effects):
-        return capped_life_gain_draw_node_capabilities(effects=effects, target_schema=target_schema)
-    if any('life_gain_counter_result_version' in effect for effect in effects):
-        from .life_gain_counted_results import life_gain_counter_payment_node_capabilities
-        return life_gain_counter_payment_node_capabilities(effects=effects, target_schema=target_schema)
-
-    for action, module_name in (
-        ("attacker_discard_draw", "attack_discard"),
-        ("attack_sacrifice_combat_mana", "attack_sacrifice_combat_mana"),
-    ):
-        if any(effect.get("action") == action for effect in effects):
-            return _optional_action_dependencies(effects, target_schema, module_name)
-    if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in effects):
-        return yangchen_ch1_dependencies(effects, target_schema)
-    if any(uses_airbend_other_nonland(effect) for effect in effects):
-        return airbend_other_nonland_dependencies(effects, target_schema)
-    if any(effect.get("op") == BRYNHILDR_CH1_OPERATION for effect in effects):
-        return brynhildr_ch1_dependencies(effects, target_schema)
-    if any(BRYNHILDR_HASTE_FIELD in effect for effect in effects):
-        return brynhildr_ch23_dependencies(effects, target_schema)
-    if any(effect.get("action") == "etb_discard_draw_nonland_tokens" for effect in effects):
-        return _optional_action_dependencies(effects, target_schema, "etb_discard_draw_nonland_tokens")
-    if any(effect.get("binding_id") == LILIANA_FRONT_BINDING for effect in effects):
-        return liliana_front_dependencies(effects, target_schema)
-    if isinstance(target_schema, Mapping) and LILIANA_MINUS_X_SCHEMA_FIELD in target_schema:
-        return liliana_minus_x_dependencies(effects, target_schema)
-    if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
-        from .commander_learn_shapes import commander_learn_node_capabilities
-        return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
-    if any(marks_activation_copy_payment(effect) for effect in effects):
-        return nonmana_activation_copy_node_dependencies(effects, target_schema)
-    if any(
-        effect.get("schema_version") in fixed_payment_versions
-        and effect.get("op") == OPTIONAL_MANA_PAYMENT_OPERATION
-        for effect in effects
-    ):
-        from .fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
-        return fixed_effect_payment_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
-
+def fixed_optional_mana_payment_node_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Iterable[str],
+) -> tuple[str, ...]:
+    """Recognize one positive fixed-mana wrapper around one closed effect."""
+    deps = _OPTIONAL_MANA_PAYMENT_DEPS if _OPTIONAL_MANA_PAYMENT_DEPS is not None else _load_optional_mana_payment_deps()
+    dispatched = _dispatch_optional_mana_payment(effects, target_schema, mechanic_ids, deps)
+    if dispatched is not None:
+        return dispatched
     mechanics = {str(value).casefold() for value in mechanic_ids}
-    if (
-        FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC not in mechanics
-        or len(effects) != 1
-    ):
+    if FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC not in mechanics or len(effects) != 1:
         return ()
     wrapper = effects[0]
     if (
@@ -655,96 +668,60 @@ def fixed_optional_effect_node_capabilities(
     return _optional_single_result_capabilities(effects, target_schema, mechanics, mechanic_ids)
 
 
-def _optional_single_result_capabilities(effects, target_schema, mechanics, mechanic_ids):
-    from .attack_batches import attacker_offer_closed
-    if attacker_offer_closed(effects):
-        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
-        return fixed_token_creation_node_capabilities(
+_OPTIONAL_PRE_WRAPPER_ROUTES = (
+    (lambda wrapper: _lazy_attr(".noncombat_damage_impulse", "FIELD") in wrapper,
+     ".noncombat_damage_impulse", "node_dependencies"),
+    (lambda wrapper: _lazy_attr(".optional_death_exile_return", "uses_result")(wrapper),
+     ".optional_death_exile_return", "dependencies"),
+    (lambda wrapper: _lazy_attr(".prevention_component_shapes", "uses_cycled_optional_prevention")(wrapper),
+     ".prevention_component_shapes", "cycled_optional_prevention_capabilities"),
+)
+
+_OPTIONAL_POST_HISTORY_ROUTES = (
+    (lambda wrapper: _lazy_attr("..linked_library_imprint_model", "uses_linked_artifact_library_choice")(wrapper),
+     ".linked_library_imprint", "linked_artifact_library_node_capabilities", "kwargs"),
+    (lambda wrapper: _lazy_attr(".entry_creature_type_mana", "is_optional_entry_shared_type_mana")(wrapper),
+     ".entry_creature_type_mana", "optional_entry_shared_type_mana_node_capabilities", "positional"),
+    (lambda wrapper: _lazy_attr(".landfall_life_loss_counters", "uses_optional_loss_source_counters")(wrapper),
+     ".landfall_life_loss_counters", "optional_loss_source_counter_node_capabilities", "kwargs"),
+    (lambda wrapper: _lazy_attr(".opposing_owner_entry_life", "uses_opposing_graveyard_life")(wrapper),
+     ".opposing_owner_entry_life", "opposing_graveyard_life_node_capabilities", "positional"),
+    (lambda wrapper: _lazy_attr(".optional_targeted_control", "is_optional_targeted_control")(wrapper),
+     ".optional_targeted_control", "optional_targeted_control_node_capabilities", "kwargs"),
+    (lambda wrapper: _lazy_attr(".event_player_result_shapes", "uses_opponent_creature_entry_loss")(wrapper),
+     ".event_player_result_shapes", "opponent_creature_entry_loss_node_capabilities", "positional"),
+)
+
+
+def _optional_effect_list_dispatch(effects, target_schema, mechanics):
+    if _lazy_attr(".attack_batches", "attacker_offer_closed")(effects):
+        return _lazy_attr(".token_creation_capability_shapes", "fixed_token_creation_node_capabilities")(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
-    from .other_attacker_power import node_dependencies as bonus_dependencies
-
-    if bonus := bonus_dependencies(effects, target_schema, mechanics):
-        return bonus
-    from .legend_of_yangchen import yangchen_ch2_dependencies
-
-    if yangchen_draw := yangchen_ch2_dependencies(effects, target_schema):
-        return yangchen_draw
-    from .airbend_target_announcement import target_announcement_airbend_dependencies
-
-    if airbend_target := target_announcement_airbend_dependencies(effects, target_schema):
-        return airbend_target
+    truthy_routes = (
+        lambda: _lazy_attr(".other_attacker_power", "node_dependencies")(effects, target_schema, mechanics),
+        lambda: _lazy_attr(".legend_of_yangchen", "yangchen_ch2_dependencies")(effects, target_schema),
+        lambda: _lazy_attr(".airbend_target_announcement", "target_announcement_airbend_dependencies")(effects, target_schema),
+    )
+    for probe in truthy_routes:
+        if result := probe():
+            return result
     if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
-        EventPlayerTargets = native.EventPlayerTargets
-
-        return EventPlayerTargets.damage_return_node(effects, target_schema, mechanics)
-    from .searched_library_pairs import searched_pair_node_capabilities
-
-    pair = searched_pair_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    if pair:
-        return pair
-    from .committed_nonland_mill import optional_mill_token_node_capabilities
-
-    if mill_tokens := optional_mill_token_node_capabilities(effects, target_schema, mechanics):
-        return mill_tokens
-    wrapper = effects[0]
-
-    from .noncombat_damage_impulse import FIELD as NONCOMBAT_IMPULSE_FIELD, node_dependencies as impulse_dependencies
-
-    if NONCOMBAT_IMPULSE_FIELD in wrapper:
-        return impulse_dependencies(effects, target_schema)
-    from .optional_death_exile_return import dependencies as death_exile_return_dependencies, uses_result as uses_death_exile_return
-
-    if uses_death_exile_return(wrapper):
-        return death_exile_return_dependencies(effects, target_schema)
-    from .prevention_component_shapes import cycled_optional_prevention_capabilities, uses_cycled_optional_prevention
-
-    if uses_cycled_optional_prevention(wrapper):
-        return cycled_optional_prevention_capabilities(effects, target_schema)
-    from .optional_draw_discard import is_entry_exempt_draw_discard
-    from .token_creation_reflexive import optional_treasure_reflexive_node_capabilities
-
-    if treasure := optional_treasure_reflexive_node_capabilities(
-        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        return native.EventPlayerTargets.damage_return_node(effects, target_schema, mechanics)
+    for probe in (
+        lambda: _lazy_attr(".searched_library_pairs", "searched_pair_node_capabilities")(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        ),
+        lambda: _lazy_attr(".committed_nonland_mill", "optional_mill_token_node_capabilities")(
+            effects, target_schema, mechanics,
+        ),
     ):
-        return treasure
-    from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
-    history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if is_entry_exempt_draw_discard(wrapper) else ()
-    from .entry_creature_type_mana import (
-        is_optional_entry_shared_type_mana, optional_entry_shared_type_mana_node_capabilities,
-    )
+        if result := probe():
+            return result
+    return None
 
-    from ..linked_library_imprint_model import uses_linked_artifact_library_choice
-    if uses_linked_artifact_library_choice(wrapper):
-        from .linked_library_imprint import linked_artifact_library_node_capabilities
 
-        return linked_artifact_library_node_capabilities(effects=effects, target_schema=target_schema)
-    if is_optional_entry_shared_type_mana(wrapper):
-        return optional_entry_shared_type_mana_node_capabilities(effects, target_schema)
-    from .landfall_life_loss_counters import uses_optional_loss_source_counters, optional_loss_source_counter_node_capabilities
-
-    if uses_optional_loss_source_counters(wrapper):
-        return optional_loss_source_counter_node_capabilities(effects=effects, target_schema=target_schema)
-    from .opposing_owner_entry_life import opposing_graveyard_life_node_capabilities, uses_opposing_graveyard_life
-
-    if uses_opposing_graveyard_life(wrapper):
-        return opposing_graveyard_life_node_capabilities(effects, target_schema)
-    from .optional_targeted_control import is_optional_targeted_control, optional_targeted_control_node_capabilities
-
-    if is_optional_targeted_control(wrapper):
-        return optional_targeted_control_node_capabilities(effects=effects, target_schema=target_schema)
-    from .event_player_result_shapes import (
-        fixed_event_player_damage_node_capabilities, is_optional_drawing_player_damage,
-        opponent_creature_entry_loss_node_capabilities, uses_opponent_creature_entry_loss,
-    )
-
-    if uses_opponent_creature_entry_loss(wrapper):
-        return opponent_creature_entry_loss_node_capabilities(effects, target_schema)
-    if is_optional_drawing_player_damage(wrapper):
-        damage = fixed_event_player_damage_node_capabilities(
-            effects=wrapper["effects"], target_schema=target_schema, mechanic_ids=mechanics,
-        )
-        return _wrap_optional_capabilities(damage) if damage else ()
+def _optional_nested_result_capabilities(wrapper, target_schema, mechanics, history):
     if "schema_version" in wrapper:
         if not _versioned_optional_wrapper_is_closed(wrapper, target_schema, mechanics):
             return ()
@@ -779,11 +756,21 @@ def _optional_single_result_capabilities(effects, target_schema, mechanics, mech
             if all(components) else ()
         )
     from .optional_draw_discard import optional_draw_discard_is_closed
-    if target_schema is None and optional_draw_discard_is_closed(nested,player='$controller'):
+    if target_schema is None and optional_draw_discard_is_closed(nested, player="$controller"):
         from ..compiler.affected_player_discard_templates import FIXED_CONTROLLER_DISCARD_MECHANIC
-        discard = fixed_controller_discard_node_capabilities(effects=(nested[1],),target_schema=None,mechanic_ids=mechanics) if FIXED_CONTROLLER_DISCARD_MECHANIC in mechanics else fixed_affected_player_discard_node_capabilities(effects=(nested[1],),target_schema=None,mechanic_ids=mechanics,allow_controller=True)
-        components=(closed_effect_component_capabilities((nested[0],),target_schema=None,mechanics=mechanics-{FIXED_OPTIONAL_EFFECT_MECHANIC}),
-            discard)
+        discard = (
+            fixed_controller_discard_node_capabilities(effects=(nested[1],), target_schema=None, mechanic_ids=mechanics)
+            if FIXED_CONTROLLER_DISCARD_MECHANIC in mechanics
+            else fixed_affected_player_discard_node_capabilities(
+                effects=(nested[1],), target_schema=None, mechanic_ids=mechanics, allow_controller=True,
+            )
+        )
+        components = (
+            closed_effect_component_capabilities(
+                (nested[0],), target_schema=None, mechanics=mechanics - {FIXED_OPTIONAL_EFFECT_MECHANIC},
+            ),
+            discard,
+        )
         return (
             _wrap_optional_capabilities((*history, *(cap for caps in components for cap in caps)))
             if all(components) else ()
@@ -810,6 +797,38 @@ def _optional_single_result_capabilities(effects, target_schema, mechanics, mech
             effects=(nested_effect,), target_schema=target_schema, mechanic_ids=mechanics,
         )
     return _wrap_optional_capabilities(dependencies) if dependencies else ()
+
+
+def _optional_single_result_capabilities(effects, target_schema, mechanics, mechanic_ids):
+    dispatched = _optional_effect_list_dispatch(effects, target_schema, mechanics)
+    if dispatched is not None:
+        return dispatched
+    wrapper = effects[0]
+    for predicate, mod_name, fn_name in _OPTIONAL_PRE_WRAPPER_ROUTES:
+        if predicate(wrapper):
+            return _lazy_attr(mod_name, fn_name)(effects, target_schema)
+    if treasure := _lazy_attr(".token_creation_reflexive", "optional_treasure_reflexive_node_capabilities")(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    ):
+        return treasure
+    from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
+    from .optional_draw_discard import is_entry_exempt_draw_discard
+
+    history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if is_entry_exempt_draw_discard(wrapper) else ()
+    for predicate, mod_name, fn_name, mode in _OPTIONAL_POST_HISTORY_ROUTES:
+        if predicate(wrapper):
+            handler = _lazy_attr(mod_name, fn_name)
+            return (
+                handler(effects=effects, target_schema=target_schema)
+                if mode == "kwargs"
+                else handler(effects, target_schema)
+            )
+    if _lazy_attr(".event_player_result_shapes", "is_optional_drawing_player_damage")(wrapper):
+        damage = _lazy_attr(".event_player_result_shapes", "fixed_event_player_damage_node_capabilities")(
+            effects=wrapper["effects"], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        return _wrap_optional_capabilities(damage) if damage else ()
+    return _optional_nested_result_capabilities(wrapper, target_schema, mechanics, history)
 
 
 def _shared_damage_attack_dependencies(effects, target_schema, mechanics):
@@ -940,22 +959,25 @@ def _reanimate_then_exile_owner_graveyard_capabilities(effects, target_schema, m
                          *public_zone_move_set_payload_dependencies(effects[1])}))
 
 
-def fixed_effect_clause_sequence_node_capabilities(
-    *,
-    effects: Sequence[Mapping[str, Any]],
-    target_schema: Mapping[str, Any] | None,
-    mechanic_ids: Iterable[str],
-) -> tuple[str, ...]:
-    """Own independently closed effects in their printed order."""
-    from ..compiler.legendary_sorcery_damage import (
-        OPTIONAL_REANIMATE_DESTROY_EFFECTS,
-        OPTIONAL_REANIMATE_DESTROY_SCHEMA,
-    )
+_TRANSFORM_UNTAP_EFFECTS = [
+    {"op": "transform", "card": "$source.zone_object", "expected_transform_count": "$source.transform_count"},
+    {"op": "untap", "card": "$source.zone_object"},
+]
+_BOUNCE_SCRY_RING_SCHEMA = {
+    "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 2,
+}
+_CLAUSE_MECHANIC_ROUTES = (
+    (".paid_entrant_grant", "MECHANIC", "reward_capabilities"),
+    (".convoked_connive", "MECHANIC", "node_dependencies"),
+)
+
+
+def _exact_clause_sequence_capabilities(effects, thawed, target_schema, mechanic_ids):
+    from ..compiler.legendary_sorcery_damage import OPTIONAL_REANIMATE_DESTROY_EFFECTS, OPTIONAL_REANIMATE_DESTROY_SCHEMA
     from ..replacement.immutable import thaw_value
     from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
     from .spell_cast_events import creature_growth_cast_effects
 
-    thawed = [thaw_value(row) for row in effects]
     if (
         len(effects) == 2
         and isinstance(target_schema, Mapping)
@@ -978,12 +1000,10 @@ def fixed_effect_clause_sequence_node_capabilities(
         len(effects) == 2
         and {"cr-701-transform", "tap-and-untap", "fixed-effect-clause-sequence"} <= set(mechanic_ids)
         and target_schema is None
-        and thawed == [
-            {"op": "transform", "card": "$source.zone_object", "expected_transform_count": "$source.transform_count"},
-            {"op": "untap", "card": "$source.zone_object"},
-        ]
+        and thawed == _TRANSFORM_UNTAP_EFFECTS
     ):
         from .transform_capability_shapes import PERMANENT_TRANSFORM_CAPABILITY_ID
+
         return (PERMANENT_TRANSFORM_CAPABILITY_ID, "permanent.untap.effect", FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY)
     if (
         len(effects) == 3
@@ -993,38 +1013,25 @@ def fixed_effect_clause_sequence_node_capabilities(
             {"op": "scry", "player": "$controller", "count": 1},
             {"op": RING_TEMPTATION_OPERATION, "player": "$controller"},
         ]
-        and thaw_value(target_schema) == {
-            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 2,
-        }
+        and thaw_value(target_schema) == _BOUNCE_SCRY_RING_SCHEMA
     ):
         return (
             "resolution.effect.fixed_homogeneous_target_set", "permanent.return.owner_hand",
             "target.revalidate_resolution", "library.scry.fixed_controller",
             RING_TEMPTATION_CAPABILITY, FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY,
         )
-    from .paid_entrant_grant import MECHANIC as ENTRANT_GRANT, reward_capabilities
+    return None
 
-    if ENTRANT_GRANT in mechanic_ids:
-        return reward_capabilities(effects, target_schema)
-    from .convoked_connive import MECHANIC as CONVOKED_CONNIVE, node_dependencies as convoked_connive_dependencies
 
-    if CONVOKED_CONNIVE in mechanic_ids:
-        return convoked_connive_dependencies(effects, target_schema)
-
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if (
-        FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC not in mechanics
-        or len(effects) != 2
-    ):
-        return ()
+def _special_two_clause_capabilities(effects, target_schema, mechanics):
     from ..counter_placement_targets import (
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
     )
 
     if effects[1].get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
-        from .attacked_player_life import grouped_opponent_attack_life_node_dependencies
-
-        return grouped_opponent_attack_life_node_dependencies(effects, target_schema)
+        return _lazy_attr(".attacked_player_life", "grouped_opponent_attack_life_node_dependencies")(
+            effects, target_schema,
+        )
     if _uses_controlled_creature_counter_choice(effects):
         return _controlled_counter_proliferate_capabilities(effects, target_schema, mechanics)
     if (
@@ -1035,34 +1042,15 @@ def fixed_effect_clause_sequence_node_capabilities(
     ):
         return _reanimate_then_exile_owner_graveyard_capabilities(effects, target_schema, mechanics)
     if effects[0].get("op") == "lose_life" and effects[1].get("ability_fragments"):
-        from .temporary_ability_grant import life_loss_temporary_trigger_capabilities
-
-        children = life_loss_temporary_trigger_capabilities(effects, target_schema, mechanics)
+        children = _lazy_attr(".temporary_ability_grant", "life_loss_temporary_trigger_capabilities")(
+            effects, target_schema, mechanics,
+        )
         if children:
             return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *children)
-    target_components = tuple(
-        index
-        for index, effect in enumerate(effects)
-        if _contains_target_reference(effect)
-    )
-    if target_schema is None:
-        if target_components:
-            return ()
-    elif target_components == (0, 1):
-        if effects[1].get("restriction") == "be_blocked_this_turn":
-            grant = fixed_target_characteristics_node_capabilities(
-                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
-            )
-            rule = temporary_declaration_restriction_node_capabilities(
-                effects=(effects[1],), target_schema=target_schema, mechanic_ids=mechanics,
-            )
-            if grant and rule:
-                return tuple(sorted({FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *grant, *rule}))
-            return ()
-        return _shared_damage_attack_dependencies(effects, target_schema, mechanics)
-    elif len(target_components) != 1:
-        return ()
+    return None
 
+
+def _compose_two_clause_capabilities(effects, target_schema, mechanics, target_components):
     dependencies = {FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY}
     doubling_indices = {
         idx for idx, child in enumerate(effects)
@@ -1081,22 +1069,65 @@ def fixed_effect_clause_sequence_node_capabilities(
         )
         if not component and index == 1 and (
             target_land_type_node_capabilities(
-                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
             )
             or (
                 target_schema is None
                 and fixed_resolution_mana_capabilities(
-                    effects=(effects[0],), target_schema=None, mechanic_ids=mechanics
+                    effects=(effects[0],), target_schema=None, mechanic_ids=mechanics,
                 )
             )
         ):
             component = fixed_next_turn_draw_node_capabilities(
-                effects=(effect,), target_schema=None, mechanic_ids=mechanics
+                effects=(effect,), target_schema=None, mechanic_ids=mechanics,
             )
         if not component:
             return ()
         dependencies.update(component)
     return tuple(sorted(dependencies))
+
+
+def fixed_effect_clause_sequence_node_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Iterable[str],
+) -> tuple[str, ...]:
+    """Own independently closed effects in their printed order."""
+    from ..replacement.immutable import thaw_value
+
+    thawed = [thaw_value(row) for row in effects]
+    exact = _exact_clause_sequence_capabilities(effects, thawed, target_schema, mechanic_ids)
+    if exact is not None:
+        return exact
+    for mod_name, mechanic_attr, handler_attr in _CLAUSE_MECHANIC_ROUTES:
+        if _lazy_attr(mod_name, mechanic_attr) in mechanic_ids:
+            return _lazy_attr(mod_name, handler_attr)(effects, target_schema)
+    mechanics = {str(value).casefold() for value in mechanic_ids}
+    if FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC not in mechanics or len(effects) != 2:
+        return ()
+    special = _special_two_clause_capabilities(effects, target_schema, mechanics)
+    if special is not None:
+        return special
+    target_components = tuple(
+        index for index, effect in enumerate(effects) if _contains_target_reference(effect)
+    )
+    if target_schema is None:
+        if target_components:
+            return ()
+    elif target_components == (0, 1):
+        if effects[1].get("restriction") == "be_blocked_this_turn":
+            grant = fixed_target_characteristics_node_capabilities(
+                effects=(effects[0],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            rule = temporary_declaration_restriction_node_capabilities(
+                effects=(effects[1],), target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            return tuple(sorted({FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *grant, *rule})) if grant and rule else ()
+        return _shared_damage_attack_dependencies(effects, target_schema, mechanics)
+    elif len(target_components) != 1:
+        return ()
+    return _compose_two_clause_capabilities(effects, target_schema, mechanics, target_components)
 
 
 def fixed_proliferate_sequence_runtime_dependencies(program) -> tuple[str, ...]:

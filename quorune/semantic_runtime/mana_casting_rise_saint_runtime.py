@@ -145,7 +145,10 @@ def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) 
     return left
 
 
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
 
 
 from ..rules.p2_host_helpers import lookup_card_by_ref

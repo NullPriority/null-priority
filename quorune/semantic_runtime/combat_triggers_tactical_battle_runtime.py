@@ -82,16 +82,30 @@ from ..characteristic_evaluation import type_parts
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
 from ..public_characteristic_aggregates import controlled_creature_power_totals
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, resolve_db_fn=_resolve_card_db,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "printed_name")),
-    )
+    if card is None:
+        return None
+    db = _resolve_card_db(host_or_query)
+    if db is None:
+        return None
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

@@ -24,9 +24,6 @@ from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
 import re
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -141,7 +138,16 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
         if not seen:
             _from_mc(anns.get("mana_cost"))
     if not seen:
-        rec = shared_lookup_card_record(host_or_query, card, lookup_order=(("by_oracle_id", "oracle_id_raw"),))
+        rec = None
+        if card is not None:
+            db = getattr(host_or_query, "card_db", None)
+            oracle_id = getattr(card, "oracle_id", None)
+            fn = getattr(db, "by_oracle_id", None) if db is not None and oracle_id else None
+            if callable(fn):
+                try:
+                    rec = fn(oracle_id)
+                except Exception:
+                    rec = None
         if rec is not None:
             raw = getattr(rec, "colors", None)
             if isinstance(raw, (list, tuple, set, frozenset)):

@@ -20,7 +20,6 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .library_shuffle import shuffle_library
 
 
@@ -648,7 +647,10 @@ def _extract_target_refs(item: Any, effect: Mapping[str, Any]) -> tuple[str, ...
 
 def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
     """Return True iff ``card`` is currently a creature on the battlefield."""
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
 
 
 def legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
@@ -770,7 +772,10 @@ def should_trigger_becomes_blocked_once(blocker_refs: Sequence[str]) -> bool:
 
 
 def is_planeswalker_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "planeswalker", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "planeswalker" in types
 
 
 def _resolve_combat_defender(

@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import (
     shared_ensure_annotations_list_bucket,
-    shared_card_types_via_type_line,
 )
 from ..object_query import is_battlefield_creature
 
@@ -97,7 +96,12 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    from ..characteristic_evaluation import type_parts
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:

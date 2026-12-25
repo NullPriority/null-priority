@@ -22,9 +22,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -137,9 +134,12 @@ def _ensure_player_stats(pstate: Any) -> dict[str, Any]:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, check_granted_attr=True, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if _seq(getattr(card, "keywords", None)) or _seq(getattr(card, "granted_keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _creature_is_targetable_by(card: Any, controller: str) -> bool:

@@ -361,17 +361,6 @@ def shared_ensure_annotations_list_9b07a60a(state: Any) -> list[dict[str, Any]]:
     return annotations
 
 
-def shared_ensure_stats_list_8efb1da7(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats or {})
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = list(entries or ())
-        stats[key] = entries
-    return entries
-
 
 def shared_card_record_for_cd29ebf8(host_or_query: Any, card: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
@@ -493,13 +482,6 @@ def shared_is_in_game_player_22edccac(state: Any, seat: str) -> bool:
     pstate = players.get(seat)
     return pstate is not None and bool(getattr(pstate, "in_game", True))
 
-
-def shared_card_db_b94565c3(host_or_query: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    return card_db
 
 
 def shared_is_battlefield_permanent_dba5647e(card: Any) -> bool:

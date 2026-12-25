@@ -36,7 +36,16 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    entries = stats.get(key)
+    if not isinstance(entries, list):
+        entries = list(entries or ())
+        stats[key] = entries
+    return entries
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
 

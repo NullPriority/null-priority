@@ -107,7 +107,12 @@ def _card_name(host_or_query: Any, card: Any) -> str:
     return ""
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:

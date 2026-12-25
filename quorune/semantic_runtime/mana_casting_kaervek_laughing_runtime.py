@@ -28,7 +28,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_legal_opponent_seats_sorted
+from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -297,7 +297,15 @@ def legal_graveyard_black_cards(
 
 def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted seats of in-game opponents of ``controller``."""
-    return shared_legal_opponent_seats_sorted(host_or_query, controller, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    result: list[str] = []
+    for seat, pstate in players.items():
+        if seat == controller:
+            continue
+        if bool(getattr(pstate, "in_game", True)):
+            result.append(str(seat))
+    return tuple(sorted(result))
 
 
 def controller_has_jasper_flint(host_or_query: Any, controller: str) -> bool:

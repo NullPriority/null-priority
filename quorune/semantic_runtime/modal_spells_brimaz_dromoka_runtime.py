@@ -103,10 +103,25 @@ def _non_empty_str(value: Any, *, field: str) -> str:
 
 
 def _lookup_card_record(card_db: Any, card_or_row: Any) -> Any | None:
-    return shared_lookup_card_record(
-        card_db, card_or_row, db_is_direct=True,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "name")),
-    )
+    if card_or_row is None or card_db is None:
+        return None
+    name = getattr(card_or_row, "printed_name", None) or getattr(card_or_row, "name", None)
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card_or_row, "oracle_id", None)),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(card_db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _types_and_subtypes(obj: Any, card_db: Any = None) -> tuple[set[str], set[str]]:
@@ -236,9 +251,6 @@ def phyrexian_died_under_control_this_turn(
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 
 def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:

@@ -11,7 +11,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_record_for_1d70c5ca as _card_record_for,
@@ -25,6 +24,13 @@ from .semantic_runtime_helpers_02 import (
 )
 from ..object_query import is_battlefield_creature
 from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

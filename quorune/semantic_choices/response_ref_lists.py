@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, Mapping as TypingMapping
 
 from .model import SemanticChoiceError
 
@@ -18,19 +18,19 @@ def shared_extract_validated_ref_list(
     bad_resp_error: str = "Unsupported choice response: {type}",
 ) -> tuple[str, ...]:
     if source_mode == "mapping_get":
-        if not isinstance(response, Mapping):
+        if not isinstance(response, TypingMapping):
             raise SemanticChoiceError(bad_resp_error.format(field=field_name, type=type(response).__name__))
         raw = response.get(field_name)
     elif source_mode == "mapping_or_attr":
-        raw = response.get(field_name) if isinstance(response, Mapping) else getattr(response, field_name, None)
+        raw = response.get(field_name) if isinstance(response, TypingMapping) else getattr(response, field_name, None)
     elif source_mode == "mapping_or_self":
         if empty_tokens_as_empty and (response is None or response == "" or response == [] or response == ()):
             return ()
-        raw = response.get(field_name, ()) if isinstance(response, Mapping) else response
+        raw = response.get(field_name, ()) if isinstance(response, TypingMapping) else response
     elif source_mode == "mapping_keys":
         if response is None:
             return ()
-        if isinstance(response, Mapping):
+        if isinstance(response, TypingMapping):
             for key in (field_name, *fallback_keys):
                 if key in response:
                     raw = response[key]
@@ -64,7 +64,7 @@ def shared_extract_validated_ref_list(
         return tuple(str(v) for v in raw if str(v))
     if seq_mode == "coerced" and isinstance(raw, (list, tuple)):
         return tuple(str(v) for v in raw if v)
-    if allow_scalar_fallback and source_mode == "mapping_keys" and isinstance(response, Mapping):
+    if allow_scalar_fallback and source_mode == "mapping_keys" and isinstance(response, TypingMapping):
         return (str(raw),)
     if return_empty_on_bad_type:
         return ()
@@ -96,7 +96,7 @@ def shared_extract_recursive_strict_refs(
                 if decline_token is None or elem != decline_token:
                     out.append(elem)
             return tuple(out)
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -118,7 +118,7 @@ def shared_extract_unique_str_refs(
     max_error: str = "Too many refs: {length}",
 ) -> tuple[str, ...]:
     if require_mapping:
-        if not isinstance(response, Mapping):
+        if not isinstance(response, TypingMapping):
             raise SemanticChoiceError(non_mapping_error)
         raw = response.get(field_name)
         if raw is None:
@@ -126,7 +126,7 @@ def shared_extract_unique_str_refs(
     else:
         if response is None:
             return ()
-        raw = next((response[k] for k in (field_name, *fallback_keys) if k in response), ()) if isinstance(response, Mapping) else response
+        raw = next((response[k] for k in (field_name, *fallback_keys) if k in response), ()) if isinstance(response, TypingMapping) else response
     if allow_str and isinstance(raw, str):
         items: list[Any] = [raw] if raw else []
     elif isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
@@ -183,7 +183,7 @@ def shared_extract_str_pair_for_keys(
         return isinstance(val, (list, tuple)) and len(val) == 2 and isinstance(val[0], str) and isinstance(val[1], str)
 
     def _walk(value: Any) -> tuple[str, str]:
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             k1, k2 = pair_keys
             if require_nonempty_pair and (k1 in value or k2 in value):
                 first, second = str(value.get(k1) or ""), str(value.get(k2) or "")
@@ -218,7 +218,7 @@ def shared_extract_mapping_str_tuple(
     response: Any, key: str, *, fallback: tuple[str, ...] = (), allow_sets: bool = False,
     require_all_str: bool = False, truthy_raw: bool = False,
 ) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         raw = response.get(key) or () if truthy_raw else response.get(key)
         seq_types: tuple[type, ...] = (list, tuple, set, frozenset) if allow_sets else (list, tuple)
         if isinstance(raw, seq_types):
@@ -237,7 +237,7 @@ def shared_extract_bool_tokens(
     raw_fallback_error: str | None = None,
     error_template: str = "Expected boolean/yes-no choice for {field!r}, got {response!r}",
 ) -> bool:
-    if isinstance(response, Mapping) and field_name in response:
+    if isinstance(response, TypingMapping) and field_name in response:
         raw = response[field_name]
         if isinstance(raw, bool):
             return raw
@@ -292,7 +292,7 @@ def shared_normalize_ref_list(
 
 
 def shared_extract_selected_refs_895a3c83(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if field_name in response:
             raw = response[field_name]
         elif "selected_refs" in response:
@@ -323,7 +323,7 @@ def shared_extract_selected_refs_895a3c83(response: Any, field_name: str) -> tup
 
 
 def shared_extract_selected_refs_0afef171(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if field_name in response:
             raw = response[field_name]
         elif "selected_refs" in response:
@@ -362,7 +362,7 @@ def shared_extract_str_tuple_3b3656ea(response: Any, *field_names: str) -> tuple
         return (response,) if response else ()
     if isinstance(response, (list, tuple)):
         return tuple(str(x) for x in response if x)
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in field_names:
             if key in response:
                 val = response[key]
@@ -405,7 +405,7 @@ def shared_extract_str_tuple_f5cc5943(raw: Any) -> tuple[str, ...]:
 
 
 def shared_extract_selected_refs_477bc153(response: Any) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         raw = response.get("objects") or response.get("selected_refs") or ()
     else:
         raw = getattr(response, "selected_refs", ()) or ()
@@ -423,7 +423,7 @@ def shared_extract_string_ref_tuple(response: Any, field_name: str) -> tuple[str
                 f"Expected string refs for '{field_name}', got {response!r}"
             )
         return tuple(response)
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "selected_refs", "refs", "value", "choice"):
             if key in response:
                 return shared_extract_string_ref_tuple(response.get(key), field_name)
@@ -439,7 +439,7 @@ def shared_extract_str_tuple_recursive(response: Any, *field_names: str) -> tupl
         return (response,) if response else ()
     if isinstance(response, (list, tuple)):
         return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in field_names:
             if key in response:
                 return shared_extract_str_tuple_recursive(response[key], *field_names)
@@ -458,7 +458,7 @@ def shared_extract_multi_refs_with_decline(response: Any, field_name: str) -> tu
         if not all(isinstance(r, str) for r in response):
             raise SemanticChoiceError("Multi-ref response entries must be strings")
         return tuple(response)
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
             if key in response:
                 return shared_extract_multi_refs_with_decline(response[key], field_name)
@@ -474,7 +474,7 @@ def shared_extract_refs_target_object_selected(response: Any, field_name: str) -
         return (response,) if response else ()
     if isinstance(response, (list, tuple)):
         return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (
             field_name,
             "selected_refs",
@@ -501,7 +501,7 @@ def shared_extract_ref_list_with_decline(response: Any, field_name: str) -> tupl
         if not all(isinstance(r, str) for r in response):
             raise SemanticChoiceError("Multi-ref response entries must be strings")
         return tuple(response)
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
             if key in response:
                 return shared_extract_ref_list_with_decline(response[key], field_name)
@@ -524,7 +524,7 @@ def shared_extract_selected_refs_for_keys(
     response: Any, field_name: str, list_keys: tuple[str, ...],
     single_keys: tuple[str, ...] = (), *, unsupported_label: str = "choice",
 ) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *list_keys):
             if key in response:
                 raw = response[key]
@@ -580,7 +580,7 @@ def shared_extract_strict_ref_tuple_for_keys(
                     continue
                 out.append(entry)
             return tuple(out)
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -616,7 +616,7 @@ def shared_extract_coerced_ref_tuple_for_keys(
                 if s and (not dedup or s not in out):
                     out.append(s)
             return tuple(out)
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -630,7 +630,7 @@ def shared_extract_coerced_ref_tuple_for_keys(
 
 def shared_extract_attr_or_mapping_refs(response: Any, field_name: str, *, single: bool = False) -> Any:
     raw: Any = None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         keys = (field_name, "refs", "ref", "value", "choices") if single else (field_name, "refs", "value", "choices")
         for key in keys:
             if key in response:

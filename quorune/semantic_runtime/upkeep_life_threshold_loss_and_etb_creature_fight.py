@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_09 import shared_has_keyword_local
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
@@ -187,9 +186,14 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, check_card_flag=True, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if bool(getattr(card, needle, False)):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:

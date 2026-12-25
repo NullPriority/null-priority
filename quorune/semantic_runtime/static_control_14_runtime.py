@@ -33,7 +33,6 @@ def _turn_seed(state: Any) -> Any:
     return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
-from .semantic_runtime_helpers_05 import shared_roll_fixed_die_result
 
 
 # === p2_b3_15_runtime ===
@@ -612,11 +611,16 @@ def roll_revivify_d20(
     ordinal: int = 1,
 ) -> int:
     """Roll a deterministic d20 using ``plan_fixed_die_roll``."""
-    return shared_roll_fixed_die_result(
-        host_or_query, 20, seat=seat, source_ref=source_ref, ordinal=ordinal,
-        key_prefix="p2_b4_16:revivify", resolve_state_fn=_resolve_state,
-        turn_sequence_fn=_current_turn_sequence, turn_seed_fn=_turn_seed, plan_die_roll_fn=plan_fixed_die_roll,
+    state = _resolve_state(host_or_query)
+    turn_seq = _current_turn_sequence(state)
+    instruction_key = f"p2_b4_16:revivify:{source_ref}:t{turn_seq}:r{ordinal}"
+    occurrence = plan_fixed_die_roll(
+        20,
+        seed=_turn_seed(state),
+        instruction_key=instruction_key,
+        seat=seat,
     )
+    return occurrence.single_result
 
 
 def _graveyard_from_battlefield_incarnations_this_turn(host_or_query: Any) -> frozenset[str]:

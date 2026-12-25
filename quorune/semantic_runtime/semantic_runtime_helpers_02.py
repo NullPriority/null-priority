@@ -9,7 +9,6 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
 from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe
-from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d
 from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
@@ -26,18 +25,6 @@ def shared_ensure_stats_dict_ccdd921b(player_state: Any, key: str) -> dict[str, 
         bucket = {}
         stats[key] = bucket
     return bucket
-
-
-def shared_ensure_stats_list_87463cd5(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
 
 
 def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[str, Any]]:
@@ -71,35 +58,11 @@ def shared_card_owner_fb9a405c(card: Any) -> str:
     return str(getattr(card, "owner", None) or getattr(card, "controller", "") or "")
 
 
-def shared_ensure_counters_dict_7ffcf549(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, dict):
-        return counters
-    counters = {}
-    setattr(card, "counters", counters)
-    return counters
-
-
-def shared_find_card_by_object_id_1ec87c90(state: Any, object_id: str | None) -> CardInstance | None:
-    if not object_id:
-        return None
-    return state.cards.get(object_id)
-
-
 def shared_is_spell_stack_item_f321c337(entry: Any) -> bool:
     if entry is None:
         return False
     kind = str(getattr(entry, "kind", "") or "").lower()
     if "ability" in kind:
-        return False
-    return True
-
-
-def shared_is_targetable_by_3d89c6d0(host: Any, card: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and card.controller != actor:
         return False
     return True
 
@@ -133,10 +96,6 @@ def shared_on_battlefield_19a2d8a1(card: Any) -> bool:
 
 def shared_in_exile_1ce0ba5a(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "exile"
-
-
-def shared_in_hand_1a27f09d(card: Any) -> bool:
-    return str(getattr(card, "zone", "") or "").lower() == "hand"
 
 
 def shared_in_library_320add69(card: Any) -> bool:
@@ -488,46 +447,6 @@ def shared_card_type_line_fc3b17f2(host_or_query: Any, card: Any) -> str:
     return ""
 
 
-def shared_move_card_to_zone_7d1a2196(
-    sink: Any,
-    card: Any,
-    destination: str,
-    dest_controller: str,
-) -> None:
-    state = shared_resolve_state_87928090(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or dest_controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid, destination, controller=dest_controller
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(dest_controller)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault(destination, [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = destination
-    card.controller = dest_controller
-    card.tapped = False
-
-
 def shared_card_by_ref_cbfd3851(host_or_query: Any, ref: str) -> Any | None:
     if not ref:
         return None
@@ -578,14 +497,6 @@ def shared_card_type_line_a6e0f76f(host_or_query: Any, card: Any) -> str:
         if isinstance(rec_tl, str) and rec_tl:
             return rec_tl
     return ""
-
-
-def shared_is_creature_card_7d799f5b(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_09ca151d(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
 
 
 def shared_bind_effect_player_and_source(

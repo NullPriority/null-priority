@@ -25,8 +25,6 @@ from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import (
-    shared_is_land_controlled_by,
-    shared_is_zone_card_matching_type,
     shared_legal_battlefield_creatures_for_relation,
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
@@ -974,7 +972,10 @@ P2_B7_24_OPS: frozenset[str] = frozenset(
 
 def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
     """Return True iff ``card`` is currently a creature on the battlefield."""
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
 
 
 def is_creature_attacking(
@@ -1029,7 +1030,14 @@ def is_land_controlled_by(
     controller: str,
 ) -> bool:
     """Return True iff ``card`` is a land on the battlefield controlled by ``controller``."""
-    return shared_is_land_controlled_by(host_or_query, card, controller, card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or not controller:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    if str(getattr(card, "controller", "") or "") != controller:
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "land" in types
 
 
 def elemental_uprising_active(

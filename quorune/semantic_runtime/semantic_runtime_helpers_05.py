@@ -36,32 +36,6 @@ def shared_zone_seat_matching_refs(
     return tuple(refs)
 
 
-def shared_player_zone_matching_refs_sorted(
-    host_or_query: Any,
-    seat: str,
-    zone: str,
-    *,
-    predicate_fn: Callable[[Any, Any], bool],
-    require_controller: bool = False,
-) -> tuple[str, ...]:
-    """Return sorted unique refs from ``seat``'s ``zone`` list matching ``predicate_fn``."""
-    state = shared_resolve_state_87928090(host_or_query)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get(zone, ()):
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if require_controller and getattr(card, "controller", None) != seat:
-            continue
-        if predicate_fn(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
-
-
 def shared_iter_card_refs_for_seat_sorted(
     host_or_query: Any,
     seat: str,
@@ -146,37 +120,6 @@ def shared_is_targetable_by_keywords_and_protections(
     return True
 
 
-def shared_is_player_targetable_by_protections(
-    host_or_query: Any,
-    seat: str,
-    actor: str,
-    *,
-    blocked_protection_tokens: Collection[str],
-    in_game_fn: Callable[[Any], bool] | None = None,
-) -> bool:
-    """Return whether player ``seat`` can be targeted respecting shroud, hexproof, and protections."""
-    state = shared_resolve_state_87928090(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    in_game = in_game_fn(pstate) if in_game_fn is not None else bool(getattr(pstate, "in_game", True))
-    if not in_game:
-        return False
-    stats = getattr(pstate, "stats", None) or {}
-    if isinstance(stats, Mapping):
-        if stats.get("shroud") is True:
-            return False
-        if seat != actor and stats.get("hexproof") is True:
-            return False
-        prot = stats.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & set(blocked_protection_tokens):
-                return False
-    return True
-
-
 def shared_top_n_library_cards(
     host_or_query: Any,
     player: str,
@@ -214,58 +157,6 @@ def shared_card_has_type_via_parts(
     return False
 
 
-def shared_player_state_direct(state: Any, seat: str) -> Any | None:
-    """Return ``state.players.get(seat)`` when ``state.players`` is a Mapping."""
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
-
-
-def shared_mana_value_from_effective_data(
-    host_or_query: Any,
-    card: Any,
-    *,
-    effective_card_data_fn: Callable[[Any, Any], Mapping[str, Any]],
-    parse_mana_value_fn: Callable[[str], int],
-) -> int:
-    """Return integer mana value from effective card data or its parsed ``mana_cost``."""
-    data = effective_card_data_fn(host_or_query, card)
-    raw_mv = data.get("mana_value")
-    if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-        return int(raw_mv)
-    cost = str(data.get("mana_cost") or "")
-    if cost:
-        return parse_mana_value_fn(cost)
-    return 0
-
-
-def shared_temporary_toughness_delta(
-    card: Any,
-    *,
-    modifiers_key: str,
-    parse_int_fn: Callable[[Any], int | None],
-    turn_sequence: int | None = None,
-) -> int:
-    """Sum temporary toughness deltas on ``card`` optionally filtered by ``turn_sequence``."""
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return 0
-    mods = ann.get(modifiers_key)
-    if not isinstance(mods, list):
-        return 0
-    total = 0
-    for entry in mods:
-        if not isinstance(entry, Mapping):
-            continue
-        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
-            continue
-        parsed = parse_int_fn(entry.get("toughness_delta", 0))
-        if parsed is not None:
-            total += parsed
-    return total
-
-
 def shared_parse_int_or_none(value: Any) -> int | None:
     """Parse ``value`` as an ``int`` (excluding ``bool``), returning ``None`` on failure."""
     if isinstance(value, bool) or value is None:
@@ -283,69 +174,6 @@ def shared_parse_int_or_none(value: Any) -> int | None:
         except ValueError:
             return None
     return None
-
-
-def shared_effective_type_line(
-    host_or_query: Any,
-    card: Any,
-    *,
-    card_type_line_fn: Callable[[Any, Any], str],
-) -> str:
-    """Return effective ``type_line`` via ``_effective_card_data`` with fallback."""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    tl = card_type_line_fn(host_or_query, card)
-    if tl:
-        return str(tl)
-    return str(getattr(card, "type_line", "") or "")
-
-
-def shared_player_is_targetable_by_shroud_hexproof(
-    host_or_query: Any,
-    controller: str,
-    seat: str,
-) -> bool:
-    """Return whether player ``seat`` is targetable by ``controller`` checking shroud/hexproof."""
-    state = shared_resolve_state_87928090(host_or_query)
-    if state is None:
-        return False
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None) or {}
-    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
-        return False
-    if seat != controller and (
-        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
-    ):
-        return False
-    return True
-
-
-def shared_is_land_controlled_by(
-    host_or_query: Any,
-    card: Any | None,
-    controller: str,
-    *,
-    card_types_and_subtypes_fn: Callable[[Any, Any], tuple[Any, Any]],
-) -> bool:
-    """Return True iff ``card`` is a land on the battlefield controlled by ``controller``."""
-    if card is None or not controller:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if str(getattr(card, "controller", "") or "") != controller:
-        return False
-    types, _ = card_types_and_subtypes_fn(host_or_query, card)
-    return "land" in types
 
 
 def shared_next_state_seq(state: Any, attr: str) -> int:
@@ -427,32 +255,6 @@ def shared_plan_single_d20_roll(
     )
 
 
-def shared_roll_fixed_die_result(
-    host_or_query: Any,
-    sides: int,
-    *,
-    seat: str,
-    source_ref: str,
-    ordinal: int = 1,
-    key_prefix: str,
-    resolve_state_fn: Callable[[Any], Any],
-    turn_sequence_fn: Callable[[Any], int],
-    turn_seed_fn: Callable[[Any], Any],
-    plan_die_roll_fn: Callable[..., Any],
-) -> int:
-    """Plan a deterministic ``sides``-sided die roll and return ``occurrence.single_result``."""
-    state = resolve_state_fn(host_or_query)
-    turn_seq = turn_sequence_fn(state)
-    instruction_key = f"{key_prefix}:{source_ref}:t{turn_seq}:r{ordinal}"
-    occurrence = plan_die_roll_fn(
-        sides,
-        seed=turn_seed_fn(state),
-        instruction_key=instruction_key,
-        seat=seat,
-    )
-    return occurrence.single_result
-
-
 def shared_card_types_and_subtypes_lower_frozen(
     host_or_query: Any,
     card: Any,
@@ -490,53 +292,6 @@ def shared_is_card_type_or_annotation_flag(
     return False
 
 
-def shared_is_zone_card_matching_type(
-    host_or_query: Any,
-    card: Any | None,
-    zone: str,
-    card_type: str,
-    *,
-    card_types_and_subtypes_fn: Callable[[Any, Any], tuple[Any, Any]],
-) -> bool:
-    """Return True iff ``card`` is in ``zone`` and has ``card_type``."""
-    if card is None or getattr(card, "zone", None) != zone:
-        return False
-    types, _ = card_types_and_subtypes_fn(host_or_query, card)
-    return card_type in types
-
-
-def shared_is_legal_battlefield_creature_by_fn(
-    sink: Any,
-    card: Any,
-    *,
-    card_is_creature_fn: Callable[[Any, Any], bool],
-) -> bool:
-    """Return True iff ``card`` is on the battlefield and matches ``card_is_creature_fn``."""
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    return card_is_creature_fn(sink, card)
-
-
-def shared_legal_opponent_seats_sorted(
-    host_or_query: Any,
-    controller: str,
-    *,
-    resolve_state_fn: Callable[[Any], Any],
-) -> tuple[str, ...]:
-    """Return sorted seats of in-game opponents of ``controller``."""
-    state = resolve_state_fn(host_or_query)
-    players = getattr(state, "players", None) or {}
-    result: list[str] = []
-    for seat, pstate in players.items():
-        if seat == controller:
-            continue
-        if bool(getattr(pstate, "in_game", True)):
-            result.append(str(seat))
-    return tuple(sorted(result))
-
-
 def shared_legal_battlefield_creatures_for_relation(
     host_or_query: Any,
     controller: str,
@@ -556,22 +311,6 @@ def shared_legal_battlefield_creatures_for_relation(
         and is_battlefield_creature_fn(host_or_query, card)
     ]
     return tuple(sorted(set(refs)))
-
-
-def shared_is_graveyard_creature_owned_by(
-    host_or_query: Any,
-    card: Any,
-    owner: str,
-    *,
-    card_owner_fn: Callable[[Any], Any],
-    is_creature_card_fn: Callable[[Any, Any], bool],
-) -> bool:
-    """Return True iff ``card`` is a creature card in ``owner``'s graveyard."""
-    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
-        return False
-    if card_owner_fn(card) != owner:
-        return False
-    return is_creature_card_fn(host_or_query, card)
 
 
 def shared_card_record_for(

@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
 from ..object_query import is_battlefield_creature
 from .context import (
     shared_resolve_state_cards,
@@ -267,7 +266,23 @@ def legal_volcanic_spite_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``controller``'s hand."""
-    return shared_legal_zone_card_refs(host_or_query, controller, "hand", resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def volcanic_spite_did_fizzle(host_or_query: Any, controller: str, source_ref: str) -> bool:

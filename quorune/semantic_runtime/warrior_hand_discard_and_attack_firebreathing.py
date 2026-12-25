@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_player_is_targetable_by_shroud_hexproof
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -178,7 +178,20 @@ def _player_in_game(host_or_query: Any, seat: str) -> bool:
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:
-    return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
+        return False
+    if seat != controller and (
+        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
+    ):
+        return False
+    return True
 
 
 from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats

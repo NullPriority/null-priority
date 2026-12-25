@@ -60,9 +60,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 
 # === p2_b3_25_runtime ===
@@ -116,9 +113,28 @@ def _card_is_creature(host: Any, card: Any) -> bool:
         tl = str(chars.get("type_line") or "")
         if tl:
             return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
-    rec = shared_lookup_card_record(
-        host, card, skip_tokens=True, lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name"))
-    )
+    rec = None
+    if card is not None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        if db is not None:
+            oracle_id = getattr(card, "oracle_id", None)
+            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            for method_name, arg in (
+                ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+                ("lookup", str(name) if name else ""),
+            ):
+                if not arg:
+                    continue
+                fn = getattr(db, method_name, None)
+                if not callable(fn):
+                    continue
+                try:
+                    found = fn(arg)
+                    if found is not None:
+                        rec = found
+                        break
+                except Exception:
+                    continue
     tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
     return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 

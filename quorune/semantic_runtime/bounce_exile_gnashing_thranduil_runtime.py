@@ -92,7 +92,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
     shared_is_targetable_by_keywords_and_protections,
     shared_sorted_oid_battlefield_target_refs,
 )
@@ -145,12 +144,25 @@ def _is_player_targetable_by_gnashing(
     seat: str,
     actor: str,
 ) -> bool:
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (bool(getattr(pstate, "in_game", True))):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("black", "b", "sorcery", "sorceries", "everything")):
+                return False
+    return True
 
 
 def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:

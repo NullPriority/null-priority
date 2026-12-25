@@ -383,37 +383,6 @@ def shared_log_event_b0ad1a91(
         )
 
 
-def shared_log_event_cf5fe302(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=shared_current_turn_sequence_d6fcaa9f(state),
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or "main"),
-                step=str(getattr(state, "step", "") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-
 def shared_card_keywords_d2a2fa31(host_or_query: Any, card: Any) -> set[str]:
     kws: set[str] = set()
     raw_kws = getattr(card, "keywords", None)

@@ -24,19 +24,6 @@ def shared_is_creature_via_type_line(
     return "creature" in types
 
 
-def shared_card_types_via_type_line(
-    host_or_query: Any,
-    card: Any,
-    *,
-    type_line_fn: Callable[[Any, Any], str],
-) -> frozenset[str]:
-    tl = type_line_fn(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
-
-
 def shared_card_type_line_ann_rec(
     host_or_query: Any,
     card: Any,

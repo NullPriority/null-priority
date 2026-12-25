@@ -39,9 +39,6 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 
 # === p2_b3_09_runtime ===
@@ -821,7 +818,11 @@ def _is_black_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    return shared_has_keyword_local(card, "indestructible")
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _parse_int_stat(raw: Any, default: int = 0) -> int:

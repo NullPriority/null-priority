@@ -100,7 +100,6 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
-from .semantic_runtime_helpers_05 import shared_temporary_toughness_delta
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -188,7 +187,22 @@ def _parse_int_or_none(raw: Any) -> int | None:
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
-    return shared_temporary_toughness_delta(card, modifiers_key=TEMPORARY_PT_MODIFIERS_KEY, parse_int_fn=_parse_int_or_none, turn_sequence=turn_sequence)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return 0
+    mods = ann.get(TEMPORARY_PT_MODIFIERS_KEY)
+    if not isinstance(mods, list):
+        return 0
+    total = 0
+    for entry in mods:
+        if not isinstance(entry, Mapping):
+            continue
+        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
+            continue
+        parsed = _parse_int_or_none(entry.get("toughness_delta", 0))
+        if parsed is not None:
+            total += parsed
+    return total
 
 
 def _counter_toughness_delta(card: Any) -> int:

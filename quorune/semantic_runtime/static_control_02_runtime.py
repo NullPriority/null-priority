@@ -24,7 +24,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
     shared_is_targetable_by_keywords_and_protections,
 )
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -715,12 +714,25 @@ def _is_player_targetable_by_green_spell(
     spell_type: str,
 ) -> bool:
     type_plural = "sorceries" if spell_type == "sorcery" else "instants"
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("green", "g", spell_type, type_plural, "everything"),
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (bool(getattr(pstate, "in_game", True))):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("green", "g", spell_type, type_plural, "everything")):
+                return False
+    return True
 
 
 

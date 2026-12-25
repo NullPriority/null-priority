@@ -15,7 +15,6 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 def _find_card(host: Any, ref: str | None) -> Any | None:
     return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 
 # === p2_b3_29_runtime ===
@@ -677,7 +676,16 @@ def is_commander_card(card: Any, state: Any = None) -> bool:
 
 
 def _card_by_ref(host_or_state: Any, ref: str | None) -> Any | None:
-    return shared_card_by_ref(host_or_state, ref, unwrap_state=True)
+    if not ref:
+        return None
+    state = getattr(host_or_state, "state", host_or_state)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_by_object_id(host_or_state: Any, object_id: str | None) -> Any | None:

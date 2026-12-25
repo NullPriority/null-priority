@@ -21,11 +21,27 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from ..object_query import is_battlefield_creature
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

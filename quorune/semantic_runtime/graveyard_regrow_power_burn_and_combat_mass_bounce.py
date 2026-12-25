@@ -22,10 +22,18 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_in_graveyard_4c762151 as _in_graveyard,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

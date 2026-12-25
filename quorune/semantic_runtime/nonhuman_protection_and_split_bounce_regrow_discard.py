@@ -152,7 +152,20 @@ def _card_object_id_or_ref(card: Any) -> str:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(host_or_query, card, card_type_line_fn=_card_type_line)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        return str(tl)
+    return str(getattr(card, "type_line", "") or "")
 
 
 def _effective_oracle_text(host_or_query: Any, card: Any) -> str:
@@ -315,7 +328,6 @@ def _active_seats(host_or_query: Any) -> tuple[str, ...]:
     if isinstance(players, Mapping):
         return tuple(str(s) for s in players.keys())
     return ()
-from .semantic_runtime_helpers_05 import shared_effective_type_line
 
 
 def _find_card_in_zone(host_or_query: Any, seat: str, zone_name: str, ref: str) -> Any | None:

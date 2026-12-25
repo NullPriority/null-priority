@@ -93,14 +93,30 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, resolve_db_fn=_resolve_db,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("by_name", "printed_name")),
-    )
+    if card is None:
+        return None
+    db = _resolve_db(host_or_query)
+    if db is None:
+        return None
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("by_name", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

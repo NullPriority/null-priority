@@ -16,10 +16,6 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-    shared_legal_zone_card_refs,
-)
 from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
@@ -98,13 +94,31 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query,
-        card,
-        resolve_db_fn=_resolve_card_db,
-        check_card_record_attr=True,
-        lookup_order=(("by_oracle_id", "oracle_id"), ("lookup", "printed_name")),
-    )
+    if card is None:
+        return None
+    attached = getattr(card, "card_record", None) or getattr(card, "record", None)
+    if attached is not None:
+        return attached
+    db = _resolve_card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    for method_name, arg in (
+        ("by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -239,7 +253,23 @@ def legal_waterbend_candidates(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``seat``'s hand."""
-    return shared_legal_zone_card_refs(host_or_query, seat, "hand", resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def legal_sold_out_targets(host_or_query: Any) -> tuple[str, ...]:

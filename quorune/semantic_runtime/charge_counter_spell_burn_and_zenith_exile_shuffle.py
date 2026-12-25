@@ -15,10 +15,7 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .context import SemanticNodeError, shared_bind_controller_source
 from .query_effect_amounts import resolve_x_value as _resolve_x_value
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_parts_resolved,
-    shared_player_state_direct as _player_state,
-)
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -35,6 +32,13 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
 from ..object_query import is_battlefield_creature
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 
 def _game_seed(host: Any) -> Any:

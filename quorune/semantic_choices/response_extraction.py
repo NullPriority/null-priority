@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Any
+from typing import Any, Mapping as TypingMapping
 
 from .model import SemanticChoiceError
 
@@ -13,7 +13,7 @@ def shared_extract_coerced_single_ref(
     first_present_key: bool = False, check_str_nonempty: bool = False,
     require_nonempty_top_list: bool = False, unsupported_label: str = "choice",
 ) -> str:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in primary_keys:
             if first_present_key:
                 if key in response:
@@ -44,7 +44,7 @@ def shared_extract_coerced_single_ref(
 def shared_extract_flat_str_choice(
     response: Any, keys: tuple[str, ...], *, strip: bool = False, error_label: str = "player choice",
 ) -> str:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in keys:
             val = response.get(key)
             if isinstance(val, str):
@@ -66,7 +66,7 @@ def shared_extract_target_ref_from_item_and_effect(
     def _from_entry(entry: Any, allow_attr: bool) -> str | None:
         if isinstance(entry, str) and entry.strip():
             return entry.strip()
-        if isinstance(entry, Mapping):
+        if isinstance(entry, TypingMapping):
             ref = next((entry.get(k) for k in target_keys if entry.get(k)), None)
             if ref:
                 return str(ref).strip()
@@ -107,7 +107,7 @@ def shared_extract_optional_str_recursive_tm(
                 if item is not None and str(item):
                     return str(item)
             return empty_value
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in active_keys:
                 if key in value:
                     return _walk(value[key], fallback_keys if drop_keys_on_recurse else active_keys)
@@ -126,13 +126,13 @@ def shared_extract_optional_single_ref_from_field(
 ) -> str | None:
     from_mapping = require_mapping
     if require_mapping:
-        if not isinstance(response, Mapping):
+        if not isinstance(response, TypingMapping):
             raise SemanticChoiceError(non_mapping_error)
         raw = response.get(field_name)
     else:
         if allow_empty_tokens and (response is None or response == "" or response == [] or response == ()):
             return None
-        if isinstance(response, Mapping):
+        if isinstance(response, TypingMapping):
             from_mapping = True
             raw = response.get(field_name)
         elif isinstance(response, (str, list, tuple)):
@@ -189,7 +189,7 @@ def shared_extract_optional_single_ref_recursive(
                         return empty_value if (decline_tokens and value[0].lower() in decline_tokens) else value[0]
                 if list_error is not None:
                     raise SemanticChoiceError(list_error.format(field=field_name, response=value, length=len(value)))
-        elif isinstance(value, Mapping):
+        elif isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -221,7 +221,7 @@ def shared_extract_bool_strict(
                 return True
             if not false_tokens or low in false_tokens:
                 return False
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     if recursive:
@@ -262,7 +262,7 @@ def shared_extract_normalized_mode_for_keys(
             result = normalizer(value)
             if result is not None:
                 return result
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key not in value or (skip_none_in_mapping and value[key] is None):
                     continue
@@ -295,7 +295,7 @@ def shared_extract_nonempty_str_for_keys(
         cleaned = _clean(value)
         if cleaned is not None:
             return cleaned
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key not in value or (skip_none_in_mapping and value[key] is None):
                     continue
@@ -314,7 +314,7 @@ def shared_extract_nonempty_str_for_keys(
             if cleaned is not None:
                 return cleaned
             values = getattr(value, "values", None)
-            if isinstance(values, Mapping):
+            if isinstance(values, TypingMapping):
                 cleaned = _clean(values.get(attr_field_name))
                 if cleaned is not None:
                     return cleaned
@@ -328,7 +328,7 @@ def shared_extract_strict_choice_value(
     len_error: str = "requires exactly 1 choice for {field}",
     invalid_error: str = "invalid answer for {field}: {answer!r}",
 ) -> str:
-    if isinstance(answer, Mapping):
+    if isinstance(answer, TypingMapping):
         val = answer.get(field_name)
     elif require_mapping:
         raise SemanticChoiceError(invalid_error.format(field=field_name, answer=answer))
@@ -347,7 +347,7 @@ def shared_extract_enum_from_mapping_or_attr(
     response: Any, field_name: str, legal_values: Collection[str], *,
     upper: bool = False, replace_spaces: bool = False, type_error: str, illegal_error: str,
 ) -> str:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         raw = response.get(field_name)
     else:
         raw = getattr(response, "value", None)
@@ -380,7 +380,7 @@ def shared_extract_flat_single_ref_or_empty(
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key not in response:
                 continue
@@ -406,7 +406,7 @@ def shared_extract_normalized_scalar_from_mapping_or_attr(
         text = str(val or "").strip() if use_falsy else (str(val).strip() if val is not None else "")
         return text.casefold() if casefold else text.lower()
 
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if falsy_as_empty:
             for key in (field_name, "value"):
                 if key in response:
@@ -440,7 +440,7 @@ def shared_extract_mapping_scalar(
     missing_value: Any = None, raise_on_missing: bool = False,
     error_template: str = "Missing scalar choice response for {field!r}",
 ) -> Any:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 val = response[key]
@@ -462,7 +462,7 @@ def shared_extract_flat_mapping_str(
 ) -> str:
     if allow_none_empty and response is None:
         return ""
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if falsy_fallback:
             raw: Any = None
             for key in (field_name, *fallback_keys):
@@ -525,7 +525,7 @@ def shared_extract_int_answer(
         def _walk(val: Any) -> int:
             if default_on_none is not None and val is None:
                 return default_on_none
-            if isinstance(val, Mapping):
+            if isinstance(val, TypingMapping):
                 for key in (field_name, *fallback_keys):
                     if key in val:
                         return _walk(val[key])
@@ -533,7 +533,7 @@ def shared_extract_int_answer(
             return _validate(val)
         return _walk(response)
 
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if value_fallback_if_none:
             raw = response.get(field_name)
             if raw is None and "value" in response:
@@ -559,7 +559,7 @@ def shared_extract_str_01e289f5(response: Any, *field_names: str) -> str:
         return response
     if isinstance(response, (list, tuple)):
         return str(response[0]) if response else ""
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in field_names:
             if key in response:
                 val = response[key]
@@ -577,7 +577,7 @@ def shared_extract_single_ref_da9b516e(response: Any, field_name: str) -> str:
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
             val = response.get(key)
             if isinstance(val, str):
@@ -594,7 +594,7 @@ def shared_extract_ref_a51c3ee8(response: Any, field_name: str) -> str:
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "selected_ref", "ref", "value", "choice"):
             val = response.get(key)
             if isinstance(val, str):
@@ -611,7 +611,7 @@ def shared_extract_optional_str_ba64c083(response: Any, *field_names: str) -> st
         return None
     if isinstance(response, str):
         return response if response else None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in field_names:
             if key in response:
                 val = response[key]
@@ -621,7 +621,7 @@ def shared_extract_optional_str_ba64c083(response: Any, *field_names: str) -> st
 
 
 def shared_extract_mode_c8f0ab1d(response: Any) -> str:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in ("mode", "selected_mode", "value"):
             if key in response and response[key]:
                 return str(response[key])
@@ -638,7 +638,7 @@ def _extract_single_text(response: Any, field_name: str, expected_kind: str) -> 
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
             if key in response:
                 return _extract_single_text(response[key], field_name, expected_kind)
@@ -666,7 +666,7 @@ def shared_extract_single_for_keys(
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 return shared_extract_single_for_keys(
@@ -694,7 +694,7 @@ def shared_extract_optional_ref_for_keys(
             if item is not None and str(item):
                 return str(item)
         return None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 return shared_extract_optional_ref_for_keys(
@@ -718,7 +718,7 @@ def shared_extract_flat_str_for_keys(
 ) -> str:
     if isinstance(response, str):
         return response
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             val = response.get(key)
             if isinstance(val, str):
@@ -792,7 +792,7 @@ def shared_extract_first_stripped_ref(response: Any, field_name: str = "target_r
             if val:
                 return val
         return ""
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
             if key in response:
                 return shared_extract_first_stripped_ref(response[key], field_name)
@@ -837,7 +837,7 @@ def shared_extract_first_stripped_ref_decline_first(
             if val:
                 return val
         return ""
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if response.get("decline") is True or response.get("skip") is True:
             return ""
         for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
@@ -855,7 +855,7 @@ def shared_extract_first_stripped_ref_decline_first(
 def shared_extract_scalar_choice_value(response: Any, field_name: str) -> str:
     if isinstance(response, str):
         return response.strip()
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, "value", "choice", "selected", "ref", "target"):
             val = response.get(key)
             if isinstance(val, str) and val.strip():
@@ -866,7 +866,7 @@ def shared_extract_scalar_choice_value(response: Any, field_name: str) -> str:
     if isinstance(val, str) and val.strip():
         return val.strip()
     values = getattr(response, "values", None)
-    if isinstance(values, Mapping):
+    if isinstance(values, TypingMapping):
         inner = values.get(field_name)
         if isinstance(inner, str) and inner.strip():
             return inner.strip()
@@ -897,7 +897,7 @@ def shared_optional_int(value: Any) -> int | None:
 def shared_extract_single_ref_refs_choices(response: Any, field_name: str) -> str:
     """Extract a single object ref from common response shapes."""
     raw: Any = None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         if field_name in response:
             raw = response[field_name]
         elif "refs" in response:
@@ -941,7 +941,7 @@ def shared_extract_optional_str_recursive(response: Any, *field_names: str) -> s
             if item is not None and str(item):
                 return str(item)
         return None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in field_names:
             if key in response:
                 return shared_extract_optional_str_recursive(response[key], *field_names)
@@ -950,7 +950,7 @@ def shared_extract_optional_str_recursive(response: Any, *field_names: str) -> s
 
 
 def shared_extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         raw = response.get(field_name)
         if raw is None and "value" in response:
             raw = response.get("value")
@@ -988,7 +988,7 @@ def shared_extract_first_stripped_ref_for_keys(
                 if found:
                     return found
             return ""
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             if decline_first and (value.get("decline") is True or value.get("skip") is True):
                 return ""
             for key in all_primary:
@@ -1030,7 +1030,7 @@ def shared_extract_single_ref_for_keys(
                     return text
             if list_error is not None:
                 raise SemanticChoiceError(list_error.format(field=label, response=value, length=len(value)))
-        elif isinstance(value, Mapping):
+        elif isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -1045,7 +1045,7 @@ def shared_extract_flat_single_ref_for_keys(
 ) -> str:
     if isinstance(response, str) and (not non_empty or response):
         return response
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             val = response.get(key)
             if isinstance(val, str) and (not non_empty or val):
@@ -1095,7 +1095,7 @@ def shared_extract_optional_ref_strict_for_keys(
                 return empty_value
             if raise_on_bad_list and list_error is not None:
                 raise SemanticChoiceError(list_error.format(field=field_name, response=value, length=len(value)))
-        elif isinstance(value, Mapping):
+        elif isinstance(value, TypingMapping):
             if check_decline_truthy and value.get("decline"):
                 return empty_value
             for key in keys:
@@ -1120,7 +1120,7 @@ def shared_extract_scalar_for_keys(
             return value.lower() if lower else value
         if allow_single_seq and isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], str):
             return value[0].lower() if lower else value[0]
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     if recursive:
@@ -1149,7 +1149,7 @@ def shared_extract_bool_for_keys(
                 return True
             if low in false_tokens:
                 return False
-        if isinstance(value, Mapping):
+        if isinstance(value, TypingMapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])

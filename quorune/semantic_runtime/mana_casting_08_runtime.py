@@ -108,10 +108,29 @@ P2_B3_17_OPS: frozenset[str] = frozenset({
 
 
 def _lookup_card_record(host: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host, card, skip_tokens=True,
-        lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name")),
-    )
+    if card is None or getattr(card, "is_token", False):
+        return None
+    db = getattr(host, "card_db", None)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    for method_name, arg in (
+        ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
@@ -754,7 +773,6 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any]:
         stats = dict(stats or {})
         player_state.stats = stats
     return stats
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 

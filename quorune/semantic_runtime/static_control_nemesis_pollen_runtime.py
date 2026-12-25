@@ -181,7 +181,6 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 from .event_logging import emit_typed_event
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
@@ -250,7 +249,12 @@ def _is_attacking_card(host_or_query: Any, card: Any, attacker_refs: Iterable[st
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(card, keyword)
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get(needle) is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _is_legal_spell_target(card: Any, caster: str) -> bool:

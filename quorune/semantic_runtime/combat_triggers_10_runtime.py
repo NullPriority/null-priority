@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_09 import shared_card_by_ref
 from ..object_query import is_battlefield_creature
 
 
@@ -141,7 +140,15 @@ def _is_battlefield_creature(host: Any, card: Any) -> bool:
 
 
 def _card_by_ref(state: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(state, ref)
+    if not ref:
+        return None
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_keywords_lower(data: Mapping[str, Any]) -> set[str]:

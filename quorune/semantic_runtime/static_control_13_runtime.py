@@ -47,7 +47,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from ..target_predicates import battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import shared_resolve_state_cards
 
@@ -290,7 +289,11 @@ def bind_p2_b5_14_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return _card_is_creature(sink, card)
 
 
 def _execute_heroic_teamwork(sink: Any, intent: HeroicTeamworkIntent) -> tuple[str, dict[str, Any]]:

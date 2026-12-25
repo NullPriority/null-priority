@@ -23,9 +23,6 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -199,7 +196,21 @@ def preview_discover_scan(
 
 
 def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_zone_card_refs(host_or_query, controller, "hand", resolve_state_fn=_resolve_state, sort=False, dedupe=False)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        refs.append(ref)
+    return tuple(refs)
 
 
 def is_case_solved(host_or_query: Any, case_card: Any) -> bool:

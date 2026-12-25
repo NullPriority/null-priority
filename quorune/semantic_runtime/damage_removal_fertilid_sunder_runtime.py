@@ -21,9 +21,6 @@ from typing import Any, Mapping
 
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -226,9 +223,24 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_basic_lands_in_library(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    return shared_legal_zone_card_refs(
-        host_or_query, seat, "library", resolve_state_fn=_resolve_state, filter_fn=_is_basic_land,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("library") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if _is_basic_land(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def legal_artifacts_or_creatures(host_or_query: Any) -> tuple[str, ...]:

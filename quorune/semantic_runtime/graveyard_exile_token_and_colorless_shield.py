@@ -28,7 +28,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
-    shared_is_graveyard_creature_owned_by,
     shared_iter_card_refs_for_seat_sorted,
 )
 from ..object_query import is_battlefield_creature
@@ -141,7 +140,11 @@ def is_graveyard_creature_owned_by(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
+    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return is_creature_card(host_or_query, card)
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:

@@ -18,10 +18,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .event_logging import emit_log_with_annotation
-from .semantic_runtime_helpers_09 import (
-    shared_card_by_ref,
-    shared_has_keyword_local,
-)
 
 
 # === p2_b2_11_runtime ===
@@ -674,7 +670,18 @@ def _all_player_ids(obj: Any) -> list[str]:
 
 
 def _card_by_ref(obj: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(_state(obj), ref, match_object_id=True, stringify=True, require_mapping=True)
+    if not ref:
+        return None
+    cards = getattr(_state(obj), "cards", None)
+    if not isinstance(cards, Mapping) or not cards:
+        return None
+    needle = str(ref)
+    for card in cards.values():
+        if str(getattr(card, "ref", None)) == needle:
+            return card
+        if str(getattr(card, "object_id", None)) == needle:
+            return card
+    return None
 
 
 def _card_type_line(card: Any, db: Any | None = None) -> str:
@@ -758,7 +765,21 @@ def _card_colors(card: Any, db: Any | None = None) -> set[str]:
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
-    return shared_has_keyword_local(card, "indestructible", db=db, ann_first=False, ann_truthy=True)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
+            except Exception:
+                pass
+    return False
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:

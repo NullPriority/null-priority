@@ -64,10 +64,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from ..target_predicates import battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .draw_replacements import draw_cards_batch
-from .semantic_runtime_helpers_05 import (
-    shared_is_legal_battlefield_creature_by_fn,
-    shared_player_zone_matching_refs_sorted,
-)
 from ..characteristic_evaluation import type_parts
 
 
@@ -796,18 +792,37 @@ def _draw_cards(sink: Any, seat: str, count: int) -> tuple[str, ...]:
 
 def legal_artifacts_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all artifacts on the battlefield controlled by ``seat``."""
-    return shared_player_zone_matching_refs_sorted(
-        host_or_query,
-        seat,
-        "battlefield",
-        predicate_fn=_card_is_artifact,
-        require_controller=True,
-    )
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("battlefield", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if getattr(card, "controller", None) != seat:
+            continue
+        if _card_is_artifact(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in ``seat``'s hand."""
-    return shared_player_zone_matching_refs_sorted(host_or_query, seat, "hand", predicate_fn=lambda _h, _c: True)
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("hand", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
@@ -976,7 +991,11 @@ def bind_p2_b5_25_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return _card_is_creature(sink, card)
 
 
 def _pay_teamwork_if_needed(

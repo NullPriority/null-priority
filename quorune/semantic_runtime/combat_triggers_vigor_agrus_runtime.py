@@ -72,7 +72,16 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:

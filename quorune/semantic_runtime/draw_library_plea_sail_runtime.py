@@ -25,7 +25,6 @@ from typing import Any
 from ..rules.p2_common import non_empty_str
 from .context import SemanticNodeError
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -126,7 +125,16 @@ def sail_outcome(ballots: Sequence[tuple[str, str]]) -> str:
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(sink: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(sink, ref, unwrap_state=True)
+    if not ref:
+        return None
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _draw_n_cards(sink: Any, player: str, count: int, *, reason: str) -> int:

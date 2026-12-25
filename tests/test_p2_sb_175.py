@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_runtime_support import FakeStateDictEventSink
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, PlayerState, StackItem
@@ -84,20 +85,10 @@ def _make_state_and_sink(cards: list[CardInstance], turn_order: tuple[str, ...] 
         annotations=[],
     )
 
-    class _Sink:
+    class _Sink(FakeStateDictEventSink):
         def __init__(self, st):
-            self.state = st
+            super().__init__(st)
             self.actor = turn_order[0]
-
-        def _log(self, actor, code, summary, details):
-            self.state.events.append(
-                {
-                    "actor": actor,
-                    "code": code,
-                    "summary": summary,
-                    "details": dict(details),
-                }
-            )
 
     return state, _Sink(state)
 

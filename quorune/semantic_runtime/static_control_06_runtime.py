@@ -29,7 +29,41 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .semantic_runtime_helpers_03 import (
+    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
+    shared_resolve_state_87928090 as _shared_resolve_state,
+)
+
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = _shared_resolve_state(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_shared_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
 def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
     oid = str(getattr(card, "object_id", "") or "")
     ref = str(getattr(card, "ref", "") or "")

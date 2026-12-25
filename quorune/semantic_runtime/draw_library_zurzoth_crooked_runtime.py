@@ -26,9 +26,6 @@ from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -143,10 +140,17 @@ def is_creature_row(row: Any) -> bool:
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:
-    return shared_has_keyword_local(
-        card, "indestructible", host_or_query=host,
-        check_effective_data=True, strip=True, ann_truthy=True,
-    )
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if host is not None and callable(getattr(host, "_effective_card_data", None)):
+        data = host._effective_card_data(card)
+        if isinstance(data, Mapping) and _seq(data.get("keywords")):
+            return True
+    return False
 
 
 def _engine_seed(sink: Any) -> int:

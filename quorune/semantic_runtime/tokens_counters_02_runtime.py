@@ -23,7 +23,13 @@ def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
         if src_card is not None:
             src_lid = src_card.logical_object_id
     return src_oid, src_lid
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by_host
+def _is_targetable_by_host(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 
 # === p2_b2_10_runtime ===

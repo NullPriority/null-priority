@@ -59,9 +59,7 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import (
-    shared_is_graveyard_creature_owned_by,
     shared_iter_card_refs_for_seat_sorted,
-    shared_temporary_toughness_delta,
 )
 from ..object_query import is_battlefield_creature
 
@@ -161,7 +159,11 @@ def is_graveyard_creature_owned_by(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
+    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return is_creature_card(host_or_query, card)
 
 
 
@@ -205,7 +207,22 @@ def _parse_int_or_none(raw: Any) -> int | None:
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
-    return shared_temporary_toughness_delta(card, modifiers_key=TEMPORARY_PT_MODIFIERS_KEY, parse_int_fn=_parse_int_or_none, turn_sequence=turn_sequence)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return 0
+    mods = ann.get(TEMPORARY_PT_MODIFIERS_KEY)
+    if not isinstance(mods, list):
+        return 0
+    total = 0
+    for entry in mods:
+        if not isinstance(entry, Mapping):
+            continue
+        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
+            continue
+        parsed = _parse_int_or_none(entry.get("toughness_delta", 0))
+        if parsed is not None:
+            total += parsed
+    return total
 
 
 def _counter_toughness_delta(card: Any) -> int:

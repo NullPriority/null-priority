@@ -21,7 +21,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,7 +106,19 @@ def _is_artifact(host: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:
-    return shared_has_keyword_local(card, "indestructible", host_or_query=host, check_effective_keywords=True)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    if host is not None:
+        kw_fn = getattr(host, "_effective_keywords", None)
+        if callable(kw_fn):
+            try:
+                if _seq(kw_fn(card)):
+                    return True
+            except Exception:
+                pass
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _resolve_seed(sink: Any) -> Any:

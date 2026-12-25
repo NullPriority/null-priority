@@ -26,9 +26,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
@@ -824,11 +821,27 @@ def legal_graveyard_creature_refs(
     excluded_refs: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Return refs of creature cards in ``controller``'s graveyard."""
-    return shared_legal_zone_card_refs(
-        host_or_query, controller, "graveyard", resolve_state_fn=_resolve_state,
-        filter_fn=_is_creature_card, sort=False, fallback_scan=True,
-        require_card_zone=True, excluded_refs=excluded_refs,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None or getattr(card, "zone", None) != "graveyard":
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in excluded_refs or ref in seen:
+            return
+        if _is_creature_card(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("graveyard") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
+        for card in cards.values():
+            if getattr(card, "zone", None) == "graveyard" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(refs)
 
 
 # ---------------------------------------------------------------------------

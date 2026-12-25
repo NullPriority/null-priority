@@ -85,7 +85,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_05 import shared_player_zone_matching_refs_sorted
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -289,12 +288,19 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``seat``'s graveyard."""
-    return shared_player_zone_matching_refs_sorted(
-        host_or_query,
-        seat,
-        "graveyard",
-        predicate_fn=_card_is_creature,
-    )
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("graveyard", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if _card_is_creature(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_desperate_plea_modes(

@@ -19,9 +19,6 @@ from .semantic_runtime_helpers_05 import (
     shared_is_creature_card_checked,
 )
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 
 # === p2_b3_12_runtime ===
@@ -120,9 +117,17 @@ def _card_is_creature(host: Any, card: Any) -> bool:
         tl = str(chars.get("type_line") or "")
         if tl:
             return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
-    rec = shared_lookup_card_record(
-        host, card, skip_tokens=True, lookup_order=(("lookup", "name"),)
-    )
+    rec = None
+    if card is not None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        if db is not None:
+            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            fn = getattr(db, "lookup", None) if name else None
+            if callable(fn):
+                try:
+                    rec = fn(str(name))
+                except Exception:
+                    rec = None
     tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
     return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 

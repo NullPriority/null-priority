@@ -58,7 +58,13 @@ def _log_event(
             )
         )
 
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import append_state_event
 from ..object_query import is_battlefield_creature

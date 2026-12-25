@@ -19,10 +19,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-    shared_has_keyword_local,
-)
 from ..object_query import is_battlefield_creature
 
 
@@ -163,7 +159,21 @@ def _card_type_line(card: Any, db: Any = None) -> str:
 
 
 def _card_has_indestructible(card: Any, db: Any = None) -> bool:
-    return shared_has_keyword_local(card, "indestructible", db=db, strip=True)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
+            except Exception:
+                pass
+    return False
 
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
@@ -194,7 +204,15 @@ def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
         for c in c_raw:
             _add(c)
     if not seen:
-        rec = shared_lookup_card_record(db, card, db_is_direct=True, lookup_order=(("lookup", "printed_name"),))
+        rec = None
+        if card is not None and db is not None:
+            printed_name = getattr(card, "printed_name", None) or ""
+            lookup_fn = getattr(db, "lookup", None) if printed_name else None
+            if callable(lookup_fn):
+                try:
+                    rec = lookup_fn(printed_name)
+                except Exception:
+                    rec = None
         if rec is not None:
             raw = getattr(rec, "colors", None)
             if isinstance(raw, (list, tuple, set, frozenset)):

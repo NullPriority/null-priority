@@ -11,7 +11,6 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _get_player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_record_for_1d70c5ca as _card_record_for,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -24,6 +23,13 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+
+
+def _get_player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 
 def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:

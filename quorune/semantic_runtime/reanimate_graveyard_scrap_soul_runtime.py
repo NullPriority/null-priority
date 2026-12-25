@@ -89,11 +89,16 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    db = shared_card_db_b94565c3(host_or_query)
+    db = _card_db(host_or_query)
     if db is None:
         return None
     oracle_id = getattr(card, "oracle_id", None)

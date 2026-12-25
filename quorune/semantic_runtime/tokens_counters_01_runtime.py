@@ -11,7 +11,13 @@ from dataclasses import dataclass
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
     src_oid = str(getattr(item, "source_object_id", None) or "")
     src_lid = str(

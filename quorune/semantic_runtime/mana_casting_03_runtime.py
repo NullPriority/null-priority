@@ -24,7 +24,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
     shared_is_targetable_by_keywords_and_protections,
 )
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -588,13 +587,25 @@ def _is_player_targetable_by_shadow(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from black/sorceries."""
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
-        in_game_fn=_player_in_game,
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (_player_in_game(pstate)):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("black", "b", "sorcery", "sorceries", "everything")):
+                return False
+    return True
 
 
 def _is_targetable_by_galion(

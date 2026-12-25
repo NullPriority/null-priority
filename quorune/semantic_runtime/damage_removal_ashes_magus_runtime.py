@@ -22,9 +22,6 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -175,7 +172,17 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    return shared_has_keyword_local(card, "indestructible", host_or_query=host_or_query, record_for_fn=_lookup_card_record)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if host_or_query is not None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None and _seq(getattr(rec, "keywords", None)):
+            return True
+    return False
 
 
 def _move_card(

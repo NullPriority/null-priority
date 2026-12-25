@@ -22,7 +22,6 @@ from .context import SemanticNodeError
 from ..target_predicates import battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
-    shared_is_legal_battlefield_creature_by_fn,
 )
 
 # ---------------------------------------------------------------------------
@@ -300,7 +299,11 @@ def bind_p2_b5_27_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return _card_is_creature(sink, card)
 
 
 def _execute_doomsday(sink: Any, intent: DoomsdayIntent) -> tuple[str, dict[str, Any]]:

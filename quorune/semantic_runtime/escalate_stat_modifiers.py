@@ -17,9 +17,6 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .event_logging import emit_event_with_fallback
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -232,10 +229,16 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, resolve_db_fn=_resolve_card_db,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"),), catch_all=False,
-    )
+    if card is None:
+        return None
+    db = _resolve_card_db(host_or_query)
+    oracle_id = getattr(card, "oracle_id", None)
+    if db is None or not oracle_id:
+        return None
+    fn = getattr(db, "by_oracle_id", None)
+    if not callable(fn):
+        return None
+    return fn(oracle_id)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
