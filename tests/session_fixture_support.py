@@ -419,7 +419,7 @@ def build_registered_semantics(
 ) -> tuple[SemanticRegistry, set[str]]:
     from dataclasses import replace
 
-    from quorune.card_program_compiler import register_generated_programs
+    from quorune.compiler.program_generation import register_generated_programs
     from quorune.semantics import SemanticRegistry
 
     sem = SemanticRegistry()
@@ -955,7 +955,7 @@ def register_exact_card_programs(
     capability_registry: object,
     capability_profile: str = "commander_review",
 ):
-    from quorune.card_program_compiler import register_generated_programs
+    from quorune.compiler.program_generation import register_generated_programs
 
     record = db.lookup(name, fuzzy=False)
     register_generated_programs(
@@ -982,7 +982,7 @@ def make_extended_session(
     capability_profile: str = "commander_duel",
     trust_level: str = "trusted",
 ):
-    from quorune.card_program_compiler import generated_programs
+    from quorune.compiler.program_generation import generated_programs
 
     game = session_factory(seed)
     game.engine.capabilities = extended_registry
