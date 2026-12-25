@@ -16,8 +16,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -25,9 +23,9 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -38,11 +36,9 @@ from quorune.semantic_runtime.bounce_exile_ruinous_number_runtime import (
     THEIR_NUMBER_IS_LEGION_OP,
     THEIR_NUMBER_IS_LEGION_ORACLE_ID,
     THEIR_NUMBER_IS_LEGION_PERMISSION_OP,
-    THEIR_NUMBER_IS_LEGION_RESOLVED_EVENT,
     THE_RUINOUS_POWERS_CAPABILITY,
     THE_RUINOUS_POWERS_CAST_TRIGGER_OP,
     THE_RUINOUS_POWERS_EXILED_EVENT,
-    THE_RUINOUS_POWERS_LIFE_LOSS_EVENT,
     THE_RUINOUS_POWERS_NAME,
     THE_RUINOUS_POWERS_OP,
     THE_RUINOUS_POWERS_ORACLE_ID,

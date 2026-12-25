@@ -37,7 +37,7 @@ from quorune.continuous_effect_model import (
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectDescription, ObjectQueryResult, object_matches_query
@@ -45,7 +45,7 @@ from quorune.public_characteristic_aggregates import (
     current_creature_power_control,
     greatest_power_creatures,
 )
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.activation.query import activation_actor_allowed
 from quorune.rules.casting.blitz import GrantedBlitzPrice, grant_paid_battlefield_blitz
 from quorune.rules.entry_enchantment_setting import (

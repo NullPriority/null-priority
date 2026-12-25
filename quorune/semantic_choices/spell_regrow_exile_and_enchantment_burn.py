@@ -5,7 +5,7 @@ Starfall (choose target creature on the battlefield).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.spell_regrow_exile_and_enchantment_burn import (

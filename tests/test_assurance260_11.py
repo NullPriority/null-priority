@@ -5,7 +5,7 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, load_assets, make_rules_fixture_session
+from common import load_assets, make_rules_fixture_session
 from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
 from quorune.turn_step_owner import TURN_STEPS

@@ -21,7 +21,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hand_entry_followup import (
     HAND_ENTRY_FOLLOWUP_CAPABILITY, decode_hand_entry_followup, hand_entry_followup_runtime_dependencies,
 )

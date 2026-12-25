@@ -16,7 +16,6 @@ from quorune.model import StackItem
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantic_runtime import (
     BecomeMonarchIntent,

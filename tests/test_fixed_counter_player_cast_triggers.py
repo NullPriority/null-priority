@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
 from common import ROOT, pass_current
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.attachments import attach_objects
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
@@ -48,7 +48,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantic_runtime import LifeChangeIntent
 from quorune.zone_trigger_events import ZoneTransitionKind

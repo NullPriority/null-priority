@@ -1,7 +1,6 @@
 """A represented source-event pronoun and committed amount keep separate roles."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path

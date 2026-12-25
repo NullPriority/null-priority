@@ -7,8 +7,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
@@ -25,9 +23,8 @@ from quorune.ring_model import (
     RING_ATTACK_CAPABILITY, RING_BLOCK_CAPABILITY, RING_DAMAGE_CAPABILITY,
 )
 from quorune.ring_state import current_ring_state, prepare_ring_temptation, commit_ring_bearer_choice
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 

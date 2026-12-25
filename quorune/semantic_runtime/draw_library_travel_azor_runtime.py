@@ -29,7 +29,7 @@ from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order, non_empty_str
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_11 import shared_gain_life
 

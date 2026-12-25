@@ -9,9 +9,8 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.mass_sacrifice_and_spell_regrowth import (
     EmrakulsEvangelChoiceHandler,
     ShredsOfSanityChoiceHandler,
@@ -20,13 +19,10 @@ from quorune.semantic_choices.mass_sacrifice_and_spell_regrowth import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
-    EMRAKULS_EVANGEL_CAPABILITY,
     EMRAKULS_EVANGEL_EVENT,
     EMRAKULS_EVANGEL_OP,
     EMRAKULS_EVANGEL_ORACLE_ID,
     EMRAKULS_EVANGEL_STATS_KEY,
-    EmrakulsEvangelSacrificeTokensIntent,
-    SHREDS_OF_SANITY_CAPABILITY,
     SHREDS_OF_SANITY_EVENT,
     SHREDS_OF_SANITY_OP,
     SHREDS_OF_SANITY_ORACLE_ID,

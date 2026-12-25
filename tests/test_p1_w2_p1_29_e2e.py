@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import os
-from pathlib import Path
 import unittest
 
 from common import keep_all, resolve_pinned_card_db
@@ -20,7 +18,6 @@ from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.ashling_the_limitless import (
-    ASHLING_EFFECT_HANDLERS,
     ASHLING_NAME,
     END_STEP_PAYMENT_COST_TEXT,
     END_STEP_PAYMENT_OPERATION,

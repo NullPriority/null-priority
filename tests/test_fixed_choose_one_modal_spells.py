@@ -3,18 +3,17 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import copy
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import keep_all, make_session, pass_current, load_fixture_decks
 from common import assert_fixture_replays
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.compiler.modal_templates import (
     FIXED_CHOOSE_ONE_MODAL_CAPABILITY,
     FIXED_CHOOSE_ONE_MODAL_MECHANIC,

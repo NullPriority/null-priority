@@ -27,7 +27,6 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session, prepare_fixture_main_phase
 from quorune.card_programs.admission import CARD_PROGRAM_ADMISSION_FIELD, CompleteCardProgramAdmission
 from quorune.compiled_kicker import (
-    KickerReceipt,
     KickerSource,
     _matches_printed_kicker,
     compiled_kicker_spec,

@@ -23,7 +23,6 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_controls
 import test_self_public_zone_casting as zone_controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 

@@ -1,10 +1,10 @@
 """CR701.8/608.2h: current attached sets freeze before one destruction."""
-from dataclasses import asdict, FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError, replace
 import json
 from types import SimpleNamespace
 import unittest
 
-from quorune.affected_permanents import AffectedPermanentSetError, AffectedPermanentSetSpec
+from quorune.affected_permanents import AffectedPermanentSetSpec
 from quorune.attachment_destruction_model import (
     AttachmentDestructionSetSpec as Spec, AttachedDestructionScope as Scope,
     current_attachment_destruction_rows, select_attachment_destruction_rows as select,
@@ -136,7 +136,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.attachments import attach_objects, attach_to_player
 from quorune.carddb import CardDatabase
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime

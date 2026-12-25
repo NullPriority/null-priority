@@ -14,7 +14,7 @@ from native_database_fixture import native_database_setup, native_database_teard
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
 from quorune.compiler.program_generation import generated_programs
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 
 class FamilyStaticWave3Tests(InheritedNativeFixture, unittest.TestCase):

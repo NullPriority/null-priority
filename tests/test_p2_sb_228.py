@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_06_choices import (

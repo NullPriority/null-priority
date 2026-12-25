@@ -13,13 +13,12 @@ Covers:
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session, prepare_fixture_main_phase, resolve_pinned_card_db
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.keyword_templates import printed_keyword_parts
@@ -27,12 +26,9 @@ from quorune.compiler.nonmana_kicker import compile_nonmana_kicker
 from quorune.compiler.ward_cost_templates import fixed_ward_spec, is_qualified_ward_clause
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.nonmana_kicker import FixedNonmanaKickerSpec, nonmana_kicker_dependencies
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, replay_record
+from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.casting.commit import commit_cast
-from quorune.rules.casting.model import CastProposalRequest
-from quorune.rules.casting.proposal import build_cast_proposal
 from quorune.sacrifice_union_model import (
     SACRIFICE_UNION_CAPABILITY,
     TYPE_OR_SUBTYPE_UNION_VERSION,
@@ -40,7 +36,6 @@ from quorune.sacrifice_union_model import (
     controlled_permanent_predicate,
     type_or_subtype_sacrifice,
 )
-from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.ability_fragments import (
     WARD_NONMANA_FRAGMENT_HANDLER_ID,
     WardNonmanaAbilityFragmentHandler,

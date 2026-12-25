@@ -4,7 +4,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 """CR 400.7d/702.33e/707.10: results consume the linked paid count."""
 
-from copy import deepcopy
 from dataclasses import replace
 import json
 from types import SimpleNamespace
@@ -15,9 +14,7 @@ from quorune.multikicker_model import FixedManaMultikickerSpec, MULTIKICKER_FIEL
 from quorune.multikicker_result_amounts import MULTIKICKER_AMOUNT_CAPABILITY, resolve_multikicker_amount
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
-from quorune.query_effect_amount_model import PublicQueryAmountError
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown

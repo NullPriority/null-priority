@@ -10,7 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.affected_permanents import AffectedPermanentSetSpec
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash

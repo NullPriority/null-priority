@@ -185,12 +185,7 @@ def shared_ensure_counters_dict_f50d16b0(card: Any) -> dict[str, int]:
     return counters
 
 
-def shared_ensure_counters_dict_a7ebb22b(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = dict(counters) if isinstance(counters, Mapping) else {}
-        card.counters = counters
-    return counters
+shared_ensure_counters_dict_a7ebb22b = shared_ensure_counters_e15ad74f
 
 
 def shared_is_creature_on_battlefield_4c77e470(host: Any, card: Any | None) -> bool:

@@ -19,7 +19,6 @@ from test_qualified_zone_event_queries import query_record
 from quorune.activation_cost_modifiers import (FixedActivationCostModifierSpec,
     ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY, PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY, activation_cost_prices)
 from quorune.activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.ability_kinds import activation_matches_cost_scope

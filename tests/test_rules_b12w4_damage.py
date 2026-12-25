@@ -16,7 +16,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.damage import (
     DamageError,
     ExcessRoute,
-    commit_prepared_damage_batch,
     damage_proposal,
     prepare_damage_batch,
     recipient_snapshot,
@@ -26,7 +25,6 @@ from quorune.damage_modifier_state import (
     DamageModifierDuration,
     DamagePreventionShield,
     DamageSubject,
-    GainLifePreventionAftermath,
     PreventionMode,
 )
 from quorune.damage_prevention_creation import DamageSourceReferences

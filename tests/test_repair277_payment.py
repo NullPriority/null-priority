@@ -2,7 +2,6 @@ from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.replicate_nodes import printed_replicate_specs
 from quorune.paid_entry_copy_model import paid_entry_trigger_context, printed_paid_entry_spec

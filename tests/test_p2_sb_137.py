@@ -16,9 +16,8 @@ from tests.common import resolve_pinned_card_db
 from session_fixture_support import create_deck_spec_engine
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
@@ -32,16 +31,13 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
     P2_B4_17_INTENT_TYPES,
     RIDE_THE_AVALANCHE_ANNOTATION,
     RIDE_THE_AVALANCHE_EVENT,
-    RIDE_THE_AVALANCHE_HANDLER_ID,
     RIDE_THE_AVALANCHE_NAME,
     RIDE_THE_AVALANCHE_OP,
     RIDE_THE_AVALANCHE_ORACLE_ID,
     RIDE_THE_AVALANCHE_RIDER_KEY,
     RIDE_THE_AVALANCHE_TRIGGER_EVENT,
-    RIDE_THE_AVALANCHE_TRIGGER_HANDLER_ID,
     RIDE_THE_AVALANCHE_TRIGGER_OP,
     SONG_OF_INSPIRATION_EVENT,
-    SONG_OF_INSPIRATION_HANDLER_ID,
     SONG_OF_INSPIRATION_NAME,
     SONG_OF_INSPIRATION_OP,
     SONG_OF_INSPIRATION_ORACLE_ID,

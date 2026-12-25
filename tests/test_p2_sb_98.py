@@ -13,7 +13,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,22 +23,15 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceError,
 )
 from quorune.semantic_runtime.combat_triggers_15_runtime import (
-    ASHLING_THE_PILGRIM_CAPABILITY,
     ASHLING_THE_PILGRIM_EVENT,
     ASHLING_THE_PILGRIM_NAME,
     ASHLING_THE_PILGRIM_OP,
@@ -47,10 +39,8 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     AshlingThePilgrimIntent,
     P2_B3_38_OPS,
     TRIARCH_STALKER_CHOSEN_EVENT,
-    TRIARCH_STALKER_MENACE_CAPABILITY,
     TRIARCH_STALKER_NAME,
     TRIARCH_STALKER_ORACLE_ID,
-    TRIARCH_STALKER_RELAY_CAPABILITY,
     TRIARCH_STALKER_RELAY_OP,
     TriarchStalkerRelayIntent,
     active_triarch_stalker_targets,

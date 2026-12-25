@@ -21,19 +21,17 @@ import json
 import pathlib
 import unittest
 
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from tests.engine_card_fixture_support import place_state_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
-    DRAGONS_FIRE_CAPABILITY,
     DRAGONS_FIRE_EVENT,
     DRAGONS_FIRE_NAME,
     DRAGONS_FIRE_OP,
     DRAGONS_FIRE_OPTION_NONE,
     DRAGONS_FIRE_ORACLE_ID,
     DRAGONS_FIRE_TARGET_OP,
-    PIGMENT_STORM_CAPABILITY,
     PIGMENT_STORM_EVENT,
     PIGMENT_STORM_NAME,
     PIGMENT_STORM_OP,

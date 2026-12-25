@@ -5,28 +5,17 @@ import { expect, test, type Page } from "@playwright/test";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 import { openGameMenu, startRoomGame } from "./support/startup";
-import { enter as enterGuest, practiceGame as game } from "./support/tableAuth.ts";
+import { disableAutoPass, enter as enterGuest, practiceGame as game, submitPrivateDeck } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
 async function enter(page: Page, name: string, route = "/") {
   await enterGuest(page, name, { route, exact: true });
-  await page.evaluate(async () => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    const { guest_id: guest } = await api.tableSettings();
-    await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-  });
+  await disableAutoPass(page);
 }
 
 async function deck(page: Page, commander: string, land: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill("Clock test deck");
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
+  await submitPrivateDeck(page, "Clock test deck", commander, land);
 }
 
 async function clockControl(page: Page, button: string, operation: string) {

@@ -25,21 +25,16 @@ Covers 3 Doctor Who (WHO) villainous-choice sorceries (CR 701.55):
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.projection import ProjectionCursor, StateProjector
@@ -47,7 +42,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.damage_removal_01_runtime import (
@@ -58,7 +52,6 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
     ENSNARED_MARA_CHOICE_OP,
     ENSNARED_MARA_NAME,
     ENSNARED_MARA_ORACLE_ID,
-    ENSNARED_MARA_RUNTIME_DEPS,
     ENSNARED_MARA_TEMPLATE_ID,
     GREAT_INTELLIGENCE_CAPABILITY,
     GREAT_INTELLIGENCE_CHOICE_HANDLER_ID,
@@ -69,18 +62,15 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
     GREAT_INTELLIGENCE_HAND_CAST_OP,
     GREAT_INTELLIGENCE_NAME,
     GREAT_INTELLIGENCE_ORACLE_ID,
-    GREAT_INTELLIGENCE_RUNTIME_DEPS,
     GREAT_INTELLIGENCE_TEMPLATE_ID,
     HUNTED_FAMILY_CAPABILITY,
     HUNTED_FAMILY_CHOICE_HANDLER_ID,
     HUNTED_FAMILY_CHOICE_OP,
     HUNTED_FAMILY_NAME,
     HUNTED_FAMILY_ORACLE_ID,
-    HUNTED_FAMILY_RUNTIME_DEPS,
     HUNTED_FAMILY_TEMPLATE_ID,
     P2_B2_13_OPS,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import build_promoted_uniform_session
 from tests.capability_registry_support import integrated_registry as _integrated_registry

@@ -6,7 +6,7 @@ if that creature is an enchantment, deal 3 damage to that creature's controller)
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError

@@ -7,9 +7,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import keep_all, make_session
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune.attachments import (
     AttachmentRelationError,
     attach_objects,
@@ -56,7 +56,6 @@ from quorune.rules.library_surveillance import (
 from quorune.rules.proliferate_team_poison import (
     SHARED_POISON_CHOICE_FIELD,
     SHARED_POISON_PENDING_TEAMS,
-    SHARED_POISON_RECIPIENTS,
     dedupe_team_poison_subjects,
     shared_poison_conflicts,
     validate_no_duplicate_team_poison_subjects,

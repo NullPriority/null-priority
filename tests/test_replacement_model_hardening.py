@@ -9,7 +9,6 @@ from quorune.replacement import immutable
 from quorune.replacement.operations import ReplacementOperationError
 from quorune.replacement_effects import (
     AffectedObject,
-    AddAmount,
     CreateAffectedObjectCounter,
     CreateAdditionalToken,
     MultiplyAmount,
@@ -22,7 +21,6 @@ from quorune.replacement_effects import (
     ReplacementEventBatch,
     ReplacementSelection,
     SetField,
-    advance_replacement_batch,
     apply_batch_replacement,
     apply_replacement,
     immutable_fingerprint,

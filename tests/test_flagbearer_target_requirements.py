@@ -13,7 +13,6 @@ from quorune.selection.target_validation import (
     target_choice_requirement,
 )
 from quorune.targets import target_plan
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects

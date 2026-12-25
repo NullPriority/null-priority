@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 import { projectedPacket } from "./support/playtest";
 
 test.describe("@interaction-live graveyard casting method", () => {
@@ -54,10 +54,7 @@ test.describe("@interaction-live graveyard casting method", () => {
       expect(pending.players.A.mana).toEqual({});
       expect(pending.players.A.hand_n).toBe(hand.length);
       for (const pilot of [A, B, C, D]) {
-        const pass = pilot.getByTestId("action-pass");
-        await expect(pass).toBeEnabled();
-        await submitOnce(pilot, () => pass.press("Enter"));
-        await expect(pass).toBeHidden();
+        await passActionAndWait(pilot);
       }
       await A.reload();
       await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);

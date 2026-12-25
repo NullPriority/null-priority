@@ -21,7 +21,7 @@ from quorune.replacement.operations import (
     ReplacementOperationError,
     operation_from_dict,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_runtime.damage_replacements import (
     OpponentsMillPreventionHandler,
     opponents_mill_prevention_descriptor,

@@ -1,6 +1,5 @@
 """Pinned CR114/603/608: complete command-zone emblem event programs."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path

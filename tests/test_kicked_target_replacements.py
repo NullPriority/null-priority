@@ -15,7 +15,6 @@ from quorune.kicked_target_replacement_model import (KICKED_TARGET_REPLACEMENT_C
 from quorune.compiler.kicked_target_replacements import kicked_target_replacement_template
 from scripts.build_test_database import build_fixture_database
 import test_kicked_target_groups as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Tear Asunder',"Bloodchief's Thirst",'Blood Beckoning')

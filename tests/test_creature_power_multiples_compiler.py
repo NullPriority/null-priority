@@ -1,6 +1,5 @@
 """Closed version-two doubling preserves the legacy power-damage descriptor."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 import json
 import unittest
 from common import ROOT
@@ -8,7 +7,7 @@ import test_fixed_creature_power_damage as controls
 from quorune.oracle_ir import compile_oracle_card
 from quorune.creature_power_damage_model import creature_power_damage_multiplier, CREATURE_POWER_DAMAGE_MULTIPLE_CAPABILITY as CAPABILITY
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
-from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 
 TEXT = "Target creature you control deals damage equal to twice its power to target creature you don't control."
 

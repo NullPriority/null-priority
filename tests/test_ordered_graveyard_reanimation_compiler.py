@@ -11,7 +11,7 @@ from quorune.carddb import CardRecord
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.public_zone_program_closure import is_closed_reanimation_effect_program
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ordered_graveyard_reanimation import (
     ORDERED_GRAVEYARD_REANIMATION_CAPABILITY, ORDERED_GRAVEYARD_REANIMATION_MECHANIC,
     ordered_graveyard_reanimation_effect,

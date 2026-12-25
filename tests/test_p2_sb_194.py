@@ -16,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -34,13 +30,11 @@ from quorune.semantic_runtime.static_control_13_runtime import (
     BEAST_MODE_KEYWORD_OP,
     BEAST_MODE_NAME,
     BEAST_MODE_OP,
-    BEAST_MODE_ORACLE_ID,
     BEAST_MODE_STATS_KEY,
     BEAST_MODE_THRESHOLD,
     HEROIC_TEAMWORK_KEYWORD_OP,
     HEROIC_TEAMWORK_NAME,
     HEROIC_TEAMWORK_OP,
-    HEROIC_TEAMWORK_ORACLE_ID,
     HEROIC_TEAMWORK_STATS_KEY,
     HEROIC_TEAMWORK_THRESHOLD,
     P2_B5_14_INTENT_TYPES,

@@ -13,7 +13,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -22,13 +21,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -36,13 +30,11 @@ from quorune.semantic_choices.model import (
     SemanticChoicePreparation,
 )
 from quorune.semantic_runtime.draw_library_09_runtime import (
-    COLLISION_OF_REALMS_CAPABILITY,
     COLLISION_OF_REALMS_EVENT,
     COLLISION_OF_REALMS_NAME,
     COLLISION_OF_REALMS_OP,
     COLLISION_OF_REALMS_ORACLE_ID,
     P2_B3_59_OPS,
-    STITCH_IN_TIME_CAPABILITY,
     STITCH_IN_TIME_EVENT,
     STITCH_IN_TIME_NAME,
     STITCH_IN_TIME_OP,
@@ -52,7 +44,6 @@ from quorune.semantic_runtime.draw_library_09_runtime import (
     bind_p2_b3_59_effect,
     execute_p2_b3_59_intent,
 )
-from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine, place_card_instance
 

@@ -30,13 +30,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 import uuid
 
@@ -46,14 +44,12 @@ import _quorune_rules_native
 from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.combat_relationship_state import AttackDeclarationAssignment, BlockDeclarationAssignment
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.damage import damage_proposal
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import expire_temporary_play_permissions, temporary_play_permission_is_current
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, read_capability_registry_document
@@ -78,7 +74,6 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
     REX_NAME,
     REX_ORACLE_ID,
     REX_STATIC_CAPABILITY,
-    REX_STATIC_HANDLER_ID,
     SYNTH_ATTACK_CAPABILITY,
     SYNTH_ATTACK_DEPS,
     SYNTH_ATTACK_OP,
@@ -92,7 +87,6 @@ from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

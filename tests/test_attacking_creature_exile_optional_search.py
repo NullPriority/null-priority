@@ -6,7 +6,6 @@ import json
 from unittest.mock import patch
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime

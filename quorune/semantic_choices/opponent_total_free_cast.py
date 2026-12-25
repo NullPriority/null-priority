@@ -1,9 +1,7 @@
 """Resumable per-opponent top scan using committed public exile incarnations."""
-from collections.abc import Mapping
 from dataclasses import dataclass
 from ..discover_model import discover_zone_counter
 from ..mana_value_exile_model import ManaValueExileProgress
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.opponent_total_free_cast import (
     EXILE_CAPABILITY, EXILE_OPERATION, GRANT_FIELD, SCOPE, STEP_VERSION, VERSION, validate_scan_effect,

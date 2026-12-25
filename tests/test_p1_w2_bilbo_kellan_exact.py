@@ -3,10 +3,7 @@
 from __future__ import annotations
 from capability_registry_support import registry_without_caps
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace

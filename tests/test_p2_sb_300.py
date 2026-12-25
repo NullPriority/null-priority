@@ -7,22 +7,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     P2_B6_60_OPS,
-    SCRAP_WELDER_CAPABILITY,
     SCRAP_WELDER_EVENT,
     SCRAP_WELDER_OP,
     SCRAP_WELDER_STATS_KEY,
     SCRAP_WELDER_TARGET_OP,
-    SOUL_TRANSFER_CAPABILITY,
     SOUL_TRANSFER_EVENT,
     SOUL_TRANSFER_EXILE_TARGET_OP,
     SOUL_TRANSFER_MODE_BOTH,

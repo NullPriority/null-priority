@@ -18,7 +18,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.source_fixed_protection import CAPABILITY, source_fixed_protection_template
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.source_fixed_protection_shapes import source_fixed_protection_capabilities
 from scripts.build_test_database import build_fixture_database
 import test_source_protection_choices as controls

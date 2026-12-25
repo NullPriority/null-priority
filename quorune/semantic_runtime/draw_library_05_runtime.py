@@ -12,12 +12,11 @@ from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from ..entity_models import StackItem
-from ..ring_state import commit_ring_bearer_choice, prepare_ring_temptation
+from ..ring_state import commit_ring_bearer_choice
 from ..ring_model import RING_TEMPTED_EVENT, RingBearerChoicePlan
 from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
-from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from .semantic_runtime_helpers_10 import shared_active_seats
 from .semantic_runtime_helpers_11 import shared_find_resolving_item

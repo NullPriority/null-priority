@@ -21,31 +21,26 @@ Covers 3 Doctor Who (WHO) Sagas (``counter.producer``):
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -53,38 +48,29 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
     CAVES_CH23_CAPABILITY,
     CAVES_CH23_HANDLER_ID,
     CAVES_CH23_OP,
-    CAVES_CH23_RUNTIME_DEPS,
     CAVES_CH23_TEMPLATE_ID,
     CAVES_NAME,
     CAVES_ORACLE_ID,
     ELEVENTH_HOUR_CH2_CAPABILITY,
-    ELEVENTH_HOUR_CH2_OP,
-    ELEVENTH_HOUR_CH2_RUNTIME_DEPS,
     ELEVENTH_HOUR_CH2_TEMPLATE_ID,
     ELEVENTH_HOUR_CH3_CAPABILITY,
     ELEVENTH_HOUR_CH3_HANDLER_ID,
     ELEVENTH_HOUR_CH3_OP,
-    ELEVENTH_HOUR_CH3_RUNTIME_DEPS,
     ELEVENTH_HOUR_CH3_TEMPLATE_ID,
-    ELEVENTH_HOUR_HUMAN_COST_PROGRAM_KEY,
     ELEVENTH_HOUR_NAME,
     ELEVENTH_HOUR_ORACLE_ID,
     HEAVEN_SENT_CH3_CAPABILITY,
-    HEAVEN_SENT_CH3_OP,
-    HEAVEN_SENT_CH3_RUNTIME_DEPS,
     HEAVEN_SENT_CH3_TEMPLATE_ID,
     HEAVEN_SENT_NAME,
     HEAVEN_SENT_ORACLE_ID,
     P2_B2_28_OPS,
     ensure_caves_of_androzani_chapter_programs,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority

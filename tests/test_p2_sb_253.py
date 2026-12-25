@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
@@ -33,7 +33,6 @@ from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
     DevilTokenDiesIntent,
     bind_p2_b6_13_effect,
 )
-from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card

@@ -15,9 +15,8 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -28,7 +27,6 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     RISE_AND_SHINE_ANIMATION_ANNOTATION,
     RISE_AND_SHINE_COUNTER_AMOUNT,
     RISE_AND_SHINE_NAME,
-    RISE_AND_SHINE_ORACLE_ID,
     RISE_AND_SHINE_OVERLOAD_COST,
     RISE_AND_SHINE_OVERLOAD_OP,
     RISE_AND_SHINE_RESOLVE_OP,
@@ -40,7 +38,6 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
     SaintTraftConvokeUntapIntent,
     SaintTraftTapTokenIntent,
     bind_p2_b3_23_effect,
-    eligible_rise_and_shine_artifacts,
     execute_p2_b3_23_intent,
     is_noncreature_artifact_p2_b3_23,
     saint_traft_tap_resolution_count,

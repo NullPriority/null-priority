@@ -37,9 +37,7 @@ from quorune.semantic_runtime.damage_removal_sudden_tempt_runtime import (
     TEMPT_WITH_IMMORTALITY_STATS_KEY,
     P2_B4_55_INTENT_TYPES,
     P2_B4_55_OPS,
-    SuddenDemiseIntent,
     TemptWithImmortalityFinalizeOpponentsIntent,
-    TemptWithImmortalityReanimateIntent,
     bind_p2_b4_55_effect,
 )
 

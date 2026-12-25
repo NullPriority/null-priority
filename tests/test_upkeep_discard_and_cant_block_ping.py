@@ -6,7 +6,6 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash

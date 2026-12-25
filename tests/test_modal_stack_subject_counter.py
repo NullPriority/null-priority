@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.zone_result_runtime_requirements import stack_spell_target_counter_runtime_dependencies

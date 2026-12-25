@@ -14,7 +14,7 @@ from quorune.compiler.fixed_homogeneous_target_sets import fixed_homogeneous_tar
 from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
 from quorune.compiler.program_generation import generated_programs
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from card_setup_support import compile_exact_card_and_programs
 
 

@@ -16,9 +16,6 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.source_excluding_graveyard_returns import (
-    SOURCE_EXCLUDING_GRAVEYARD_RETURN_CAPABILITY as CAPABILITY,
-)
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.tokens_counters_06_choices import (
@@ -28,8 +28,6 @@ from quorune.semantic_runtime.tokens_counters_03_runtime import (
     ZENITH_FLARE_ORACLE_ID,
     TayamEtbVigilanceCounterIntent,
     TayamMillReturnIntent,
-    TayamPayAndMillIntent,
-    TayamReturnPermanentIntent,
     ZenithFlareIntent,
     bind_p2_b4_30_effect,
     card_has_cycling,

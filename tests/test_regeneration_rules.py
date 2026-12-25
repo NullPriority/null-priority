@@ -46,7 +46,6 @@ from quorune.permanent_exile import exile_permanent
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.regeneration import create_regeneration_shield
 from quorune.rules.capabilities import (

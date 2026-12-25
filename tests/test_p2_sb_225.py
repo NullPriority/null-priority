@@ -39,7 +39,6 @@ from quorune.semantic_runtime.damage_removal_combustion_joo_runtime import (
     JOO_DEE_SACRIFICE_OP,
     P2_B5_45_OPS,
     CombustionManIntent,
-    JooDeeSacrificeIntent,
     JooDeeSurveilCopyIntent,
     bind_p2_b5_45_effect,
     can_activate_sorcery_speed,

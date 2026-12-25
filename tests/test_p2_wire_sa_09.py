@@ -25,21 +25,14 @@ SINS_CH2_TEMPLATE_ID = 'sins-of-the-father-chapter-2-v1'
 SINS_CH3_TEMPLATE_ID = 'sins-of-the-father-chapter-3-v1'
 TPRING_FIGHT_TEMPLATE_ID = 'tpring-kal-if-fee-fight-draw-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_09 import (
-    BEST_OF_BOTH_WORLDS_CAPABILITY,
     BEST_OF_BOTH_WORLDS_NAME,
-    BORG_QUEEN_CAPABILITY,
     BORG_QUEEN_NAME,
-    GUARDIAN_OF_FOREVER_CAPABILITY,
     GUARDIAN_OF_FOREVER_NAME,
     P2_SA_09_CAPABILITIES,
     P2_SA_09_ORACLE_IDS,
-    SINS_OF_THE_FATHER_CAPABILITY,
     SINS_OF_THE_FATHER_NAME,
-    STARFLEET_COMMUNICATOR_CAPABILITY,
     STARFLEET_COMMUNICATOR_NAME,
-    TPRING_CAPABILITY,
     TPRING_NAME,
     activate_guardian_of_forever,
     apply_assimilate_type_change,

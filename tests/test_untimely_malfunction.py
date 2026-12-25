@@ -7,11 +7,10 @@ import json
 import unittest
 from unittest.mock import PropertyMock, patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler.temporary_declaration_templates import GroupTemporaryDeclarationRestrictionTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash

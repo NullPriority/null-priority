@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from stack_item_support import make_semantic_choice_continuation
 
-import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -21,7 +17,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.descendants_fury import (
     CAPABILITY as FURY_CAP,
-    MARKER_FIELD as FURY_MARKER,
     SACRIFICE_OPERATION as FURY_SAC_OP,
     effect_spec as fury_effect_spec,
     execute_descendants_fury_sacrifice_and_reveal,
@@ -31,18 +26,14 @@ from quorune.rules.descendants_fury import (
 )
 from quorune.rules.kinetic_ooze import (
     CAPABILITY as OOZE_CAP,
-    MARKER_FIELD as OOZE_MARKER,
     effect_spec as ooze_effect_spec,
     execute_kinetic_ooze_etb,
-    resolve_x_value,
 )
 from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.descendants_fury import DescendantsFurySacrificeChoiceHandler
 from quorune.semantic_choices.model import (
-    SemanticChoiceContinuation,
     SemanticChoiceError,
-    SemanticChoiceFrame,
 )
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db

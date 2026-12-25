@@ -8,12 +8,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry

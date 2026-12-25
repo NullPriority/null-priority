@@ -18,7 +18,6 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_12 import (
     shared_resolve_state_cards,

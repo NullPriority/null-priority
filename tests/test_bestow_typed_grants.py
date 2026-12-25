@@ -1,7 +1,6 @@
 """Pinned CR702.103: a represented Bestow face can supply an Aura-mode quote."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path

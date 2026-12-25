@@ -5,30 +5,17 @@ import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { startRoomGame } from "./support/startup";
+import { disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
 async function signIn(page: Page, displayName: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(displayName);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-  await page.evaluate(async () => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    const { guest_id: guest } = await api.tableSettings();
-    await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-  });
+  await enterGuest(page, displayName);
+  await disableAutoPass(page);
 }
 
 async function submitDeck(page: Page, commander: string, land: string, name: string) {
-  await page.getByTestId("deck-paste-toggle").click();
-  await page.getByTestId("deck-name").fill(name);
-  await page.getByTestId("commander-name").fill(commander);
-  await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
-  await page.getByTestId("submit-deck").click();
-  await page.getByRole("button", { name: "Save as private", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
+  await submitPrivateDeck(page, name, commander, land);
 }
 
 test("@browser-lifecycle Room rules publish a Commander bracket and house rules and preserves exact duel replay", async ({ browser }, info) => {

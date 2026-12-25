@@ -17,7 +17,6 @@ from quorune.record import authoritative_state_hash
 from unittest.mock import patch
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Constant Mists', 'Demonic Collusion', 'Flowstone Flood', 'Forbid', 'Pegasus Stampede',

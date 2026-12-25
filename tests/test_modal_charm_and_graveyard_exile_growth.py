@@ -43,7 +43,6 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     RAKSHASA_VIZIER_NAME,
     RAKSHASA_VIZIER_OP,
     RAKSHASA_VIZIER_ORACLE_ID,
-    RakshasaVizierIntent,
     bind_modal_charm_and_graveyard_exile_growth_effect,
     execute_modal_charm_and_graveyard_exile_growth_intent,
     exile_cards_from_graveyard_batch,

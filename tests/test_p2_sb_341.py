@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import pathlib
 import unittest
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameState, StackItem

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 import { projectedPacket } from "./support/playtest";
 
 test.describe("@interaction-live alternative spell payment", () => {
@@ -50,10 +50,7 @@ test.describe("@interaction-live alternative spell payment", () => {
         { n: "Force of Will", targets: ["S2"] }, { id: "S2", targets: ["B"] }, { id: "S1", targets: ["C"] },
       ]);
       for (const pilot of [A, B, C, D]) {
-        const pass = pilot.getByTestId("action-pass");
-        await expect(pass).toBeEnabled();
-        await submitOnce(pilot, () => pass.press("Enter"));
-        await expect(pass).toBeHidden();
+        await passActionAndWait(pilot);
       }
       await A.reload();
       await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);

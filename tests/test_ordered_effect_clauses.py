@@ -1,6 +1,5 @@
 """Printed-order separators preserve subjects, targets and temporal effects."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile

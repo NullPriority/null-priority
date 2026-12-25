@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from damage_replacement_support import DamageReplacementPipelineBase
@@ -20,7 +18,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.damage_prevention import (
     ChosenDamageSource,

@@ -14,7 +14,7 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameState, StackItem
+from quorune.model import GameState, StackItem
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.object_continuation import (
     STATIC_ABILITY_CONTINUATION_FIELD,

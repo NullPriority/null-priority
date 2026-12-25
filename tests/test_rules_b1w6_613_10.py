@@ -12,22 +12,17 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     GRANTED_STATIC_CHARACTERISTIC_EVENT,
-    ProtectionQualityKind,
-    ProtectionSpec,
     StaticComponentSpec,
-    ability_fragment_to_dict,
 )
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
 from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
 from quorune.linked_card_type import ANNOTATION, PROTECTION_HANDLER, LinkedCardTypeChoice
 from quorune.rules.linked_entry_opponent import entry_opponent_copy_form
-from quorune.model import CardInstance
 from quorune.qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_player_protection import (
     CAPABILITY as OPP_CAPABILITY,
     DEPENDENCIES as OPP_DEPENDENCIES,
-    HANDLER as OPP_HANDLER,
     descriptor as opp_descriptor,
     opponent_protection_entries,
     opponent_protection_fragments,

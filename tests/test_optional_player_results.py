@@ -8,7 +8,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.optional_effect_templates import FIXED_OPTIONAL_EFFECT_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_fixed_optional_effect_choices import optional_record

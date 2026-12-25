@@ -6,7 +6,7 @@ import json
 import unittest
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, load_assets, make_session, pass_fixture_stack
+from common import keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.affected_permanents import (
     AffectedPermanentSetError,
     AffectedPermanentSetSpec,
@@ -14,7 +14,6 @@ from quorune.affected_permanents import (
     select_affected_permanents,
 )
 from quorune.compiler.destruction_templates import (
-    MassDestructionEffectTemplate,
     mass_destruction_effect_template,
 )
 from quorune.destruction import (
@@ -34,7 +33,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,

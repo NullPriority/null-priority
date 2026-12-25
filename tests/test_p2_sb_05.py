@@ -19,7 +19,6 @@ from __future__ import annotations
 from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 import re
 import unittest
@@ -35,10 +34,9 @@ from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import current_temporary_play_permission
-from quorune.model import CardInstance, GameConfig, GoadDesignation, IdentitySnapshot
+from quorune.model import CardInstance, GoadDesignation
 from quorune.opponent_library_exile import opponent_library_exile_spend_context
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (

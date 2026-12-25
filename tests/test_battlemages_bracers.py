@@ -10,15 +10,13 @@ from types import SimpleNamespace
 from common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_event_log_host
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.battlemages_bracers import (
     BATTLEMAGES_BRACERS_CHOICE_HANDLERS,

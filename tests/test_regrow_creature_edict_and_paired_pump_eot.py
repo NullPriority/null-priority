@@ -10,13 +10,10 @@ from typing import Any
 
 import pytest
 
-from quorune.carddb import CardRecord
 from common import minimal_card_record
-from quorune.characteristic_evaluation import type_parts
 from fake_query_host_support import RecordingCardHost
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.continuous_effect_model import Layer
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.regrow_creature_edict_and_paired_pump_eot import (

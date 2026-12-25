@@ -50,7 +50,6 @@ from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
     SANCTUM_OF_THE_SUN_NAME,
     SANCTUM_OF_THE_SUN_OP,
     SanctumOfTheSunManaIntent,
-    TRAVEL_THROUGH_CARADHRAS_EXILE_OP,
     TRAVEL_THROUGH_CARADHRAS_NAME,
     TRAVEL_THROUGH_CARADHRAS_ORACLE_ID,
     TRAVEL_THROUGH_CARADHRAS_VOTE_OP,

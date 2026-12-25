@@ -25,13 +25,9 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 from types import SimpleNamespace
 import unittest
 
@@ -39,59 +35,40 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.manifest import MANIFEST_MARKER
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.morph import (
-    MORPH_FACE_DOWN_ANNOTATION,
     MORPH_METHOD_ANNOTATION,
     MorphError,
-    face_down_characteristics,
-    morph_face_down_annotation,
 )
 from quorune.next_spell_costs import consume_next_spell_rules
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
-from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
 from quorune.semantic_runtime.mana_casting_obscuring_panoptic_runtime import (
     NEXT_FACE_DOWN_COST_STATS_KEY,
-    OBSCURING_AETHER_COST_CAPABILITY,
     OBSCURING_AETHER_COST_HANDLER_ID,
-    OBSCURING_AETHER_FACE_DOWN_CAPABILITY,
-    OBSCURING_AETHER_FACE_DOWN_DEPS,
-    OBSCURING_AETHER_FACE_DOWN_OP,
     OBSCURING_AETHER_ORACLE_ID,
     P2_B2_06_CAPABILITIES,
     P2_B2_06_HANDLERS,
     P2_B2_06_OPS,
-    PANOPTIC_PROJEKTOR_COST_CAPABILITY,
-    PANOPTIC_PROJEKTOR_COST_DEPS,
-    PANOPTIC_PROJEKTOR_COST_OP,
-    PANOPTIC_PROJEKTOR_MULTIPLIER_CAPABILITY,
     PANOPTIC_PROJEKTOR_MULTIPLIER_HANDLER_ID,
     PANOPTIC_PROJEKTOR_ORACLE_ID,
-    SHOWSTOPPING_SURPRISE_CAPABILITY,
-    SHOWSTOPPING_SURPRISE_DEPS,
-    SHOWSTOPPING_SURPRISE_OP,
     SHOWSTOPPING_SURPRISE_ORACLE_ID,
     active_p2_b2_06_face_down_cost_reductions,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_discovery import additional_trigger_count
 from quorune.zone_transitions import ZoneTransitionOwner
 from session_fixture_support import (
     build_promoted_uniform_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
-    create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card

@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -29,7 +27,6 @@ from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.record import authoritative_state_hash
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
 from engine_advance_support import clear_engine_priority

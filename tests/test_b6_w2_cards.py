@@ -13,7 +13,7 @@ from quorune.compiler.fixed_resolution_mana import fixed_resolution_mana_effect_
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.static_cast_rule_templates import static_cast_rule_handler
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_runtime.static_cast_rules import (
     STATIC_UNCOUNTERABLE_HANDLER_ID,
     StaticCastRuleHandler,

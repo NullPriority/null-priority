@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import os
-from pathlib import Path
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture

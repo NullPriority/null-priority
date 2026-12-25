@@ -35,7 +35,6 @@ from quorune.semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     WHIRLPOOL_WHELM_NAME,
     WHIRLPOOL_WHELM_OP,
     WHIRLPOOL_WHELM_ORACLE_ID,
-    AllHallowsEveExileIntent,
     AllHallowsEveUpkeepIntent,
     WhirlpoolWhelmDestinationIntent,
     WhirlpoolWhelmIntent,

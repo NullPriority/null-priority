@@ -12,7 +12,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.random_selection import choose_random_integer
 from quorune.stack_spell_name_scan_model import NAME_SCAN_CAPABILITY, StackSpellNameScan
 

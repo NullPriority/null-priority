@@ -16,7 +16,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantic_choices.counter_coordination import (
     validate_counter_intent_identity,

@@ -25,7 +25,6 @@ from quorune.object_query_union import RECEIVER_UNION_CAPABILITY as UNION_CAP
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown
 
 

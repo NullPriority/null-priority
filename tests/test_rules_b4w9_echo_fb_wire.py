@@ -14,7 +14,6 @@ Covers:
 """
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json

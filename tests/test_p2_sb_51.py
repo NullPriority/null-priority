@@ -18,21 +18,16 @@ Covers 2 Doctor Who (WHO) cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -41,7 +36,6 @@ from quorune.zone_transition_model import ZoneTransitionKind
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.land_play_permissions import consume_land_play_permission, selected_land_play_permission
 from quorune.rules.source_land_plays import source_land_offer_variants
@@ -53,7 +47,6 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     EIGHTH_DOCTOR_LTB_EXILE_ANNOTATION,
     EIGHTH_DOCTOR_NAME,
     EIGHTH_DOCTOR_ORACLE_ID,
-    EIGHTH_DOCTOR_RUNTIME_DEPS,
     EIGHTH_DOCTOR_TEMPLATE_ID,
     EIGHTH_DOCTOR_USAGE_ANNOTATION,
     GALLIFREY_CAPABILITY,
@@ -61,13 +54,11 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     GALLIFREY_ORACLE_ID,
     GALLIFREY_PUT_HANDLER_ID,
     GALLIFREY_PUT_OP,
-    GALLIFREY_RUNTIME_DEPS,
     GALLIFREY_TEMPLATE_ID,
     GALLIFREY_WIN_HANDLER_ID,
     GALLIFREY_WIN_OP,
     P2_B2_36_CAPABILITIES,
     EighthDoctorLandPlayChoice,
-    commit_eighth_doctor_spell_cast,
     count_controlled_doctors,
     eighth_doctor_land_play_permission,
     eighth_doctor_ltb_exile_replacements,
@@ -78,7 +69,6 @@ from quorune.semantic_runtime.static_control_07_runtime import (
     is_historic_permanent_spell_type_line,
     is_historic_type_line,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry

@@ -2,7 +2,6 @@
 from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 from ..created_token_cleanup import CreatedTokenCleanupPlan
 from ..created_token_cleanup_model import CreatedTokenCleanupSpec
 from ..replacement.immutable import FrozenMap

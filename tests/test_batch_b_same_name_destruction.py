@@ -13,7 +13,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.qualified_destruction import SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database

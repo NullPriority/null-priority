@@ -1,7 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -15,7 +14,6 @@ from quorune.nonmana_kicker import FixedNonmanaKickerSpec,NONMANA_KICKER_CAPABIL
 from quorune.compiler.nonmana_kicker import compile_nonmana_kicker
 from scripts.build_test_database import build_fixture_database
 import test_recipient_modifiers as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Phyrexian Scuta','Arctic Merfolk','Vicious Offering','Final Flourish','Stomped by the Foot',"Vayne's Treachery")

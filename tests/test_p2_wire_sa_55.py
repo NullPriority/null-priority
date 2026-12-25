@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ DEMONIC_COVENANT_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-demonic-
 PLAZA_OF_HARMONY_CAPABILITY = 'mana.activated.any_type_controlled_gate_could_produce'
 PLAZA_OF_HARMONY_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-55-plaza-of-harmony"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_55 import (
     ALREADY_EXACT_CARDS,
     FAMILY_CARDS,

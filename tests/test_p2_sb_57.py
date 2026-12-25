@@ -27,39 +27,27 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
-)
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.mana_casting_03_runtime import (
-    ASHCLOUD_PHOENIX_CAPABILITY,
     ASHCLOUD_PHOENIX_HANDLER_ID,
     ASHCLOUD_PHOENIX_NAME,
     ASHCLOUD_PHOENIX_OP,
     ASHCLOUD_PHOENIX_ORACLE_ID,
-    ASHCLOUD_PHOENIX_RUNTIME_DEPS,
     ASHCLOUD_PHOENIX_TEMPLATE_ID,
     AshcloudPhoenixReturnFaceDownIntent,
-    EVERYTHING_COMES_TO_DUST_CAPABILITY,
     EVERYTHING_COMES_TO_DUST_HANDLER_ID,
     EVERYTHING_COMES_TO_DUST_NAME,
     EVERYTHING_COMES_TO_DUST_OP,
     EVERYTHING_COMES_TO_DUST_ORACLE_ID,
-    EVERYTHING_COMES_TO_DUST_RUNTIME_DEPS,
     EVERYTHING_COMES_TO_DUST_TEMPLATE_ID,
     EverythingComesToDustIntent,
     P2_B2_47_CAPABILITIES,
-    P2_B2_47_OPS,
     bind_p2_b2_47_effect,
     execute_p2_b2_47_intent,
 )

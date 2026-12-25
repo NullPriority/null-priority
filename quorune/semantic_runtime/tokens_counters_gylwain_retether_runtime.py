@@ -16,7 +16,7 @@ Covers two cards involving Aura attachment and predefined Role tokens:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 from typing import Any
@@ -27,8 +27,7 @@ from ..compiler.role_token_nodes import ROLE_DEFINITIONS
 from ..entity_models import CardInstance, StackItem
 from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
-from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
-from .intents import IntentPlan
+from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------

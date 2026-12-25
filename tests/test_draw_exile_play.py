@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -22,7 +20,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.draw_exile_play import CAPABILITY, DrawExilePlayReplacementHandler, draw_exile_play_descriptor
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 

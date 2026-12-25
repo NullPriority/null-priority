@@ -3,7 +3,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 613.1f/613.7: fixed attached P/T and removal retain independent layers."""
 
-from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
@@ -14,7 +13,7 @@ from common import ROOT
 from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from test_attached_static_characteristics import attached_grant_record

@@ -1,10 +1,7 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -39,7 +36,6 @@ from quorune.rules.turn_controlled_graveyard_exile_return import (
     COSMIC_INTERVENTION_CAPABILITY,
     apply_cosmic_intervention_return,
 )
-from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown

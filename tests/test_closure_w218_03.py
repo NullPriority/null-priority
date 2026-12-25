@@ -3,7 +3,7 @@
 from random import Random
 import unittest
 
-from common import ROOT, load_assets
+from common import load_assets
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.engine import GameRuleError, TURN_STEPS

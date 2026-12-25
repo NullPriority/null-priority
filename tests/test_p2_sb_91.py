@@ -38,7 +38,6 @@ from quorune.semantic_runtime.static_control_11_runtime import (
     TERISIARES_DEVASTATION_OP,
     TERISIARES_DEVASTATION_ORACLE_ID,
     SanwellPreventDamageIntent,
-    SanwellTapExileIntent,
     TerisiaresDevastationIntent,
     bind_p2_b3_31_effect,
     count_controlled_artifacts,

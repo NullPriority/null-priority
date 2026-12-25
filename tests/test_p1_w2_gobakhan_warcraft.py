@@ -6,10 +6,8 @@ import json
 import sqlite3
 import unittest
 from dataclasses import dataclass, field
-from pathlib import Path
-from types import SimpleNamespace
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from quorune.errors import GameRuleError
 from quorune.rules import invasion_of_gobakhan as gobakhan_rules
 from quorune.rules import master_warcraft as warcraft_rules

@@ -3,7 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest import mock
 
@@ -13,7 +12,7 @@ from quorune.drawing import DrawPermission
 from quorune.engine import CommanderEngine
 from quorune.model import StackItem
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.semantic_choices import (
     SemanticChoiceContext,
     SemanticChoiceContinuation,

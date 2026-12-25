@@ -15,7 +15,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.discover_capability_shapes import (
     CAST_CREATURE_DISCOVER_CAPABILITY, cast_creature_discover_condition, cast_creature_discover_effect,
 )

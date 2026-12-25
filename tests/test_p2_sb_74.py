@@ -22,9 +22,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantics import SemanticRegistry
@@ -45,9 +44,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     GaladrielDominionCompleteIntent,
     GaladrielDrawIntent,
     GandalfRevealCopyIntent,
-    GandalfWestwardVoyagerHandler,
     P2_B3_14_INTENT_TYPES,
-    P2_B3_14_OPS,
     apnap_order,
     bind_p2_b3_14_effect,
     galadriel_outcome,

@@ -12,10 +12,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from quorune.model import CardInstance, PlayerState, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_11_choices import (
     HulkSmashChoiceHandler,
     JessicaJonesImpulseChoiceHandler,
@@ -23,20 +22,17 @@ from quorune.semantic_choices.damage_removal_11_choices import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_hulk_jessica_runtime import (
-    HULK_SMASH_CAPABILITY,
     HULK_SMASH_MODE_BITE_DAMAGE,
     HULK_SMASH_MODE_BOTH,
     HULK_SMASH_MODE_DESTROY_ARTIFACT,
     HULK_SMASH_NAME,
     HULK_SMASH_OP,
     HULK_SMASH_ORACLE_ID,
-    JESSICA_JONES_CAPABILITY,
     JESSICA_JONES_NAME,
     JESSICA_JONES_OP,
     JESSICA_JONES_ORACLE_ID,
     STUN_COUNTER_NAME,
     HulkSmashIntent,
-    JessicaJonesImpulseIntent,
     activate_jessica_jones_ability,
     bind_p2_b5_21_effect,
     build_teamwork_declaration,

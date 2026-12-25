@@ -34,9 +34,8 @@ from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GoadDesignation, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -44,7 +43,7 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
 )
-from quorune.semantic_runtime import default_semantic_handler_registry, executor
+from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticSourceContext
 from quorune.semantic_runtime.combat_triggers_09_runtime import (

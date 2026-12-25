@@ -6,12 +6,11 @@ import unittest
 
 from quorune.model import DecisionGroup, GameConfig, StackItem
 from quorune.opening_hand_model import OpeningOrder
-from quorune.permissions import CapabilityManager, PermissionDenied, current_turn_controller
+from quorune.permissions import CapabilityManager, current_turn_controller
 from quorune.rules.casting.commit import _PlacedSpell, _StackPayment, _validate_cast_targets
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import AnnouncementRole
 from quorune.rules.variant_spec import Attack, MeleeTurns, TurnRoster, Variant, VariantSpec
-from quorune.team import TeamLedger
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
 

@@ -103,7 +103,6 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line

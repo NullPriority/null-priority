@@ -16,7 +16,6 @@ from quorune.kicked_target_model import (KICKED_TARGET_CAPABILITY as CAP,bound_k
 from quorune.compiler.kicked_targets import kicked_target_template
 from scripts.build_test_database import build_fixture_database
 import test_nonmana_kicker as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Jilt','Dwarven Landslide','Rushing River','Magma Burst','Urborg Repossession','Probe')

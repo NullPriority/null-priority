@@ -11,14 +11,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.carddb import CardDatabase
-from quorune.card_programs import bind_card_program_runtime
-from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.graft_capability_shapes import graft_node_capabilities
-from quorune.semantics import SemanticRegistry
 from quorune.rules.counter_movement import execute_counter_movement
 from quorune.semantic_runtime.counter_movement_intent import MoveCountersIntent
 from scripts.build_test_database import build_fixture_database

@@ -16,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -30,7 +26,6 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.combat_triggers_05_runtime import (
-    MOKU_CAPABILITY,
     MOKU_EVENT,
     MOKU_NAME,
     MOKU_OP,
@@ -39,7 +34,6 @@ from quorune.semantic_runtime.combat_triggers_05_runtime import (
     MOKU_ORACLE_ID,
     P2_B5_50_INTENT_TYPES,
     P2_B5_50_OPS,
-    RECKLESS_BLAZE_CAPABILITY,
     RECKLESS_BLAZE_DAMAGE,
     RECKLESS_BLAZE_DEATH_MANA_EVENT,
     RECKLESS_BLAZE_EVENT,

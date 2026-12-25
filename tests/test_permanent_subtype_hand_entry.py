@@ -9,8 +9,10 @@ from common import ROOT
 from quorune.compiler.hand_entry_templates import fixed_private_hand_entry_effect_template
 from quorune.hand_entry_queries import decode_hand_entry_queries,hand_entry_matches,hand_entry_query_capabilities
 from quorune.rules.permanent_subtype_hand_queries import (
- PERMANENT_SUBTYPE_HAND_KIND as KIND,PERMANENT_SUBTYPE_HAND_CAPABILITY as CAPABILITY,
- permanent_subtype_hand_descriptor,decode_permanent_subtype_hand_query,permanent_subtype_hand_runtime_dependencies,
+ PERMANENT_SUBTYPE_HAND_CAPABILITY as CAPABILITY,
+ permanent_subtype_hand_descriptor,
+ decode_permanent_subtype_hand_query,
+ permanent_subtype_hand_runtime_dependencies,
 )
 from quorune.object_query import ObjectQueryResult
 from quorune.rules.public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
@@ -22,7 +24,6 @@ from quorune.rules.capabilities import CapabilityRegistry,load_default_capabilit
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
-import test_hand_entry_expansion as legacy
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/permanent-subtype-hand-entry-cards.json'

@@ -16,10 +16,8 @@ Covers 3 cards (``activation.tap_untap_cost`` batch):
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -29,45 +27,31 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_wayta_sergeant_runtime import (
-    BENTON_DRAW_CAPABILITY,
-    BENTON_DRAW_DEPS,
     BENTON_DRAW_OP,
-    BENTON_NAME,
     BENTON_ORACLE_ID,
     P2_B2_25_OPS,
-    SONTARAN_BATTALION_CAPABILITY,
-    SONTARAN_BATTALION_DEPS,
     SONTARAN_BATTALION_OP,
-    SONTARAN_NAME,
     SONTARAN_ORACLE_ID,
-    WAYTA_FIGHT_CAPABILITY,
-    WAYTA_FIGHT_DEPS,
     WAYTA_FIGHT_OP,
-    WAYTA_MULTIPLIER_CAPABILITY,
-    WAYTA_MULTIPLIER_DEPS,
     WAYTA_MULTIPLIER_HANDLER_ID,
-    WAYTA_NAME,
     WAYTA_ORACLE_ID,
     wayta_damage_trigger_participations,
     wayta_fight_effective_mana_cost,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from session_fixture_support import build_promoted_uniform_session

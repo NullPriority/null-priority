@@ -33,7 +33,6 @@ from quorune.library_order_model import (
 from quorune.model import CardInstance
 from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_runtime.action_permissions import (
-    LibraryTopVisibility,
     finish_special_action_visibility,
     hold_library_tops,
     library_top_held,

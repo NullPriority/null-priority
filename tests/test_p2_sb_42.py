@@ -18,7 +18,6 @@ Covers 2 ``format.commander`` (``Doctor's companion``) cards from WHO:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 from dataclasses import replace
@@ -45,9 +44,8 @@ from quorune.continuous_effect_state import (
     commit_continuous_effect,
     expire_end_of_turn_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -55,7 +53,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.p2_b49 import is_valid_doctors_companion_partner
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -70,7 +67,6 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     SUSAN_FOREMAN_ORACLE_ID,
     SUSAN_FOREMAN_RUNTIME_DEPS,
     SUSAN_FOREMAN_TEMPLATE_ID,
-    SusanForemanPlaneswalkIntent,
     TEGAN_JOVANKA_CAPABILITY,
     TEGAN_JOVANKA_CHOICE_HANDLER_ID,
     TEGAN_JOVANKA_NAME,
@@ -81,7 +77,6 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     TeganBraveHeartIntent,
     active_susan_foreman_sources,
     active_tegan_jovanka_sources,
-    execute_susan_foreman_planeswalk_intent,
     execute_tegan_brave_heart_intent,
     is_historic_card,
     is_historic_type_line,
@@ -90,7 +85,7 @@ from quorune.semantic_runtime.static_control_09_runtime import (
     tegan_jovanka_attack_trigger_items,
     trigger_planeswalk_action,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (

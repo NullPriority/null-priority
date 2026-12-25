@@ -19,7 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.attacking_card_entry import (
     ATTACKING_CARD_ENTRY_CAPABILITY, AttackingEntryRecipient, commit_attacking_entry,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
 
 

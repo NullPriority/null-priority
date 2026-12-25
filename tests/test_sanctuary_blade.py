@@ -13,8 +13,6 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.defaults import _selection_and_replacement_handlers, default_semantic_choice_registry
 from quorune.semantic_choices.equipment_attach_chosen_color_protection import (
@@ -34,7 +32,6 @@ from quorune.semantic_runtime.equipment_attach_chosen_color_protection import (
     SANCTUARY_BLADE_EVENT_ATTACH_CHOSEN,
     SANCTUARY_BLADE_EVENT_ATTACH_UNCHANGED,
     SANCTUARY_BLADE_EVENT_UNATTACHED,
-    SANCTUARY_BLADE_STATIC_OP,
     SANCTUARY_BLADE_STATS_KEY,
     SanctuaryBladeAttachColorIntent,
     SanctuaryBladeStaticIntent,

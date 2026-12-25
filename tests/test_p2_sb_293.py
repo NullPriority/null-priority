@@ -13,12 +13,11 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.bounce_exile_04_runtime import (
-    SPARK_CAPABILITY,
     SPARK_DECISION_OP,
     SPARK_MODE_DEAL_DAMAGE,
     SPARK_MODE_PLAY_UNTIL_EOT,
@@ -26,7 +25,6 @@ from quorune.semantic_runtime.bounce_exile_04_runtime import (
     SPARK_PLAY_PERMISSIONS_KEY,
     TRAGIC_ACTION_DISCARD,
     TRAGIC_ACTION_RETURN_LAND,
-    TRAGIC_CAPABILITY,
     TRAGIC_CHOOSE_OP,
     TRAGIC_DISCARD_OP,
     TRAGIC_DRAW_OP,

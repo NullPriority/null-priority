@@ -17,13 +17,10 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -31,42 +28,31 @@ from tests.common import resolve_pinned_card_db
 import _quorune_rules_native  # noqa: F401
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.manifest import MANIFEST_MARKER
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 from quorune.semantic_runtime.modal_spells_death_displaced_runtime import (
-    DEATH_IN_HEAVEN_CH12_CAPABILITY,
     DEATH_IN_HEAVEN_CH12_OP,
-    DEATH_IN_HEAVEN_CH12_RUNTIME_DEPS,
-    DEATH_IN_HEAVEN_CH3_CAPABILITY,
     DEATH_IN_HEAVEN_CH3_OP,
-    DEATH_IN_HEAVEN_CH3_RUNTIME_DEPS,
     DEATH_IN_HEAVEN_LINKED_SOURCE_KEY,
     DEATH_IN_HEAVEN_NAME,
     DEATH_IN_HEAVEN_ORACLE_ID,
-    DISPLACED_DINOSAURS_CAPABILITY,
     DISPLACED_DINOSAURS_NAME,
     DISPLACED_DINOSAURS_OP,
     DISPLACED_DINOSAURS_ORACLE_ID,
-    DISPLACED_DINOSAURS_RUNTIME_DEPS,
-    DOOMSDAY_CONFLUENCE_CAPABILITY,
     DOOMSDAY_CONFLUENCE_NAME,
     DOOMSDAY_CONFLUENCE_OP,
     DOOMSDAY_CONFLUENCE_ORACLE_ID,
-    DOOMSDAY_CONFLUENCE_RUNTIME_DEPS,
     MODE_CREATE_DALEK,
     MODE_DISCARD,
     MODE_SACRIFICE,
@@ -86,7 +72,6 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     build_promoted_uniform_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
-    create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card

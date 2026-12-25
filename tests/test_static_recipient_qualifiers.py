@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 

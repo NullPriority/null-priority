@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from common import ROOT  # noqa: F401
 from quorune.carddb import CardDatabase
 from quorune.mtgjson_precons import (
-    CanonicalPrecon,
     MtgjsonPreconError,
     build_scryfall_id_index,
     import_precons_from_zip,

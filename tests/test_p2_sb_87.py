@@ -13,7 +13,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -22,14 +21,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -37,12 +30,10 @@ from quorune.semantic_choices.model import (
     SemanticChoiceRequest,
 )
 from quorune.semantic_runtime.damage_removal_enter_explosion_runtime import (
-    ENTER_THE_GOD_ETERNALS_CAPABILITY,
     ENTER_THE_GOD_ETERNALS_EVENT,
     ENTER_THE_GOD_ETERNALS_NAME,
     ENTER_THE_GOD_ETERNALS_OP,
     ENTER_THE_GOD_ETERNALS_ORACLE_ID,
-    EXPLOSION_OF_RICHES_CAPABILITY,
     EXPLOSION_OF_RICHES_DRAWS_EVENT,
     EXPLOSION_OF_RICHES_NAME,
     EXPLOSION_OF_RICHES_OP,
@@ -54,7 +45,6 @@ from quorune.semantic_runtime.damage_removal_enter_explosion_runtime import (
     bind_p2_b3_27_effect,
     execute_p2_b3_27_intent,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
 from tests.engine_card_fixture_support import place_state_card

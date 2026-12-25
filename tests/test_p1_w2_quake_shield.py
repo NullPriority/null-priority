@@ -1,12 +1,7 @@
 """P1-10 tests: Quakebringer (#150) and Floating Shield (#110)."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -19,7 +14,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.floating_shield import (

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -74,7 +73,7 @@ PIZZASAUR_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_38 import (
     CAPABILITY_COIN_OF_MASTERY_ARTIFACT_MANA_COUNTERS,
     CAPABILITY_ELECTRIC_SEAWEED_DELAYED_DIES_DAMAGE,

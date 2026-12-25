@@ -17,9 +17,8 @@ import optional_result_followup_fixture as copies
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
-from quorune.rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
 from quorune.creature_power_damage_model import CREATURE_POWER_DAMAGE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database

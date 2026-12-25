@@ -30,8 +30,6 @@ from quorune.selection.target_validation import target_assignment_witnesses
 from quorune.semantic_runtime.activation_costs import FixedActivationCostModifierHandler, TargetedActivationCostModifierHandler
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.oracle_ir import compile_oracle_card
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database

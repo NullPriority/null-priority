@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

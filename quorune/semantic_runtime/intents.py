@@ -67,7 +67,6 @@ from ..next_player_untap_model import ProhibitNextPlayerUntapIntent
 from ..library_search_model import ProhibitLibrarySearchIntent
 from .control_intents import ControlIntent
 from .domain_intent import DomainEffectIntent
-from .entry_enchantment_return_intent import EntryEnchantmentReturnIntent
 from .zone_move_intent import (
     MillCardsIntent, ZoneMoveIntent, ExilePublicGraveyardCardIntent, MovePublicZoneSetIntent,
     MoveObjectsSimultaneouslyIntent, _freeze_replacement_selections,
@@ -84,7 +83,7 @@ from ..reflexive_trigger_model import QueueReflexiveTriggerIntent, QueueRevealUn
 from ..source_untap_rule_model import PendingSourceUntapRestraint
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, TYPE_CHECKING, TypeAlias
+from typing import Literal, Mapping, TYPE_CHECKING, TypeAlias
 
 from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion
 from ..affected_permanents import AffectedPermanentSetSpec
@@ -120,7 +119,7 @@ from ..rules.library_surveillance import SurveilArrangement
 from ..rules.hand_inspection import InspectHandIntent
 from .colored_hand_reveal import RevealColoredHandCardsIntent
 from ..zone_trigger_events import ZoneTransitionKind
-from .composition_intent import CompositionIntent,ResumeCompositionOrderIntent
+from .composition_intent import CompositionIntent
 from .context import SemanticSourceContext
 
 if TYPE_CHECKING:

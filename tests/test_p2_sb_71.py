@@ -14,25 +14,19 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_17_runtime import (
-    ARCHIVIST_DRAW_CAPABILITY,
     ARCHIVIST_DRAW_OP,
-    ARCHIVIST_MONARCH_CAPABILITY,
     ARCHIVIST_MONARCH_OP,
     ARCHIVIST_NAME,
     ARCHIVIST_ORACLE_ID,
     P2_B3_11_CAPABILITIES,
-    P2_B3_11_OPS,
-    SPARKSHAPER_ANIMATE_CAPABILITY,
     SPARKSHAPER_ANIMATE_OP,
     SPARKSHAPER_NAME,
     SPARKSHAPER_ORACLE_ID,
@@ -43,7 +37,6 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     bind_p2_b3_11_effect,
     execute_p2_b3_11_intent,
 )
-from quorune.semantic_runtime.context import SemanticSourceContext, semantic_source_context
 from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]

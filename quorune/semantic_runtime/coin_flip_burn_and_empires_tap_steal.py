@@ -6,7 +6,7 @@ control artifacts named Scepter of Empires and Throne of Empires).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin

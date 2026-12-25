@@ -16,8 +16,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.surveilled_graveyard_play import (
     SURVEILLED_GRAVEYARD_PLAY_CAPABILITY,

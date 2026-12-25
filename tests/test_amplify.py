@@ -25,7 +25,7 @@ from quorune.replacement.operations import AddAffectedObjectCounter, MultiplyAmo
 from quorune.replacement.ordering import (
     advance_replacement_batch, apply_batch_replacement, next_batch_replacement_choice, replacement_choice_payload,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 

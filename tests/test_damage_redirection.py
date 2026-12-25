@@ -33,7 +33,7 @@ from quorune.damage_prevention import (
 )
 from quorune.model import StackItem
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )

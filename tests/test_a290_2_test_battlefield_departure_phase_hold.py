@@ -4,10 +4,7 @@ import scenario_protocol_fixture as scenario
 import unittest
 from tests.test_battlefield_departure_phase_hold import (
     CARD,
-    CardDatabase,
     ContinuousObjectIdentity,
-    DeckDefinition,
-    DeckEntry,
     InheritedNativeFixture,
     KING,
     Path,
@@ -16,7 +13,6 @@ from tests.test_battlefield_departure_phase_hold import (
     attach_objects,
     build_fixture_database,
     json,
-    load_default_capability_registry,
     patch,
 )
 from fixture_db_support import attach_fixture_db_deck

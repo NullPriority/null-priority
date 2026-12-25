@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.draw_library_anoint_compleat_runtime import (
     ANOINT_CAPABILITY,
     ANOINT_HANDLER_ID,

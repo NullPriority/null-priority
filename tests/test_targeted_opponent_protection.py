@@ -15,7 +15,7 @@ import test_next_personal_turn_protection as retained
 from quorune.attachments import attach_objects
 from quorune.life_state import available_life_for_payment
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.targeted_opponent_protection import CAPABILITY, opponent_target_schema

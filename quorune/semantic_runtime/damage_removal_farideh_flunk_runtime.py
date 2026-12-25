@@ -68,10 +68,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
 
 
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_record
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line

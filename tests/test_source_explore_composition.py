@@ -11,7 +11,6 @@ import source_explore_fixture as fixtures
 import test_explore_rules as explore_fixtures
 from test_qualified_zone_event_queries import query_record
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.library_and_hand import ExploreChoiceHandler
 from quorune.semantic_runtime.intents import PlaceCountersIntent, ExploreCompletedIntent
 

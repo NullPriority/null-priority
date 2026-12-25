@@ -1,6 +1,5 @@
 """Independent OR boundaries for type, subtype and supertype graveyard cards."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile

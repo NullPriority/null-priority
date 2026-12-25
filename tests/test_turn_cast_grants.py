@@ -2,7 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -16,7 +15,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_CAPABILITY as CAP,TURN_CAST_GRANT_HANDLER as HANDLER,TURN_CAST_GRANT_FIELD as FIELD,TurnCastGrantSpec
 from scripts.build_test_database import build_fixture_database
 import test_optional_life_cost_reductions as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Zaffai and the Tempests',"Danitha, New Benalia's Light",'Vision, Spectral Synthezoid',

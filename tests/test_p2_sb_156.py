@@ -11,8 +11,6 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.commander_cast_counts import record_commander_cast
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import CommanderEngine, GameConfig
 from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -30,7 +28,6 @@ from quorune.semantic_runtime.modal_spells_02_runtime import (
     MOONLIGHT_BARGAIN_OP,
     MOONLIGHT_BARGAIN_ORACLE_ID,
     MYTH_UNBOUND_DRAW_EVENT,
-    MYTH_UNBOUND_DRAW_OP,
     MYTH_UNBOUND_NAME,
     MYTH_UNBOUND_ORACLE_ID,
     P2_B4_36_INTENT_TYPES,

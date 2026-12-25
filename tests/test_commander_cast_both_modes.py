@@ -17,7 +17,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.impulse_access_model import ImpulseAccessDuration
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.modal_selection import (
     COMMANDER_CAST_BOTH_MODES_CAPABILITY,
     COMMANDER_CAST_MODE_LIMIT_FIELD,

@@ -30,12 +30,11 @@ from quorune.phasing import (
     plan_untap_phasing,
     return_held_phasing_after_departures,
 )
-from quorune.phasing_model import PhasingRecord
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import _bind_activation_role
 from quorune.rules.activation.query import bind_donor_activation_catalog
 from quorune.rules.casting.commit import _StackPayment
-from quorune.rules.casting.model import CastProposalError, CastProposalRequest
+from quorune.rules.casting.model import CastProposalError
 from quorune.rules.casting.proposal import (
     AnnouncementRole,
     _combined_cast_timing_permissions,

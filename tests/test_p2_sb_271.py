@@ -16,7 +16,6 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
     GameState,
     StackItem,
 )

@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -36,13 +35,10 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.mana_casting_08_runtime import (
-    NIKO_CHAPTER_1_CAPABILITY,
     NIKO_CHAPTER_1_EVENT,
     NIKO_CHAPTER_1_OP,
-    NIKO_CHAPTER_2_CAPABILITY,
     NIKO_CHAPTER_2_EVENT,
     NIKO_CHAPTER_2_OP,
-    NIKO_CHAPTER_3_CAPABILITY,
     NIKO_CHAPTER_3_EVENT,
     NIKO_CHAPTER_3_OP,
     NIKO_DEFIES_DESTINY_NAME,
@@ -50,7 +46,6 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     NIKO_RESTRICTED_MANA_STATS_KEY,
     P2_B4_24_INTENT_TYPES,
     P2_B4_24_OPS,
-    ZAFFAI_CAPABILITY,
     ZAFFAI_EVENT,
     ZAFFAI_NAME,
     ZAFFAI_OP,

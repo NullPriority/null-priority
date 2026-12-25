@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.reanimate_graveyard_wizard_dread_runtime import (
     DREAD_SLAVER_CAPABILITY,
     DREAD_SLAVER_HANDLER_ID,

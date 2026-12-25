@@ -21,7 +21,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record

@@ -18,7 +18,7 @@ from quorune.card_programs.runtime_requirements import program_dynamic_runtime_r
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
 from quorune.counter_snapshot import COUNTER_TOTAL_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.self_cost_public_counters import CAPABILITY
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind, SelfCastReductionError
 from scripts.build_test_database import build_fixture_database

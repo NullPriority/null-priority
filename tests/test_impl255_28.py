@@ -1,4 +1,3 @@
-import itertools
 import unittest
 from copy import copy
 from types import SimpleNamespace

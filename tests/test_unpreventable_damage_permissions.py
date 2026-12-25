@@ -18,7 +18,6 @@ from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
 import test_ability_label_composition as journeys
 import test_opening_hand_battlefield as opening
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 

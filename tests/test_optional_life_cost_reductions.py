@@ -19,7 +19,6 @@ from quorune.rules.optional_life_cost_model import (
 from scripts.build_test_database import build_fixture_database
 import test_counted_permanent_costs as controls
 import test_global_alternative_costs as grant_controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Defiler of Dreams','Defiler of Faith','Defiler of Flesh','Defiler of Instinct','Defiler of Vigor')

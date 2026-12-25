@@ -23,7 +23,6 @@ from quorune.maximum_hand_size import (
     FixedHandSizeSettingSpec,
     GameRuleEffectEntry,
     MaximumHandSizeError,
-    NoMaximumHandSizeSpec,
     apply_hand_size_queue,
     collect_game_rule_effects,
     game_rule_entry_from_effect,

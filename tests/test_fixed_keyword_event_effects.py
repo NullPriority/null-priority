@@ -14,7 +14,6 @@ from common import (
     ROOT,
     keep_all,
     make_session,
-    pass_current,
     register_token_quantity_multiplier,
     load_fixture_decks,
 )

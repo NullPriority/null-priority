@@ -12,7 +12,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -21,12 +20,10 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
@@ -51,7 +48,6 @@ from quorune.semantic_runtime.tokens_counters_01_runtime import (
     bind_p2_b4_04_effect,
     execute_p2_b4_04_intent,
 )
-from quorune.semantics import SemanticRegistry
 from session_fixture_support import create_uniform_commander_engine, place_card_instance
 from capability_registry_support import extend_registry_with_templates
 

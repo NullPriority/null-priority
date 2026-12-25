@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 """CR118.9/107.3b: a current permanent may supply one fixed alternate mana price."""
 
 from pathlib import Path
-from copy import deepcopy
 from dataclasses import replace
 import json
 import tempfile
@@ -19,7 +18,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Fist of Suns','Jodah, Archmage Eternal','Rooftop Storm','Omniscience','Dracogenesis')

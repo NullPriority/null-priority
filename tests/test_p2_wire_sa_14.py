@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -23,7 +22,7 @@ MASS_POLYMORPH_CAPS = ('library.reveal.announced_permanent_set', 'spell.polymorp
 NISSA_LEYLINE_CAPABILITY = 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield'
 NISSA_LEYLINE_CAPS = ('library.reveal.announced_permanent_set', 'trigger.event.normalized_public_action', 'trigger.landfall.draw_first_time_reveal_creature_to_battlefield', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_14 import (
     FAMILY_CARDS,
     GINGERBRUTE_TOKEN_SPEC,

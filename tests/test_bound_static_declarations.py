@@ -5,8 +5,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
-import json,tempfile,unittest
-from pathlib import Path
+import json, unittest
 from unittest.mock import patch
 
 from common import ROOT
@@ -20,7 +19,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.bound_static_declarations import current_bound_declaration_rules
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 HERALD="Creatures you control with +1/+1 counters on them can't be blocked."

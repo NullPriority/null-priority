@@ -19,51 +19,40 @@ Covers 3 Doctor Who (WHO) ``casting.additional_cost`` cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.keyword_counters import keyword_counter_abilities
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_03_runtime import (
     ME_IMMORTAL_COMBAT_CAPABILITY,
     ME_IMMORTAL_COMBAT_CHOICES,
-    ME_IMMORTAL_COMBAT_DEPS,
     ME_IMMORTAL_COMBAT_HANDLER_ID,
     ME_IMMORTAL_COMBAT_OP,
     ME_IMMORTAL_NAME,
     ME_IMMORTAL_ORACLE_ID,
     ME_IMMORTAL_REMAIN_CAPABILITY,
-    ME_IMMORTAL_REMAIN_DEPS,
     P2_B2_27_CAPABILITIES,
     P2_B2_27_OPS,
     RUN_FOR_YOUR_LIFE_CAPABILITY,
-    RUN_FOR_YOUR_LIFE_DEPS,
     RUN_FOR_YOUR_LIFE_NAME,
     RUN_FOR_YOUR_LIFE_ORACLE_ID,
     START_TARDIS_CAPABILITY,
-    START_TARDIS_DEPS,
     START_TARDIS_NAME,
     START_TARDIS_ORACLE_ID,
     START_TARDIS_PLANESWALK_HANDLER_ID,
@@ -71,11 +60,9 @@ from quorune.semantic_runtime.combat_triggers_03_runtime import (
     apply_me_immortal_zone_change_counters,
     me_immortal_effective_pt,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.targets import target_plan
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
 

@@ -6,14 +6,12 @@ import json
 from dataclasses import replace
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry

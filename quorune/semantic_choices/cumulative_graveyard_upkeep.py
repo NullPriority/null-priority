@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from ..cumulative_upkeep_specs import GraveyardLibraryCostSpec, GraveyardLibraryCostUnit, STATE_FIELD
 from ..library_order_model import LibraryArrivalOrder
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count
 from .model import (AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion,

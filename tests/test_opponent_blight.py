@@ -10,11 +10,11 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, pass_current
-from quorune import CardDatabase, CommanderSession, GameConfig
+from quorune import CommanderSession, GameConfig
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.opponent_blight import (
     OPPONENT_BLIGHT_BATCH_KIND,
     OPPONENT_BLIGHT_CAPABILITY,

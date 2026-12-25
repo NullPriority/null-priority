@@ -11,7 +11,6 @@ from typing import Any
 
 from fake_query_host_support import RecordingCardHost
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.creature_counter_power_burn_and_color_pair_lifegain import (
     CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_CHOICE_HANDLERS,

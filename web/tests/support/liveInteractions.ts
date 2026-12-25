@@ -157,3 +157,10 @@ export async function submitOnce(page: Page, submit: () => Promise<void>, duplic
   recordOffer(decision, envelope, duplicate);
   return envelope;
 }
+
+export async function passActionAndWait(pilot: Page) {
+  const pass = pilot.getByTestId("action-pass");
+  await expect(pass).toBeEnabled();
+  await submitOnce(pilot, () => pass.press("Enter"));
+  await expect(pass).toBeHidden();
+}

@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
-from dataclasses import replace
 import json
 import tempfile
 from types import SimpleNamespace
@@ -12,7 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase,CardRecord
+from quorune.carddb import CardRecord
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry,capability_dependencies_for_node
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs import bind_card_program_runtime

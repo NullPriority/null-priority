@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
 import unittest
 
 from common import ROOT, resolve_pinned_card_db

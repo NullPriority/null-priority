@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from fake_query_host_support import TupleLogHost
 from fixture_event_log import append_mapping_fixture_event
 
 from quorune.characteristic_evaluation import type_parts
@@ -58,23 +59,6 @@ class MappingFixtureHost:
         details: dict[str, Any] | None = None,
     ) -> None:
         append_mapping_fixture_event(self, actor, code, summary, details)
-
-
-class TupleLogHost:
-    """Host double appending ``(actor, code, summary, dict(details))`` to ``logs``."""
-
-    def __init__(self, state: Any) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
 
 
 class TupleEventHost:

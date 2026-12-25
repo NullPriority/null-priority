@@ -1,6 +1,5 @@
 """CR400.7/603.7: future actions retain one exact object, controller and step."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch

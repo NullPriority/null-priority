@@ -2,7 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -16,7 +15,7 @@ from quorune.effect_runtime.linked_zone_movement import apply_move_if_in_zone
 from quorune.errors import GameRuleError
 from quorune.model import GameConfig
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.discarded_card_exile import (
     DISCARD_EVENT, DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_DEPENDENCIES, MADNESS_ARRIVAL,

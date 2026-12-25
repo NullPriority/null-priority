@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     FIRST_RESPONSE_CAPABILITY,
     FIRST_RESPONSE_HANDLER_ID,

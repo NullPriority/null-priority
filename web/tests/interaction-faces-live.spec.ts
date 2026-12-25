@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 test.describe("@interaction-live split spell faces", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
@@ -38,10 +38,7 @@ test.describe("@interaction-live split spell faces", () => {
         { kind: "spell", n: "Second Draw", face: 1, m: "{3}{U}", trace: { paid: { mana: { U: 1, C: 3 } } } },
       ]);
       for (const pilot of [A, B, C, D]) {
-        const pass = pilot.getByTestId("action-pass");
-        await expect(pass).toBeEnabled();
-        await submitOnce(pilot, () => pass.press("Enter"));
-        await expect(pass).toBeHidden();
+        await passActionAndWait(pilot);
       }
       await A.reload();
       await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);

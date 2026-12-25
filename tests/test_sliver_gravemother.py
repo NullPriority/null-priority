@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -35,7 +34,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.graveyard_encore_grants import (

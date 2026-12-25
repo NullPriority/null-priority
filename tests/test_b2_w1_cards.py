@@ -31,7 +31,7 @@ from quorune.rad_counter_model import (
     defending_player_rad_effect,
     is_defending_player_rad_effect,
 )
-from quorune.record import authoritative_state_hash, replay_record
+from quorune.record import authoritative_state_hash
 from quorune.rules.activation.conditions import activation_condition_status
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.proposal import build_cast_offer

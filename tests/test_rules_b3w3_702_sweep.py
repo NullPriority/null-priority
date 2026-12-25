@@ -35,7 +35,7 @@ from quorune.evolve import EVOLVED_EVENT
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,

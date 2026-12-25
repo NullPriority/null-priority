@@ -36,7 +36,6 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.nonhuman_protection_and_split_bounce_regrow_discard import (

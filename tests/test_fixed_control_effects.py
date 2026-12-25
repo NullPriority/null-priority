@@ -29,7 +29,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.rules.control_capability_shapes import fixed_control_node_capabilities
-from quorune.semantic_runtime.control_handlers import FixedControlHandler, FixedControlSetHandler
+from quorune.semantic_runtime.control_handlers import FixedControlHandler
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext, ReadOnlyRulesQuery, SemanticSourceContext, SemanticNodeError
 from quorune.semantic_runtime.untap_steps import OptionalSourceUntapStepHandler, StaticUntapStepParticipationHandler, UntapStepSourceContext
 from quorune.untap_step import UntapInstruction, plan_untap_step

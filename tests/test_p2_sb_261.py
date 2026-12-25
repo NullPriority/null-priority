@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import GameConfig, GameState, PlayerState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_purphoros_steer_choices import (
@@ -26,12 +26,10 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
     PURPHOROS_MODE_DAMAGE,
     PURPHOROS_MODE_TOKEN,
     PURPHOROS_OP,
-    PURPHOROS_ORACLE_ID,
     PURPHOROS_TARGET_OP,
     STEER_CLEAR_EVENT,
     STEER_CLEAR_MOUNT_SNAPSHOT_KEY,
     STEER_CLEAR_OP,
-    STEER_CLEAR_ORACLE_ID,
     PurphorosInterventionDamageIntent,
     PurphorosInterventionTokenIntent,
     SteerClearDamageIntent,

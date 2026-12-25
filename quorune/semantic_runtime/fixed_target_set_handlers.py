@@ -8,17 +8,10 @@ from _quorune_rules_native import FixedTargetSet
 from typing import Any, Mapping
 
 from ..rules.announced_destruction_controller_tokens import AnnouncedDestructionControllerTokens
-from ..rules.controlled_destruction_source_counters import decode_announced_destruction_followup
 from ..rules.graveyard_card_targets import OPPOSING_GRAVEYARD_RETURN_CAPABILITY, OPPOSING_GRAVEYARD_RETURN_OPERATION
-from ..tap_state import TAP_TARGET_SET_UNTAP_FIELD
-from ..rules.compound_target_sets import OPTIONAL_DESTROY_ROLES_VERSION_FIELD, optional_destroy_roles_payload_is_closed
-from .context import ReadOnlyHandlerContext, SemanticNodeError
-from .zone_move_intent import FrontFaceGraveyardCreatureReturnIntent
+from .context import ReadOnlyHandlerContext
 from .intents import (
-    DestroyPermanentTargetsIntent,
     IntentPlan,
-    MoveObjectsSimultaneouslyIntent,
-    SetPermanentsTappedIntent,
 )
 
 

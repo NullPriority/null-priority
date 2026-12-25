@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import DB_PATH, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown

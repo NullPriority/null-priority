@@ -4,7 +4,6 @@ from __future__ import annotations
 from quorune.rules.capabilities import load_default_capability_registry
 
 import copy
-import hashlib
 import json
 from pathlib import Path
 import tempfile

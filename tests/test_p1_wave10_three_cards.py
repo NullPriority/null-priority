@@ -4,17 +4,13 @@ from __future__ import annotations
 from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
 from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.effect_runtime.zones_and_attachments import _apply_destroy_selected
 from quorune.oracle_ir import compile_oracle_card
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     DEFAULT_CAPABILITY_REGISTRY,

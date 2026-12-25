@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 """Commit age placement, then delegate one whole cost to source maintenance."""
-from dataclasses import replace
 from ..cumulative_object_upkeep import CumulativeObjectUpkeepSpec
 from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap

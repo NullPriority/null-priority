@@ -31,7 +31,7 @@ from quorune.commander_pairing import (
     partner_effect_matches,
 )
 from quorune.model import CardInstance
-from quorune.oracle_ir import compile_oracle_card, generated_programs, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.attachment_actions import fixed_equip_ability_spec
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database

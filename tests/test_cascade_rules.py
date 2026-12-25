@@ -23,7 +23,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from native_database_fixture import native_database_teardown

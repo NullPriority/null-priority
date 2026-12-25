@@ -110,7 +110,6 @@ from .semantic_runtime_helpers_05 import shared_card_effective_power_with_fallba
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature

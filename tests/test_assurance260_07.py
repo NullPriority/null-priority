@@ -15,7 +15,7 @@ from quorune.rules.casting.face_queries import (
     printed_phyrexian_cast_options,
 )
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
-from quorune.rules.casting.proposal import _spell_semantic_key, build_cast_proposal
+from quorune.rules.casting.proposal import build_cast_proposal
 from quorune.rules.face_characteristic_values import printed_face_colors
 
 

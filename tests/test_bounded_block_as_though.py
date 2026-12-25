@@ -3,8 +3,9 @@ import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError,asdict,replace
 import json,unittest
 from quorune.block_as_though_model import (
-    BlockAsThoughPermission as Permission,BlockAsThoughAssumptions as Assumptions,
-    BLOCK_AS_THOUGH_HANDLER as HANDLER,BLOCK_AS_THOUGH_CAPABILITY as CAP,
+    BlockAsThoughPermission as Permission,
+    BlockAsThoughAssumptions as Assumptions,
+    BLOCK_AS_THOUGH_CAPABILITY as CAP,
 )
 from quorune.combat_evasion import CombatantEvasionCharacteristics as Facts,combat_evasion_verdict
 from quorune.compiler.block_as_though_templates import static_block_as_though_handler

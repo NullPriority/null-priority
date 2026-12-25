@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.public_characteristic_aggregates import public_characteristic_aggregate

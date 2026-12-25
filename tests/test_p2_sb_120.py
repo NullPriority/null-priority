@@ -25,9 +25,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     read_capability_registry_document,
@@ -36,13 +35,11 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
 from quorune.semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
-    KAIMA_EVENT,
     KAIMA_NAME,
     KAIMA_OP,
     KAIMA_ORACLE_ID,
     KOSEI_CAPABILITY,
     KOSEI_COMBAT_DAMAGE_OP,
-    KOSEI_EVENT,
     KOSEI_NAME,
     KOSEI_ORACLE_ID,
     KOSEI_STATIC_OP,

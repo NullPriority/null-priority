@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -17,7 +16,7 @@ RIDERS_PROTECTION_CAPABILITY = "static.vigilance.riders_human_protection_chosen_
 TARIEL_REANIMATE_CAPABILITY = "activation.vigilance.tariel_random_opponent_graveyard_reanimate"
 YENNETT_ATTACK_TRIGGER_CAPABILITY = "trigger.vigilance.yennett_attack_reveal_odd_free_cast_or_draw"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_vigilance_util import (
     P2VigilanceError,
     RidersOfGavonyProtection,

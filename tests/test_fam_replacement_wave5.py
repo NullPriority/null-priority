@@ -1,10 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -36,7 +32,6 @@ from quorune.rules.combat_damage_counters_mill import (
 )
 from quorune.rules.entry_basic_land_sacrifice import (
     ENTRY_LAND_SACRIFICE_CAPABILITY,
-    ENTRY_LAND_SACRIFICE_FIELD,
     ENTRY_LAND_SACRIFICE_HANDLER,
     EntryBasicLandSacrificeChoice,
     EntryBasicLandSacrificeHandler,

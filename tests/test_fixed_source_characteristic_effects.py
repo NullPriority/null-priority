@@ -13,10 +13,9 @@ from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
-    FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
     FixedSourceCharacteristicsTemplate,
     fixed_source_characteristics_effect_template,
 )

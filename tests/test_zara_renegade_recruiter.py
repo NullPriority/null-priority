@@ -12,7 +12,6 @@ from fake_query_host_support import RowsQueryStub
 from quorune.carddb import CardDatabase
 from quorune.entity_models import StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
@@ -37,7 +36,6 @@ from quorune.semantic_runtime.defending_hand_sneak_attack import (
     ZARA_RECIPIENT_OP,
     ZARA_RETURN_HANDLER_ID,
     ZARA_RETURN_OP,
-    ZaraDelayedReturnHandler,
     ZaraDelayedReturnIntent,
     ZaraSneakAttackEntryIntent,
     bind_zara_attack_trigger,

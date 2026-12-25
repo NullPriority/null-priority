@@ -17,7 +17,6 @@ from quorune.compiler.opponent_library_exile_templates import (
     controlled_opponent_library_exile_play_result,
     each_opponent_library_top_exile_result,
 )
-from quorune.compiler.trigger_event_vocabulary import FixedCounterTriggerEvent
 from quorune.opponent_library_exile_model import (
     OPPONENT_LIBRARY_EXILE_EVENT,
     each_opponent_top_exile_effect,

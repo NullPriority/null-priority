@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonicalizeState } from "./support/tableAuth.ts";
 import { expect, test, type Locator } from "@playwright/test";
 import type { GameLifecycle, Room } from "../src/api";
 
@@ -34,11 +35,7 @@ test("@browser-rules public battlefield cards and the revealed library remain re
     },
     turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" },
   };
-  const canonical = JSON.stringify(state, (_key, value: unknown) => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-    const row = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
-  });
+  const canonical = canonicalizeState(state);
   await page.addInitScript((id) => sessionStorage.setItem("commander-room", id), roomId);
   await page.route("**/api/v1/**", (route) => {
     switch (new URL(route.request().url()).pathname) {

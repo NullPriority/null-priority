@@ -20,7 +20,7 @@ from quorune.public_zone_moves import (
     PublicZoneSeatRelation,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.hand_size_power_exile import (
     FIELD,
     GREATER_THAN,

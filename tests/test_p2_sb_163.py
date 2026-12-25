@@ -21,9 +21,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     DecisionMapChoice,
@@ -41,14 +41,12 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.damage_removal_02_runtime import (
     P2_B4_43_INTENT_TYPES,
     P2_B4_43_OPS,
-    REVERSE_THE_SANDS_CAPABILITY,
     REVERSE_THE_SANDS_EVENT,
     REVERSE_THE_SANDS_HANDLER_ID,
     REVERSE_THE_SANDS_NAME,
     REVERSE_THE_SANDS_OP,
     REVERSE_THE_SANDS_ORACLE_ID,
     REVERSE_THE_SANDS_STATS_KEY,
-    WHIMS_OF_THE_FATES_CAPABILITY,
     WHIMS_OF_THE_FATES_EVENT,
     WHIMS_OF_THE_FATES_HANDLER_ID,
     WHIMS_OF_THE_FATES_NAME,
@@ -56,7 +54,6 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
     WHIMS_OF_THE_FATES_ORACLE_ID,
     WHIMS_OF_THE_FATES_STATS_KEY,
     ReverseTheSandsIntent,
-    WhimsOfTheFatesIntent,
     bind_p2_b4_43_effect,
     choose_random_pile_index,
     resolve_whims_player_order,

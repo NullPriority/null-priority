@@ -21,7 +21,7 @@ from quorune.linked_departure_exile_model import ResolvedLinkedDepartureExile
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.reanimation_followup import REANIMATION_FOLLOWUP_CAPABILITY, validate_reanimation_followup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown

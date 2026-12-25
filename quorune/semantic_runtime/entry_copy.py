@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 import hashlib
 from ..util import stable_json
 from ..entry_copy import entry_copy_view
-from typing import Any, Mapping
 
 from ..rules.amplify import AMPLIFY_HANDLER
 from ..entry_copy import (EntryCopySpec, ENTRY_COPY_HANDLER, ENTRY_COPY_CAPABILITY,

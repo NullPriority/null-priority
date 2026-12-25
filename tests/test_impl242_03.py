@@ -3,7 +3,6 @@ from copy import deepcopy
 import json
 import unittest
 
-from common import ROOT
 from quorune.choice_forms import build_action_form
 from quorune.model import CardInstance
 from quorune.paid_entry_copy_model import (

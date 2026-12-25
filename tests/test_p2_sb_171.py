@@ -51,8 +51,6 @@ from quorune.semantic_runtime.damage_removal_ashes_magus_runtime import (
     FROM_THE_ASHES_SHUFFLE_OP,
     FROM_THE_ASHES_SHUFFLE_STATS_KEY,
     FROM_THE_ASHES_TEMPLATE_ID,
-    FromTheAshesDestroyIntent,
-    FromTheAshesSearchIntent,
     FromTheAshesShuffleIntent,
     MAGUS_OF_THE_ARENA_CAPABILITY,
     MAGUS_OF_THE_ARENA_NAME,

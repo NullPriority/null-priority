@@ -3,7 +3,7 @@ from unittest.mock import patch
 import json
 import unittest
 
-from common import ROOT, advance_fixture_turn
+from common import advance_fixture_turn
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness

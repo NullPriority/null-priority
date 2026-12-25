@@ -3,7 +3,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.3a/109.5: public-event fixed sets retain the trigger controller."""
 
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile

@@ -23,38 +23,29 @@ from __future__ import annotations
 
 from stack_item_support import push_engine_spell
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.damage_removal_04_runtime import (
-    GUFF_REWRITES_HISTORY_CAPABILITY,
     GUFF_REWRITES_HISTORY_HANDLER_ID,
     GUFF_REWRITES_HISTORY_NAME,
     GUFF_REWRITES_HISTORY_OP,
     GUFF_REWRITES_HISTORY_ORACLE_ID,
     GUFF_REWRITES_HISTORY_TEMPLATE_ID,
-    HARSH_MERCY_CAPABILITY,
     HARSH_MERCY_HANDLER_ID,
     HARSH_MERCY_NAME,
     HARSH_MERCY_OP,
@@ -62,11 +53,9 @@ from quorune.semantic_runtime.damage_removal_04_runtime import (
     HARSH_MERCY_TEMPLATE_ID,
     P2_B3_09_OPS,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import find_program_key as _shared_find_program_key
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
 

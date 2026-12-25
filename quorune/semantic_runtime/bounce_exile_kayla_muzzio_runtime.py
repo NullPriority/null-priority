@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..errors import GameRuleError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value

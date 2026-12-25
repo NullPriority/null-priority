@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
-from quorune import CommanderEngine, CommanderSession, GameConfig
+from quorune import CommanderEngine, CommanderSession
 from quorune.drawing.miracle_model import MIRACLE_TRIGGER_EVENT
 from quorune.model import GameState
 from quorune.morph import FixedManaMorphSpec, MORPH_CAST_METHOD
@@ -18,7 +18,6 @@ from quorune.rules.action_proposals import freeze_json, thaw_json
 from quorune.rules.casting.commit import (
     FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD,
     PROCESS_DRAW_HOLD_ANNOTATION,
-    _revalidate_cast_contracts,
     _revalidate_face_down_exile_quality,
     commit_cast,
     hold_drawn_card_for_active_process,

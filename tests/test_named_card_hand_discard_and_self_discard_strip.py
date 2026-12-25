@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip import (
@@ -20,7 +19,6 @@ from quorune.semantic_runtime.named_card_hand_discard_and_self_discard_strip imp
     CABAL_THERAPY_FLASHBACK_STATS_KEY,
     CABAL_THERAPY_OP,
     CABAL_THERAPY_STATS_KEY,
-    CabalTherapyFlashbackIntent,
     CabalTherapyIntent,
     LAST_RITES_OP,
     LAST_RITES_STATS_KEY,

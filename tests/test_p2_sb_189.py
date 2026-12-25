@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_event_log_host, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError

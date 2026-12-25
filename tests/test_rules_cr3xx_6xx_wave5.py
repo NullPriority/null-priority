@@ -7,7 +7,6 @@ from common import keep_all, load_assets, make_session
 from quorune.attachments import attach_objects, detach_object
 from quorune.characteristic_evaluation import evaluate_card_characteristics
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
-from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
 from quorune.model import CardInstance
 
 

@@ -9,7 +9,6 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
-from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,

@@ -41,7 +41,6 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.combat_triggers_14_runtime import (
-    OPEN_INTO_WONDER_CAPABILITY,
     OPEN_INTO_WONDER_DRAW_EVENT,
     OPEN_INTO_WONDER_EVENT,
     OPEN_INTO_WONDER_HANDLER_ID,
@@ -52,12 +51,10 @@ from quorune.semantic_runtime.combat_triggers_14_runtime import (
     OPEN_INTO_WONDER_TEMPLATE_ID,
     P2_B4_25_INTENT_TYPES,
     P2_B4_25_OPS,
-    TROMOKRATIS_ALL_BLOCK_CAPABILITY,
     TROMOKRATIS_ALL_BLOCK_EVENT,
     TROMOKRATIS_ALL_BLOCK_HANDLER_ID,
     TROMOKRATIS_ALL_BLOCK_OP,
     TROMOKRATIS_ALL_BLOCK_TEMPLATE_ID,
-    TROMOKRATIS_HEXPROOF_CAPABILITY,
     TROMOKRATIS_HEXPROOF_EVENT,
     TROMOKRATIS_HEXPROOF_HANDLER_ID,
     TROMOKRATIS_HEXPROOF_OP,

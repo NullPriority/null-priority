@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -76,7 +75,7 @@ LEITMOTIF_UNBLOCKABLE_CAPS: tuple[str, ...] = (
     'continuous.resolution.source_optional_unblockable',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_34 import (
     ALREADY_EXACT_FACES,
     FAMILY_CARDS,

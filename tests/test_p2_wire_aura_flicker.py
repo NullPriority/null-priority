@@ -20,24 +20,18 @@ RITE_UPKEEP_TEMPLATE_ID = "rite-raging-storm-each-upkeep-token-v1"
 MIMIC_VAT_IMPRINT_TEMPLATE_ID = "mimic-vat-imprint-death-swap-v1"
 MIMIC_VAT_ACTIVATE_TEMPLATE_ID = "mimic-vat-token-copy-delayed-exile-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_aura_flicker import (
-    FLICKERFORM_CAPABILITY,
     FLICKERFORM_NAME,
     FLICKERFORM_ORACLE_ID,
     LIGHTNING_RAGER_TOKEN_NAME,
-    MIMIC_VAT_CAPABILITY,
     MIMIC_VAT_NAME,
     MIMIC_VAT_ORACLE_ID,
     P2_AURA_FLICKER_CAPABILITIES,
     P2_AURA_FLICKER_ORACLE_IDS,
-    RITE_OF_THE_RAGING_STORM_CAPABILITY,
     RITE_OF_THE_RAGING_STORM_NAME,
     RITE_OF_THE_RAGING_STORM_ORACLE_ID,
-    SHIFTING_SHADOW_CAPABILITY,
     SHIFTING_SHADOW_NAME,
     SHIFTING_SHADOW_ORACLE_ID,
-    SONGBIRDS_BLESSING_CAPABILITY,
     SONGBIRDS_BLESSING_NAME,
     SONGBIRDS_BLESSING_ORACLE_ID,
     activate_flickerform,

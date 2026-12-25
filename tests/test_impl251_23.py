@@ -1,8 +1,6 @@
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
 
-from quorune import object_query
 from quorune.champion_model import ChampionSpec, champion_candidates
 from quorune.compiler.champion_templates import champion_spec
 from quorune.continuous_effect_model import ContinuousObjectIdentity

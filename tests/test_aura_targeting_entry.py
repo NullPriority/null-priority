@@ -23,7 +23,6 @@ from common import minimal_card_record
 from quorune.aura import (
     AuraControllerRelation,
     AuraEnchantSubject,
-    AuraEntryChoiceRequired,
     AuraEntryContinuation,
     SimpleEnchantSpec,
     TypedEnchantSpec,

@@ -35,8 +35,7 @@ from quorune.damage_modifier_state import (
 )
 from quorune.damage_prevention_creation import pin_chosen_damage_source
 from quorune.declared_cast_cost_model import DECLARED_CAST_COSTS_FIELD
-from quorune.errors import GameRuleError
-from quorune.model import CardInstance, StackItem
+from quorune.model import StackItem
 from quorune.morph import VariableXFaceDownMethodSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.object_continuation import (

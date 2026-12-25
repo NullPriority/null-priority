@@ -14,7 +14,7 @@ from pathlib import Path
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -34,7 +34,6 @@ from quorune.semantic_runtime.mana_casting_requiting_magical_runtime import (
     REQUITING_HEX_OP,
     REQUITING_HEX_ORACLE_ID,
     MagicalHackIntent,
-    RequitingHexAdditionalCostIntent,
     RequitingHexIntent,
     apply_basic_land_type_text_change,
     bind_p2_b5_36_effect,

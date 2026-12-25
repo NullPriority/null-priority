@@ -96,7 +96,6 @@ from quorune.prevention_triggers import (
 )
 from quorune.engine import CommanderEngine
 from quorune import oracle_ir as oracle_ir_module
-from quorune.rules import capabilities as capabilities_module
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
@@ -133,7 +132,6 @@ from quorune.semantic_runtime.damage_replacements import (
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime.damage_results import (
     DamageResultLifeFloorHandler,
-    DamageResultReplacementSourceContext,
 )
 from quorune.semantic_runtime.life_replacements import (
     LifeGainMultiplierHandler,

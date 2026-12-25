@@ -15,7 +15,6 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_card_type_parts_ab100d0e as _card_type_parts
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result

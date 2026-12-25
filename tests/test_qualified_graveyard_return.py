@@ -9,12 +9,16 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
 from quorune.object_query import object_matches_query
 from quorune.rules.graveyard_return_choices import (
-    CAPABILITY, MECHANIC, OPERATION, QUALIFIED_CHOICE_CAPABILITY, GraveyardReturnSelection,
-    graveyard_return_candidates, graveyard_return_choice_node_capabilities,
+    CAPABILITY,
+    OPERATION,
+    QUALIFIED_CHOICE_CAPABILITY,
+    GraveyardReturnSelection,
+    graveyard_return_candidates,
+    graveyard_return_choice_node_capabilities,
 )
 from test_graveyard_return_choices import row
 

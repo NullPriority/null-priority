@@ -10,11 +10,10 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import CardInstance, Event, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError

@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -18,7 +17,7 @@ CHRONOMANTIC_ESCAPE_CAPABILITY = 'spell.prevent_attacks_until_next_turn_and_exil
 CMDR_TROI_CAPABILITY = 'activation.target_active_opponent_free_hand_cast_copy_or_draw'
 COLOSSAL_CLONE_MASTER_CAPABILITY = 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_sa_02 import (
     BORG_COLORS,
     FAMILY_CARDS,

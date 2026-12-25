@@ -1,7 +1,6 @@
 """CR 302.4c, 306.5/5a/5c/9 and 310.4a at the live characteristic boundary."""
 from dataclasses import replace
 import unittest
-from unittest.mock import patch
 
 from common import change_permanent_counter, find_fixture_card, keep_all, load_assets, make_session
 from quorune import state_based_actions

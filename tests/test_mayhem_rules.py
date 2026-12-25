@@ -10,12 +10,10 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.cast_lifecycles import compile_fixed_cast_lifecycle,FixedCastLifecycleSpec,FixedCastLifecycleError
 from quorune.compiled_cast_lifecycles import compiled_mayhem_permission
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.errors import GameRuleError
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
-from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 

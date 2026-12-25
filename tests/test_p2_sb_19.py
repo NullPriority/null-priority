@@ -23,12 +23,10 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,9 +39,8 @@ from quorune.continuous_effect_state import (
     expire_counter_bound_attack_restrictions,
     expire_next_turn_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.block_prohibitions import block_prohibition_verdict
@@ -53,7 +50,6 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.rules.counter_bound_attack import counter_bound_attack_options
-from quorune.rules.morph_actions import dispatch_permanent_turn_face_up
 from quorune.rules.temporary_cast_restrictions import (
     active_temporary_cast_restrictions,
     restriction_matches_spell,
@@ -62,24 +58,14 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantic_runtime.combat_triggers_02_runtime import (
     IMMORTAL_OBLIGATION_ANNOTATION,
-    IMMORTAL_OBLIGATION_CAPABILITY,
     IMMORTAL_OBLIGATION_OP,
     IMMORTAL_OBLIGATION_ORACLE_ID,
-    IMMORTAL_OBLIGATION_RUNTIME_DEPS,
-    INNOCUOUS_END_STEP_CAPABILITY,
     INNOCUOUS_END_STEP_OP,
-    INNOCUOUS_END_STEP_RUNTIME_DEPS,
-    INNOCUOUS_PARLEY_CAPABILITY,
     INNOCUOUS_PARLEY_OP,
-    INNOCUOUS_PARLEY_RUNTIME_DEPS,
     INNOCUOUS_RESEARCHER_ORACLE_ID,
-    KAUST_DAMAGE_CAPABILITY,
     KAUST_DAMAGE_OP,
-    KAUST_DAMAGE_RUNTIME_DEPS,
     KAUST_ORACLE_ID,
-    KAUST_TURN_UP_CAPABILITY,
     KAUST_TURN_UP_OP,
-    KAUST_TURN_UP_RUNTIME_DEPS,
     P2_B2_04_CAPABILITIES,
     P2_B2_04_OPS,
     P2_B2_04_ORACLE_IDS,
@@ -89,7 +75,6 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from tests.engine_card_fixture_support import attach_engine_record_card
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.session_fixture_support import build_promoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]

@@ -24,14 +24,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,7 +38,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.combat_evasion_engine_adapter import engine_combat_evasion_verdict
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_model import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -56,7 +52,7 @@ from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
 from quorune.entry_copy import copiable_oracle_id
 from quorune.menace import current_menace_restriction
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
@@ -65,28 +61,22 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import (
     dispatch_saga_chapters,
     represented_chapter_numbers,
 )
 from quorune.semantic_runtime.tokens_counters_13_runtime import (
-    FLOOD_OF_MARS_CAPABILITY,
     FLOOD_OF_MARS_ISLAND_EFFECT_PREFIX,
     FLOOD_OF_MARS_ORACLE_ID,
-    FLOOD_OF_MARS_RUNTIME_DEPS,
     FLOOD_OF_MARS_TEMPLATE_ID,
-    GENESIS_CH4_CAPABILITY,
-    GENESIS_CH4_RUNTIME_DEPS,
     GENESIS_CH4_TEMPLATE_ID,
     GENESIS_ORACLE_ID,
     P2_B2_30_CAPABILITIES,
-    P2_B2_30_OPS,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+from quorune.trigger_processing import enqueue_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown

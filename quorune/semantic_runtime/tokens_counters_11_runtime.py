@@ -5,7 +5,7 @@ Bundles: p2_b3_36_runtime, p2_b3_42_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Mapping
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts

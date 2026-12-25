@@ -1,11 +1,7 @@
 """P1-11 slice: Tangle Wire (dynamic upkeep fade-counter multi-tap) and War's Toll (opponent land-mana-tap)."""
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
@@ -26,11 +22,9 @@ from quorune.rules.opponent_mana_tap_lands import (
 from quorune.rules.upkeep_fade_counter_tap import (
     UPKEEP_FADE_TAP_CAPABILITY,
     UPKEEP_FADE_TAP_OPERATION,
-    UPKEEP_FADE_TAP_TEMPLATE,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.triggered_mana_model import LAND_MANA_TAP_EVENT
-from test_controller_creature_keyword_absence import register_card
 import test_next_player_untap_restrictions as untap_fixture
 from native_database_fixture import native_database_teardown
 from capability_registry_support import registry_excluding_caps

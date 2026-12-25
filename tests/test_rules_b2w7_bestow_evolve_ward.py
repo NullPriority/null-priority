@@ -34,7 +34,7 @@ from quorune.errors import GameRuleError
 from quorune.evolve import EVOLVED_EVENT
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown

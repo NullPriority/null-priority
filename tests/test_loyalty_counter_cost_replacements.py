@@ -11,7 +11,7 @@ import unittest
 from common import DB_PATH, ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.compiler.counter_replacement_templates import (
     static_counter_quantity_replacement_handler,
 )
@@ -31,7 +31,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.replacement_effects import ReplacementEffectError

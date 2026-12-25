@@ -17,7 +17,6 @@ from fake_query_host_support import filter_query_rows
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, ObjectChoice
 from quorune.semantic_runtime.creation_execution import (

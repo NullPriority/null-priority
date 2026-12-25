@@ -26,7 +26,6 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.game_frame import GameFrame, Position
 from quorune.initiative_runtime import transfer_departing_initiative
 from quorune.model import CardInstance, GameState, StackItem, TurnEntry
-from quorune.morph import EFFECT_FACE_DOWN_ANNOTATION
 from quorune.permanent_transform import physical_entry_plan
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.casting.disturb_costs import disturb_back_cast_permission

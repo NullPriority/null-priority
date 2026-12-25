@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
-from scripts.batched_support_measurement import current_census_delivery_measurement, PROBE_ID
+from scripts.batched_support_measurement import PROBE_ID
 from scripts.work_selection_cohort_measurements import _measurement
 from native_database_fixture import native_database_teardown
 

@@ -20,7 +20,6 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_OP,
     ATLANTIS_ATTACKS_ORACLE_ID,
-    ATLANTIS_ATTACKS_TEAMWORK_OP,
     ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD,
     AUNT_MAY_OP,
     AUNT_MAY_ORACLE_ID,

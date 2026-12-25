@@ -22,8 +22,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.attack_defender_graveyard_reanimate import (
     AttackDefenderGraveyardReanimateChoiceHandler,

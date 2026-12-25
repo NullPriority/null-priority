@@ -23,7 +23,6 @@ from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.player_result_events import (
     LifeGainEvent,
     PlayerResultEventError,
-    dispatch_life_gain_event,
     dispatch_life_gain_records,
     dispatch_prevention_life_gain_event,
 )

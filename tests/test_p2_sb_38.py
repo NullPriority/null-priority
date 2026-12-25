@@ -22,10 +22,8 @@ Covers 3 ``casting.lifecycle`` cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -36,19 +34,16 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cast_lifecycles import current_foretell
 from quorune.compiled_cast_lifecycles import compiled_staged_prices
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import current_temporary_play_permission, expire_temporary_play_permissions
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.suspend_external import is_suspended_card
 from quorune.semantic_runtime.mana_casting_05_runtime import (
@@ -56,23 +51,19 @@ from quorune.semantic_runtime.mana_casting_05_runtime import (
     ECSTATIC_BEAUTY_NAME,
     ECSTATIC_BEAUTY_OP,
     ECSTATIC_BEAUTY_ORACLE_ID,
-    ECSTATIC_BEAUTY_RUNTIME_DEPS,
     ECSTATIC_BEAUTY_TEMPLATE_ID,
     FORETOLD_SOLDIER_CAPABILITY,
     FORETOLD_SOLDIER_NAME,
     FORETOLD_SOLDIER_OP,
     FORETOLD_SOLDIER_ORACLE_ID,
-    FORETOLD_SOLDIER_RUNTIME_DEPS,
     FORETOLD_SOLDIER_TEMPLATE_ID,
     IMPENDING_FLUX_CAPABILITY,
     IMPENDING_FLUX_NAME,
     IMPENDING_FLUX_OP,
     IMPENDING_FLUX_ORACLE_ID,
-    IMPENDING_FLUX_RUNTIME_DEPS,
     IMPENDING_FLUX_TEMPLATE_ID,
     P2_B2_24_CAPABILITIES,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.suspend import suspend_upkeep_trigger_items
 from quorune.trigger_processing import begin_pending_trigger_batch
@@ -80,7 +71,6 @@ from quorune.turn_history import roll_turn_history
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

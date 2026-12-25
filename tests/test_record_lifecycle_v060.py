@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import DB_PATH, load_assets, make_session
+from common import load_assets, make_session
 from quorune.arena import (
     PilotInvocationIdentity,
     SeatScopedPilotTools,

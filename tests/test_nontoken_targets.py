@@ -1,7 +1,6 @@
 """Token exclusion is a conjunctive public predicate, independent of copied text."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile

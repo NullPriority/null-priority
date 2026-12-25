@@ -6,7 +6,7 @@ from pathlib import Path
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import CardInstance, CombatState, Event, GameState, StackItem
+from quorune.model import CardInstance, CombatState, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent

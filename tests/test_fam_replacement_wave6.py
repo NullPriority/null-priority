@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -48,7 +44,6 @@ from quorune.rules.entry_basic_land_sacrifice import (
     ENTRY_LAND_SACRIFICE_CAPABILITY,
     ENTRY_LAND_SACRIFICE_FIELD,
     ENTRY_LAND_SACRIFICE_HANDLER,
-    EntryBasicLandSacrificeHandler,
     require_prepared_sacrifice,
 )
 from quorune.rules.noncast_creature_entry_exile import (

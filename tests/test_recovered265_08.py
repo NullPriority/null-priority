@@ -13,11 +13,10 @@ from quorune.cast_lifecycles import (
 )
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.staged_cast_lifecycles import (
     build_staged_cast_offer,
     commit_staged_cast_lifecycle,
-    reveal_foretold_cards,
 )
 from quorune.state_based_execution import commit_game_win
 from common import assert_saved_fixture_replay

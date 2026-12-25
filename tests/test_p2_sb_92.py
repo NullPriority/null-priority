@@ -24,7 +24,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
 from quorune.model import GameConfig, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -41,13 +41,11 @@ from quorune.semantic_choices.static_control_07_choices import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.static_control_09_runtime import (
-    ANRAKYR_CAPABILITY,
     ANRAKYR_EVENT,
     ANRAKYR_NAME,
     ANRAKYR_OP,
     ANRAKYR_ORACLE_ID,
     AnrakyrCastArtifactIntent,
-    CHAOS_MUTATION_CAPABILITY,
     CHAOS_MUTATION_EVENT,
     CHAOS_MUTATION_NAME,
     CHAOS_MUTATION_OP,

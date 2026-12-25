@@ -21,7 +21,7 @@ from quorune.announced_damage import (
 )
 from quorune.damage_turn_history import maximum_committed_damage_this_turn
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.turn_history import roll_turn_history
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent

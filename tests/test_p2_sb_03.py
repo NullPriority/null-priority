@@ -7,7 +7,6 @@
 from __future__ import annotations
 import unittest
 
-from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -20,7 +19,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rad_counter_model import RAD_COUNTER, RAD_TRIGGER_VERSION
 from quorune.rad_counters import collect_rad_trigger

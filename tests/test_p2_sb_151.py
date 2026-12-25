@@ -22,9 +22,8 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.morph import MORPH_TURN_UP_X_ANNOTATION, current_morph_turn_up_x
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap

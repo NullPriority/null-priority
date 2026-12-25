@@ -3,8 +3,7 @@ choice handlers, and wire-spec compilation.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 import unittest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers

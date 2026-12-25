@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.mana_casting_kaervek_laughing_choices import (
@@ -32,7 +32,6 @@ from quorune.semantic_runtime.mana_casting_kaervek_laughing_runtime import (
     JASPER_OP,
     JASPER_ORACLE_ID,
     JASPER_STATIC_CAPABILITY,
-    KAERVEK_CAPABILITY,
     KAERVEK_CAST_COPY_OP,
     KAERVEK_DECISION_CAST,
     KAERVEK_DECISION_DECLINE,

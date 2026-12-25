@@ -25,26 +25,17 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
-    ADIPOSE_ETB_CAPABILITY,
-    ADIPOSE_ETB_DEPS,
     ADIPOSE_ETB_OP,
     ADIPOSE_ORACLE_ID,
-    BYGONE_DESCEND_COPY_CAPABILITY,
-    BYGONE_DESCEND_COPY_DEPS,
     BYGONE_DESCEND_COPY_OP,
     BYGONE_NAME,
     BYGONE_ORACLE_ID,

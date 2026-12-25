@@ -1,9 +1,6 @@
 """Recovered regression cases from test_batch_b_attachment_reassignment."""
 import scenario_protocol_fixture as scenario
 from tests.test_batch_b_attachment_reassignment import (
-    CardDatabase,
-    DeckDefinition,
-    DeckEntry,
     InheritedNativeFixture,
     Path,
     ROOT,
@@ -11,7 +8,6 @@ from tests.test_batch_b_attachment_reassignment import (
     authoritative_state_hash,
     build_fixture_database,
     json,
-    load_default_capability_registry,
     unittest,
 )
 from native_database_fixture import finish_bound_native_database

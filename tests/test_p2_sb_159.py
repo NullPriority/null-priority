@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -30,12 +30,10 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_leonin_magus_runtime import (
-    LEONIN_ARBITER_CAPABILITY,
     LEONIN_ARBITER_EVENT,
     LEONIN_ARBITER_IGNORE_STATS_KEY,
     LEONIN_ARBITER_NAME,
     LEONIN_ARBITER_OP,
-    MAGUS_OF_THE_ABYSS_CAPABILITY,
     MAGUS_OF_THE_ABYSS_EVENT,
     MAGUS_OF_THE_ABYSS_NAME,
     MAGUS_OF_THE_ABYSS_OP,

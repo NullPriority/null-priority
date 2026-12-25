@@ -16,9 +16,8 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError
@@ -28,11 +27,9 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     CRYSTALLINE_GIANT_COUNTER_POOL,
     CRYSTALLINE_GIANT_NAME,
     CRYSTALLINE_GIANT_OP,
-    CRYSTALLINE_GIANT_ORACLE_ID,
     CrystallineGiantCombatCounterIntent,
     DECLARATION_IN_STONE_NAME,
     DECLARATION_IN_STONE_OP,
-    DECLARATION_IN_STONE_ORACLE_ID,
     DeclarationInStoneResolveIntent,
     P2_B3_44_ORACLE_IDS,
     bind_p2_b3_44_effect,

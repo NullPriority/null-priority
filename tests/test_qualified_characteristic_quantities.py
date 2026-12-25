@@ -1,6 +1,5 @@
 """Public keyword qualifications count through layer6, below their P/T result."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path

@@ -33,7 +33,6 @@ from quorune.replacement.ordering import ReplacementChoiceRequired
 from quorune.destruction import prepare_destructions, commit_destruction_plan, request_for_card, DestructionCause, DestructionError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
-from quorune.replacement.replay import ReplacementContinuation
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 

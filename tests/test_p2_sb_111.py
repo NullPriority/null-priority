@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,14 +23,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -42,14 +35,11 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     P2_B3_51_OPS,
     VIVIEN_STAMPEDE_DELAYED_DRAW_ANNOTATION_KIND,
-    VIVIEN_STAMPEDE_DELAYED_DRAW_CAPABILITY,
     VIVIEN_STAMPEDE_DELAYED_DRAW_OP,
-    VIVIEN_STAMPEDE_GRANT_CAPABILITY,
     VIVIEN_STAMPEDE_GRANT_OP,
     VIVIEN_STAMPEDE_GRANTED_KEYWORDS,
     VIVIEN_STAMPEDE_NAME,
     VIVIEN_STAMPEDE_ORACLE_ID,
-    ZNDRSPLTS_JUDGMENT_CAPABILITY,
     ZNDRSPLTS_JUDGMENT_NAME,
     ZNDRSPLTS_JUDGMENT_OP,
     ZNDRSPLTS_JUDGMENT_ORACLE_ID,
@@ -63,7 +53,6 @@ from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     melee_pump_amount,
     players_dealt_combat_damage_this_turn,
 )
-from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card

@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -23,7 +21,6 @@ from quorune.rules.blight_model import BLIGHT_CAPABILITY, BLIGHT_CASTING_COST_CA
 from quorune.rules.blight_shapes import fixed_blight_node_capabilities
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.selected_counter_costs import BLIGHT_ACTIVATION_COST_CAPABILITY, BLIGHT_ACTIVATION_COST_KIND
-from scripts.build_test_database import build_fixture_database
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as reflexive_witnesses
 from native_database_fixture import native_database_teardown

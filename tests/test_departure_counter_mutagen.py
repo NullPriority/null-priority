@@ -4,10 +4,9 @@ import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.rules.departure_counter_copy import DEPARTURE_MUTAGEN_CAPABILITY
 
 

@@ -3,7 +3,6 @@ import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 from types import SimpleNamespace
 import unittest
@@ -19,12 +18,14 @@ from quorune.errors import GameRuleError
 from quorune.milling import MillObjectIdentity, MilledCardResult, MillResult
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.token_mill_repeat import (
-    TOKEN_MILL_REPEAT_CAPABILITY, TOKEN_MILL_REPEAT_DEPENDENCIES,
-    TOKEN_MILL_REPEAT_OPERATION, TokenMillRepeatSpec, has_public_milled_subtype,
+    TOKEN_MILL_REPEAT_CAPABILITY,
+    TOKEN_MILL_REPEAT_DEPENDENCIES,
+    TokenMillRepeatSpec,
+    has_public_milled_subtype,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.update_capability_evidence import build_index, discover_tests

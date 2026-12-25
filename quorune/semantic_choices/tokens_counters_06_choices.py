@@ -31,7 +31,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_for_keys, shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_extract_selected_refs_for_keys,
 )
 from ..semantic_runtime.tokens_counters_netherborn_selective_runtime import (
     NETHERBORN_ALTAR_CAPABILITY,

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 import unittest
 
 from quorune.card_programs.binding import bind_semantic_program_runtime

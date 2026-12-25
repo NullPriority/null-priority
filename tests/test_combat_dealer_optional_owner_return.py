@@ -5,7 +5,6 @@ from copy import deepcopy
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.event_counter_reference import EVENT_COUNTER_CONTEXT

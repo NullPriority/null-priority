@@ -18,22 +18,17 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GoadDesignation, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GoadDesignation, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -41,35 +36,26 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_06_runtime import (
     P2_B3_01_OPS,
-    THE_RANI_INVESTIGATE_CAPABILITY,
-    THE_RANI_INVESTIGATE_DEPS,
     THE_RANI_INVESTIGATE_HANDLER_ID,
     THE_RANI_INVESTIGATE_OP,
-    THE_RANI_MARK_CAPABILITY,
-    THE_RANI_MARK_DEPS,
     THE_RANI_MARK_HANDLER_ID,
     THE_RANI_MARK_OP,
     THE_RANI_MARK_TOKEN_NAME,
     THE_RANI_NAME,
     THE_RANI_ORACLE_ID,
-    THE_SEVENTH_DOCTOR_CAPABILITY,
-    THE_SEVENTH_DOCTOR_DEPS,
     THE_SEVENTH_DOCTOR_HANDLER_ID,
     THE_SEVENTH_DOCTOR_NAME,
     THE_SEVENTH_DOCTOR_OP,
     THE_SEVENTH_DOCTOR_ORACLE_ID,
     is_creature_goaded,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import find_program_key as _shared_find_program_key
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
 from engine_advance_support import set_phase_step

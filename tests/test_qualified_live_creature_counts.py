@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 import test_public_history_queries as history_controls
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime

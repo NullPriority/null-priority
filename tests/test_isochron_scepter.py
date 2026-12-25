@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -22,7 +21,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.linked_exile_copy_cast import LINKED_EXILE_COPY_AUTHORITY, LinkedCopyReceipt
 from quorune.rules.linked_hand_copy_cast import CAST_OFFER, COPY_CAPABILITY, COPY_CHOICE, IMPRINT_CAPABILITY
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
 
 
 class IsochronScepterTests(InheritedNativeFixture, unittest.TestCase):

@@ -30,7 +30,6 @@ from quorune.semantic_runtime.zone_replacements import (
     capture_zone_change_replacement_snapshot,
     prepare_zone_change_replacement,
 )
-from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as controls
 from native_database_fixture import native_database_teardown

@@ -12,7 +12,7 @@ from quorune.compiler.fixed_effect_clause_sequences import fixed_proliferate_seq
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.time_travel import time_travel_template
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.time_travel import time_travel_node_capabilities
 
 

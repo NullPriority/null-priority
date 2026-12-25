@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 from capability_registry_support import registry_without_caps
-from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-import os
-from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase

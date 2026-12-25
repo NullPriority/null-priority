@@ -14,7 +14,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.extra_combat_model import EXTRA_COMBAT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_self_public_zone_casting as public_zone
 

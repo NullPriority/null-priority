@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from stack_item_support import make_stack_item
 
-import json
 import unittest
 from pathlib import Path
 from typing import Any

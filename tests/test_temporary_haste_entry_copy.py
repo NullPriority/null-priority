@@ -18,7 +18,7 @@ from quorune.entry_copy import (
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.face_status_copy import COPY_HISTORY_FIELD, CopyExpiry, current_copy_history
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 
 class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):

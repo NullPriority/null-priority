@@ -8,11 +8,9 @@ ContinuousEffect, DamageBatch, token_creation).
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 import unittest
 
-from common import ROOT, make_rules_fixture_session, resolve_pinned_card_db
+from common import make_rules_fixture_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import (
     ContinuousEffect,
@@ -30,8 +28,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_linked_zone_etb import (
-    ANGEL_OF_SERENITY_PAIR,
-    DAY_OF_THE_DRAGONS_PAIR,
     DEMANDING_DRAGON_DAMAGE,
     P2_FLY_ETB_SPEC_TABLE,
     active_opportunistic_locks,

@@ -14,8 +14,9 @@ from quorune.semantic_runtime.source_sacrifice import (
     apply_fixed_source_sacrifice, lower_fixed_source_sacrifice,
 )
 from quorune.source_sacrifice_model import (
-    FixedSourceSacrificeIntent, SOURCE_SACRIFICE_CAPABILITY, SOURCE_SACRIFICE_FIELD,
-    SOURCE_SACRIFICE_MECHANIC, fixed_source_sacrifice_dependencies,
+    SOURCE_SACRIFICE_CAPABILITY,
+    SOURCE_SACRIFICE_FIELD,
+    fixed_source_sacrifice_dependencies,
     fixed_source_sacrifice_effect,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
