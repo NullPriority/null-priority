@@ -24,7 +24,10 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_line_ordered,
+    shared_is_card_type_or_annotation_flag,
+)
 
 
 # === p2_b2_20_runtime ===
@@ -798,22 +801,7 @@ P2_B5_56_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-        copied = annotations.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            ctl = copied.get("type_line")
-            if isinstance(ctl, str) and ctl:
-                return ctl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "ann_copied", "rec"), record_for_fn=_lookup_card_record, require_strip=False)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

@@ -21,6 +21,7 @@ from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -119,15 +120,7 @@ def _is_land_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        if "creature" in types:
-            return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:

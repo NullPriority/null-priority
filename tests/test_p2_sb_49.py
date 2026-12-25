@@ -71,6 +71,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -174,25 +175,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name: str,
-    seat: str,
-    zone: str,
-    *,
-    tapped: bool = False,
-    phased_out: bool = False,
-    entered_turn: int = 0,
-) -> CardInstance:
-    return _attach_card(
-        engine,
-        engine.card_db.lookup(name),
-        seat,
-        zone,
-        tapped=tapped,
-        phased_out=phased_out,
-        entered_turn=entered_turn,
-    )
+def _add_card(engine: CommanderEngine, name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _clear_priority(engine: CommanderEngine) -> None:

@@ -663,19 +663,20 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_52_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        mode = response.strip().lower()
+    def _norm(value: str) -> str:
+        mode = value.strip().lower()
         if mode in MARATH_MODES:
             return mode
-        raise SemanticChoiceError(f"Illegal {MARATH_NAME} mode: {response!r}")
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice"):
-            if key in response and response[key] is not None:
-                return _extract_mode(response[key])
-    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+        raise SemanticChoiceError(f"Illegal {MARATH_NAME} mode: {value!r}")
+
+    return shared_extract_normalized_mode_for_keys(
+        response, ("mode", "value", "choice"), _norm,
+        recursive=True, skip_none_in_mapping=True, error_template="Unsupported mode response: {type}",
+    )
 
 
 def _extract_bottom_order(response: Any) -> tuple[str, ...]:

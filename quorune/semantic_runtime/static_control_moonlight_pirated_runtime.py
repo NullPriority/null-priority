@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,27 +81,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _car
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        copy_meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
-        if isinstance(copy_meta, Mapping):
-            copied_tl = copy_meta.get("type_line")
-            if isinstance(copied_tl, str) and copied_tl:
-                return copied_tl
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_overlay", "ann", "card", "rec"), ann_overlay_key=PIRATED_COPY_ANNOTATION_KEY, record_for_fn=_card_record_for, require_card=True, require_strip=False)
 
 
 def _card_types_subtypes_supertypes(

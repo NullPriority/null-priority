@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 FANTASTICAR_ANIMATE_CAPABILITY = 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot'
 FANTASTICAR_CAPS: tuple[str, ...] = ('continuous.resolution.target_vehicle_animation', 'trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 SILVER_SURFER_CAPS: tuple[str, ...] = ('trigger.combat_damage_player.force_target_attack_player_until_next_turn', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -37,7 +37,6 @@ from p2_wire_compiler_assertions import (
     assert_wire_card_exact,
     assert_wire_card_missing_capability,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -82,36 +81,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "613.1f"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_28",
-                    "quorune.rules.p2_sa_28",
-                ],
-                summary=f"Dedicated sa-28 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-28 clause"],
-                positive_tests=["test_p2_wire_sa_28_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_28_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_28_preserves_exact_nodes_and_cards"],
-                multiplayer_tests=["test_p2_wire_sa_28_ruling_silver_surfer_and_stilt_man"],
-                privacy_tests=["test_p2_wire_sa_28_ruling_superior_foes_impulse_and_timing"],
-                replay_tests=["test_p2_wire_sa_28_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_28.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['603.2', '608.2c', '613.1f'],
+        implementation_components=['quorune.compiler.p2_wire_sa_28', 'quorune.rules.p2_sa_28'],
+        summary_template='Dedicated sa-28 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-28 clause'],
+        positive_tests=['test_p2_wire_sa_28_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_28_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_28_preserves_exact_nodes_and_cards'],
+        multiplayer_tests=['test_p2_wire_sa_28_ruling_silver_surfer_and_stilt_man'],
+        privacy_tests=['test_p2_wire_sa_28_ruling_superior_foes_impulse_and_timing'],
+        replay_tests=['test_p2_wire_sa_28_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_28.',
+    )
 
 
 class P2WireSA28CompilerTests(unittest.TestCase):

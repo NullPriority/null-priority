@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_eve
 from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
 from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 
 
 # === p2_b3_08_runtime ===
@@ -125,24 +126,7 @@ def _current_resolving_item(sink: Any, stack_ref: str, actor: str, allowed_kinds
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
     """Return exact integer mana value of ``card``, or ``None`` if unavailable."""
-    eff = host._effective_card_data(card)
-    raw = eff.get("mana_value")
-    if raw is None:
-        raw = eff.get("cmc")
-    if raw is None:
-        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-            if raw is None:
-                raw = getattr(rec, "cmc", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw if raw >= 0 else None
-    if isinstance(raw, float) and raw.is_integer():
-        val = int(raw)
-        return val if val >= 0 else None
-    return None
+    return shared_effective_card_mana_value(host, card, check_rec_cmc=True, require_nonneg=True)
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:

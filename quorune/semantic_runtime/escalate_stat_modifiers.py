@@ -17,6 +17,7 @@ from ..entity_models import Event
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -242,20 +243,7 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        for key in ("type_line", "effective_type_line"):
-            val = annotations.get(key)
-            if isinstance(val, str) and val.strip():
-                return val
-    direct = getattr(card, "type_line", None)
-    if isinstance(direct, str) and direct.strip():
-        return direct
-    rec = _card_record(host_or_query, card)
-    rec_tl = getattr(rec, "type_line", None) if rec is not None else None
-    if isinstance(rec_tl, str) and rec_tl.strip():
-        return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "card", "rec"), ann_keys=("type_line", "effective_type_line"), record_for_fn=_card_record)
 
 
 def is_creature_permanent(host_or_query: Any, card: Any) -> bool:

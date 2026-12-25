@@ -14,6 +14,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import build_registry_with_caps
+from session_fixture_support import all_face_blockers as _all_blockers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
 BEST_CH3_TEMPLATE_ID = 'best-of-both-worlds-chapter-3-flicker-v1'
@@ -136,10 +137,6 @@ class _State:
     libraries: dict[str, list[str]] = field(default_factory=dict)
     life: dict[str, int] = field(default_factory=lambda: {"p1": 40, "p2": 40, "p3": 40, "p4": 40})
     _card_cls: type[_Card] = _Card
-
-
-def _all_blockers(ir: Any) -> set[str]:
-    return {b for f in ir.faces for r in f.residuals for b in r.blockers}
 
 
 class TestP2WireSa09Compiler(unittest.TestCase):

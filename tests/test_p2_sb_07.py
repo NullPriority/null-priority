@@ -83,7 +83,10 @@ from quorune.semantic_runtime.draw_library_06_runtime import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
+from session_fixture_support import (
+    pass_until_choice_or_clear as _pass_until_choice_or_clear,
+    add_engine_card,
+)
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -279,8 +282,7 @@ def _add_card(
     *,
     ref: str | None = None,
 ) -> CardInstance:
-    record = engine.card_db.by_oracle_id(oracle_id)
-    return _attach_card(engine, record, seat, zone, ref=ref)
+    return add_engine_card(engine, oracle_id, seat, zone, attach_card=_attach_card, by_oid=True, ref=ref)
 
 
 def _add_synthetic(

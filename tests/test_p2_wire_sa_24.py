@@ -11,7 +11,7 @@ from quorune.compiler.p2_wire_sa_24 import (
     KIMOYO_BEADS_CAPABILITY,
     KIMOYO_BEADS_CAPS,
 )
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 KLAW_COMBAT_EXILE_PLAY_CAPABILITY = 'trigger.combat_damage.exile_opponent_top_facedown_play_any_mana'
 KLAW_COMBAT_EXILE_PLAY_CAPS: tuple[str, ...] = ('trigger.combat_damage.exile_opponent_top_facedown_play_any_mana', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 KLAW_PLAY_FROM_EXILE_CAPABILITY = 'trigger.play_from_exile.self_indestructible_eot'
@@ -39,7 +39,6 @@ from quorune.rules.p2_sa_24 import (
     resolve_love_on_the_battlefield_combat_damage,
     state_replay_hash,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -95,36 +94,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(official_rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_24",
-                    "quorune.rules.p2_sa_24",
-                ],
-                summary=f"Dedicated sa-24 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-24 clause"],
-                positive_tests=["test_p2_wire_sa_24_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry"],
-                interaction_tests=["test_p2_wire_sa_24_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_24_lady_loki_first_spell_diff_damage"],
-                privacy_tests=["test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy"],
-                replay_tests=["test_p2_wire_sa_24_kimoyo_beads_modal_and_blink_reset"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_24.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune.compiler.p2_wire_sa_24', 'quorune.rules.p2_sa_24'],
+        summary_template='Dedicated sa-24 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-24 clause'],
+        positive_tests=['test_p2_wire_sa_24_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry'],
+        interaction_tests=['test_p2_wire_sa_24_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_24_lady_loki_first_spell_diff_damage'],
+        privacy_tests=['test_p2_wire_sa_24_klaw_exile_play_and_facedown_privacy'],
+        replay_tests=['test_p2_wire_sa_24_kimoyo_beads_modal_and_blink_reset'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_24.',
+    )
 
 
 class P2WireSa24CompilerTests(unittest.TestCase):

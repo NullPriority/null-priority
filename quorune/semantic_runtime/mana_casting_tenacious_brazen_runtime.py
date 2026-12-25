@@ -137,28 +137,11 @@ def _move_card_zone(sink: Any, card: Any, destination: str, *, controller: str |
 
 
 def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
-    if player is None:
-        return False, None
-    library = player.zones.setdefault("library", [])
-    if not library:
-        return False, None
-    oid = library.pop()
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(oid)
-    hand = player.zones.setdefault("hand", [])
-    if oid not in hand:
-        hand.append(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = seat
-        return True, str(getattr(card, "ref", oid))
-    return True, str(oid)
+    return shared_draw_one_card_direct(sink, seat, from_end=True, dedup_hand=True, return_tuple=True)
 
 
 from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
+from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 # ---------------------------------------------------------------------------

@@ -10,7 +10,11 @@ from typing import Any, Mapping
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import shared_log_event_or_append
+from .semantic_runtime_helpers_05 import (
+    shared_card_record_for,
+    shared_card_type_line_ordered,
+    shared_log_event_or_append,
+)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
@@ -55,32 +59,7 @@ P2_B3_26_OPS: frozenset[str] = frozenset({
 
 def _card_type_line(host: Any, card: Any) -> str:
     """Best-effort type line lookup for a card instance."""
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        tl = str(chars.get("type_line") or "").strip()
-        if tl:
-            return tl
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        rec = None
-        oid = getattr(card, "oracle_id", "")
-        if oid and hasattr(card_db, "lookup_by_oracle_id"):
-            try:
-                rec = card_db.lookup_by_oracle_id(str(oid))
-            except Exception:
-                rec = None
-        if rec is None and hasattr(card_db, "lookup"):
-            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-            if name:
-                try:
-                    rec = card_db.lookup(str(name))
-                except Exception:
-                    rec = None
-        if rec is not None:
-            tl = str(getattr(rec, "type_line", "") or "").strip()
-            if tl:
-                return tl
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("chars", "db"), db_attrs=("card_db",), skip_tokens=True, db_lookups=("lookup_by_oracle_id", "lookup"), db_oid_mode="hasattr", db_lookup_mode="hasattr", db_lookup_only_if_rec_none=True, name_fallback_to_name=True, require_str=False, require_strip=True, strip_return=True)
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
@@ -537,21 +516,7 @@ P2_B6_21_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if isinstance(by_oid, Mapping) and oracle_id in by_oid:
-            return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="mapping", lookup_mode="direct")
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:

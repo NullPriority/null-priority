@@ -40,6 +40,10 @@ from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
 from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _apply_temp_pt_mod
 from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_06 import (
+    shared_card_mana_value_lookup,
+    shared_shuffle_library,
+)
 
 
 # === p2_b2_51_runtime ===
@@ -605,20 +609,7 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return float(mv)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_mv = ann.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return float(ann_mv)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return float(rec_mv)
-    return 0.0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, return_type="float", default=0.0)
 
 
 
@@ -726,29 +717,7 @@ def _move_card_safely(
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, Mapping):
-        return False
-    lib = zones.get("library")
-    if not isinstance(lib, list):
-        return False
-    if len(lib) > 1:
-        rng = getattr(state, "rng", None)
-        if isinstance(rng, random.Random):
-            rng.shuffle(lib)
-        elif hasattr(sink, "shuffle_library") and callable(
-            getattr(sink, "shuffle_library")
-        ):
-            sink.shuffle_library(seat)
-        else:
-            seed = int(getattr(state, "seed", 0) or 0) + _current_turn_sequence(sink)
-            random.Random(seed).shuffle(lib)
-    return True
+    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda sk, st, _lib: int(getattr(st, "seed", 0) or 0) + _current_turn_sequence(sk), rng_source="state", require_random_instance=True, sink_method_fallback=True, zones_mapping_check=True))
 
 
 

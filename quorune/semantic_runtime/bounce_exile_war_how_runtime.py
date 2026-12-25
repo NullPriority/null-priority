@@ -39,6 +39,7 @@ from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,17 +110,7 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    if hasattr(host, "_effective_card_data"):
-        eff = host._effective_card_data(card)
-        tl = str(eff.get("type_line") or "")
-        if tl:
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None:
-        rec = db.by_oracle_id(getattr(card, "oracle_id", ""))
-        if rec is not None:
-            return str(getattr(rec, "type_line", "") or "")
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False, require_str=False, require_strip=False)
 
 
 def _effective_types(host: Any, card: Any) -> set[str]:

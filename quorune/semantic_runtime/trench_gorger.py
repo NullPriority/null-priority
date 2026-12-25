@@ -36,6 +36,7 @@ from ..entity_models import Event
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,32 +104,7 @@ def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = _resolve_card_db(host_or_query)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id and hasattr(db, "by_oracle_id"):
-        try:
-            rec = db.by_oracle_id(oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if db is not None and name and hasattr(db, "lookup"):
-        try:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "card", "db"), db_fn=_resolve_card_db, db_oid_mode="hasattr", db_lookup_mode="hasattr", name_fallback_to_name=True)
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:

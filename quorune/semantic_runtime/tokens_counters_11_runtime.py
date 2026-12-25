@@ -18,7 +18,11 @@ from ..continuous_effect_state import (
 from ..phasing import phase_out_permanents
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .semantic_runtime_helpers_05 import (
+    shared_card_has_type_via_parts,
+    shared_card_type_line_ordered,
+    shared_card_type_parts_merged,
+)
 
 
 # === p2_b3_36_runtime ===
@@ -61,62 +65,7 @@ P2_B3_36_OPS: frozenset[str] = frozenset({
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                types, subtypes, supertypes = type_parts(raw_tl)
-                t_set = {str(t).casefold() for t in types if t}
-                s_set = {str(s).casefold() for s in subtypes if s}
-                sup_set = {str(p).casefold() for p in supertypes if p}
-                if eff.get("types"):
-                    t_set |= {str(t).casefold() for t in eff["types"] if t}
-                if eff.get("subtypes"):
-                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
-                if eff.get("supertypes"):
-                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
-                if t_set or s_set or sup_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None)
-    if not isinstance(chars, Mapping):
-        ann = getattr(card, "annotations", None)
-        chars = ann if isinstance(ann, Mapping) else None
-    if isinstance(chars, Mapping):
-        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
-        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
-        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set or sup_set:
-            return t_set, s_set, sup_set
-
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                if rec is not None:
-                    tl = str(getattr(rec, "type_line", "") or "")
-                    if tl:
-                        types, subtypes, supertypes = type_parts(tl)
-                        return (
-                            {str(t).casefold() for t in types if t},
-                            {str(s).casefold() for s in subtypes if s},
-                            {str(p).casefold() for p in supertypes if p},
-                        )
-            except Exception:
-                pass
-    return set(), set(), set()
+    return shared_card_type_parts_merged(host, card, sources=("eff", "chars_or_ann"), type_parts_fn=type_parts, require_supertypes_for_return=True, fallback_mode="card_db_lookup")
 
 
 def _is_creature_card(host: Any, card: Any) -> bool:
@@ -718,28 +667,7 @@ P2_B3_42_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-        except Exception:
-            data = None
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    card_db = getattr(host, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if card_db is not None and oracle_id:
-        rec = card_db.by_oracle_id(oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False)
 
 
 def is_creature_card(host: Any, card: Any) -> bool:

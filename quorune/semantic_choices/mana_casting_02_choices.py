@@ -48,6 +48,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_02 import shared_extract_flat_single_ref_or_empty
 from ..semantic_runtime.mana_casting_05_runtime import (
     DEMILICH_ATTACK_CAPABILITY,
     DEMILICH_ATTACK_HANDLER_ID,
@@ -983,34 +984,9 @@ P2_B5_36_CHOICE_HANDLERS = (
 
 # === p2_b7_09_choices ===
 def _extract_single_ref(response: Any, field_name: str, *, allow_empty: bool = False) -> str:
-    if response is None or response == "" or response == [] or response == ():
-        if allow_empty:
-            return ""
-        raise SemanticChoiceError(f"Expected non-empty ref for '{field_name}'")
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0 and allow_empty:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            if key not in response:
-                continue
-            val = response.get(key)
-            if val is None or val == "" or val == [] or val == ():
-                if allow_empty:
-                    return ""
-                continue
-            if isinstance(val, str):
-                return val
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-        if allow_empty:
-            return ""
-    raise SemanticChoiceError(
-        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_single_ref_or_empty(
+        response, field_name, ("target_ref", "selected_ref", "ref", "value", "choice"),
+        allow_empty=allow_empty, empty_value="",
     )
 
 

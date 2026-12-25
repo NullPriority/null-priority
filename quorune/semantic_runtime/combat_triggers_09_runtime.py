@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_04 import (
     shared_ensure_annotations_list_bucket,
 )
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from .semantic_runtime_helpers_05 import shared_card_record_for
 
 
 # === p2_b2_19_runtime ===
@@ -571,24 +572,7 @@ P2_B6_45_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

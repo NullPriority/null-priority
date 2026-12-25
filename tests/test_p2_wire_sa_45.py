@@ -54,8 +54,8 @@ from quorune.rules.p2_sa_45 import (
     resolve_worldsoul_rage,
     validate_worldsoul_rage_x,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from capability_registry_support import build_wired_capability_registry
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -74,69 +74,38 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_45",
-                    "quorune.rules.p2_sa_45",
-                ],
-                summary=f"Dedicated p2-sa-45 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-45 clause"],
-                positive_tests=["test_p2_wire_sa_45_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_45_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_45_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_45_rulings_realmbreaker_and_double_down"],
-                privacy_tests=["test_p2_wire_sa_45_rulings_shapesharer"],
-                replay_tests=["test_p2_wire_sa_45_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_45.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_45', 'quorune.rules.p2_sa_45'],
+        summary_template='Dedicated p2-sa-45 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-45 clause'],
+        positive_tests=['test_p2_wire_sa_45_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_45_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_45_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_45_rulings_realmbreaker_and_double_down'],
+        privacy_tests=['test_p2_wire_sa_45_rulings_shapesharer'],
+        replay_tests=['test_p2_wire_sa_45_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_45.',
+    )
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _NEW_CAPS:
-        if cap_id == missing_cap or cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=list(rules),
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_45",
-                    "quorune.rules.p2_sa_45",
-                ],
-                summary=f"Dedicated p2-sa-45 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sa-45 clause"],
-                positive_tests=["test_p2_wire_sa_45_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_45_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_45_preserves_already_exact_nodes"],
-                multiplayer_tests=["test_p2_wire_sa_45_rulings_realmbreaker_and_double_down"],
-                privacy_tests=["test_p2_wire_sa_45_rulings_shapesharer"],
-                replay_tests=["test_p2_wire_sa_45_generated_programs_contract"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_45.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _NEW_CAPS,
+        implementation_components=['quorune.compiler.p2_wire_sa_45', 'quorune.rules.p2_sa_45'],
+        summary_template='Dedicated p2-sa-45 lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sa-45 clause'],
+        positive_tests=['test_p2_wire_sa_45_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_45_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_45_preserves_already_exact_nodes'],
+        multiplayer_tests=['test_p2_wire_sa_45_rulings_realmbreaker_and_double_down'],
+        privacy_tests=['test_p2_wire_sa_45_rulings_shapesharer'],
+        replay_tests=['test_p2_wire_sa_45_generated_programs_contract'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_45.',
+        exclude=missing_cap,
+    )
 
 
 class P2WireSA45Tests(unittest.TestCase):

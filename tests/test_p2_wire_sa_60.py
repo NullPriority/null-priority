@@ -35,6 +35,7 @@ from quorune.rules.p2_sa_60 import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
+from session_fixture_support import all_face_blockers as _all_blockers
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_60_capabilities.json")
@@ -47,15 +48,6 @@ def _load_raw_registry() -> dict:
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     return registry_without_caps(base, *cap_ids)
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for face in ir.faces
-        for residual in face.residuals
-        for blocker in residual.blockers
-    }
 
 
 class P2WireSa60Tests(unittest.TestCase):

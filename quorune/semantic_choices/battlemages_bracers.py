@@ -53,6 +53,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or_item as _resolve_controller
+from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs
 
 
 def _resolve_source_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -109,15 +110,9 @@ def _intent_from_snapshot(
 
 
 def _extract_legal_targets(effect: Mapping[str, Any], original_targets: tuple[str, ...]) -> tuple[str, ...]:
-    raw = effect.get("legal_targets")
-    if isinstance(raw, (list, tuple)):
-        seen: list[str] = []
-        for entry in raw:
-            val = str(entry)
-            if val and val not in seen:
-                seen.append(val)
-        return tuple(seen)
-    return original_targets
+    return shared_extract_dedup_coerced_refs(
+        effect.get("legal_targets"), skip_none=False, allow_str=False, fallback=original_targets,
+    )
 
 
 def _prepare_payment(

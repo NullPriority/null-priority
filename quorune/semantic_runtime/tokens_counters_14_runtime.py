@@ -37,6 +37,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 # === p2_b1_w05_runtime ===
@@ -755,28 +756,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=_current_turn_sequence(sink),
-                active_player=getattr(state, "active_player", None) or actor or None,
-                phase=str(getattr(state, "phase", "") or "main"),
-                step=str(getattr(state, "step", "") or "main"),
-                actor=actor or None,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
 
 
 def _grant_temp_keyword(card: Any, keyword: str, tag: str) -> None:

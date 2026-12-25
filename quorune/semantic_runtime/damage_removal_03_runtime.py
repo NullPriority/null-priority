@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 # === p2_b4_44_runtime ===
@@ -691,22 +692,7 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any | None) -> int:
-    if card is None:
-        return 0
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return max(0, int(mv))
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_mv = annotations.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return max(0, int(ann_mv))
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return max(0, int(rec_mv))
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, clamp_nonneg=True, check_none=True)
 
 
 

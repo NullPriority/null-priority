@@ -47,6 +47,7 @@ from ..continuous_effect_state import (
 )
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,24 +97,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_re
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "rec"), eff_catch=False, record_for_fn=_card_record)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

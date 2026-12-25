@@ -9,7 +9,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 EXTRACTION_INTEGRANT_CAPS = ('combat.block.menace', 'static.artifact_creatures.menace_and_block_shrink', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 EZRI_DAX_CAPS = ('replacement.entry.graveyard_this_turn_copy_legendary_trill', 'timing.cast.printed_flash', 'zone.change.destination_replacement')
@@ -39,7 +39,6 @@ from quorune.rules.p2_sa_04 import (
     resolve_guinan_activation,
     validate_grilka_target,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -83,36 +82,20 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, official_rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=official_rules,
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_04",
-                ],
-                summary=f"Dedicated sa-04 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-04 clause"],
-                positive_tests=["test_p2_wire_sa_04_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_04_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_04_preserves_exact_nodes_untouched"],
-                multiplayer_tests=["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
-                privacy_tests=["test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate"],
-                replay_tests=["test_p2_wire_sa_04_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_04'],
+        summary_template='Dedicated sa-04 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-04 clause'],
+        positive_tests=['test_p2_wire_sa_04_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_04_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_04_preserves_exact_nodes_untouched'],
+        multiplayer_tests=['test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate'],
+        privacy_tests=['test_p2_wire_sa_04_ruling_gift_of_perfection_assimilate'],
+        replay_tests=['test_p2_wire_sa_04_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class P2WireSa04CompilerTests(unittest.TestCase):

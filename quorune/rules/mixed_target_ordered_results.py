@@ -6,6 +6,7 @@ from _quorune_rules_native import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap,thaw_value
+from .dependency_validators import activation_matches_program, require_original_battlefield_activation
 from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='activation.resolution.mixed_target_life_discard_damage_counters'
@@ -58,16 +59,9 @@ def template(ability):
 
 def runtime_dependencies(program):
     if CAPABILITY not in program.capability_dependencies and not any(e.get('op')==OPERATION for e in program.effects):return ()
-    from ..compiler.activated_costs import activated_ability_cost
-    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
-    if ((program.event,program.active_zone)!=('activate','battlefield') or len(program.handlers)!=1
-            or program.event_condition is not None or program.trigger_limit is not None or program.provenance.get('granted_only')):
-        raise ValueError('The ordered mixed target result requires its original activation')
-    ability=ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    ability=require_original_battlefield_activation(program, 'The ordered mixed target result requires its original activation')
     required=node_capabilities(program.effects,program.target_schema,program.active_zone,program.cost_schema)
-    if (not required or not valid_ability(ability) or ability.builtin_semantic_key!=program.key
-            or program.ability_id!=f'ability:{ability.ability_id}'
-            or FrozenMap(activated_ability_cost(ability))!=FrozenMap(program.cost_schema)
+    if (not required or not valid_ability(ability) or not activation_matches_program(program, ability)
             or FrozenMap(ability.target_schema or {})!=FrozenMap(target_schema())):
         raise ValueError('The ordered mixed target activation lost its exact cost or roles')
     return required

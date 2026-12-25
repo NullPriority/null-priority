@@ -145,6 +145,7 @@ def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
+from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 def _resolve_rakdos_target(
@@ -228,23 +229,7 @@ def _matching_dovin_refs(
 
 
 def _shuffle_library(sink: Any, controller: str, *, context: str) -> bool:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return False
-    if len(library) > 1:
-        rng = getattr(sink, "rng", None)
-        if isinstance(rng, random.Random):
-            rng.shuffle(library)
-        else:
-            seed = f"p2_b7_38:{controller}:{context}:{len(library)}:{_current_turn_sequence(sink)}"
-            random.Random(seed).shuffle(library)
-    return True
+    return bool(shared_shuffle_library(sink, controller, seed_fn=lambda sk, _st, lib: f"p2_b7_38:{controller}:{context}:{len(lib)}:{_current_turn_sequence(sk)}", rng_source="sink", require_random_instance=True))
 
 
 def _apply_damage_to_planeswalker(card: Any, amount: int) -> int:

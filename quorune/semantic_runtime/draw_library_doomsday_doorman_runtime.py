@@ -20,7 +20,10 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_parts_resolved,
+    shared_is_legal_battlefield_creature_by_fn,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,12 +83,7 @@ from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as 
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    if card is None:
-        return set(), set(), set()
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, subtypes, supertypes = type_parts(type_line)
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("type_line_fn",), type_parts_fn=type_parts, type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""), require_card=True, container="set", normalize="none")
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

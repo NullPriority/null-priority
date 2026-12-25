@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
 from .semantic_runtime_helpers_05 import (
+    shared_card_type_line_ordered,
     shared_is_targetable_by_keywords_and_protections,
     shared_sorted_oid_battlefield_target_refs,
 )
@@ -138,24 +139,7 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override_tl = ann.get("effective_type_line")
-        if isinstance(override_tl, str) and override_tl.strip():
-            return override_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_effective", "card", "ann", "rec"), record_for_fn=_lookup_card_record)
 
 
 def _split_type_line_raw(type_line: str) -> tuple[list[str], list[str]]:

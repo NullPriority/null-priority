@@ -78,6 +78,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -253,33 +254,7 @@ def _damage_prevented(target: Any) -> bool:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    payload = dict(details)
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, payload)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        turn_seq = getattr(state, "turn_sequence", 0)
-        if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
-            turn_seq = 0
-        next_id = len(events) + 1
-        events.append(
-            Event(
-                event_id=next_id,
-                revision=int(getattr(state, "revision", next_id) or next_id),
-                turn_sequence=turn_seq,
-                active_player=getattr(state, "active_player", None) or actor,
-                phase=str(getattr(state, "phase", "combat") or "combat"),
-                step=str(getattr(state, "step", "declare_blockers") or "declare_blockers"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=payload,
-            )
-        )
+    shared_log_event_with_defaults(sink, actor, code, summary, details, revision_mode="next_id", validate_turn_seq=True, default_phase="combat", default_step="declare_blockers")
 
 
 def _source_ref_from_item(host: Any, item: Any) -> str:

@@ -17,12 +17,14 @@ from quorune.rules.capabilities import (
 try:
     from capability_registry_fixture import (
         promote_fragment_capabilities,
+        wire_capability_entry,
         without_capabilities_normalizing_dependencies,
         without_capabilities_preserving_missing_dependencies,
     )
 except ImportError:
     from tests.capability_registry_fixture import (
         promote_fragment_capabilities,
+        wire_capability_entry,
         without_capabilities_normalizing_dependencies,
         without_capabilities_preserving_missing_dependencies,
     )
@@ -175,3 +177,91 @@ def registry_appending_fragment(
     reg = CapabilityRegistry(raw_base)
     reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
     return reg
+
+
+def _strip_transitive_dependents(caps: list[dict[str, Any]], excluded_id: str) -> list[dict[str, Any]]:
+    dropped = {excluded_id}
+    changed = True
+    while changed:
+        changed = False
+        for entry in caps:
+            cid = entry["id"]
+            if cid not in dropped and dropped.intersection(entry.get("dependencies", ())):
+                dropped.add(cid)
+                changed = True
+    return [entry for entry in caps if entry["id"] not in dropped]
+
+
+def build_wired_capability_registry(
+    registry_path: Path | str,
+    specs: Iterable[tuple[Any, ...]],
+    *,
+    implementation_components: list[str],
+    summary_template: str,
+    inputs: list[str],
+    positive_tests: list[str],
+    negative_tests: list[str],
+    interaction_tests: list[str],
+    multiplayer_tests: list[str],
+    privacy_tests: list[str],
+    replay_tests: list[str],
+    dependency_fail_closed_rationale: str,
+    official_rules: list[str] | None = None,
+    status: str = "trusted",
+    update_existing_status: bool = False,
+    exclude: str | None = None,
+    strip_dependents: bool = False,
+    strip_before_add: bool = False,
+) -> CapabilityRegistry:
+    """Build a verified capability registry with wired P2 fragment entries."""
+    raw = read_capability_registry_document(Path(registry_path))
+    if update_existing_status:
+        caps = [dict(entry) for entry in raw["capabilities"]]
+    else:
+        caps = list(raw["capabilities"])
+    if exclude is not None and strip_before_add:
+        if strip_dependents:
+            caps = _strip_transitive_dependents(caps, exclude)
+        else:
+            caps = [entry for entry in caps if entry["id"] != exclude]
+    by_id = {entry["id"]: entry for entry in caps}
+    for spec in specs:
+        if official_rules is None:
+            card_name, cap_id, deps, spec_rules = spec
+            entry_rules = list(spec_rules)
+        else:
+            card_name, cap_id, deps = spec[:3]
+            entry_rules = list(official_rules)
+        if exclude is not None and cap_id == exclude:
+            continue
+        if cap_id in by_id:
+            if update_existing_status and status != "trusted":
+                by_id[cap_id]["status"] = status
+            continue
+        entry = wire_capability_entry(
+            cap_id=cap_id,
+            status=status,
+            official_rules=entry_rules,
+            dependencies=list(deps),
+            implementation_components=list(implementation_components),
+            summary=summary_template.format(card_name=card_name),
+            inputs=list(inputs),
+            positive_tests=list(positive_tests),
+            negative_tests=list(negative_tests),
+            interaction_tests=list(interaction_tests),
+            multiplayer_tests=list(multiplayer_tests),
+            privacy_tests=list(privacy_tests),
+            replay_tests=list(replay_tests),
+            dependency_fail_closed_rationale=dependency_fail_closed_rationale,
+        )
+        caps.append(entry)
+        by_id[cap_id] = entry
+    if exclude is not None and not strip_before_add:
+        if strip_dependents:
+            caps = _strip_transitive_dependents(caps, exclude)
+        else:
+            caps = [entry for entry in caps if entry["id"] != exclude]
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry

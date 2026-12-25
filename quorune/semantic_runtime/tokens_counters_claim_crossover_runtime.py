@@ -148,6 +148,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+from .semantic_runtime_helpers_06 import shared_move_card_to_zone_zto_fallback
 
 
 def _move_card_zone_fallback(
@@ -178,30 +179,7 @@ def _move_card_to_zone(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> bool:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        if destination == "exile":
-            owner.move_card(oid, "exile", exiling_controller=exiling_controller)
-        elif destination == "battlefield":
-            owner.move_card(oid, "battlefield", controller=controller or _card_owner(card))
-        else:
-            owner.move_card(oid, destination)
-        return True
-    except Exception:
-        pass
-    return _move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=_card_owner(card),
-        controller=controller,
-    )
+    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, exiling_controller=exiling_controller, handle_exile=True, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

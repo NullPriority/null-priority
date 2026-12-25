@@ -89,6 +89,7 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -212,18 +213,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    name: str,
-    seat: str,
-    zone: str,
-    *,
-    ref: str | None = None,
-    is_token: bool = False,
-    counters: dict[str, int] | None = None,
-) -> CardInstance:
-    rec = engine.card_db.lookup(name)
-    return _attach_card(engine, rec, seat, zone, ref=ref, is_token=is_token, counters=counters)
+def _add_card(engine: CommanderEngine, name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, name, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _push_resolving_stack_item(

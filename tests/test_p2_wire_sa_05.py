@@ -46,7 +46,7 @@ from quorune.rules.p2_sa_05 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from session_fixture_support import fetch_rulings
+from session_fixture_support import fetch_rulings, all_blockers as _all_blockers
 from capability_registry_support import registry_without_caps
 
 PINNED_DB = resolve_pinned_card_db()
@@ -68,14 +68,6 @@ def _load_raw_registry() -> dict:
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     return registry_without_caps(base, *cap_ids)
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

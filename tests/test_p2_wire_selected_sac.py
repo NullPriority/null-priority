@@ -8,7 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 
 AUDACIOUS_RESHAPERS_CAPABILITY = "activation.sel_sac.reveal_until_artifact_damage"
 GRIMOIRE_REANIMATE_CAPABILITY = "activation.sel_sac.reanimate_all_creatures_black_zombies"
@@ -28,7 +28,6 @@ from quorune.rules.p2_selected_sac import (
     should_trigger_turntimber_sower_batch,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -93,38 +92,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["602.2", "603.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_selected_sac",
-                    "quorune.rules.p2_selected_sac",
-                ],
-                summary=f"Dedicated p2-sel-sac lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-sel-sac clause"],
-                positive_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_selected_sac_fail_closed_without_caps_or_none"],
-                interaction_tests=[
-                    "test_p2_wire_selected_sac_preserves_already_exact_nodes_and_marks_wired_non_lowerable"
-                ],
-                multiplayer_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                privacy_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_selected_sac_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_selected_sac.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['602.2', '603.2'],
+        implementation_components=['quorune.compiler.p2_wire_selected_sac', 'quorune.rules.p2_selected_sac'],
+        summary_template='Dedicated p2-sel-sac lowering for {card_name}.',
+        inputs=['oracle text matching canonical p2-sel-sac clause'],
+        positive_tests=['test_p2_wire_selected_sac_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_selected_sac_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_selected_sac_preserves_already_exact_nodes_and_marks_wired_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_selected_sac_all_cards_exact_with_caps'],
+        privacy_tests=['test_p2_wire_selected_sac_all_cards_exact_with_caps'],
+        replay_tests=['test_p2_wire_selected_sac_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_selected_sac.',
+    )
 
 
 class _StubCard:

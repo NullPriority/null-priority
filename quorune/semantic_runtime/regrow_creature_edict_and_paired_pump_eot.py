@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,13 +116,7 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        tl = str(getattr(card, "type_line", "") or "")
-    types, _, _ = type_parts(str(tl or ""))
-    return "creature" in types
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, check_card_tl_fallback=True)
 
 
 def _is_phased_out(card: Any) -> bool:

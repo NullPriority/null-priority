@@ -66,7 +66,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
-    shared_extract_str_01e289f5 as _extract_str,
+    shared_extract_str_01e289f5 as _extract_str, shared_extract_str_tuple_f5cc5943,
 )
 from ..semantic_runtime.draw_library_10_runtime import (
     AETHER_GUST_CAPABILITY,
@@ -495,14 +495,7 @@ class MobVerdictSecretCouncilChoiceHandler:
 
 # === p2_b5_46_choices ===
 def _extract_str_tuple(mapping: Mapping[str, Any], key: str) -> tuple[str, ...]:
-    raw = mapping.get(key)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(x) for x in raw if x is not None and str(x))
-    return ()
+    return shared_extract_str_tuple_f5cc5943(mapping.get(key))
 
 
 # ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b2_36_runtime ===
@@ -813,15 +814,7 @@ P2_B3_60_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl:
-                return tl
-    tl = getattr(card, "type_line", "")
-    return tl if isinstance(tl, str) else ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "card"), eff_catch=False, require_strip=False)
 
 
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[set[str], set[str]]:

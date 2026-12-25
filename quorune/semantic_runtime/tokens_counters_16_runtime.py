@@ -17,6 +17,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 
 
 # === p2_b3_43_runtime ===
@@ -72,24 +73,7 @@ _MAIN_PHASES = frozenset({"precombat_main", "postcombat_main", "main1", "main2"}
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        rec = db.by_oracle_id(card.oracle_id)
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False)
 
 
 def _printed_type_line(host: Any, card: Any) -> str:
@@ -615,24 +599,7 @@ P2_B6_37_OPS: frozenset[str] = frozenset(
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:

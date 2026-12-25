@@ -26,6 +26,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
+from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -135,30 +136,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None or card is None:
-        return None
-    by_oid = getattr(card_db, "by_oracle_id", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id and callable(by_oid):
-        try:
-            rec = by_oid(oracle_id)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    elif oracle_id and isinstance(by_oid, Mapping) and oracle_id in by_oid:
-        return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    lookup = getattr(card_db, "lookup", None)
-    if callable(lookup):
-        try:
-            return lookup(name)
-        except Exception:
-            return None
-    return None
+    return shared_card_record_for(host_or_query, card, require_card=True, by_oid_mode="callable_or_mapping")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

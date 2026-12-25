@@ -26,7 +26,10 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_next_token_object_id_02d20422 as _next_token_object_id,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_04 import (
+    shared_is_creature_via_type_line,
+    shared_card_ref as _card_ref,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -199,10 +202,7 @@ def _effective_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _, _ = type_parts(_effective_type_line(host_or_query, card))
-    return "creature" in types
+    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_effective_type_line)
 
 
 def _parse_power_int(raw: Any) -> int | None:

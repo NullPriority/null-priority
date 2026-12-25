@@ -80,23 +80,7 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("mana_value")
-    if raw is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return int(raw)
-    if isinstance(raw, str):
-        try:
-            return int(float(raw.strip()))
-        except ValueError:
-            return 0
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, allow_str_float=True, first_non_none=True)
 
 
 def _player_poison(state: Any, seat: str) -> int:
@@ -150,38 +134,7 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or exiling_controller)
-    if hasattr(sink, "move_card"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                "exile",
-                controller=owner,
-                exiling_controller=exiling_controller,
-            )
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or owner)
-    players = getattr(state, "players", {}) or {}
-    for pseat in (old_controller, owner, exiling_controller):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
-    owner_ps = players.get(owner)
-    if owner_ps is not None:
-        exile_zone = owner_ps.zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
+    shared_move_card_to_exile_zto(sink, card, exiling_controller=exiling_controller, zto_controller_owner=True, catch_zto_error=True, clear_all_seats=True)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
@@ -226,6 +179,10 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
+)
+from .semantic_runtime_helpers_06 import (
+    shared_card_mana_value_lookup,
+    shared_move_card_to_exile_zto,
 )
 
 

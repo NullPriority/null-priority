@@ -34,15 +34,13 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
+    shared_optional_int,
 )
 from .model import choice_source_binding
 
 
 def _extract_turn_seq(mapping: Mapping[str, Any]) -> int | None:
-    raw = mapping.get("turn_sequence")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+    return shared_optional_int(mapping.get("turn_sequence"))
 
 
 def _extract_scry_choice(response: Any) -> bool:

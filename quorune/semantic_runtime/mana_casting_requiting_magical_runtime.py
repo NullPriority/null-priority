@@ -138,20 +138,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return float(mv)
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_mv = annotations.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return float(ann_mv)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return float(rec_mv)
-    return 0.0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, return_type="float", default=0.0)
 
 
 from .semantic_runtime_helpers_03 import shared_card_has_indestructible_fad24fe8 as _card_has_indestructible
@@ -162,6 +149,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 
 from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _apply_case(src: str, dst: str) -> str:

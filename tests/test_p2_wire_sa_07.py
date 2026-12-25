@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 AREX_CAPABILITY = 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped'
 AREX_CAPS = ('quantity_expression.distinct_public_names', 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
@@ -33,7 +33,6 @@ from quorune.rules.p2_sa_07 import (
     resolve_uhura_activation,
     validate_uhura_free_cast,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -74,36 +73,21 @@ _WIRED_NODE_IDS: dict[str, tuple[str, ...]] = {
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["602.2", "603.2", "608.2", "614.1"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_07",
-                ],
-                summary=f"Dedicated sa-07 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-07 clause"],
-                positive_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_07_fail_closed_without_cap_or_none"],
-                interaction_tests=["test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable"],
-                multiplayer_tests=["test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast"],
-                privacy_tests=["test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match"],
-                replay_tests=["test_p2_wire_sa_07_all_wired_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        _WIRED_CAP_SPECS,
+        official_rules=['602.2', '603.2', '608.2', '614.1'],
+        implementation_components=['quorune/compiler/p2_wire_specs/sa_01_14.json', 'quorune.rules.p2_sa_07'],
+        summary_template='Dedicated sa-07 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-07 clause'],
+        positive_tests=['test_p2_wire_sa_07_all_wired_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_07_fail_closed_without_cap_or_none'],
+        interaction_tests=['test_p2_wire_sa_07_preserves_exact_nodes_and_non_lowerable'],
+        multiplayer_tests=['test_p2_wire_sa_07_ruling_uhura_distinct_lands_and_free_cast'],
+        privacy_tests=['test_p2_wire_sa_07_ruling_chekov_multidraw_empty_and_no_match'],
+        replay_tests=['test_p2_wire_sa_07_all_wired_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.',
+    )
 
 
 class P2WireSA07CompilerTests(unittest.TestCase):

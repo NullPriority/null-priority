@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_wired_capability_registry
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 LOREHOLD_ARCHIVIST_CAPABILITY = 'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared'
 LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = (
@@ -72,7 +72,6 @@ from quorune.rules.p2_sa_35 import (
     resolve_quintorius_end_step_trigger,
     resolve_restore_relic_spell,
 )
-from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 
@@ -137,36 +136,21 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, _face_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            wire_capability_entry(
-                cap_id=cap_id,
-                official_rules=["603.2", "608.2c", "707.2"],
-                dependencies=list(deps),
-                implementation_components=[
-                    "quorune.compiler.p2_wire_sa_35",
-                    "quorune.rules.p2_sa_35",
-                ],
-                summary=f"Dedicated sa-35 lowering for {card_name}.",
-                inputs=["oracle text matching canonical sa-35 clause"],
-                positive_tests=["test_p2_wire_sa_35_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_sa_35_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_sa_35_preserves_exact_nodes_and_cards"],
-                multiplayer_tests=["test_p2_wire_sa_35_ruling_muddle_copy_and_myriad"],
-                privacy_tests=["test_p2_wire_sa_35_ruling_lorehold_archivist_prepare"],
-                replay_tests=["test_p2_wire_sa_35_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_35.",
-            )
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+    return build_wired_capability_registry(
+        _DEFAULT_REGISTRY_PATH,
+        ((card_name, cap_id, deps) for card_name, _face_name, cap_id, deps in _WIRED_CAP_SPECS),
+        official_rules=['603.2', '608.2c', '707.2'],
+        implementation_components=['quorune.compiler.p2_wire_sa_35', 'quorune.rules.p2_sa_35'],
+        summary_template='Dedicated sa-35 lowering for {card_name}.',
+        inputs=['oracle text matching canonical sa-35 clause'],
+        positive_tests=['test_p2_wire_sa_35_all_cards_exact_with_caps'],
+        negative_tests=['test_p2_wire_sa_35_fail_closed_without_caps_or_none'],
+        interaction_tests=['test_p2_wire_sa_35_preserves_exact_nodes_and_cards'],
+        multiplayer_tests=['test_p2_wire_sa_35_ruling_muddle_copy_and_myriad'],
+        privacy_tests=['test_p2_wire_sa_35_ruling_lorehold_archivist_prepare'],
+        replay_tests=['test_p2_wire_sa_35_all_cards_exact_with_caps'],
+        dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_sa_35.',
+    )
 
 
 class P2WireSA35CompilerTests(unittest.TestCase):

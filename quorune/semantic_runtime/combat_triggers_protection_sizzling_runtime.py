@@ -31,6 +31,7 @@ from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -79,30 +80,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_80ceb73c(host_or_query, card)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

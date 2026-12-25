@@ -124,45 +124,14 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
+from .semantic_runtime_helpers_06 import (
+    shared_card_colors_ordered,
+    shared_emit_coded_event,
+)
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        actor = str(payload.get("controller") or payload.get("player") or "")
-        try:
-            log_fn(actor, event_code, summary, dict(payload))
-            return
-        except Exception:
-            pass
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_code, dict(payload))
-            return
-        except TypeError:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        turn_seq = int(payload.get("turn_sequence") or _current_turn_sequence(sink))
-        actor = str(payload.get("controller") or payload.get("player") or "") or None
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=turn_seq,
-                active_player=getattr(state, "active_player", None),
-                phase=str(getattr(state, "phase", "") or ""),
-                step=str(getattr(state, "step", "") or ""),
-                actor=actor,
-                code=event_code,
-                summary=summary,
-                details=dict(payload),
-            )
-        )
+    shared_emit_coded_event(sink, event_code, summary, payload, turn_sequence_fn=_current_turn_sequence, full_event=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -174,36 +143,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("colors") is not None:
-            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
-        if anns.get("colors") is not None:
-            raw = anns["colors"]
-            if isinstance(raw, (list, tuple, set, frozenset)):
-                return tuple(str(c).upper() for c in raw if str(c).strip())
-            if isinstance(raw, str) and raw.strip():
-                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
-    raw_colors = getattr(card, "colors", None)
-    if raw_colors is not None:
-        if isinstance(raw_colors, (list, tuple, set, frozenset)):
-            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
-        if isinstance(raw_colors, str) and raw_colors.strip():
-            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
-            return tuple(str(c).upper() for c in rec_colors if str(c).strip())
-        mana_cost = str(getattr(rec, "mana_cost", "") or "")
-    else:
-        mana_cost = str(getattr(card, "mana_cost", "") or "")
-    found: list[str] = []
-    for ch in mana_cost.upper():
-        if ch in "WUBRG" and ch not in found:
-            found.append(ch)
-    return tuple(found)
+    return shared_card_colors_ordered(host_or_query, card, record_for_fn=_lookup_card_record)
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:

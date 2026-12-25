@@ -63,6 +63,7 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_enum_from_mapping_or_attr
 
 
 # === p2_b3_13_choices ===
@@ -420,20 +421,11 @@ P2_B3_13_CHOICE_HANDLERS = (
 
 # === p2_b3_16_choices ===
 def _extract_vote_value(response: Any, legal_values: tuple[str, ...], card_name: str) -> str:
-    if isinstance(response, Mapping):
-        raw = response.get("vote")
-    else:
-        raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values"):
-            vals = getattr(response, "values")
-            if isinstance(vals, Mapping):
-                raw = vals.get("vote")
-    if not isinstance(raw, str):
-        raise SemanticChoiceError(f"{card_name} vote must be one of {legal_values}")
-    val = raw.strip().casefold()
-    if val not in legal_values:
-        raise SemanticChoiceError(f"Illegal {card_name} vote choice: {raw!r}")
-    return val
+    return shared_extract_enum_from_mapping_or_attr(
+        response, "vote", legal_values,
+        type_error=f"{card_name} vote must be one of {legal_values}",
+        illegal_error=f"Illegal {card_name} vote choice: {{raw!r}}",
+    )
 
 
 def _graveyard_candidates(query: Any, seat: str) -> dict[str, str]:

@@ -21,6 +21,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b1_w06_runtime ===
@@ -257,46 +258,7 @@ def _card_logical_id(card: Any) -> str:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overrides = ann.get("copy_overrides")
-        if isinstance(overrides, Mapping):
-            tl = overrides.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "card_db", None) or getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        for method_name in ("lookup_by_oracle_id", "by_oracle_id"):
-            fn = getattr(db, method_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(card.oracle_id)
-                    if rec is not None and getattr(rec, "type_line", None):
-                        return str(rec.type_line)
-                except Exception:
-                    pass
-    printed_name = getattr(card, "printed_name", None)
-    if db is not None and printed_name and callable(getattr(db, "lookup", None)):
-        try:
-            rec = db.lookup(str(printed_name))
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann_copy_overrides", "ann", "db"), db_attrs=("card_db", "db"), db_lookups=("lookup_by_oracle_id", "by_oracle_id", "lookup"), require_str=False)
 
 
 def _card_keywords(host: Any, card: Any) -> set[str]:

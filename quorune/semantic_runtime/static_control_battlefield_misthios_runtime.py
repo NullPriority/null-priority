@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_04 import (
     shared_ensure_annotations_list_bucket,
     shared_card_types_via_type_line,
 )
+from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,24 +85,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    by_oid = getattr(card_db, "by_oracle_id", None)
-    if oracle_id and callable(by_oid):
-        rec = by_oid(oracle_id)
-        if rec is not None:
-            return rec
-    elif oracle_id and isinstance(by_oid, Mapping) and oracle_id in by_oid:
-        return by_oid[oracle_id]
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
+    return shared_card_record_for(host_or_query, card, by_oid_mode="callable_or_mapping", by_oid_catch=False, lookup_mode="direct")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

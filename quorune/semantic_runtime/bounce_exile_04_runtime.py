@@ -23,6 +23,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_06 import (
+    shared_card_mana_value_lookup,
+    shared_draw_cards_list,
+)
 
 
 # === p2_b2_09_runtime ===
@@ -793,23 +797,7 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if raw is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("mana_value")
-    if raw is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return max(0, int(raw))
-    if isinstance(raw, str):
-        try:
-            return max(0, int(float(raw.strip())))
-        except ValueError:
-            return 0
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, clamp_nonneg=True, allow_str_float=True, first_non_none=True)
 
 
 
@@ -857,37 +845,7 @@ def _move_card_zone(
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:
-    if count <= 0:
-        return []
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return []
-    if callable(getattr(sink, "draw_cards", None)):
-        try:
-            before = list(pstate.zones.get("hand", []))
-            sink.draw_cards(seat, count)
-            after = list(pstate.zones.get("hand", []))
-            return [str(oid) for oid in after if oid not in before]
-        except Exception:
-            pass
-    drawn: list[str] = []
-    library = pstate.zones.get("library")
-    if not isinstance(library, list):
-        return drawn
-    hand = pstate.zones.setdefault("hand", [])
-    cards = getattr(state, "cards", None) or {}
-    for _ in range(count):
-        if not library:
-            break
-        oid = library.pop(0)
-        hand.append(oid)
-        card = cards.get(oid)
-        if card is not None:
-            card.zone = "hand"
-            card.controller = seat
-        drawn.append(str(oid))
-    return drawn
+    return shared_draw_cards_list(sink, seat, count, diff_hand_on_draw_fn=True)
 
 
 # ---------------------------------------------------------------------------

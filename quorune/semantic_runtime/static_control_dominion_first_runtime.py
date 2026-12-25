@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -185,25 +186,7 @@ def _move_card(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        copy_overlay = ann.get("copy_overlay")
-        if isinstance(copy_overlay, Mapping):
-            ov_tl = copy_overlay.get("type_line")
-            if isinstance(ov_tl, str) and ov_tl.strip():
-                return ov_tl
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("ann_copy_overlay", "ann", "card", "rec"), record_for_fn=_lookup_card_record)
 
 
 def _strip_legendary(type_line: str) -> str:

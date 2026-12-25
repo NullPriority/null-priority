@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 
 
 # === p2_b3_34_runtime ===
@@ -112,75 +113,7 @@ def _player_is_active(state: Any, seat: str) -> bool:
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
     """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
-    t_set: set[str] = set()
-    s_set: set[str] = set()
-    sup_set: set[str] = set()
-
-    eff_fn = getattr(host, "_effective_card_data", None)
-    if callable(eff_fn):
-        try:
-            eff = eff_fn(card)
-            if isinstance(eff, Mapping):
-                raw_tl = str(eff.get("type_line") or "")
-                if raw_tl:
-                    types, subtypes, supertypes = type_parts(raw_tl)
-                    t_set |= {str(t).casefold() for t in types if t}
-                    s_set |= {str(s).casefold() for s in subtypes if s}
-                    sup_set |= {str(p).casefold() for p in supertypes if p}
-                for key, target in (
-                    ("types", t_set),
-                    ("subtypes", s_set),
-                    ("supertypes", sup_set),
-                ):
-                    vals = eff.get(key)
-                    if vals:
-                        target |= {str(v).casefold() for v in vals if v}
-                if t_set or s_set or sup_set:
-                    return t_set, s_set, sup_set
-        except Exception:
-            pass
-
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping):
-        for key, target in (
-            ("types", t_set),
-            ("subtypes", s_set),
-            ("supertypes", sup_set),
-        ):
-            vals = chars.get(key)
-            if vals:
-                target |= {str(v).casefold() for v in vals if v}
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, subtypes, supertypes = type_parts(tl)
-            t_set |= {str(t).casefold() for t in types if t}
-            s_set |= {str(s).casefold() for s in subtypes if s}
-            sup_set |= {str(p).casefold() for p in supertypes if p}
-        if t_set or s_set or sup_set:
-            return t_set, s_set, sup_set
-
-    tl = str(getattr(card, "type_line", "") or "")
-    if not tl:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            tl = str(ann.get("type_line") or "")
-    if not tl:
-        db = getattr(host, "db", None)
-        if db is not None:
-            lookup = getattr(db, "lookup", None)
-            name = str(getattr(card, "printed_name", "") or "")
-            if callable(lookup) and name:
-                try:
-                    rec = lookup(name)
-                    tl = str(getattr(rec, "type_line", "") or "")
-                except Exception:
-                    tl = ""
-    if tl:
-        types, subtypes, supertypes = type_parts(tl)
-        t_set |= {str(t).casefold() for t in types if t}
-        s_set |= {str(s).casefold() for s in subtypes if s}
-        sup_set |= {str(p).casefold() for p in supertypes if p}
-    return t_set, s_set, sup_set
+    return shared_card_type_parts_merged(host, card, sources=("eff", "chars"), type_parts_fn=type_parts, require_supertypes_for_return=True, fallback_mode="card_tl_ann_db")
 
 
 def _card_matches_identity(card: Any, *, name: str, oracle_id: str) -> bool:

@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -95,29 +96,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host, "db", None)
-    oid = getattr(card, "oracle_id", None)
-    if db is not None and isinstance(oid, str) and oid:
-        try:
-            rec = db.by_oracle_id(oid)
-            tl = getattr(rec, "type_line", None)
-            if isinstance(tl, str) and tl.strip():
-                return tl
-        except Exception:
-            pass
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), eff_catch=False, db_attrs=("db",), db_lookups=("by_oracle_id",), require_str_oid=True, db_oid_mode="direct")
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

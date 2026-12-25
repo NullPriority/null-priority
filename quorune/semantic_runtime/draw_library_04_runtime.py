@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
+from .semantic_runtime_helpers_05 import shared_card_record_for
 
 
 # === p2_b2_05_runtime ===
@@ -350,24 +351,7 @@ def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None or card is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid and callable(getattr(card_db, "by_oracle_id", None)):
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name and callable(getattr(card_db, "lookup", None)):
-        try:
-            return card_db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_card_record_for(host_or_query, card, require_card=True)
 
 
 def _type_line_for(host_or_query: Any, card: Any) -> str:

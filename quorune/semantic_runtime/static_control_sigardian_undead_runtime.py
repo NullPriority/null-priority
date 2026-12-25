@@ -28,6 +28,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -155,45 +156,7 @@ def _card_db(host: Any) -> Any:
 
 
 def _card_type_line(host: Any, card: CardInstance | None) -> str:
-    if card is None:
-        return ""
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = _card_db(host)
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            try:
-                rec = db.by_oracle_id(oid)
-                if rec is not None and getattr(rec, "type_line", None):
-                    return str(rec.type_line)
-            except Exception:
-                pass
-        name = getattr(card, "printed_name", None)
-        if name:
-            try:
-                rec = db.lookup(name)
-                if rec is not None and getattr(rec, "type_line", None):
-                    return str(rec.type_line)
-            except Exception:
-                pass
-    return ""
+    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), db_fn=_card_db, db_oid_mode="direct", db_lookup_mode="direct", require_card=True)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

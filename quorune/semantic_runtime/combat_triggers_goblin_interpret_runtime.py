@@ -67,6 +67,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
+from .semantic_runtime_helpers_06 import shared_mana_value_from_cost
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
@@ -108,25 +109,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
 
 def _mana_value_from_cost(mana_cost: str) -> int:
     """Parse a Scryfall-style mana cost string into its mana value (CR 202.3)."""
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(mana_cost):
-        tok = symbol.strip().upper()
-        if not tok or tok in ("X", "Y", "Z"):
-            continue
-        if tok.isdigit():
-            total += int(tok)
-        elif "/" in tok:
-            parts = [p for p in tok.split("/") if p]
-            best = 0
-            for part in parts:
-                if part.isdigit():
-                    best = max(best, int(part))
-                elif part not in ("X", "Y", "Z", "P"):
-                    best = max(best, 1)
-            total += best
-        else:
-            total += 1
-    return total
+    return shared_mana_value_from_cost(mana_cost, skip_phyrexian_and_vars=True)
 
 
 def _library_top_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:

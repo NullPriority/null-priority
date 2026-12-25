@@ -12,6 +12,7 @@ from ..linked_exile_return_model import ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
+from .dependency_validators import require_exact_trigger_effects
 from .effect_shape_walkers import nested_effects
 from .finality_counters import FINALITY_COUNTER_CAPABILITY
 from .rdup_4_common import validate_bound_trigger_program
@@ -91,33 +92,22 @@ def program_dependencies(program) -> tuple[str, ...]:
     if has_exile and has_reanimate:
         raise ValueError("Linked exile and reanimation must live in separate paired abilities")
     if has_exile:
-        if (
-            (program.event, program.active_zone) != (EXILE_EVENT, "battlefield")
-            or thaw_value(FrozenMap(program.event_condition or {})) != EXILE_CONDITION
-            or thaw_value(FrozenMap(program.target_schema or {})) != EXILE_TARGET_SCHEMA
-            or not isinstance(program.ability_id, str)
-            or not program.ability_id.startswith("trigger:")
-            or program.handlers
-            or program.trigger_limit is not None
-            or program.cost_schema is not None
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or tuple(thaw_value(FrozenMap(eff)) for eff in program.effects) != (exile_instruction(),)
-        ):
-            raise ValueError("Linked combat graveyard exile requires its exact up-to-one trigger")
+        require_exact_trigger_effects(
+            program,
+            EXILE_EVENT,
+            EXILE_CONDITION,
+            (exile_instruction(),),
+            "Linked combat graveyard exile requires its exact up-to-one trigger",
+            target_schema=EXILE_TARGET_SCHEMA,
+        )
         return EXILE_DEPENDENCIES
-    if (
-        (program.event, program.active_zone) != (REANIMATE_EVENT, "battlefield")
-        or thaw_value(FrozenMap(program.event_condition or {})) != REANIMATE_CONDITION
-        or not isinstance(program.ability_id, str)
-        or not program.ability_id.startswith("trigger:")
-        or program.handlers
-        or program.trigger_limit is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(thaw_value(FrozenMap(eff)) for eff in program.effects) != (reanimate_instruction(),)
-    ):
-        raise ValueError("Linked counter-put reanimation requires its exact untargeted counter.put trigger")
+    require_exact_trigger_effects(
+        program,
+        REANIMATE_EVENT,
+        REANIMATE_CONDITION,
+        (reanimate_instruction(),),
+        "Linked counter-put reanimation requires its exact untargeted counter.put trigger",
+    )
     return REANIMATE_DEPENDENCIES
 
 

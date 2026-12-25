@@ -4,6 +4,7 @@ from ..value_codec import record_to_dict as _value_record_to_dict
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .dependency_validators import has_plain_battlefield_event
 from .scope_store_common import resolving_stack_item
 from .rdup_5_common import is_closed_native_program
 from ..errors import GameRuleError
@@ -215,9 +216,7 @@ def program_dependencies(program):
             and not any(uses_sacrifice_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
     required = node_capabilities(program.effects, program.target_schema)
-    if (not required or (program.event, program.active_zone) != (EVENT, "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(condition())
-            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+    if (not required or not has_plain_battlefield_event(program, EVENT, condition())
             or "one_or_more_event_batch" in program.coverage):
         raise ValueError("Sacrifice return requires its exact opponent nontoken occurrence")
     return required

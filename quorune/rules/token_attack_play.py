@@ -5,6 +5,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import ATTACK_BATCH_CONDITION,QualifiedAttackBatchSpec
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import require_exact_trigger_effects
 
 CAPABILITY='zone.impulse_access.token_attack_turn_permission'
 OPERATION='token_attack_top_exile'
@@ -27,12 +28,14 @@ def effect():return {'op':OPERATION,'schema_version':1,'player':'$controller'}
 
 def runtime_dependencies(program):
     if CAPABILITY not in getattr(program,'capability_dependencies',()) and not any(e.get('op')==OPERATION for e in program.effects):return ()
-    if ((program.event,program.active_zone)!=('creature.attacks','battlefield') or not program.ability_id.startswith('trigger:')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or tuple(FrozenMap(e) for e in program.effects)!=(FrozenMap(effect()),)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or not {CURRENT_ABILITY_FRAGMENT_COVERAGE,'one_or_more_event_batch'}<=set(program.coverage)):
-        raise ValueError('Token attack play requires its exact player-grouped declaration and exile')
+    require_exact_trigger_effects(
+        program,
+        'creature.attacks',
+        condition(),
+        (effect(),),
+        'Token attack play requires its exact player-grouped declaration and exile',
+        required_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, 'one_or_more_event_batch'),
+    )
     return DEPENDENCIES
 
 

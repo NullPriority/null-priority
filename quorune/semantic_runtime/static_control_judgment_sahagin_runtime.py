@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -91,16 +92,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    record = _card_record_for(host_or_query, card)
-    type_line = getattr(record, "type_line", None) if record is not None else None
-    if not type_line:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            type_line = annotations.get("type_line")
-    if not type_line:
-        return set(), set(), set()
-    types, subtypes, supertypes = type_parts(str(type_line))
-    return set(types), set(subtypes), set(supertypes)
+    return shared_card_type_parts_resolved(host_or_query, card, steps=("rec", "ann"), type_parts_fn=type_parts, record_for_fn=_card_record_for, container="set", normalize="none")
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any | None) -> bool:

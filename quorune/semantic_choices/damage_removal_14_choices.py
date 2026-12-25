@@ -423,25 +423,11 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 # === p2_b4_49_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
+from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        result: list[str] = []
-        seen: set[str] = set()
-        for item in raw:
-            if item is None:
-                continue
-            s = str(item)
-            if s and s not in seen:
-                seen.add(s)
-                result.append(s)
-        return tuple(result)
-    raise SemanticChoiceError(f"Unsupported ref list: {type(raw).__name__}")
+    return shared_extract_dedup_coerced_refs(raw)
 
 
 # ---------------------------------------------------------------------------

@@ -83,7 +83,10 @@ from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
-from session_fixture_support import resolve_until_choice_or_clear as _resolve_all_stack
+from session_fixture_support import (
+    resolve_until_choice_or_clear as _resolve_all_stack,
+    add_engine_card,
+)
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -179,17 +182,8 @@ def _attach_card(
     return card
 
 
-def _add_card(
-    engine: CommanderEngine,
-    real_name: str,
-    seat: str,
-    zone: str,
-    *,
-    ref: str | None = None,
-    is_token: bool = False,
-) -> CardInstance:
-    rec = engine.card_db.lookup(real_name)
-    return _attach_card(engine, rec, seat, zone, ref=ref, is_token=is_token)
+def _add_card(engine: CommanderEngine, real_name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
+    return add_engine_card(engine, real_name, seat, zone, attach_card=_attach_card, **kwargs)
 
 
 def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:

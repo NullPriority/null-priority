@@ -1,7 +1,7 @@
 """Shared TypingMapping choice-extractor helpers (overflow from semantic_choice_helpers_01)."""
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any, Mapping as TypingMapping
 
 from .model import SemanticChoiceError
@@ -441,3 +441,190 @@ def shared_extract_strict_choice_value(
     if type(val) is not str or not val:
         raise SemanticChoiceError(invalid_error.format(field=field_name, answer=answer))
     return val
+
+
+def shared_extract_enum_from_mapping_or_attr(
+    response: Any, field_name: str, legal_values: Collection[str], *,
+    upper: bool = False, replace_spaces: bool = False, type_error: str, illegal_error: str,
+) -> str:
+    if isinstance(response, TypingMapping):
+        raw = response.get(field_name)
+    else:
+        raw = getattr(response, "value", None)
+        if raw is None and hasattr(response, "values") and isinstance(getattr(response, "values"), TypingMapping):
+            raw = getattr(response, "values").get(field_name)
+    if not isinstance(raw, str):
+        raise SemanticChoiceError(type_error)
+    val = raw.strip().upper() if upper else raw.strip().casefold()
+    if replace_spaces:
+        val = val.replace(" ", "_")
+    if val not in legal_values:
+        raise SemanticChoiceError(illegal_error.format(raw=raw))
+    return val
+
+
+def shared_extract_flat_single_ref_or_empty(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...], *,
+    allow_empty: bool = False, empty_value: Any = "", return_empty_on_miss: bool = False,
+    missing_error: str = "Expected non-empty ref for '{field}'",
+    error_template: str = "Expected single ref string response for '{field}', got {type}",
+) -> Any:
+    def _is_empty(val: Any) -> bool:
+        return val is None or val == "" or val == [] or val == ()
+
+    if _is_empty(response):
+        if allow_empty:
+            return empty_value
+        raise SemanticChoiceError(missing_error.format(field=field_name))
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, TypingMapping):
+        for key in (field_name, *fallback_keys):
+            if key not in response:
+                continue
+            val = response.get(key)
+            if _is_empty(val):
+                if allow_empty:
+                    return empty_value
+                continue
+            if isinstance(val, str):
+                return val
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0]
+        if allow_empty or return_empty_on_miss:
+            return empty_value
+    raise SemanticChoiceError(error_template.format(field=field_name, type=type(response).__name__))
+
+
+def shared_extract_unique_str_refs(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...] = (), *,
+    require_mapping: bool = False, allow_str: bool = False, strict_type: bool = False,
+    legal_set: set[str] | frozenset[str] | None = None, max_items: int | None = None,
+    non_mapping_error: str = "response must be a mapping",
+    bad_seq_error: str = "expected a list or tuple of refs",
+    bad_entry_error: str = "ref entries must be non-empty strings",
+    illegal_error: str = "Illegal ref {item!r}", duplicate_error: str = "Duplicate ref {item!r}",
+    max_error: str = "Too many refs: {length}",
+) -> tuple[str, ...]:
+    if require_mapping:
+        if not isinstance(response, TypingMapping):
+            raise SemanticChoiceError(non_mapping_error)
+        raw = response.get(field_name)
+        if raw is None:
+            return ()
+    else:
+        if response is None:
+            return ()
+        raw = next((response[k] for k in (field_name, *fallback_keys) if k in response), ()) if isinstance(response, TypingMapping) else response
+    if allow_str and isinstance(raw, str):
+        items: list[Any] = [raw] if raw else []
+    elif isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
+        raise SemanticChoiceError(bad_seq_error.format(type=type(raw).__name__))
+    else:
+        items = list(raw)
+    refs: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if (type(item) is not str if strict_type else not isinstance(item, str)) or not item:
+            raise SemanticChoiceError(bad_entry_error)
+        if legal_set is not None and item not in legal_set:
+            raise SemanticChoiceError(illegal_error.format(item=item))
+        if item in seen:
+            raise SemanticChoiceError(duplicate_error.format(item=item))
+        seen.add(item)
+        refs.append(item)
+    if max_items is not None and len(refs) > max_items:
+        raise SemanticChoiceError(max_error.format(length=len(refs)))
+    return tuple(refs)
+
+
+def shared_extract_dedup_coerced_refs(
+    raw: Any, *, skip_none: bool = True, allow_str: bool = True,
+    fallback: tuple[str, ...] | None = None, error_template: str = "Unsupported ref list: {type}",
+) -> tuple[str, ...]:
+    if raw is None and fallback is None:
+        return ()
+    if allow_str and isinstance(raw, str):
+        return (raw,) if raw else ()
+    if isinstance(raw, (list, tuple)):
+        result: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            if skip_none and item is None:
+                continue
+            s = str(item)
+            if s and s not in seen:
+                seen.add(s)
+                result.append(s)
+        return tuple(result)
+    if fallback is not None:
+        return fallback
+    raise SemanticChoiceError(error_template.format(type=type(raw).__name__))
+
+
+def shared_extract_normalized_scalar_from_mapping_or_attr(
+    response: Any, field_name: str, *, casefold: bool = False,
+    check_values_attr: bool = False, falsy_as_empty: bool = False, return_on_mapping_miss: bool = True,
+) -> str:
+    def _fmt(val: Any, *, use_falsy: bool = falsy_as_empty) -> str:
+        text = str(val or "").strip() if use_falsy else (str(val).strip() if val is not None else "")
+        return text.casefold() if casefold else text.lower()
+
+    if isinstance(response, TypingMapping):
+        if falsy_as_empty:
+            for key in (field_name, "value"):
+                if key in response:
+                    return _fmt(response[key])
+            if return_on_mapping_miss:
+                return ""
+        else:
+            val = response.get(field_name)
+            return _fmt(response.get("value") if val is None and "value" in response else val)
+    if check_values_attr and hasattr(response, "values") and isinstance(getattr(response, "values"), TypingMapping):
+        return _fmt(getattr(response, "values").get(field_name))
+    if hasattr(response, field_name):
+        return _fmt(getattr(response, field_name), use_falsy=False)
+    return ""
+
+
+def shared_extract_str_pair_for_keys(
+    response: Any, pair_keys: tuple[str, str], list_keys: tuple[str, ...], *,
+    require_nonempty_pair: bool = False, coerce_items: bool = False, recursive: bool = False,
+    pair_error: str = "requires two values", missing_key_error: str | None = None,
+    length_error: str | None = None, unsupported_error: str = "Unsupported pair response: {type}",
+) -> tuple[str, str]:
+    def _is_str_pair(val: Any) -> bool:
+        return isinstance(val, (list, tuple)) and len(val) == 2 and isinstance(val[0], str) and isinstance(val[1], str)
+
+    def _walk(value: Any) -> tuple[str, str]:
+        if isinstance(value, TypingMapping):
+            k1, k2 = pair_keys
+            if require_nonempty_pair and (k1 in value or k2 in value):
+                first, second = str(value.get(k1) or ""), str(value.get(k2) or "")
+                if not first or not second:
+                    raise SemanticChoiceError(pair_error)
+                return first, second
+            if not require_nonempty_pair and isinstance(value.get(k1), str) and isinstance(value.get(k2), str):
+                return value[k1], value[k2]
+            for key in list_keys:
+                if key in value:
+                    raw = value[key]
+                    if recursive:
+                        return _walk(raw)
+                    if _is_str_pair(raw):
+                        return raw[0], raw[1]
+            if missing_key_error is not None:
+                raise SemanticChoiceError(missing_key_error)
+        if isinstance(value, (list, tuple)):
+            if coerce_items:
+                items = [str(x) for x in value if x is not None and str(x)]
+                if len(items) != 2:
+                    raise SemanticChoiceError((length_error or unsupported_error).format(length=len(items), response=value, type=type(value).__name__))
+                return items[0], items[1]
+            if _is_str_pair(value):
+                return value[0], value[1]
+        raise SemanticChoiceError(unsupported_error.format(type=type(value).__name__, response=value))
+
+    return _walk(response)

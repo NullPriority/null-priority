@@ -748,6 +748,7 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -755,20 +756,7 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "mana_value", None)
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return int(raw)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_mv = ann.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return int(ann_mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return int(rec_mv)
-    return 0
+    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for)
 
 
 

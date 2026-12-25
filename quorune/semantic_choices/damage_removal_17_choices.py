@@ -60,34 +60,19 @@ from .model import capability_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_02 import shared_extract_str_pair_for_keys
 
 
 # === p2_b4_44_choices ===
 def _extract_two_players(response: Any) -> tuple[str, str]:
-    if isinstance(response, Mapping):
-        if "first_target_player" in response or "second_target_player" in response:
-            first = str(response.get("first_target_player") or "")
-            second = str(response.get("second_target_player") or "")
-            if not first or not second:
-                raise SemanticChoiceError(
-                    f"{BIOMANTIC_MASTERY_NAME} requires two target players"
-                )
-            return first, second
-        for key in ("target_players", "players", "selected_refs", "refs"):
-            if key in response:
-                return _extract_two_players(response[key])
-        raise SemanticChoiceError(
-            f"Unsupported choice response mapping for {BIOMANTIC_MASTERY_NAME}"
-        )
-    if isinstance(response, (list, tuple)):
-        items = [str(x) for x in response if x is not None and str(x)]
-        if len(items) != 2:
-            raise SemanticChoiceError(
-                f"{BIOMANTIC_MASTERY_NAME} requires exactly 2 distinct target players, got {len(items)}"
-            )
-        return items[0], items[1]
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_str_pair_for_keys(
+        response, ("first_target_player", "second_target_player"),
+        ("target_players", "players", "selected_refs", "refs"),
+        require_nonempty_pair=True, coerce_items=True, recursive=True,
+        pair_error=f"{BIOMANTIC_MASTERY_NAME} requires two target players",
+        missing_key_error=f"Unsupported choice response mapping for {BIOMANTIC_MASTERY_NAME}",
+        length_error=f"{BIOMANTIC_MASTERY_NAME} requires exactly 2 distinct target players, got {{length}}",
+        unsupported_error="Unsupported choice response: {type}",
     )
 
 

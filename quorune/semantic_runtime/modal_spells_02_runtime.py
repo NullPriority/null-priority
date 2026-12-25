@@ -20,6 +20,7 @@ from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 
 
 # === p2_b4_36_runtime ===
@@ -539,35 +540,7 @@ P2_B4_40_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        printed = getattr(card, "printed_name", "")
-        if printed:
-            try:
-                rec = db.lookup(printed)
-                tl = getattr(rec, "type_line", "")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    rec = getattr(card, "card_record", None)
-    if rec is not None:
-        tl = getattr(rec, "type_line", "")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "db", "card_record_attr"), eff_catch=False, db_attrs=("db",), db_lookups=("lookup",), db_lookup_mode="direct")
 
 
 def _card_types_lower(host_or_query: Any, card: Any) -> set[str]:

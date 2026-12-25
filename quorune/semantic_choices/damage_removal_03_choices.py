@@ -535,19 +535,20 @@ P2_B3_48_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_55_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 def _extract_color(response: Any) -> str:
-    if isinstance(response, str):
-        norm = normalize_color(response)
+    def _norm(value: str) -> str:
+        norm = normalize_color(value)
         if norm is None:
-            raise SemanticChoiceError(f"Illegal color for {SUDDEN_DEMISE_NAME}: {response!r}")
+            raise SemanticChoiceError(f"Illegal color for {SUDDEN_DEMISE_NAME}: {value!r}")
         return norm[0]
-    if isinstance(response, Mapping):
-        for key in ("chosen_color", "color", "value", "choice"):
-            if key in response and response[key] is not None:
-                return _extract_color(response[key])
-    raise SemanticChoiceError(f"Unsupported color response: {type(response).__name__}")
+
+    return shared_extract_normalized_mode_for_keys(
+        response, ("chosen_color", "color", "value", "choice"), _norm,
+        recursive=True, skip_none_in_mapping=True, error_template="Unsupported color response: {type}",
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:

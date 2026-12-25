@@ -15,6 +15,10 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_05 import (
+    shared_card_type_line_ordered,
+    shared_is_creature_card_checked,
+)
 
 
 # === p2_b3_12_runtime ===
@@ -492,48 +496,11 @@ def _voting_order(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            try:
-                rec = card_db.by_oracle_id(oid)
-                if rec is not None:
-                    tl = getattr(rec, "type_line", None) or (
-                        rec.get("type_line") if isinstance(rec, Mapping) else None
-                    )
-                    if tl:
-                        return str(tl)
-            except Exception:
-                pass
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            try:
-                rec = card_db.lookup(name)
-                if rec is not None:
-                    tl = getattr(rec, "type_line", None) or (
-                        rec.get("type_line") if isinstance(rec, Mapping) else None
-                    )
-                    if tl:
-                        return str(tl)
-            except Exception:
-                pass
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        tl = annotations.get("type_line")
-        if tl:
-            return str(tl)
-    return ""
+    return shared_card_type_line_ordered(host_or_query, card, steps=("db", "ann"), db_attrs=("card_db",), db_oid_mode="direct", db_lookup_mode="direct", name_fallback_to_name=True, allow_mapping_entry=True, require_str=False, require_strip=False)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_card_checked(host_or_query, card, type_line_fn=_card_type_line, type_parts_fn=type_parts, require_card=True, require_battlefield=True)
 
 
 def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:

@@ -40,19 +40,16 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .semantic_choice_helpers_02 import (
+    shared_extract_normalized_scalar_from_mapping_or_attr,
+    shared_extract_validated_ref_list,
+)
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return str(response[field_name] or "").strip().casefold()
-        if "value" in response:
-            return str(response["value"] or "").strip().casefold()
-    val = getattr(response, field_name, None)
-    if val is not None:
-        return str(val).strip().casefold()
-    return ""
+    return shared_extract_normalized_scalar_from_mapping_or_attr(
+        response, field_name, casefold=True, falsy_as_empty=True, return_on_mapping_miss=False,
+    )
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
