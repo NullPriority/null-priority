@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_08 import shared_resolve_defending_player
+from ..combat import resolve_defending_player as _combat_resolve_defending_player
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
@@ -154,7 +154,7 @@ def _active_opponent_order(host: Any, controller: str) -> tuple[str, ...]:
 
 
 def _resolve_defending_player(host: Any, item: Any, controller: str) -> str | None:
-    return shared_resolve_defending_player(
+    return _combat_resolve_defending_player(
         host,
         item,
         controller=controller,

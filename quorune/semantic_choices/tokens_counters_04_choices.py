@@ -33,12 +33,19 @@ from ..semantic_runtime.tokens_counters_14_runtime import (
     ShaunAttackCopySynthIntent,
 )
 from .model import (
+    DecisionMapChoice,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     GYLWAIN_ETB_DEPS,
@@ -55,12 +62,7 @@ from ..semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     is_creature_type_line,
     retether_aura_candidates,
 )
-from .model import (
-    DecisionMapChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _row_is_targetable_by
-from .model import reject_auto_continue_response
+from .context import shared_is_targetable_by_9f2f4d26 as _row_is_targetable_by
 from ..semantic_runtime.tokens_counters_16_runtime import (
     CONTRACTUAL_SAFEGUARD_ADDENDUM_CAPABILITY,
     CONTRACTUAL_SAFEGUARD_ADDENDUM_HANDLER_ID,
@@ -79,10 +81,6 @@ from ..semantic_runtime.tokens_counters_16_runtime import (
     ContractualSafeguardSpreadIntent,
     CrypticPursuitExileIntent,
     is_creature_row,
-)
-from .model import (
-    shared_selected_max_one,
-    shared_unpack_continuation_player_candidates,
 )
 
 

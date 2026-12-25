@@ -331,6 +331,7 @@ def _execute_sarkhans_unsealing_power_4_6(
     intent: SarkhansUnsealingPower4To6DamageIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {SARKHANS_UNSEALING_NAME}: {intent.controller!r}"

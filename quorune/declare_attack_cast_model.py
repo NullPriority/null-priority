@@ -1,7 +1,7 @@
 """Typed printed cast window and declared-player attack facts."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 DECLARE_ATTACK_CAST_CAPABILITY = 'casting.restriction.declare_attackers_window'

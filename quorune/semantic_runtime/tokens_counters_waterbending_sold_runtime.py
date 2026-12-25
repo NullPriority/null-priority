@@ -66,7 +66,7 @@ P2_B5_43_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -170,29 +170,24 @@ def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
     """Move ``card`` to its owner's exile zone using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     card_owner = _card_owner(card)
     if not card_owner:
         return False
-    moved = bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
+    moved = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
             "exile",
-            owner_seat=card_owner,
             controller=card_owner,
-            exiling_controller=exiling_controller,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="always",
-            zto_include_exiling=True,
-            catch_dispatch=True,
-            remove_mode="old_ctrl_and_owner",
-            include_ref_on_remove=True,
-            reset_tapped=True,
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+            exiling_controller=exiling_controller or None,
+        ),
+    ).moved
     if moved:
         card.marked_damage = 0
     return moved

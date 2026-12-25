@@ -27,13 +27,21 @@ from ..semantic_runtime.bounce_exile_04_runtime import (
     NarfiExileLinkedIntent,
 )
 from .library_and_hand import ExploreChoiceHandler
-from .semantic_choice_helpers_01 import shared_resolve_typed_candidate_row
+from .context import shared_resolve_typed_candidate_row
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_oid,
+    shared_actor_source_turn_seq,
+    shared_selected_max_one,
+    shared_unpack_continuation_player_candidates,
 )
 from ..semantic_runtime.bounce_exile_kayla_muzzio_runtime import (
     MUZZIO_DEPS,
@@ -63,16 +71,6 @@ from ..semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     _current_turn_sequence,
     legal_creatures_for_whirlpool_whelm,
     legal_opponents_for_clash,
-)
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import (
-    shared_actor_source_oid,
-    shared_actor_source_turn_seq,
-    shared_selected_max_one,
-    shared_unpack_continuation_player_candidates,
 )
 
 
@@ -800,8 +798,9 @@ P2_B3_30_CHOICE_HANDLERS: tuple[Any, ...] = (MuzzioLookXChoiceHandler(),)
 
 
 # === p2_b5_02_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_bool_for_keys, shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+from .response_extraction import (
+    shared_extract_bool_for_keys,
+    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
 )
 
 

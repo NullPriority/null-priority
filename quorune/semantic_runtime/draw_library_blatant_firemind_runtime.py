@@ -165,18 +165,23 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_06 import shared_shuffle_library
 
 
 def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
     """Move ``card`` to its owner's hand using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     owner_seat = _card_owner(card) or actor
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="always", remove_mode="all_players_all_zones",
-        require_oid=True, return_bool=True,
-    ))
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
+    ).moved
 
 
 def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:

@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_player_state_direct as _player_state,
@@ -27,7 +28,6 @@ from .semantic_runtime_helpers_01 import (
     shared_log_event_94dfe0c7 as _log_event,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
-    shared_resolve_x_value_0c7b331e as _resolve_x_value,
 )
 from .semantic_runtime_helpers_02 import (
     shared_card_by_object_id_or_ref_8f7d3371 as _card_by_oid_or_ref,

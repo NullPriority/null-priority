@@ -8,7 +8,7 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
@@ -19,10 +19,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
-    shared_is_creature_predicate,
-)
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 from .semantic_runtime_helpers_11 import shared_is_token_card
 
@@ -441,7 +438,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
         lookup = getattr(db, "by_oracle_id", None)
         rec = lookup(oracle_id) if callable(lookup) else None
         if rec is not None:
-            from ..characteristic_evaluation import type_parts
+            from ..characteristic_evaluation import effective_type_line, type_parts
 
             types, _subtypes, _supertypes = type_parts(getattr(rec, "type_line", "") or "")
             if types:
@@ -449,7 +446,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     return shared_is_creature_predicate(
         host_or_query,
         card,
-        type_line_fn=lambda h, c: shared_card_type_line_query(h, c, sources=("card", "ann")),
+        type_line_fn=effective_type_line,
         check_ann_is_creature=True,
     )
 

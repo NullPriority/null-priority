@@ -165,16 +165,20 @@ def _spend_generic_mana(player: Any, amount: int) -> bool:
 
 
 def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> None:
-    owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
-    shared_move_card_zone_dispatch(
-        sink, card, to_zone, owner_seat=owner_seat, controller=owner_seat, reason=reason,
-        dispatch_order="sink_only", sink_controller_mode="omit", sink_include_reason=True,
-        remove_mode="old_ctrl_and_owner", set_controller=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, to_zone, controller=None, reason=str(reason or "")),
     )
 
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import shared_draw_one_card_top_via_move
 
 

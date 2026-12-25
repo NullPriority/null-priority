@@ -107,7 +107,20 @@ create wave-, priority-, or numbered helper buckets (`semantic_runtime_helpers_N
 workers. Migrate cards out of legacy buckets and consolidate broad switch-heavy
 functions into established mechanic-named owners; retire an old bucket module
 only after accounting for callers, registries, dynamic discovery, monkeypatch
-targets, and historical records. Reuse common builders
+targets, and historical records.
+
+Face-handler registration uses the single neutral route in
+`quorune/compiler/p2_face_registry.py` via the neutral aliases `FaceHandler`,
+`register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`, and
+`load_face_spec_handlers` (`@register_face_handler(..., source="<stem>")`).
+The former card-specific finalizer calls in `card_face_finalization.py`
+(including the split DFC `Thousand Moons Smithy // Barracks of the Thousand`)
+have moved into `p2_face_registry.py` builtins, and
+`enforce_supported_effect_ops` runs strictly after `dispatch_face_handlers`.
+A separate `_MODULE_DECORATOR_HANDLERS` registry preserves the `face_index` fast
+path across registry resets. All existing `p2_wire_*.py` modules register via
+`@register_face_handler(..., source="<stem>")` (with `trample_menace` keeping
+its compatibility `P2_FACE_HANDLERS` metadata string). Reuse common builders
 and parameterized witnesses, preserving independent expected outcomes. Keep card-specific data in the established declaration path.
 Return all assigned cards and clauses, including blocked or unfinished work.
 Use the campaign hub for overlapping setup and combined checks; do not launch

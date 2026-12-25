@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_04 import (
     shared_battlefield_creature_refs_from_cards,
     shared_ensure_annotations_list_bucket,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -225,7 +225,22 @@ def apply_necrotic_wound_death_replacement(
 # ---------------------------------------------------------------------------
 
 def _move_card_to_library_bottom(sink: Any, card: Any, owner: str) -> None:
-    shared_move_card_to_library_bottom(sink, card, owner, reason=FIRE_PROPHECY_NAME)
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "library",
+            controller=owner or None,
+            reason=FIRE_PROPHECY_NAME,
+            position="bottom",
+        ),
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:

@@ -28,14 +28,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
+    shared_optional_int as _shared_optional_int,
 )
 
 
-from .semantic_choice_helpers_01 import shared_optional_int as _shared_optional_int
 
 def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
     return _shared_optional_int(effect.get("turn_sequence"))

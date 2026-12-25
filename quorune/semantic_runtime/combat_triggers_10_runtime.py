@@ -8,7 +8,7 @@ import copy
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import (
     SemanticNodeError,
     shared_bind_actor_source,
@@ -22,7 +22,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_is_battlefield_creature
 
 
 # === p2_b4_01_runtime ===
@@ -739,7 +739,16 @@ P2_B6_06_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_query(host_or_query, card, sources=("card", "db", "ann"), check_face=True)
+    if card is not None and not getattr(card, "type_line", None):
+        face = getattr(card, "current_face", None)
+        oid = getattr(card, "oracle_id", None)
+        card_db = getattr(host_or_query, "card_db", None)
+        if face is not None and oid and card_db is not None and callable(getattr(card_db, "by_oracle_id", None)):
+            info = card_db.by_oracle_id(oid)
+            for f in getattr(info, "faces", None) or ():
+                if getattr(f, "name", None) == face:
+                    return str(getattr(f, "type_line", "") or "")
+    return effective_type_line(host_or_query, card)
 
 
 def _card_types_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:

@@ -69,7 +69,9 @@ Apply these implementation principles to every card and rules change:
    Every card follows the single neutral route
    `explain -> compile -> audit -> card pieces -> mechanic owner -> verify`
    regardless of provider or queue; `P1`/`P2`/`P3` are strictly work-queue
-   metadata, not implementation categories.
+   metadata, not implementation categories. Face handlers register through the
+   single neutral `FaceHandler` route in `quorune/compiler/p2_face_registry.py`
+   (the former `card_face_finalization.py` per-card list is retired).
 
 For campaigns, submit exact changed paths/symbols, owner decisions, all card dispositions,
 shared registration intent, affected selectors and unresolved obligations.

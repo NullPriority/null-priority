@@ -269,7 +269,7 @@ def noncreature_nonland_hand_refs_for(
 
 
 from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
-from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
@@ -278,15 +278,23 @@ def _move_card_to_graveyard(state: Any, card: Any) -> None:
     )
 
 
-def _move_card_to_exile(state: Any, card: Any) -> None:
-    shared_move_card_state_only(
-        state,
+def _move_card_to_exile(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", "") or "")
+    outcome = dispatch_zone_move(
+        sink,
         card,
-        "exile",
-        token=str(getattr(card, "object_id", "") or ""),
-        remove_from_all_fn=_remove_from_all_zones,
-        append_global_attr=True,
+        ZoneMoveRequest(oid, "exile", controller=owner_seat or None),
     )
+    if outcome.backend == "minimal_state":
+        state = _resolve_state(sink)
+        s_exile = getattr(state, "exile", None)
+        if isinstance(s_exile, list) and oid not in s_exile:
+            s_exile.append(oid)
 
 
 def _next_token_ref(state: Any, controller: str, source_ref: str) -> str:
@@ -468,7 +476,7 @@ def exile_cards_from_graveyard_batch(
         if _card_owner(card) != graveyard_owner:
             continue
         if state is not None:
-            _move_card_to_exile(state, card)
+            _move_card_to_exile(sink, card)
         moved_refs.append(ref)
 
     if not moved_refs:

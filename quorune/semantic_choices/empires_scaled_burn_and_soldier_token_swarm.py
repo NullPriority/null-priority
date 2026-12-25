@@ -31,9 +31,9 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
 )
-from .model import automatic_preparation
-from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
+from .response_extraction import shared_optional_int as _optional_int
 
 
 @dataclass(frozen=True)

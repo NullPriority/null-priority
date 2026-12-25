@@ -27,7 +27,6 @@ from ..semantic_runtime.modal_spells_road_runic_runtime import (
     legal_exiled_flashback_cards,
     legal_graveyard_permanent_cards,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -35,11 +34,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    shared_require_version_actor_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_mode_c8f0ab1d as _extract_mode,
+from .response_extraction import (
+    shared_extract_coerced_single_ref,
     shared_extract_flat_str_for_keys,
+    shared_extract_mode_c8f0ab1d as _extract_mode,
 )
 from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     GANDALF_CAPABILITY,
@@ -90,8 +93,6 @@ from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     legal_graveyard_creature_cards,
     tied_greatest_power_creatures,
 )
-from .response_extraction import shared_extract_coerced_single_ref
-from .model import shared_require_version_actor_source
 
 
 # === p2_b4_34_choices ===
@@ -526,7 +527,7 @@ def _extract_scalar(response: Any, field_name: str) -> str:
     return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "action", "mode"))
 
 
-from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .response_ref_lists import shared_extract_multi_refs_with_decline as _extract_multi_refs
 from .model import capability_choice_context
 from .model import choice_source_binding
 

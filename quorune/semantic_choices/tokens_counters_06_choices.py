@@ -29,10 +29,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_continuation_reason as _reason,
+    shared_require_version_actor_source,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_for_keys,
-)
+from .response_extraction import shared_extract_coerced_single_ref
+from .response_ref_lists import shared_extract_selected_refs_for_keys
 from ..semantic_runtime.tokens_counters_netherborn_selective_runtime import (
     NETHERBORN_ALTAR_CAPABILITY,
     NETHERBORN_ALTAR_HANDLER_ID,
@@ -54,14 +58,6 @@ from ..semantic_runtime.tokens_counters_netherborn_selective_runtime import (
     top_library_cards,
     validate_selective_adaptation_assignments,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_03_runtime import (
     TAYAM_ACTIVATE_CAPABILITY,
     TAYAM_ACTIVATE_HANDLER_ID,
@@ -83,12 +79,9 @@ from ..semantic_runtime.tokens_counters_03_runtime import (
     legal_zenith_flare_targets,
     normalize_counter_removals,
 )
-from .response_extraction import shared_extract_coerced_single_ref
 
 
 # === p2_b2_30_choices ===
-from .model import shared_continuation_reason as _reason
-from .model import shared_require_version_actor_source
 
 
 

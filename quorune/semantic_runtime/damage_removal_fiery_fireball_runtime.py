@@ -17,9 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_09 import shared_card_type_line_query
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
 
 # ---------------------------------------------------------------------------
@@ -148,7 +147,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d337
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_query(host_or_query, card, sources=("card", "ann", "db_either"), check_lookup=True)
+    return effective_type_line(host_or_query, card)
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:

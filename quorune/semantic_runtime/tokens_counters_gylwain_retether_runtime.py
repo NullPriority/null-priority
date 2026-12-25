@@ -22,13 +22,12 @@ import re
 from typing import Any
 
 from ..attachments import attach_objects
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..compiler.role_token_nodes import ROLE_DEFINITIONS
 from ..entity_models import CardInstance, StackItem
 from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -96,7 +95,7 @@ def role_token_characteristics(role_name: str) -> dict[str, Any]:
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    return shared_card_type_line_query(card_db, card, sources=("ann", "db"), db_is_direct=True)
+    return effective_type_line(None, card) or printed_type_line(card_db, card)
 
 
 def _card_oracle_text(card: Any, card_db: Any = None) -> str:

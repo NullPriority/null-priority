@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_zone_card_matching_type,
     shared_legal_battlefield_creatures_for_relation,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
 from .semantic_runtime_helpers_11 import shared_spend_generic_mana
 
@@ -150,8 +150,16 @@ def _create_token(
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "graveyard", owner_fallback=actor, reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
     )
 
 

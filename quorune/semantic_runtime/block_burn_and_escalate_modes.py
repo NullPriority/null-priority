@@ -38,7 +38,7 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_to_graveyard_combat_reset
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
 )
@@ -139,14 +139,30 @@ def _set_untapped(card: Any) -> None:
 
 
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
-    shared_move_card_to_graveyard_combat_reset(
-        state,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
+    if not oid:
+        return
+    owner = str(getattr(card, "owner", "") or _card_controller(card))
+    outcome = dispatch_zone_move(
+        sink,
         card,
-        owner=str(getattr(card, "owner", "") or _card_controller(card)),
-        card_ref=card.ref,
-        remove_from_all_fn=_remove_from_all_zones,
-        require_ref=False,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
     )
+    if outcome.backend == "minimal_state":
+        if hasattr(card, "attacking"):
+            card.attacking = False
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann.pop("attacking", None)
+            ann.pop("in_combat_attacking", None)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            gy = getattr(pstate, "graveyard", None)
+            card_ref = str(getattr(card, "ref", "") or "")
+            if isinstance(gy, list) and card_ref not in gy:
+                gy.append(card.ref)
 
 
 def attacking_creatures_controlled_by(host: Any, seat: str) -> tuple[str, ...]:

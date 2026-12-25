@@ -38,7 +38,7 @@ from .static_player_restriction_model import StaticPlayerRestrictionSpec
 from .temporary_cast_rule_model import ResolvedCastRestriction, ResolvedNextTurnSorceryTiming
 from .toughness_assignment_rule import ResolvedToughnessAssignmentRule
 from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

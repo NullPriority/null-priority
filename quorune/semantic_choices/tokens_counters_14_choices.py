@@ -17,17 +17,24 @@ from ..stack_target_change_model import (
     OPTIONAL_STACK_TARGET_CHANGE_FIELD,
     REPRESENTED_STACK_TARGET_CHANGE_KINDS,
 )
-from .model import prepare_choice_request
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_candidate_card_ref,
-    shared_require_continuation_player_and_candidates,
-)
 from .model import (
+    ObjectChoice,
     ReferenceSetChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    require_choice_version,
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
+    shared_unpack_continuation_player_candidates,
+    shared_validate_version_and_actor,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.tokens_counters_06_runtime import (
@@ -42,23 +49,12 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     ELEVENTH_HOUR_NAME,
     EleventhHourCh3Intent,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-)
 from ..semantic_runtime.tokens_counters_veronica_rose_runtime import (
     VERONICA_ATTACK_DEPS,
     VERONICA_ATTACK_HANDLER_ID,
     VERONICA_ATTACK_OP,
     VERONICA_NAME,
     VeronicaAttackLootIntent,
-)
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.tokens_counters_12_runtime import (
     SENTRY_BOT_COMBAT_DEPS,
@@ -73,13 +69,6 @@ from ..semantic_runtime.tokens_counters_12_runtime import (
     SentryBotCombatEnergyIntent,
     SierraFoodSacrificePumpIntent,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
 from ..semantic_runtime.tokens_counters_01_runtime import (
     PRIEST_OF_THE_BLESSED_GRAF_CAPABILITY,
     PRIEST_OF_THE_BLESSED_GRAF_HANDLER_ID,
@@ -91,10 +80,6 @@ from ..semantic_runtime.tokens_counters_01_runtime import (
     PROMISE_OF_BUNREI_OP,
     PriestOfTheBlessedGrafIntent,
     PromiseOfBunreiIntent,
-)
-from .model import (
-    SemanticChoiceError,
-    SemanticChoicePreparation,
 )
 from ..semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     SOLD_OUT_CAPABILITY,
@@ -114,15 +99,6 @@ from ..semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     legal_sold_out_targets,
     legal_waterbend_candidates,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_04_runtime import (
     MASTODON_CAPABILITY,
     MASTODON_ENTER_WITH_COUNTER,
@@ -138,12 +114,6 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
     FrontierMastodonIntent,
     controller_has_ferocious,
     legal_slagwurm_combat_creatures,
-)
-from .model import capability_choice_context
-from .model import require_choice_version
-from .model import (
-    shared_unpack_continuation_player_candidates,
-    shared_validate_version_and_actor,
 )
 
 
@@ -1169,7 +1139,7 @@ P2_B5_43_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b6_51_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_ref
+from .response_extraction import shared_extract_single_text_value as _extract_single_ref
 
 
 @dataclass(frozen=True)

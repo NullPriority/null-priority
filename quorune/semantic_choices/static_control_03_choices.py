@@ -8,7 +8,22 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
-from .semantic_choice_helpers_01 import shared_require_continuation_player_and_candidates
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    require_choice_version,
+    shared_require_continuation_player_and_candidates,
+    shared_require_version_actor_source_turn_seq,
+    shared_selected_max_one,
+    shared_validate_version_and_actor,
+)
 from ..semantic_runtime.static_control_05_runtime import (
     MED_KIT_ACTIVATE_HANDLER_ID,
     MED_KIT_ACTIVATE_OP,
@@ -24,14 +39,6 @@ from ..semantic_runtime.static_control_05_runtime import (
     THREE_DOG_NAME,
     THREE_DOG_RUNTIME_DEPS,
     ThreeDogPayAndQueueReflexiveIntent,
-)
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_11_runtime import (
     KRARKS_THUMB_CAPABILITY,
@@ -51,14 +58,6 @@ from ..semantic_runtime.static_control_11_runtime import (
     sample_coins_with_krarks_thumb,
     snapshot_creature_characteristics,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_02_runtime import (
     RESTORATIVE_CAPABILITY,
     RESTORATIVE_HANDLER_ID,
@@ -76,12 +75,6 @@ from ..semantic_runtime.static_control_02_runtime import (
     legal_restorative_player_targets,
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
-)
-from .model import require_choice_version
-from .model import (
-    shared_require_version_actor_source_turn_seq,
-    shared_selected_max_one,
-    shared_validate_version_and_actor,
 )
 
 
@@ -762,10 +755,8 @@ P2_B3_56_CHOICE_HANDLERS = (
 
 
 # === p2_b5_23_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_coerced_ref_tuple_for_keys,
-    shared_extract_first_stripped_ref_decline_first as _extract_single_value,
-)
+from .response_extraction import shared_extract_first_stripped_ref_decline_first as _extract_single_value
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:

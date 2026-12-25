@@ -32,7 +32,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import (
     shared_draw_one_card_zto_top,
     shared_next_token_object_id_from_len,
@@ -678,16 +678,24 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     dest = destination.lower()
     owner_seat = _card_owner(card)
     target_ctrl = controller if controller is not None else owner_seat
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, dest, owner_seat=owner_seat, controller=target_ctrl,
-        exiling_controller=exiling_controller, dispatch_order="zto_only", zto_guard="always",
-        zto_controller_mode="battlefield_only", remove_mode="old_ctrl_and_owner",
-        only_set_controller_on_battlefield=True, reset_tapped=(dest != "battlefield"),
-        require_oid=True, return_bool=True,
-    ))
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest,
+            controller=(target_ctrl or None) if dest == "battlefield" else None,
+            exiling_controller=(exiling_controller or None) if dest == "exile" else None,
+        ),
+    ).moved
 
 
 def _library_list(state: Any, seat: str) -> list[str]:

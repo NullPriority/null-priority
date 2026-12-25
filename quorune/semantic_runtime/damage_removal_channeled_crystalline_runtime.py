@@ -26,7 +26,7 @@ from ..continuous_effect_model import (
 )
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_card_type_line_ordered,
@@ -246,33 +246,31 @@ def _move_card_zone(
     owner_seat: str | None = None,
     controller_seat: str | None = None,
 ) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     target_owner = owner_seat or str(getattr(card, "owner", "") or "")
     target_controller = controller_seat or target_owner
     engine = getattr(sink, "engine", None)
-    if engine is not None:
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(engine).move_card(
-                str(getattr(card, "object_id", "")),
-                destination,
-                controller=target_controller,
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
             )
-            return
-        except Exception:
-            pass
-    move_target = sink if callable(getattr(sink, "move_card", None)) else (engine if engine is not None else sink)
-    shared_move_card_zone_dispatch(
-        move_target,
+        )
+        else sink
+    )
+    dispatch_zone_move(
+        target,
         card,
-        destination,
-        owner_seat=target_owner,
-        controller=target_controller,
-        dispatch_order="sink_only",
-        sink_controller_mode="always",
-        catch_dispatch=True,
-        remove_mode="owner_only",
-        return_bool=False,
+        ZoneMoveRequest(oid, destination, controller=target_controller or None),
     )
 
 

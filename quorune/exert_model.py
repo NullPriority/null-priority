@@ -3,7 +3,7 @@ from __future__ import annotations
 """Typed optional attack Exert and its linked triggered result."""
 
 from dataclasses import dataclass
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 EXERT_ATTACK_CAPABILITY = 'combat.attack.exert'

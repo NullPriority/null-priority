@@ -19,7 +19,7 @@ from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -490,17 +490,21 @@ def _move_card_to_zone(
     *,
     exiling_controller: str | None = None,
 ) -> None:
-    shared_move_card_to_owner_zone_simple(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+    dispatch_zone_move(
         sink,
         card,
-        destination,
-        owner_fallback=str(getattr(card, "controller", None) or ""),
-        exiling_controller=exiling_controller,
-        dispatch_order="zto_only",
-        zto_guard="active_seats",
-        remove_mode="old_ctrl_and_owner",
-        catch_dispatch=False,
-        return_bool=False,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=owner_seat or None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
     )
 
 

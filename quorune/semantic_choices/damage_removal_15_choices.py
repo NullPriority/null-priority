@@ -20,13 +20,22 @@ from ..semantic_runtime.damage_removal_goblin_runtime import (
     GoblinKaboomistUpkeepIntent,
     legal_artifact_target_refs,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.damage_removal_fiery_fireball_runtime import (
     FIERY_JUSTICE_CAPABILITY,
@@ -75,9 +84,6 @@ from ..semantic_runtime.damage_removal_talon_coalborn_runtime import (
     parse_target_token,
     talon_of_pain_charge_counters,
 )
-from .model import (
-    ScalarChoice,
-)
 from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     BANISHING_SLASH_CAPABILITY,
     BANISHING_SLASH_HANDLER_ID,
@@ -98,23 +104,9 @@ from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     legal_voltage_surge_targets,
     resolve_additional_cost_flag,
 )
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys
-from .model import reject_auto_continue_response
-from .response_extraction import shared_extract_optional_single_ref_recursive
-from .model import (
-    shared_actor_source_turn_seq,
-    shared_validate_version_and_actor,
+from .response_extraction import (
+    shared_extract_optional_single_ref_recursive,
+    shared_extract_single_for_keys,
 )
 
 

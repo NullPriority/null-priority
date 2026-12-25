@@ -46,15 +46,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_refs_target_object_selected as _extract_refs,
-    shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
-)
-from .model import shared_actor_source_fallback
+from .response_ref_lists import shared_extract_refs_target_object_selected as _extract_refs
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
 # ---------------------------------------------------------------------------

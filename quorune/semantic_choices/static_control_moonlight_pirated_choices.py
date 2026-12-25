@@ -38,7 +38,6 @@ from ..semantic_runtime.static_control_moonlight_pirated_runtime import (
     legal_moonlight_hunt_targets,
     legal_pirated_copy_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -46,13 +45,15 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
-from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_ref
+from .response_extraction import shared_extract_single_text_value as _extract_single_ref
 
 
 @dataclass(frozen=True)

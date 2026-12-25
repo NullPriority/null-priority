@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
 
@@ -625,10 +625,15 @@ def _move_card_zone(
     dest_controller: str,
 ) -> None:
     """Move ``card`` to ``dest_zone`` under ``dest_controller``."""
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, controller=dest_controller,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        remove_mode="old_ctrl_else_scan", reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, dest_zone, controller=dest_controller or None),
     )
 
 

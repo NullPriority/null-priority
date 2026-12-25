@@ -16,7 +16,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
@@ -514,7 +514,7 @@ def execute_p2_b7_05_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b7_05_effect = make_p2_effect_binder(P2_B7_05_OPS, _bind_source_fields)
+bind_p2_b7_05_effect = make_op_guarded_effect_binder(P2_B7_05_OPS, _bind_source_fields)
 
 
 # === p2_b7_34_runtime ===

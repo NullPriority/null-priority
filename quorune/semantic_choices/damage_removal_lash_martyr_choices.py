@@ -32,14 +32,15 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
+    intent_completion,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
 
 
 def _normalize_opponent_sacrifices(raw: Any) -> tuple[tuple[str, str], ...]:

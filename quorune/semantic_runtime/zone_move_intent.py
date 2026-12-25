@@ -3,6 +3,7 @@ from __future__ import annotations
 """Immutable zone-movement intents and replacement selection values."""
 
 from dataclasses import dataclass, field
+import inspect
 from typing import Any, Literal, Mapping, TYPE_CHECKING
 
 from ..entry_counter_model import EffectEntryCounter
@@ -565,6 +566,7 @@ class ZoneMoveRequest:
     exiling_controller: str | None = None
     reason: str = ""
     tapped: bool | None = None
+    position: str | int | None = None
 
     def __post_init__(self) -> None:
         if type(self.object_id) is not str or not self.object_id:
@@ -585,6 +587,11 @@ class ZoneMoveRequest:
             raise ValueError("ZoneMoveRequest.reason must be a string")
         if self.tapped is not None and type(self.tapped) is not bool:
             raise ValueError("ZoneMoveRequest.tapped must be a bool or None")
+        if self.position is not None:
+            if isinstance(self.position, bool) or not isinstance(self.position, (str, int)):
+                raise ValueError("ZoneMoveRequest.position must be a str, int, or None")
+            if isinstance(self.position, str) and not self.position:
+                raise ValueError("ZoneMoveRequest.position must be nonempty when a string")
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,7 +614,33 @@ def _zone_move_kwargs(request: ZoneMoveRequest) -> dict[str, Any]:
         kwargs["reason"] = request.reason
     if request.tapped is not None:
         kwargs["tapped"] = request.tapped
+    if request.position is not None:
+        kwargs["position"] = request.position
     return kwargs
+
+
+_OPTIONAL_SINK_MOVE_KWARGS = ("exiling_controller", "reason", "tapped", "controller")
+
+
+def _filter_sink_move_kwargs(move_fn: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Drop optional metadata kwargs unsupported by a custom ``sink.move_card`` stub.
+
+    Never drops ``position`` (which affects library ordering) and never masks
+    exceptions raised inside ``move_fn`` itself.
+    """
+    if not kwargs:
+        return kwargs
+    try:
+        params = inspect.signature(move_fn).parameters
+    except (TypeError, ValueError):
+        return kwargs
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return kwargs
+    filtered = dict(kwargs)
+    for key in _OPTIONAL_SINK_MOVE_KWARGS:
+        if key in filtered and key not in params:
+            filtered.pop(key)
+    return filtered
 
 
 def _is_zone_transition_host(sink: Any) -> bool:
@@ -672,7 +705,10 @@ def move_card_in_minimal_state(
                 zlist = []
                 zones[dest] = zlist
             if oid not in zlist:
-                zlist.append(oid)
+                if request.position in ("bottom", 0):
+                    zlist.insert(0, oid)
+                else:
+                    zlist.append(oid)
 
     card.zone = dest
     if dest == "battlefield":
@@ -756,7 +792,8 @@ def dispatch_zone_move(
 
     move_fn = getattr(sink, "move_card", None)
     if callable(move_fn):
-        move_fn(request.object_id, request.destination, **kwargs)
+        sink_kwargs = _filter_sink_move_kwargs(move_fn, kwargs)
+        move_fn(request.object_id, request.destination, **sink_kwargs)
         moved = str(getattr(card, "zone", "") or "").lower() == request.destination.lower()
         return ZoneMoveOutcome(
             moved=moved,

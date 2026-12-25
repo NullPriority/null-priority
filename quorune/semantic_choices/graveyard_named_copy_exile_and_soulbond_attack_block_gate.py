@@ -43,7 +43,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .response_extraction import shared_extract_validated_ref_list
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:

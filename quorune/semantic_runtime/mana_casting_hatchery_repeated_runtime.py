@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import DelayedTrigger, StackItem
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
@@ -32,7 +32,6 @@ from .mana_casting_07_runtime import (
     parse_ordinary_mana_cost_requirements,
 )
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & dependency constants
@@ -99,7 +98,12 @@ def _program_has_op(program: Any, op: str) -> bool:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_query(host, card, sources=("host_card_record", "eff", "db_get"))
+    if card is not None and callable(getattr(host, "card_record", None)):
+        rec = host.card_record(card)
+        tl = str(getattr(rec, "type_line", None) or "")
+        if tl:
+            return tl
+    return effective_type_line(host, card)
 
 
 def _card_mana_cost(host: Any, card: Any) -> str | None:

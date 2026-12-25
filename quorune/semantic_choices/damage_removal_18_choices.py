@@ -26,13 +26,18 @@ from ..semantic_runtime.damage_removal_leonin_magus_runtime import (
     legal_magus_upkeep_targets,
     unpaid_leonin_arbiters_for_player,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
 )
 from ..semantic_runtime.damage_removal_dragon_pigment_runtime import (
     DRAGONS_FIRE_CAPABILITY,
@@ -56,19 +61,13 @@ from ..semantic_runtime.damage_removal_dragon_pigment_runtime import (
     record_dragons_fire_rider,
     snapshot_dragon_power,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_39_choices ===
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
     shared_extract_optional_ref_chosen_first as _extract_optional_ref,
     shared_extract_single_for_keys,
 )
-from .model import capability_choice_context
-from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------

@@ -16,10 +16,8 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_08 import (
-    shared_draw_cards_from_library,
-    shared_emit_log_event,
-)
+from .draw_replacements import draw_cards_batch
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
     shared_opponent_seats_query,
@@ -885,15 +883,7 @@ def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> lis
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:
-    return shared_draw_cards_from_library(
-        sink,
-        player_seat,
-        count,
-        try_sink_draw_cards=True,
-        resolve_state=False,
-        set_zone=False,
-        set_controller=False,
-    )  # type: ignore[return-value]
+    return len(draw_cards_batch(sink, player_seat, count))
 
 
 def _deal_damage_to_player(

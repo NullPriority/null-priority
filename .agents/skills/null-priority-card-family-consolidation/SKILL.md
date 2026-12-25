@@ -58,8 +58,13 @@ checkpoints as you continue under the existing authorization.
    implementation categories or module boundaries. Legacy numbered or wave
    buckets (such as `semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, or
    `wNN`) are migration sources to be retired into mechanic-named owners, not
-   enduring ownership tiers or blanket rename targets. Keep this skill strictly
-   provider-neutral; do not maintain duplicated provider-specific copies.
+   enduring ownership tiers or blanket rename targets. Register face handlers
+   through the single neutral `FaceHandler` route in
+   `quorune/compiler/p2_face_registry.py` (`register_face_handler`,
+   `discover_face_handlers`, `dispatch_face_handlers`,
+   `load_face_spec_handlers`); the former `card_face_finalization.py` per-card
+   list is retired. Keep this skill strictly provider-neutral; do not maintain
+   duplicated provider-specific copies.
 
 ## Run one coherent family through the hub
 

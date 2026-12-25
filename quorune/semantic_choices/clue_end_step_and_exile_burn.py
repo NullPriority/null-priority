@@ -38,14 +38,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
-    shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import choice_source_binding
-from .model import shared_bind_continuation_source
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
 
 
 def _infer_target_kind(host_or_query: Any, target_ref: str, target_seat: str) -> str:

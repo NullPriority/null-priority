@@ -28,8 +28,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_fallback,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_05_runtime import (
     TEAMWORK_KEYWORD_CAPABILITY,
     VISION_OF_LOVE_CAPABILITY,
@@ -66,12 +70,8 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     legal_creatures_on_battlefield,
     legal_hand_card_refs,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_scalar_for_keys, shared_extract_single_for_keys,
-    shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
-)
-from .model import legal_refs_choice_context
-from .model import shared_actor_source_fallback
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 
 
 # === p2_b3_09_choices ===

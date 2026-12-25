@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
 from .landwalk_vocabulary import BASIC_LAND_TYPES

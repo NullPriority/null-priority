@@ -41,13 +41,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_require_version_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
-from .model import legal_refs_choice_context
-from .model import shared_require_version_actor_source_turn_seq
+from .response_extraction import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------

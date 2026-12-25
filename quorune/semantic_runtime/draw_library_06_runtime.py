@@ -690,7 +690,7 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -789,11 +789,20 @@ def _move_card_to_zone(
     owner_seat: str,
     exiling_controller: str | None = None,
 ) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, owner_seat=owner_seat, controller=owner_seat,
-        exiling_controller=exiling_controller, dispatch_order="zto_only",
-        zto_guard="sink_move_and_active_seats", remove_mode="owner_only",
-        catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=owner_seat or None,
+            exiling_controller=(exiling_controller or None) if dest_zone == "exile" else None,
+        ),
     )
 
 

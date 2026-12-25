@@ -44,9 +44,9 @@ ZARA_RUNTIME_DEPS: tuple[str, ...] = (
 
 def _resolve_defending_player(host: Any, item: Any, source_card: Any) -> str | None:
     """Resolve defending player for Zara's attack trigger (Ruling 65045)."""
-    from .semantic_runtime_helpers_08 import shared_resolve_defending_player
+    from ..combat import resolve_defending_player
 
-    return shared_resolve_defending_player(
+    return resolve_defending_player(
         host,
         item,
         source_card=source_card,

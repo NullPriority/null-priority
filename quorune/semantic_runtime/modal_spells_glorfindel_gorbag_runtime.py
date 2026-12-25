@@ -87,7 +87,7 @@ P2_B6_28_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -158,28 +158,17 @@ def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str,
 
 def _move_to_graveyard(sink: Any, card: Any) -> bool:
     """Sacrifice ``card`` by moving it from battlefield to its owner's graveyard."""
-    if getattr(card, "zone", None) != "battlefield":
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return False
     owner = _card_owner(card)
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            "graveyard",
-            owner_seat=owner,
-            controller=owner,
-            dispatch_order="sink_then_zto",
-            zto_guard="active_seats",
-            zto_controller_mode="always",
-            sink_controller_mode="always",
-            zto_include_exiling=False,
-            catch_dispatch=False,
-            remove_mode="old_ctrl_and_owner",
-            reset_tapped=True,
-            verify_zone_on_return=True,
-            return_bool=True,
-        )
-    )
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    ).moved
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

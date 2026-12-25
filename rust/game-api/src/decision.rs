@@ -1,8 +1,8 @@
 //! Rust-owned priority decisions and ephemeral, principal-bound capabilities.
 
 use crate::VerifiedCheckpoint;
+use crate::checkpoint_io::sha256_hex;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -461,11 +461,7 @@ pub(crate) struct PriorityJournalDecision {
 }
 
 fn capability_id(token: &str) -> String {
-    digest(&SHA256, token.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha256_hex(token.as_bytes())
 }
 
 fn pilot_matches(principal: &str, seat: &str) -> bool {

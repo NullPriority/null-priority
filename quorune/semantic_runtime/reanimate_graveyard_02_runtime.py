@@ -7,8 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_01 import shared_card_type_parts_49d1f2cf as _card_type_parts
+from ..characteristic_evaluation import card_type_parts as _card_type_parts, type_parts
 from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
 from .context import (
     SemanticNodeError,

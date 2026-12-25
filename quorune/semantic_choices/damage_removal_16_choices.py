@@ -31,8 +31,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
 from ..semantic_runtime.damage_removal_consuming_burning_runtime import (
     BURNING_HANDS_CAPABILITY,
     BURNING_HANDS_HANDLER_ID,
@@ -61,7 +65,10 @@ from ..semantic_runtime.damage_removal_farideh_flunk_runtime import (
     legal_faridehs_fireball_target_refs,
     legal_flunk_target_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_ref_a51c3ee8 as _extract_ref
+from .response_extraction import (
+    shared_extract_optional_ref_chosen_first as _extract_optional_ref,
+    shared_extract_ref_a51c3ee8 as _extract_ref,
+)
 from ..semantic_runtime.damage_removal_brightflame_cerebral_runtime import (
     BRIGHTFLAME_CAPABILITY,
     BRIGHTFLAME_HANDLER_ID,
@@ -75,22 +82,12 @@ from ..semantic_runtime.damage_removal_brightflame_cerebral_runtime import (
     _resolve_target_ref,
     _resolve_x_value,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-)
-from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_46_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 
 
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .model import (
-    shared_bind_continuation_source,
-    shared_choice_source_binding_and_target,
-)
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 
@@ -422,7 +419,7 @@ P2_B4_46_CHOICE_HANDLERS = (
 
 
 # === p2_b7_03_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 

@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_card_type_parts_resolved,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_card_power
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
@@ -708,11 +708,20 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, "exile", owner_seat=str(getattr(card, "owner", None) or exiling_controller),
-        exiling_controller=exiling_controller, dispatch_order="zto_only",
-        zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner", set_controller=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+        ),
     )
 
 

@@ -31,8 +31,11 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     COLOR_CHOICES,
     SUDDEN_DEMISE_CAPABILITY,
@@ -51,14 +54,11 @@ from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     normalize_color,
     opponents_in_turn_order,
 )
-from .semantic_choice_helpers_01 import (
-    shared_resolve_actor_d65c6cbd as _resolve_actor,
-    shared_extract_optional_ref_for_keys,
-)
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_normalize_ref_list as _normalize_ref_list
 
 
 # === p2_b3_48_choices ===
-from .response_extraction import shared_normalize_ref_list as _normalize_ref_list
 
 
 # ---------------------------------------------------------------------------
@@ -515,7 +515,7 @@ P2_B3_48_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_55_choices ===
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 from .response_extraction import shared_extract_normalized_mode_for_keys
 
 

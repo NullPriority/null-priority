@@ -17,7 +17,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
@@ -1161,4 +1161,4 @@ def execute_p2_b6_07_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_07_effect = make_p2_effect_binder(P2_B6_07_OPS, _bind_source_fields)
+bind_p2_b6_07_effect = make_op_guarded_effect_binder(P2_B6_07_OPS, _bind_source_fields)

@@ -22,15 +22,21 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     ToymakersTrapResolveGuessIntent,
     ToymakersTrapSecretChosenIntent,
 )
-from .model import prepare_choice_request
-from .response_extraction import shared_extract_flat_mapping_str, shared_extract_int_answer
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
 )
+from .response_extraction import shared_extract_flat_mapping_str, shared_extract_int_answer
 from ..semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     CRYPTEK_ACTIVATE_OP,
     CRYPTEK_DEPS,
@@ -42,9 +48,6 @@ from ..semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     EPISTOLARY_LIBRARIAN_DEPS,
     EPISTOLARY_LIBRARIAN_NAME,
     EpistolaryLibrarianFreeCastIntent,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     DESPERATE_PLEA_ADDITIONAL_COST_CAPABILITY,
@@ -72,19 +75,6 @@ from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     legal_controlled_creatures,
     legal_desperate_plea_modes,
     legal_graveyard_creature_refs,
-)
-from .model import (
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import (
-    shared_actor_source_fallback,
-    shared_bind_continuation_source,
 )
 from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
@@ -1003,8 +993,9 @@ P2_B5_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_19_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_strict_for_keys, shared_extract_single_ref_values as _extract_single_ref,
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_single_ref_values as _extract_single_ref,
 )
 from .model import capability_choice_context
 from .model import choice_source_binding

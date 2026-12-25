@@ -95,7 +95,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _player_library(state: Any, seat: str) -> list[str]:
@@ -168,9 +168,16 @@ def _deterministic_shuffle(
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "hand", owner_fallback=controller,
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or controller or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "hand", controller=owner_seat or None),
     )
 
 

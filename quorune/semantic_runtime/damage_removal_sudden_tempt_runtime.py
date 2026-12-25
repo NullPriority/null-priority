@@ -124,7 +124,7 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
-from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_06 import (
     shared_card_colors_ordered,
     shared_emit_coded_event,
@@ -161,45 +161,36 @@ def _has_protection_from_color(card: Any, color_name: str, color_letter: str) ->
 
 
 def _move_card_to_battlefield(sink: Any, object_id: str, controller: str, reason: str) -> bool:
+    if not object_id:
+        return False
     state = _resolve_state(sink)
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
     engine = getattr(sink, "engine", None)
-    eng_move = getattr(engine, "move_card", None) if engine is not None else None
-    if callable(eng_move):
-        try:
-            eng_move(object_id, "battlefield", controller=controller)
-            return _on_battlefield(card)
-        except Exception:
-            pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(object_id, "battlefield", controller=controller)
-            return _on_battlefield(card)
-        except Exception:
-            pass
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(state) if engine is None else ZoneTransitionOwner(engine)
-        owner.move_card(object_id, "battlefield", controller=controller, reason=reason)
-        return _on_battlefield(card)
-    except Exception:
-        pass
-    # Minimal fallback for lightweight state stubs
-    shared_apply_card_zone_fallback(
-        sink,
-        card,
-        "battlefield",
-        owner_seat=_card_owner(card),
-        dest_controller=controller,
-        remove_mode="owner_only",
-        set_controller_mode="always",
-        require_dest_zone_exists=True,
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
     )
-    return True
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            "battlefield",
+            controller=controller or None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 def _move_cards_simultaneously_to_battlefield(

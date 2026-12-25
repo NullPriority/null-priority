@@ -29,7 +29,6 @@ from ..semantic_runtime.static_control_risky_squee_runtime import (
     controlled_creature_refs,
     live_opponents,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -37,8 +36,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_vow_go_runtime import (
     GO_NUTS_CAPABILITY,
     GO_NUTS_HANDLER_ID,
@@ -85,17 +92,11 @@ from ..semantic_runtime.static_control_bruenor_choose_runtime import (
     _legal_flying_creature_target_refs,
     bruenor_first_equip_used_this_turn,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_for_keys, shared_extract_scalar_for_keys,
+from .response_extraction import (
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_ref_for_keys,
+    shared_extract_scalar_for_keys,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .model import reject_auto_continue_response
-from .response_extraction import shared_extract_normalized_mode_for_keys
-from .model import (
-    shared_actor_source_turn_seq,
-    shared_validate_version_and_actor,
 )
 
 

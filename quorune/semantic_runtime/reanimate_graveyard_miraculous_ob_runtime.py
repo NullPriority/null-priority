@@ -19,7 +19,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import (
     shared_plus_minus_counter_delta,
     shared_resolve_state_player,
@@ -281,36 +281,24 @@ def _move_card_to_zone(
     owner = str(getattr(card, "owner", None) or controller or "")
     dest_controller = str(controller or owner)
 
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if dest_zone == "exile":
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                "exile",
-                exiling_controller=exiling_controller or dest_controller,
-            )
-        else:
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                dest_zone,
-                controller=dest_controller,
-            )
+    if not oid:
         return
-
-    shared_apply_card_zone_fallback(
+    outcome = dispatch_zone_move(
         sink,
         card,
-        dest_zone,
-        owner_seat=owner,
-        dest_controller=dest_controller,
-        remove_mode="old_ctrl_else_scan",
-        dest_zone_owner_outside_bf=True,
-        set_controller_mode="bf_else_owner",
-        tapped=False,
-        reset_battlefield_damage=True,
-        turn_sequence=_current_turn_sequence(sink) if dest_zone == "battlefield" else None,
+        ZoneMoveRequest(
+            oid,
+            dest_zone,
+            controller=(dest_controller or None) if dest_zone != "exile" else None,
+            exiling_controller=(exiling_controller or dest_controller or None) if dest_zone == "exile" else None,
+        ),
     )
+    if outcome.backend == "minimal_state":
+        card.tapped = False
+        if dest_zone == "battlefield":
+            turn_seq = _current_turn_sequence(sink)
+            if turn_seq is not None and hasattr(card, "entered_battlefield_turn_sequence"):
+                card.entered_battlefield_turn_sequence = turn_seq
 
 
 # ---------------------------------------------------------------------------

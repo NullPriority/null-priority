@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_07 import shared_move_card_to_graveyard_combat_reset
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
@@ -239,14 +239,32 @@ def qualifies_for_dragon_bonus(
     return bool(revealed_dragon) or (bool(controlled_dragon_on_cast) and not bool(is_copy))
 
 
-def _move_to_graveyard(state: Any, card: Any) -> None:
-    shared_move_card_to_graveyard_combat_reset(
-        state,
+def _move_to_graveyard(sink: Any, card: Any) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
+    if not oid:
+        return
+    owner = _card_owner(card)
+    outcome = dispatch_zone_move(
+        sink,
         card,
-        owner=_card_owner(card),
-        card_ref=str(getattr(card, "ref", "") or ""),
-        remove_from_all_fn=_remove_from_all_zones,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
     )
+    if outcome.backend == "minimal_state":
+        if hasattr(card, "attacking"):
+            card.attacking = False
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict):
+            ann.pop("attacking", None)
+            ann.pop("in_combat_attacking", None)
+        state = _resolve_state(sink)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            gy = getattr(pstate, "graveyard", None)
+            card_ref = str(getattr(card, "ref", "") or "")
+            if isinstance(gy, list) and card_ref and card_ref not in gy:
+                gy.append(card_ref)
 
 
 def _change_life(state: Any, seat: str, delta: int) -> tuple[int, int]:
@@ -287,7 +305,7 @@ def _execute_foul_tongue_invocation(
         if card is not None and _card_controller(card) == intent.target_player and is_creature_on_battlefield(sink, card):
             sacrificed_ref = str(getattr(card, "ref", intent.sacrifice_ref) or intent.sacrifice_ref)
             sacrificed_name = str(getattr(card, "name", "") or "")
-            _move_to_graveyard(state, card)
+            _move_to_graveyard(sink, card)
 
     bonus = qualifies_for_dragon_bonus(
         revealed_dragon=intent.revealed_dragon,

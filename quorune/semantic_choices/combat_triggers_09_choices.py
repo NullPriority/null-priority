@@ -18,10 +18,18 @@ from ..semantic_runtime.combat_triggers_13_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_selected_max_one,
 )
 from ..semantic_runtime.combat_triggers_11_runtime import (
     TAGGERDY_BATTALION_HANDLER_ID,
@@ -30,14 +38,10 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     TAGGERDY_RUNTIME_DEPS,
     TaggerdyBattalionEntryIntent,
 )
-from .model import (
-    ScalarChoice,
-)
 from .token_destination_plans import legal_attacking_destinations
-from .semantic_choice_helpers_01 import (
-    shared_extract_scalar_for_keys,
-    shared_row_mana_value_01e1a63a as _row_mana_value,
-)
+from .response_extraction import shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .context import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.combat_triggers_14_runtime import (
     OPEN_INTO_WONDER_CAPABILITY,
     OPEN_INTO_WONDER_HANDLER_ID,
@@ -56,7 +60,6 @@ from ..semantic_runtime.combat_triggers_14_runtime import (
     _current_turn_sequence,
     legal_battlefield_creatures,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.combat_triggers_tactical_battle_runtime import (
     BATTLE_SCARRED_GOBLIN_CAPABILITY,
     BATTLE_SCARRED_GOBLIN_DAMAGE,
@@ -72,11 +75,6 @@ from ..semantic_runtime.combat_triggers_tactical_battle_runtime import (
     TacticalOfficerIntent,
     collect_blocking_creature_refs,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-)
 from ..semantic_runtime.combat_triggers_18_runtime import (
     DEMONFIRE_CAPABILITY,
     DEMONFIRE_HANDLER_ID,
@@ -91,20 +89,6 @@ from ..semantic_runtime.combat_triggers_18_runtime import (
     _resolve_state,
     demonfire_legal_targets,
     is_demonfire_hellbent,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
-from .model import (
-    shared_bind_continuation_source,
-    shared_require_version_actor_source,
-    shared_selected_max_one,
 )
 
 
@@ -1123,7 +1107,7 @@ def _extract_target_choice(response: Any) -> str:
     )
 
 
-from .semantic_choice_helpers_01 import shared_extract_nonneg_int as _extract_nonneg_int
+from .response_extraction import shared_extract_nonneg_int as _extract_nonneg_int
 
 
 @dataclass(frozen=True)

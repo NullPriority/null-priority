@@ -114,7 +114,7 @@ def _card_is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
     return _card_has_any_type(host_or_query, card, ("artifact", "creature"))
 
 
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:

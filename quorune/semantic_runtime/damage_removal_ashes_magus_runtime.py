@@ -77,7 +77,7 @@ P2_B4_51_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_by_oid_with_zones
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -188,17 +188,39 @@ def _move_card(
     controller: str | None = None,
     tapped: bool | None = None,
 ) -> bool:
-    return shared_move_card_by_oid_with_zones(
-        sink,
-        object_id,
-        dest,
-        controller=controller,
-        tapped=tapped,
-        engine_first=True,
-        check_old_zone_diff=True,
-        catch_all=False,
-        fallback_owner_only=True,
+    if not object_id:
+        return False
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    if str(getattr(card, "zone", "") or "").lower() == dest_l:
+        return False
+    engine = getattr(sink, "engine", None)
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
     )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_l,
+            controller=controller or None,
+            tapped=tapped,
+        ),
+    ).moved
 
 
 def _move_cards_simultaneously_to_graveyard(sink: Any, object_ids: list[str]) -> list[str]:

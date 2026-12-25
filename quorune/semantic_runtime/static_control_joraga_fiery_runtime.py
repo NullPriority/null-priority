@@ -166,14 +166,26 @@ def _iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_05 import shared_iter_player_riders
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's exile zone using ZoneTransitionOwner when available."""
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "exile", owner_fallback=actor, exiling_controller=actor,
-        reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "exile",
+            controller=owner_seat or None,
+            exiling_controller=actor or None,
+        ),
     )
 
 

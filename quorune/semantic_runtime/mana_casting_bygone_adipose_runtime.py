@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from ..emerge_model import FixedManaEmergeSpec
 from ..entity_models import CardInstance, StackItem
 from ..replacement.immutable import FrozenMap
@@ -97,11 +97,11 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_card_type_line_query, shared_is_creature_predicate
+from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_is_creature_predicate
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    return shared_card_type_line_query(card_db, card, sources=("rec", "ann", "card"), record_for_fn=_card_record)
+    return printed_type_line(card_db, card) or effective_type_line(None, card)
 
 
 def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:

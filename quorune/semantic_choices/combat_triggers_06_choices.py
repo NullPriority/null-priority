@@ -19,14 +19,21 @@ from ..semantic_runtime.combat_triggers_03_runtime import (
     START_TARDIS_PLANESWALK_HANDLER_ID,
     START_TARDIS_PLANESWALK_OP,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     BERSERKERS_FRENZY_CAPABILITY,
@@ -44,9 +51,6 @@ from ..semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     chaos_channeler_exile_count,
     chaos_channeler_roll,
     legal_battlefield_creatures,
-)
-from .model import (
-    ObjectChoice,
 )
 from ..semantic_runtime.combat_triggers_06_runtime import (
     EARTH_RUMBLE_AMOUNT,
@@ -68,16 +72,6 @@ from ..semantic_runtime.combat_triggers_06_runtime import (
     legal_opponent_creature_refs,
     top_library_cards,
 )
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     ENTS_FURY_CAPABILITY,
     ENTS_FURY_HANDLER_ID,
@@ -102,11 +96,9 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     legal_opponent_creatures,
     top_two_library_refs,
 )
-from .model import capability_choice_context
-from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys
-from .model import (
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
+from .response_extraction import (
+    shared_extract_flat_single_ref_for_keys,
+    shared_extract_scalar_for_keys,
 )
 
 

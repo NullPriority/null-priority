@@ -22,7 +22,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .response_extraction import shared_extract_unique_str_refs
+from .response_ref_lists import shared_extract_unique_str_refs
 from .model import shared_bind_continuation_source
 
 

@@ -155,14 +155,19 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_zone(sink: Any, card: Any, zone: str, controller: str) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, zone, owner_seat=str(getattr(card, "owner", None) or controller),
-        controller=controller, dispatch_order="sink_only",
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, zone, controller=controller or None),
     )
 
 

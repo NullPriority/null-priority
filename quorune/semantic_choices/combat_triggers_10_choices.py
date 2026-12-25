@@ -17,10 +17,18 @@ from ..semantic_runtime.combat_triggers_wayta_sergeant_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_05_runtime import (
     KATE_STEWART_ATTACK_HANDLER_ID,
@@ -33,9 +41,6 @@ from ..semantic_runtime.combat_triggers_05_runtime import (
     THRILL_KILL_NAME,
     THRILL_KILL_RUNTIME_DEPS,
     ThrillKillPaySquadCostIntent,
-)
-from .model import (
-    ScalarChoice,
 )
 from ..semantic_runtime.combat_triggers_10_runtime import (
     DONAL_CAPABILITY,
@@ -52,13 +57,6 @@ from ..semantic_runtime.combat_triggers_10_runtime import (
     DonalHeraldOfWingsCopyIntent,
     SmokeBlessingDeathIntent,
     SmokeSpiritsAidIntent,
-)
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_16_runtime import (
     MAEVE_CAPABILITY,
@@ -110,17 +108,6 @@ from ..semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     _resolve_target_ref,
     _was_green_spent,
 )
-from .model import (
-    SemanticChoiceCompletion,
-    SemanticChoicePreparation,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
-from .model import (
-    shared_bind_continuation_source,
-    shared_choice_source_binding_and_target,
-    shared_validate_version_and_actor,
-)
 
 
 # === p2_b2_25_choices ===
@@ -151,12 +138,8 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
     )
 
 
-from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys,
-    shared_extract_scalar_for_keys,
-    shared_extract_single_ref_for_keys,
-    shared_parse_selected_triples as _parse_selected,
-)
+from .response_extraction import shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_parse_selected_triples as _parse_selected
 from .model import build_auto_prepare_with_source
 
 

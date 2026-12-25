@@ -36,7 +36,6 @@ from ..semantic_runtime.tokens_counters_casey_donatello_runtime import (
     validate_casey_raph_modes_and_targets,
     validate_donatello_targets,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -44,8 +43,13 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
-from .model import automatic_preparation, intent_completion
 from ..semantic_runtime.tokens_counters_05_runtime import (
     LEGAL_LIBRARY_POSITIONS,
     MULTIPLE_CHOICE_BOUNCE_CREATURE_HANDLER_ID,
@@ -79,12 +83,7 @@ from ..semantic_runtime.tokens_counters_05_runtime import (
 
 
 # === p2_b5_38_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
-from .model import choice_source_binding
-from .model import (
-    shared_actor_source_turn_seq,
-    shared_bind_continuation_source,
-)
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -708,7 +707,7 @@ P2_B5_38_CHOICE_HANDLERS = (
 
 
 # === p2_b6_49_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_value
+from .response_extraction import shared_extract_single_text_value as _extract_single_value
 
 
 def _bounce_player_preparation(

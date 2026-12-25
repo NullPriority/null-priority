@@ -29,13 +29,14 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    choice_source_binding,
+    intent_completion,
 )
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import (
+from .response_extraction import (
+    shared_extract_flat_mapping_str,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .response_extraction import shared_extract_flat_mapping_str
-from .model import choice_source_binding
 
 
 def _extract_scalar_token(response: Any, field_name: str) -> str:

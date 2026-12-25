@@ -38,15 +38,20 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     legal_tapped_opponent_creatures,
     legal_waterbend_helpers,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    prepare_choice_request,
 )
-from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_str_01e289f5 as _extract_str
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_str_01e289f5 as _extract_str
+from .response_ref_lists import shared_extract_validated_ref_list
 from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     BRAZEN_BLADEMASTER_CAPABILITY,
     BRAZEN_BLADEMASTER_CHOICE_RESOLVE,
@@ -77,12 +82,6 @@ from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     can_cast_tenacious_underdog_with_blitz,
     count_controlled_artifacts,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .response_extraction import shared_extract_validated_ref_list
 
 
 # === p2_b5_54_choices ===

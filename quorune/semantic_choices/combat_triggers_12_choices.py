@@ -30,10 +30,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_require_version_actor_source_turn_seq,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs, shared_extract_single_ref_for_keys,
-)
+from .response_extraction import shared_extract_flat_str_choice, shared_extract_single_ref_for_keys
+from .response_ref_lists import shared_extract_selected_refs_0afef171 as _extract_selected_refs
 from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     CHANDRAS_PYRELING_CAPABILITY,
     CHANDRAS_PYRELING_HANDLER_ID,
@@ -46,16 +48,6 @@ from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     HexgoldSlashIntent,
     legal_battlefield_creatures,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .response_extraction import shared_extract_flat_str_choice
-from .model import shared_require_version_actor_source_turn_seq
 
 
 # === p2_b4_28_choices ===

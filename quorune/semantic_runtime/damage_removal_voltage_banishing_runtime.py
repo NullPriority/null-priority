@@ -115,14 +115,21 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    shared_move_card_to_owner_zone_simple(
-        sink, card, "graveyard", owner_fallback=actor,
-        zto_guard="sink_move_and_active_seats", reset_tapped=True, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    owner_seat = str(getattr(card, "owner", None) or actor or "")
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner_seat or None),
     )
 
 
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
-from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------

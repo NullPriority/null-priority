@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_by_oid_sink_or_engine
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
@@ -714,9 +714,40 @@ def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _move_card(sink: Any, object_id: str, dest: str, *, controller: str | None = None, reason: str = "") -> bool:
-    return shared_move_card_by_oid_sink_or_engine(
-        sink, object_id, dest, controller=controller, reason=reason,
+    if not object_id:
+        return False
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    engine = getattr(sink, "engine", None)
+    engine_zto = getattr(engine, "zone_transition_owner", None) if engine is not None else None
+    target = (
+        engine
+        if (
+            not _is_zone_transition_host(sink)
+            and not callable(getattr(sink, "move_card", None))
+            and not callable(getattr(sink_zto, "move_card", None))
+            and engine is not None
+            and (
+                _is_zone_transition_host(engine)
+                or callable(getattr(engine, "move_card", None))
+                or callable(getattr(engine_zto, "move_card", None))
+            )
+        )
+        else sink
     )
+    return dispatch_zone_move(
+        target,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest,
+            controller=controller or None,
+            reason=str(reason or ""),
+        ),
+    ).moved
 
 
 def _next_timestamp(state: Any) -> int:

@@ -231,6 +231,7 @@ def _execute_mass_manipulation_resolve(
     intent: MassManipulationResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {MASS_MANIPULATION_NAME}: {intent.controller!r}"
@@ -292,6 +293,7 @@ def _execute_cavalcade_of_calamity_damage(
     intent: CavalcadeOfCalamityDamageIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {CAVALCADE_OF_CALAMITY_NAME}: {intent.controller!r}"

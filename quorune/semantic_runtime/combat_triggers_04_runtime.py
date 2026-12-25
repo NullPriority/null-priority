@@ -638,7 +638,7 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop, shared_emit_log_event
 
 
@@ -722,10 +722,15 @@ def _is_attacking_card(state: Any, card: Any) -> bool:
 
 
 def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = None) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, to_zone, controller=controller, dispatch_order="sink_only",
-        sink_controller_mode="if_not_none", catch_type_error_only=True,
-        remove_mode="old_ctrl_else_scan",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, to_zone, controller=controller or None),
     )
 
 

@@ -25,14 +25,20 @@ from ..semantic_runtime.damage_removal_valiant_vrondiss_runtime import (
     VrondissEnrageIntent,
     roll_valiant_endeavor_dice,
 )
-from .model import prepare_choice_request
 from .model import (
     AutoContinue,
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
 )
 from ..semantic_runtime.damage_removal_capricious_cruel_runtime import (
     CAPRICIOUS_EFREET_CAPABILITY,
@@ -50,9 +56,6 @@ from ..semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_opponents,
     legal_own_nonland_targets,
 )
-from .model import (
-    ObjectChoice,
-)
 from ..semantic_runtime.damage_removal_10_runtime import (
     BURN_CAPABILITY,
     BURN_CONTROLLER_DAMAGE,
@@ -67,20 +70,6 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     BurnTheAccursedIntent,
     VenomConnoisseurIntent,
     legal_burn_the_accursed_targets,
-)
-from .model import (
-    AutoContinue,
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import (
-    shared_bind_continuation_source,
-    shared_require_version_actor_source,
-    shared_require_version_actor_source_turn_seq,
 )
 from ..semantic_runtime.damage_removal_pestilent_redcap_runtime import (
     PESTILENT_HAZE_CAPABILITY,
@@ -402,8 +391,9 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 
 # === p2_b4_49_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
-from .response_extraction import shared_extract_dedup_coerced_refs, shared_extract_mapping_scalar
+from .response_extraction import shared_extract_optional_str_recursive as _extract_optional_str
+from .response_extraction import shared_extract_mapping_scalar
+from .response_ref_lists import shared_extract_dedup_coerced_refs
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:
@@ -806,7 +796,7 @@ P2_B4_49_CHOICE_HANDLERS = (
 
 
 # === p2_b7_02_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 
@@ -944,7 +934,7 @@ P2_B7_02_CHOICE_HANDLERS = (
 
 
 # === p2_b7_21_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_text_value as _extract_single_value
+from .response_extraction import shared_extract_single_text_value as _extract_single_value
 
 
 @dataclass(frozen=True)

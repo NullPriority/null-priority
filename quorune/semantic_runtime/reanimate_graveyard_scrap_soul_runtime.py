@@ -93,7 +93,7 @@ from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_re
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
-from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -140,40 +140,22 @@ def _move_card(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> None:
-    """Move a card using ZoneTransitionOwner when available, else sink/state fallback."""
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        kwargs: dict[str, Any] = {}
-        if controller is not None and destination == "battlefield":
-            kwargs["controller"] = controller
-        if exiling_controller is not None and destination == "exile":
-            kwargs["exiling_controller"] = exiling_controller
-        owner.move_card(object_id, destination, **kwargs)
-        return
-
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs = {}
-        if controller is not None and destination == "battlefield":
-            kwargs["controller"] = controller
-        move_fn(object_id, destination, **kwargs)
-        return
-
+    """Move a card via ``dispatch_zone_move``."""
     state = _resolve_state(sink)
     card = state.cards.get(object_id)
     if card is None:
         raise SemanticNodeError(f"Card {object_id!r} not found in state")
-    shared_apply_card_zone_fallback(
+    if not object_id:
+        return
+    dispatch_zone_move(
         sink,
         card,
-        destination,
-        owner_seat=str(card.owner or ""),
-        dest_controller=controller or "",
-        remove_mode="old_ctrl_and_owner",
-        dest_zone_owner_outside_bf=True,
-        set_controller_mode="bf_or_public",
+        ZoneMoveRequest(
+            object_id,
+            destination,
+            controller=(controller or None) if destination == "battlefield" else None,
+            exiling_controller=(exiling_controller or None) if destination == "exile" else None,
+        ),
     )
 
 

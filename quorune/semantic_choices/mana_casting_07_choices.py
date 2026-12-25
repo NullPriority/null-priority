@@ -17,10 +17,14 @@ from ..semantic_runtime.mana_casting_08_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_fallback,
 )
 from ..semantic_runtime.mana_casting_rise_saint_runtime import (
     RISE_AND_SHINE_DEPS,
@@ -50,13 +54,8 @@ from ..semantic_runtime.mana_casting_04_runtime import (
     legal_fantastic_four_modes,
     legal_reanimate_targets,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .payments import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
 from .response_extraction import shared_extract_optional_single_ref_from_field
-from .model import shared_actor_source_fallback
 
 
 # === p2_b3_17_choices ===

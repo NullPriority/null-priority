@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 from .fixed_mana_abilities import FixedActivatedManaAbilitySpec, FixedManaMode
 from .replacement.immutable import FrozenMap

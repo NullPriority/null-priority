@@ -1,8 +1,8 @@
-"""Shared pure choice-response extraction and validation helpers."""
+"""Single-value, optional-ref, scalar, int, and bool choice response extractors."""
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
-from typing import Any, Mapping as TypingMapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from typing import Any
 
 from .model import SemanticChoiceError
 
@@ -13,7 +13,7 @@ def shared_extract_coerced_single_ref(
     first_present_key: bool = False, check_str_nonempty: bool = False,
     require_nonempty_top_list: bool = False, unsupported_label: str = "choice",
 ) -> str:
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         for key in primary_keys:
             if first_present_key:
                 if key in response:
@@ -44,7 +44,7 @@ def shared_extract_coerced_single_ref(
 def shared_extract_flat_str_choice(
     response: Any, keys: tuple[str, ...], *, strip: bool = False, error_label: str = "player choice",
 ) -> str:
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         for key in keys:
             val = response.get(key)
             if isinstance(val, str):
@@ -60,13 +60,13 @@ def shared_extract_flat_str_choice(
 
 
 def shared_extract_target_ref_from_item_and_effect(
-    item: Any, effect: TypingMapping[str, Any],
+    item: Any, effect: Mapping[str, Any],
     effect_keys: tuple[str, ...], target_keys: tuple[str, ...],
 ) -> str:
     def _from_entry(entry: Any, allow_attr: bool) -> str | None:
         if isinstance(entry, str) and entry.strip():
             return entry.strip()
-        if isinstance(entry, TypingMapping):
+        if isinstance(entry, Mapping):
             ref = next((entry.get(k) for k in target_keys if entry.get(k)), None)
             if ref:
                 return str(ref).strip()
@@ -107,7 +107,7 @@ def shared_extract_optional_str_recursive_tm(
                 if item is not None and str(item):
                     return str(item)
             return empty_value
-        if isinstance(value, TypingMapping):
+        if isinstance(value, Mapping):
             for key in active_keys:
                 if key in value:
                     return _walk(value[key], fallback_keys if drop_keys_on_recurse else active_keys)
@@ -126,13 +126,13 @@ def shared_extract_optional_single_ref_from_field(
 ) -> str | None:
     from_mapping = require_mapping
     if require_mapping:
-        if not isinstance(response, TypingMapping):
+        if not isinstance(response, Mapping):
             raise SemanticChoiceError(non_mapping_error)
         raw = response.get(field_name)
     else:
         if allow_empty_tokens and (response is None or response == "" or response == [] or response == ()):
             return None
-        if isinstance(response, TypingMapping):
+        if isinstance(response, Mapping):
             from_mapping = True
             raw = response.get(field_name)
         elif isinstance(response, (str, list, tuple)):
@@ -189,7 +189,7 @@ def shared_extract_optional_single_ref_recursive(
                         return empty_value if (decline_tokens and value[0].lower() in decline_tokens) else value[0]
                 if list_error is not None:
                     raise SemanticChoiceError(list_error.format(field=field_name, response=value, length=len(value)))
-        elif isinstance(value, TypingMapping):
+        elif isinstance(value, Mapping):
             for key in keys:
                 if key in value:
                     return _walk(value[key])
@@ -198,106 +198,6 @@ def shared_extract_optional_single_ref_recursive(
                 if isinstance(sub, (list, tuple)) and len(sub) == 1 and isinstance(sub[0], str):
                     return sub[0]
         raise SemanticChoiceError(error_template.format(field=field_name, type=type(value).__name__, response=value))
-
-    return _walk(response)
-
-
-def shared_extract_validated_ref_list(
-    response: Any, field_name: str, *, fallback_keys: tuple[str, ...] = (),
-    source_mode: str = "mapping_get", seq_mode: str = "coerced",
-    strip: bool = False, falsy_as_empty: bool = False, allow_none: bool = True,
-    falsy_raw_as_empty: bool = False, empty_tokens_as_empty: bool = False,
-    allow_scalar_fallback: bool = False, return_empty_on_bad_type: bool = False,
-    bad_payload_error: str = "Invalid selection payload for {field!r}: {raw!r}",
-    bad_elem_error: str = "All refs in '{field}' must be strings",
-    bad_resp_error: str = "Unsupported choice response: {type}",
-) -> tuple[str, ...]:
-    if source_mode == "mapping_get":
-        if not isinstance(response, TypingMapping):
-            raise SemanticChoiceError(bad_resp_error.format(field=field_name, type=type(response).__name__))
-        raw = response.get(field_name)
-    elif source_mode == "mapping_or_attr":
-        raw = response.get(field_name) if isinstance(response, TypingMapping) else getattr(response, field_name, None)
-    elif source_mode == "mapping_or_self":
-        if empty_tokens_as_empty and (response is None or response == "" or response == [] or response == ()):
-            return ()
-        raw = response.get(field_name, ()) if isinstance(response, TypingMapping) else response
-    elif source_mode == "mapping_keys":
-        if response is None:
-            return ()
-        if isinstance(response, TypingMapping):
-            for key in (field_name, *fallback_keys):
-                if key in response:
-                    raw = response[key]
-                    break
-            else:
-                return ()
-        elif isinstance(response, (str, list, tuple)):
-            raw = response
-        else:
-            raise SemanticChoiceError(bad_resp_error.format(field=field_name, type=type(response).__name__))
-    else:
-        raise ValueError(f"Unknown source_mode: {source_mode}")
-
-    if (allow_none and raw is None) or (falsy_raw_as_empty and not raw):
-        return ()
-    if empty_tokens_as_empty and (raw is None or raw == "" or raw == [] or raw == ()):
-        return ()
-    if isinstance(raw, str):
-        token = raw.strip() if strip else raw
-        return (token,) if token else ()
-    if seq_mode == "str_only" and isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if isinstance(v, str) and v)
-    if seq_mode == "all_str" and isinstance(raw, (list, tuple)):
-        if not all(isinstance(r, str) for r in raw):
-            raise SemanticChoiceError(bad_elem_error.format(field=field_name, raw=raw))
-        return tuple(raw)
-    if seq_mode == "sequence_strip" and isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-        tokens = ((str(e or "") if falsy_as_empty else (str(e) if e is not None else "")).strip() for e in raw)
-        return tuple(t for t in tokens if t)
-    if seq_mode == "str_truthy" and isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if str(v))
-    if seq_mode == "coerced" and isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if v)
-    if allow_scalar_fallback and source_mode == "mapping_keys" and isinstance(response, TypingMapping):
-        return (str(raw),)
-    if return_empty_on_bad_type:
-        return ()
-    raise SemanticChoiceError(bad_payload_error.format(field=field_name, raw=raw, type=type(raw).__name__))
-
-
-def shared_extract_recursive_strict_refs(
-    response: Any, field_name: str, fallback_keys: tuple[str, ...], *,
-    allow_none: bool = False, allow_str: bool = False, strict_elements: bool = True,
-    decline_token: str | None = None, check_decline_flags: bool = False,
-    return_empty_on_miss: bool = False,
-    elem_error: str = "Expected string ref in list, got {elem_type}",
-    error_template: str = "Unsupported multi-ref response: {type}",
-) -> tuple[str, ...]:
-    keys = (field_name, *fallback_keys)
-
-    def _walk(value: Any) -> tuple[str, ...]:
-        if allow_none and value is None:
-            return ()
-        if allow_str and isinstance(value, str):
-            return (() if value == decline_token else (value,)) if decline_token is not None else ((value,) if value else ())
-        if isinstance(value, (list, tuple)):
-            if not strict_elements:
-                return tuple(str(x) for x in value if x is not None and str(x))
-            out: list[str] = []
-            for elem in value:
-                if not isinstance(elem, str):
-                    raise SemanticChoiceError(elem_error.format(elem_type=type(elem).__name__, elem=elem))
-                if decline_token is None or elem != decline_token:
-                    out.append(elem)
-            return tuple(out)
-        if isinstance(value, TypingMapping):
-            for key in keys:
-                if key in value:
-                    return _walk(value[key])
-            if (check_decline_flags and (value.get("decline") is True or value.get("skip") is True)) or return_empty_on_miss:
-                return ()
-        raise SemanticChoiceError(error_template.format(type=type(value).__name__, response=value))
 
     return _walk(response)
 
@@ -321,7 +221,7 @@ def shared_extract_bool_strict(
                 return True
             if not false_tokens or low in false_tokens:
                 return False
-        if isinstance(value, TypingMapping):
+        if isinstance(value, Mapping):
             for key in keys:
                 if key in value:
                     if recursive:
@@ -362,7 +262,7 @@ def shared_extract_normalized_mode_for_keys(
             result = normalizer(value)
             if result is not None:
                 return result
-        if isinstance(value, TypingMapping):
+        if isinstance(value, Mapping):
             for key in keys:
                 if key not in value or (skip_none_in_mapping and value[key] is None):
                     continue
@@ -395,7 +295,7 @@ def shared_extract_nonempty_str_for_keys(
         cleaned = _clean(value)
         if cleaned is not None:
             return cleaned
-        if isinstance(value, TypingMapping):
+        if isinstance(value, Mapping):
             for key in keys:
                 if key not in value or (skip_none_in_mapping and value[key] is None):
                     continue
@@ -414,7 +314,7 @@ def shared_extract_nonempty_str_for_keys(
             if cleaned is not None:
                 return cleaned
             values = getattr(value, "values", None)
-            if isinstance(values, TypingMapping):
+            if isinstance(values, Mapping):
                 cleaned = _clean(values.get(attr_field_name))
                 if cleaned is not None:
                     return cleaned
@@ -428,7 +328,7 @@ def shared_extract_strict_choice_value(
     len_error: str = "requires exactly 1 choice for {field}",
     invalid_error: str = "invalid answer for {field}: {answer!r}",
 ) -> str:
-    if isinstance(answer, TypingMapping):
+    if isinstance(answer, Mapping):
         val = answer.get(field_name)
     elif require_mapping:
         raise SemanticChoiceError(invalid_error.format(field=field_name, answer=answer))
@@ -447,11 +347,11 @@ def shared_extract_enum_from_mapping_or_attr(
     response: Any, field_name: str, legal_values: Collection[str], *,
     upper: bool = False, replace_spaces: bool = False, type_error: str, illegal_error: str,
 ) -> str:
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         raw = response.get(field_name)
     else:
         raw = getattr(response, "value", None)
-        if raw is None and hasattr(response, "values") and isinstance(getattr(response, "values"), TypingMapping):
+        if raw is None and hasattr(response, "values") and isinstance(getattr(response, "values"), Mapping):
             raw = getattr(response, "values").get(field_name)
     if not isinstance(raw, str):
         raise SemanticChoiceError(type_error)
@@ -480,7 +380,7 @@ def shared_extract_flat_single_ref_or_empty(
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         for key in (field_name, *fallback_keys):
             if key not in response:
                 continue
@@ -498,72 +398,6 @@ def shared_extract_flat_single_ref_or_empty(
     raise SemanticChoiceError(error_template.format(field=field_name, type=type(response).__name__))
 
 
-def shared_extract_unique_str_refs(
-    response: Any, field_name: str, fallback_keys: tuple[str, ...] = (), *,
-    require_mapping: bool = False, allow_str: bool = False, strict_type: bool = False,
-    legal_set: set[str] | frozenset[str] | None = None, max_items: int | None = None,
-    non_mapping_error: str = "response must be a mapping",
-    bad_seq_error: str = "expected a list or tuple of refs",
-    bad_entry_error: str = "ref entries must be non-empty strings",
-    illegal_error: str = "Illegal ref {item!r}", duplicate_error: str = "Duplicate ref {item!r}",
-    max_error: str = "Too many refs: {length}",
-) -> tuple[str, ...]:
-    if require_mapping:
-        if not isinstance(response, TypingMapping):
-            raise SemanticChoiceError(non_mapping_error)
-        raw = response.get(field_name)
-        if raw is None:
-            return ()
-    else:
-        if response is None:
-            return ()
-        raw = next((response[k] for k in (field_name, *fallback_keys) if k in response), ()) if isinstance(response, TypingMapping) else response
-    if allow_str and isinstance(raw, str):
-        items: list[Any] = [raw] if raw else []
-    elif isinstance(raw, (str, bytes)) or not isinstance(raw, (list, tuple)):
-        raise SemanticChoiceError(bad_seq_error.format(type=type(raw).__name__))
-    else:
-        items = list(raw)
-    refs: list[str] = []
-    seen: set[str] = set()
-    for item in items:
-        if (type(item) is not str if strict_type else not isinstance(item, str)) or not item:
-            raise SemanticChoiceError(bad_entry_error)
-        if legal_set is not None and item not in legal_set:
-            raise SemanticChoiceError(illegal_error.format(item=item))
-        if item in seen:
-            raise SemanticChoiceError(duplicate_error.format(item=item))
-        seen.add(item)
-        refs.append(item)
-    if max_items is not None and len(refs) > max_items:
-        raise SemanticChoiceError(max_error.format(length=len(refs)))
-    return tuple(refs)
-
-
-def shared_extract_dedup_coerced_refs(
-    raw: Any, *, skip_none: bool = True, allow_str: bool = True,
-    fallback: tuple[str, ...] | None = None, error_template: str = "Unsupported ref list: {type}",
-) -> tuple[str, ...]:
-    if raw is None and fallback is None:
-        return ()
-    if allow_str and isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        result: list[str] = []
-        seen: set[str] = set()
-        for item in raw:
-            if skip_none and item is None:
-                continue
-            s = str(item)
-            if s and s not in seen:
-                seen.add(s)
-                result.append(s)
-        return tuple(result)
-    if fallback is not None:
-        return fallback
-    raise SemanticChoiceError(error_template.format(type=type(raw).__name__))
-
-
 def shared_extract_normalized_scalar_from_mapping_or_attr(
     response: Any, field_name: str, *, casefold: bool = False,
     check_values_attr: bool = False, falsy_as_empty: bool = False, return_on_mapping_miss: bool = True,
@@ -572,7 +406,7 @@ def shared_extract_normalized_scalar_from_mapping_or_attr(
         text = str(val or "").strip() if use_falsy else (str(val).strip() if val is not None else "")
         return text.casefold() if casefold else text.lower()
 
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         if falsy_as_empty:
             for key in (field_name, "value"):
                 if key in response:
@@ -582,56 +416,15 @@ def shared_extract_normalized_scalar_from_mapping_or_attr(
         else:
             val = response.get(field_name)
             return _fmt(response.get("value") if val is None and "value" in response else val)
-    if check_values_attr and hasattr(response, "values") and isinstance(getattr(response, "values"), TypingMapping):
+    if check_values_attr and hasattr(response, "values") and isinstance(getattr(response, "values"), Mapping):
         return _fmt(getattr(response, "values").get(field_name))
     if hasattr(response, field_name):
         return _fmt(getattr(response, field_name), use_falsy=False)
     return ""
 
 
-def shared_extract_str_pair_for_keys(
-    response: Any, pair_keys: tuple[str, str], list_keys: tuple[str, ...], *,
-    require_nonempty_pair: bool = False, coerce_items: bool = False, recursive: bool = False,
-    pair_error: str = "requires two values", missing_key_error: str | None = None,
-    length_error: str | None = None, unsupported_error: str = "Unsupported pair response: {type}",
-) -> tuple[str, str]:
-    def _is_str_pair(val: Any) -> bool:
-        return isinstance(val, (list, tuple)) and len(val) == 2 and isinstance(val[0], str) and isinstance(val[1], str)
-
-    def _walk(value: Any) -> tuple[str, str]:
-        if isinstance(value, TypingMapping):
-            k1, k2 = pair_keys
-            if require_nonempty_pair and (k1 in value or k2 in value):
-                first, second = str(value.get(k1) or ""), str(value.get(k2) or "")
-                if not first or not second:
-                    raise SemanticChoiceError(pair_error)
-                return first, second
-            if not require_nonempty_pair and isinstance(value.get(k1), str) and isinstance(value.get(k2), str):
-                return value[k1], value[k2]
-            for key in list_keys:
-                if key in value:
-                    raw = value[key]
-                    if recursive:
-                        return _walk(raw)
-                    if _is_str_pair(raw):
-                        return raw[0], raw[1]
-            if missing_key_error is not None:
-                raise SemanticChoiceError(missing_key_error)
-        if isinstance(value, (list, tuple)):
-            if coerce_items:
-                items = [str(x) for x in value if x is not None and str(x)]
-                if len(items) != 2:
-                    raise SemanticChoiceError((length_error or unsupported_error).format(length=len(items), response=value, type=type(value).__name__))
-                return items[0], items[1]
-            if _is_str_pair(value):
-                return value[0], value[1]
-        raise SemanticChoiceError(unsupported_error.format(type=type(value).__name__, response=value))
-
-    return _walk(response)
-
-
 def shared_extract_mapping_optional_ref(
-    response: TypingMapping[str, Any], field_name: str, *, require_nonempty_list_elem: bool = False,
+    response: Mapping[str, Any], field_name: str, *, require_nonempty_list_elem: bool = False,
 ) -> str | None:
     value = response.get(field_name)
     if isinstance(value, str) and value:
@@ -641,29 +434,13 @@ def shared_extract_mapping_optional_ref(
     return None
 
 
-def shared_extract_mapping_str_tuple(
-    response: Any, key: str, *, fallback: tuple[str, ...] = (), allow_sets: bool = False,
-    require_all_str: bool = False, truthy_raw: bool = False,
-) -> tuple[str, ...]:
-    if isinstance(response, TypingMapping):
-        raw = response.get(key) or () if truthy_raw else response.get(key)
-        seq_types: tuple[type, ...] = (list, tuple, set, frozenset) if allow_sets else (list, tuple)
-        if isinstance(raw, seq_types):
-            if require_all_str:
-                if all(isinstance(r, str) for r in raw):
-                    return tuple(raw)
-            else:
-                return tuple(str(x) for x in raw if x)
-    return fallback
-
-
 def shared_extract_mapping_scalar(
     response: Any, field_name: str, *, fallback_keys: tuple[str, ...] = (),
     allow_non_mapping: bool = False, coerce_str: bool = False, falsy_as_empty: bool = False,
     missing_value: Any = None, raise_on_missing: bool = False,
     error_template: str = "Missing scalar choice response for {field!r}",
 ) -> Any:
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 val = response[key]
@@ -685,7 +462,7 @@ def shared_extract_flat_mapping_str(
 ) -> str:
     if allow_none_empty and response is None:
         return ""
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         if falsy_fallback:
             raw: Any = None
             for key in (field_name, *fallback_keys):
@@ -748,7 +525,7 @@ def shared_extract_int_answer(
         def _walk(val: Any) -> int:
             if default_on_none is not None and val is None:
                 return default_on_none
-            if isinstance(val, TypingMapping):
+            if isinstance(val, Mapping):
                 for key in (field_name, *fallback_keys):
                     if key in val:
                         return _walk(val[key])
@@ -756,7 +533,7 @@ def shared_extract_int_answer(
             return _validate(val)
         return _walk(response)
 
-    if isinstance(response, TypingMapping):
+    if isinstance(response, Mapping):
         if value_fallback_if_none:
             raw = response.get(field_name)
             if raw is None and "value" in response:
@@ -775,62 +552,607 @@ def shared_extract_int_answer(
     return _validate(response)
 
 
-def shared_extract_bool_tokens(
-    response: Any, field_name: str, fallback_str_fn: Callable[[Any, str], str], *,
-    true_tokens: tuple[str, ...] = ("true", "yes", "1"),
-    false_tokens: tuple[str, ...] = ("false", "no", "0"),
-    raw_fallback_error: str | None = None,
-    error_template: str = "Expected boolean/yes-no choice for {field!r}, got {response!r}",
-) -> bool:
-    if isinstance(response, TypingMapping) and field_name in response:
-        raw = response[field_name]
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            val = raw.strip().lower()
-            if val in true_tokens:
-                return True
-            if val in false_tokens:
-                return False
-    text = fallback_str_fn(response, field_name).strip().lower()
-    if text in true_tokens:
-        return True
-    if text in false_tokens:
-        return False
-    tmpl = raw_fallback_error if raw_fallback_error is not None else error_template
-    raise SemanticChoiceError(tmpl.format(field=field_name, response=response, raw=text))
+def shared_extract_str_01e289f5(response: Any, *field_names: str) -> str:
+    if response is None:
+        return ""
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)):
+        return str(response[0]) if response else ""
+    if isinstance(response, Mapping):
+        for key in field_names:
+            if key in response:
+                val = response[key]
+                if val is None:
+                    return ""
+                if isinstance(val, (list, tuple)):
+                    return str(val[0]) if val else ""
+                return str(val)
+        return ""
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
 
 
-def shared_normalize_ref_list(
-    raw: Any,
-    legal_set: set[str] | frozenset[str] | None = None,
-    *,
+def shared_extract_single_ref_da9b516e(response: Any, field_name: str) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, Mapping):
+        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
+            val = response.get(key)
+            if isinstance(val, str):
+                return val
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0]
+    raise SemanticChoiceError(
+        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
+    )
+
+
+def shared_extract_ref_a51c3ee8(response: Any, field_name: str) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, Mapping):
+        for key in (field_name, "selected_ref", "ref", "value", "choice"):
+            val = response.get(key)
+            if isinstance(val, str):
+                return val
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0]
+    raise SemanticChoiceError(
+        f"Expected single object ref response for '{field_name}', got {type(response).__name__}"
+    )
+
+
+def shared_extract_optional_str_ba64c083(response: Any, *field_names: str) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response if response else None
+    if isinstance(response, Mapping):
+        for key in field_names:
+            if key in response:
+                val = response[key]
+                return str(val) if val is not None and str(val) else None
+        return None
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_mode_c8f0ab1d(response: Any) -> str:
+    if isinstance(response, Mapping):
+        for key in ("mode", "selected_mode", "value"):
+            if key in response and response[key]:
+                return str(response[key])
+        return ""
+    if isinstance(response, str):
+        return response
+    if response is None:
+        return ""
+    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+
+
+def _extract_single_text(response: Any, field_name: str, expected_kind: str) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, Mapping):
+        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
+            if key in response:
+                return _extract_single_text(response[key], field_name, expected_kind)
+    raise SemanticChoiceError(
+        f"Expected single {expected_kind} for '{field_name}', got {response!r}"
+    )
+
+
+def shared_extract_single_ref_values(response: Any, field_name: str) -> str:
+    return _extract_single_text(response, field_name, "object ref")
+
+
+def shared_extract_single_text_value(response: Any, field_name: str) -> str:
+    return _extract_single_text(response, field_name, "value")
+
+
+def shared_extract_single_for_keys(
+    response: Any,
     field_name: str,
-    dedupe: bool = True,
-    reject_duplicates: bool = False,
-    allow_empty_str: bool = False,
-    bad_seq_error: str = "{field_name} must be a list or tuple of object refs",
-) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        if allow_empty_str and not raw:
-            return ()
-        items = [raw]
-    elif isinstance(raw, (list, tuple)):
-        items = list(raw)
+    fallback_keys: tuple[str, ...],
+    *,
+    kind_label: str = "single-ref",
+) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                return shared_extract_single_for_keys(
+                    response[key],
+                    field_name,
+                    fallback_keys,
+                    kind_label=kind_label,
+                )
+    raise SemanticChoiceError(f"Unsupported {kind_label} response: {type(response).__name__}")
+
+
+def shared_extract_optional_ref_for_keys(
+    response: Any,
+    field_name: str,
+    fallback_keys: tuple[str, ...],
+    *,
+    check_decline: bool = False,
+) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response or None
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            if item is not None and str(item):
+                return str(item)
+        return None
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                return shared_extract_optional_ref_for_keys(
+                    response[key],
+                    field_name,
+                    fallback_keys,
+                    check_decline=check_decline,
+                )
+        if check_decline and (response.get("decline") is True or response.get("skip") is True):
+            return None
+        return None
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_flat_str_for_keys(
+    response: Any,
+    field_name: str,
+    fallback_keys: tuple[str, ...],
+    *,
+    error_label: str = "scalar string",
+) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            val = response.get(key)
+            if isinstance(val, str):
+                return val
+    raise SemanticChoiceError(
+        f"Expected {error_label} response for '{field_name}', got {type(response).__name__}"
+    )
+
+
+def shared_extract_single_ref_target_aliases(response: Any, field_name: str) -> str:
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        (
+            "target_ref",
+            "object_ref",
+            "creature_ref",
+            "selected_ref",
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "value",
+            "choice",
+            "target",
+        ),
+    )
+
+
+def shared_extract_optional_ref_with_card_alias(response: Any, field_name: str) -> str | None:
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "target_ref",
+            "card_ref",
+            "chosen_ref",
+            "object_ref",
+            "selected_ref",
+        ),
+    )
+
+
+def shared_extract_optional_ref_chosen_first(response: Any, field_name: str) -> str | None:
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "chosen_ref",
+            "target_ref",
+            "object_ref",
+            "selected_ref",
+        ),
+        check_decline=True,
+    )
+
+
+def shared_extract_first_stripped_ref(response: Any, field_name: str = "target_ref") -> str:
+    if response is None:
+        return ""
+    if isinstance(response, str):
+        return response.strip()
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            val = shared_extract_first_stripped_ref(item, field_name)
+            if val:
+                return val
+        return ""
+    if isinstance(response, Mapping):
+        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
+            if key in response:
+                return shared_extract_first_stripped_ref(response[key], field_name)
+        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
+            if key in response:
+                return shared_extract_first_stripped_ref(response[key], field_name)
+        if response.get("decline") is True or response.get("skip") is True:
+            return ""
+        return ""
+    raise SemanticChoiceError(
+        f"Unsupported choice response: {type(response).__name__}"
+    )
+
+
+def shared_extract_optional_ref_target_first(response: Any, field_name: str) -> str | None:
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "target_ref",
+            "chosen_ref",
+            "object_ref",
+            "selected_ref",
+        ),
+    )
+
+
+def shared_extract_first_stripped_ref_decline_first(
+    response: Any,
+    field_name: str = "target_ref",
+) -> str:
+    if response is None:
+        return ""
+    if isinstance(response, str):
+        return response.strip()
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            val = shared_extract_first_stripped_ref_decline_first(item, field_name)
+            if val:
+                return val
+        return ""
+    if isinstance(response, Mapping):
+        if response.get("decline") is True or response.get("skip") is True:
+            return ""
+        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
+            if key in response:
+                return shared_extract_first_stripped_ref_decline_first(response[key], field_name)
+        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
+            if key in response:
+                return shared_extract_first_stripped_ref_decline_first(response[key], field_name)
+        return ""
+    raise SemanticChoiceError(
+        f"Unsupported choice response: {type(response).__name__}"
+    )
+
+
+def shared_extract_scalar_choice_value(response: Any, field_name: str) -> str:
+    if isinstance(response, str):
+        return response.strip()
+    if isinstance(response, Mapping):
+        for key in (field_name, "value", "choice", "selected", "ref", "target"):
+            val = response.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0].strip()
+    val = getattr(response, "value", None)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    values = getattr(response, "values", None)
+    if isinstance(values, Mapping):
+        inner = values.get(field_name)
+        if isinstance(inner, str) and inner.strip():
+            return inner.strip()
+    raise SemanticChoiceError(f"Missing scalar choice value for field {field_name!r}.")
+
+
+def shared_extract_single_ref_object_selected(response: Any, field_name: str) -> str:
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        (
+            "target_ref",
+            "object_ref",
+            "selected_ref",
+            "selected_refs",
+            "target_refs",
+            "refs",
+        ),
+    )
+
+
+def shared_optional_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def shared_extract_single_ref_refs_choices(response: Any, field_name: str) -> str:
+    """Extract a single object ref from common response shapes."""
+    raw: Any = None
+    if isinstance(response, Mapping):
+        if field_name in response:
+            raw = response[field_name]
+        elif "refs" in response:
+            raw = response["refs"]
+        elif "ref" in response:
+            raw = response["ref"]
+        elif "value" in response:
+            raw = response["value"]
+        elif "choices" in response:
+            raw = response["choices"]
+    elif hasattr(response, field_name):
+        raw = getattr(response, field_name)
+    elif hasattr(response, "values") and not isinstance(response, (str, bytes)):
+        raw = getattr(response, "values")
     else:
-        raise SemanticChoiceError(bad_seq_error.format(field_name=field_name))
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if type(item) is not str or not item:
-            raise SemanticChoiceError(f"{field_name} entries must be non-empty strings")
-        if legal_set is not None and item not in legal_set:
-            raise SemanticChoiceError(f"Illegal ref {item!r} in {field_name}")
-        if reject_duplicates and item in seen:
-            raise SemanticChoiceError(f"Duplicate ref {item!r} in {field_name}")
-        if not dedupe or item not in seen:
-            seen.add(item)
-            result.append(item)
-    return tuple(result)
+        raw = response
+
+    if raw is None or raw == "" or raw == ():
+        return ""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        items = [str(r) for r in raw if r is not None and str(r)]
+        if len(items) != 1:
+            raise SemanticChoiceError(
+                f"Expected exactly 1 object ref for {field_name!r}, got {len(items)}"
+            )
+        return items[0]
+    raise SemanticChoiceError(
+        f"Invalid object choice response for {field_name!r}: {response!r}"
+    )
+
+
+def shared_extract_optional_str_recursive(response: Any, *field_names: str) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response or None
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            if item is not None and str(item):
+                return str(item)
+        return None
+    if isinstance(response, Mapping):
+        for key in field_names:
+            if key in response:
+                return shared_extract_optional_str_recursive(response[key], *field_names)
+        return None
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_scalar_value(response: Any, field_name: str) -> str:
+    if isinstance(response, Mapping):
+        raw = response.get(field_name)
+        if raw is None and "value" in response:
+            raw = response.get("value")
+        return str(raw) if raw is not None else ""
+    if hasattr(response, field_name):
+        raw = getattr(response, field_name)
+        return str(raw) if raw is not None else ""
+    return str(response) if response is not None else ""
+
+
+def shared_extract_nonneg_int(val: Any, default: int = 0) -> int:
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def shared_extract_first_stripped_ref_for_keys(
+    response: Any, field_name: str, primary_keys: tuple[str, ...],
+    secondary_keys: tuple[str, ...] = ("target_refs", "selected_refs", "chosen_refs", "refs"),
+    *, decline_first: bool = False,
+) -> str:
+    all_primary = (field_name, *primary_keys)
+
+    def _walk(value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip()
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                found = _walk(item)
+                if found:
+                    return found
+            return ""
+        if isinstance(value, Mapping):
+            if decline_first and (value.get("decline") is True or value.get("skip") is True):
+                return ""
+            for key in all_primary:
+                if key in value:
+                    return _walk(value[key])
+            for key in secondary_keys:
+                if key in value:
+                    return _walk(value[key])
+            return ""
+        raise SemanticChoiceError(f"Unsupported choice response: {type(value).__name__}")
+
+    return _walk(response)
+
+
+def shared_extract_single_ref_for_keys(
+    response: Any, field_names: str | tuple[str, ...], fallback_keys: tuple[str, ...], *,
+    allow_none: bool = False, allow_empty_list: bool = False, non_empty: bool = False,
+    strip: bool = False, decline_tokens: tuple[str, ...] = (), list_error: str | None = None,
+    error_template: str = "Unsupported single-ref response: {type}",
+) -> str:
+    keys = (*( (field_names,) if isinstance(field_names, str) else field_names ), *fallback_keys)
+    label = field_names if isinstance(field_names, str) else (field_names[0] if field_names else "")
+
+    def _walk(value: Any) -> str:
+        if allow_none and value is None:
+            return ""
+        if isinstance(value, str):
+            if decline_tokens:
+                return "" if value.lower() in decline_tokens else value
+            text = value.strip() if strip else value
+            if not non_empty or text:
+                return text
+        elif isinstance(value, (list, tuple)):
+            if allow_empty_list and not value:
+                return ""
+            if len(value) == 1 and isinstance(value[0], str):
+                text = value[0].strip() if strip else value[0]
+                if not non_empty or text:
+                    return text
+            if list_error is not None:
+                raise SemanticChoiceError(list_error.format(field=label, response=value, length=len(value)))
+        elif isinstance(value, Mapping):
+            for key in keys:
+                if key in value:
+                    return _walk(value[key])
+        raise SemanticChoiceError(error_template.format(field=label, type=type(value).__name__, response=value))
+
+    return _walk(response)
+
+
+def shared_extract_flat_single_ref_for_keys(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...], *,
+    non_empty: bool = False, error_template: str = "Expected single ref for '{field}', got {type}",
+) -> str:
+    if isinstance(response, str) and (not non_empty or response):
+        return response
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            val = response.get(key)
+            if isinstance(val, str) and (not non_empty or val):
+                return val
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0]
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    raise SemanticChoiceError(error_template.format(field=field_name, type=type(response).__name__, response=response))
+
+
+def shared_extract_optional_ref_strict_for_keys(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...], *,
+    empty_value: str | None = None, strip: bool = False, decline_tokens: tuple[str, ...] = (),
+    empty_seq_and_str_as_empty: bool = False, allow_single_none: bool = False,
+    preserve_empty_list_elem: bool = False, reject_duplicates: bool = False,
+    check_decline_truthy: bool = False, return_empty_on_miss: bool = False,
+    return_empty_on_empty_mapping: bool = False, raise_on_bad_list: bool = False,
+    list_error: str | None = None,
+    error_template: str = "Expected optional object ref for '{field}', got {response!r}",
+) -> Any:
+    keys = (field_name, *fallback_keys)
+
+    def _walk(value: Any) -> Any:
+        if value is None or (empty_seq_and_str_as_empty and (value == "" or value == [] or value == ())):
+            return empty_value
+        if isinstance(value, str):
+            text = value.strip() if strip else value
+            if decline_tokens:
+                return empty_value if text.lower() in decline_tokens else text
+            return text if text else empty_value
+        if isinstance(value, (list, tuple)):
+            if reject_duplicates:
+                if not all(isinstance(r, str) for r in value):
+                    raise SemanticChoiceError(f"Expected string refs for '{field_name}', got {value!r}")
+                if len(set(value)) != len(value):
+                    raise SemanticChoiceError(f"Duplicate refs for '{field_name}': {value!r}")
+                if len(value) > 1:
+                    raise SemanticChoiceError(f"Expected at most 1 ref for '{field_name}', got {len(value)}")
+                return value[0] if value else empty_value
+            if not value:
+                return empty_value
+            if len(value) == 1 and isinstance(value[0], str):
+                text = value[0].strip() if strip else value[0]
+                return text if (preserve_empty_list_elem or text) else empty_value
+            if allow_single_none and len(value) == 1 and value[0] is None:
+                return empty_value
+            if raise_on_bad_list and list_error is not None:
+                raise SemanticChoiceError(list_error.format(field=field_name, response=value, length=len(value)))
+        elif isinstance(value, Mapping):
+            if check_decline_truthy and value.get("decline"):
+                return empty_value
+            for key in keys:
+                if key in value:
+                    return _walk(value[key])
+            if return_empty_on_miss or (return_empty_on_empty_mapping and not value):
+                return empty_value
+        raise SemanticChoiceError(error_template.format(field=field_name, type=type(value).__name__, response=value))
+
+    return _walk(response)
+
+
+def shared_extract_scalar_for_keys(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...], *,
+    recursive: bool = False, allow_single_seq: bool = False, lower: bool = False,
+    error_template: str = "Unsupported scalar response for {field}: {type}",
+) -> str:
+    keys = (field_name, *fallback_keys)
+
+    def _walk(value: Any) -> str:
+        if isinstance(value, str):
+            return value.lower() if lower else value
+        if allow_single_seq and isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], str):
+            return value[0].lower() if lower else value[0]
+        if isinstance(value, Mapping):
+            for key in keys:
+                if key in value:
+                    if recursive:
+                        return _walk(value[key])
+                    item = value[key]
+                    if isinstance(item, str):
+                        return item.lower() if lower else item
+        raise SemanticChoiceError(error_template.format(field=field_name, type=type(value).__name__, response=value))
+
+    return _walk(response)
+
+
+def shared_extract_bool_for_keys(
+    response: Any, keys: tuple[str, ...], *, true_tokens: tuple[str, ...] = (),
+    false_tokens: tuple[str, ...] = (), allow_none: bool = False, default: bool = False,
+    error_template: str = "Unsupported boolean response: {response!r}", field_name: str = "",
+) -> bool:
+    def _walk(value: Any) -> bool:
+        if allow_none and value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if (true_tokens or false_tokens) and isinstance(value, str):
+            low = value.strip().lower()
+            if low in true_tokens:
+                return True
+            if low in false_tokens:
+                return False
+        if isinstance(value, Mapping):
+            for key in keys:
+                if key in value:
+                    return _walk(value[key])
+        raise SemanticChoiceError(error_template.format(field=field_name, response=value, type=type(value).__name__))
+
+    return _walk(response)

@@ -107,7 +107,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     )
 
 
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:

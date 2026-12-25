@@ -23,11 +23,11 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
+    automatic_preparation,
 )
-from .model import automatic_preparation
 
 
-from .semantic_choice_helpers_01 import shared_optional_int as _shared_optional_int
+from .response_extraction import shared_optional_int as _shared_optional_int
 
 def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
     return _shared_optional_int(effect.get("turn_sequence"))

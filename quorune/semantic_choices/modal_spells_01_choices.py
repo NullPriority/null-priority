@@ -33,10 +33,18 @@ from ..semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
 )
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_fallback,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MANHOLE_MISSILE_CAPABILITY,
@@ -74,19 +82,10 @@ from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     legal_hand_card_refs,
     legal_in_game_players,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
+from .response_extraction import (
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_scalar_for_keys,
     shared_extract_single_ref_for_keys,
-)
-from .model import reject_auto_continue_response
-from .model import (
-    shared_actor_source_fallback,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
 )
 
 

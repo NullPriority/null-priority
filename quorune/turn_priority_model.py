@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, Sequence
 
 from .turn_skip_model import TurnBoundary
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 if TYPE_CHECKING:

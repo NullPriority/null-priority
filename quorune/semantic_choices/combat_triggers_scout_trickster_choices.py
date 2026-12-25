@@ -74,11 +74,12 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    shared_actor_source_turn_seq,
 )
-from .model import automatic_preparation, intent_completion
-from .model import legal_refs_choice_context
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .model import shared_actor_source_turn_seq
+from .response_extraction import shared_extract_optional_ref_for_keys
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:

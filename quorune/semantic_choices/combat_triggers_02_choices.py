@@ -40,10 +40,17 @@ from ..semantic_runtime.combat_triggers_04_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.combat_triggers_07_runtime import (
     ARAHBO_ATTACK_CAPABILITY,
@@ -67,20 +74,8 @@ from ..semantic_runtime.combat_triggers_07_runtime import (
     legal_cats_for_arahbo_eminence,
     legal_players_for_predict,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .response_extraction import (
-    shared_extract_bool_strict,
-    shared_extract_nonempty_str_for_keys,
-    shared_extract_validated_ref_list,
-)
-from .model import (
-    shared_actor_source_turn_seq,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_bool_strict, shared_extract_nonempty_str_for_keys
+from .response_ref_lists import shared_extract_validated_ref_list
 
 
 # === p2_b3_47_choices ===
@@ -810,7 +805,7 @@ P2_B3_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b4_37_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_target_first as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 

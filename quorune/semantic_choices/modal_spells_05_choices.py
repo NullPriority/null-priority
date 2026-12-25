@@ -23,11 +23,19 @@ from ..semantic_runtime.modal_spells_02_runtime import (
     top_library_refs,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    build_auto_prepare_with_source,
+    choice_source_binding,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
 )
 from ..semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
     GLORFINDEL_CAPABILITY,
@@ -72,17 +80,7 @@ from ..semantic_runtime.modal_spells_dimir_drown_runtime import (
     _resolve_target_ref,
     _top_library_refs,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
-from .model import build_auto_prepare_with_source
-from .model import (
-    shared_bind_continuation_source,
-    shared_choice_source_binding_and_target,
-)
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 # === p2_b4_36_choices ===

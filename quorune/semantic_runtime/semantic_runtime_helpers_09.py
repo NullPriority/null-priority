@@ -38,12 +38,12 @@ def _counter_net(card: Any) -> int:
     return p_val - m_val
 
 
-def _collect_str_set(raw: Any, *, strip: bool = False) -> set[str]:
+def _collect_str_set(raw: Any) -> set[str]:
     out: set[str] = set()
     if isinstance(raw, (list, tuple, set, frozenset)):
         for item in raw:
-            val = str(item).strip().lower() if strip else str(item).lower()
-            if val or not strip:
+            val = str(item).strip().lower()
+            if val:
                 out.add(val)
     return out
 
@@ -160,7 +160,6 @@ def shared_lookup_card_record(
         ("by_oracle_id", "oracle_id"),
         ("lookup", "name"),
     ),
-    name_fn: Callable[[Any], str] | None = None,
     catch_all: bool = True,
     resolve_db_fn: Callable[[Any], Any] | None = None,
     check_card_record_attr: bool = False,
@@ -190,10 +189,7 @@ def shared_lookup_card_record(
     if db is None:
         return None
     oracle_id = getattr(card, "oracle_id", None)
-    if name_fn is not None:
-        name = name_fn(card)
-    else:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
     args = {
         "oracle_id": str(oracle_id) if oracle_id else "",
         "oracle_id_raw": oracle_id,
@@ -665,9 +661,9 @@ def shared_card_types_and_subtypes_query(
     ann = getattr(card, "annotations", None)
     if ann_first and isinstance(ann, Mapping):
         for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k), strip=True))
+            types_out.update(_collect_str_set(ann.get(k)))
         for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k), strip=True))
+            subs_out.update(_collect_str_set(ann.get(k)))
         tl_ann = ann.get("type_line")
         if isinstance(tl_ann, str) and tl_ann.strip():
             t_p, s_p, _ = type_parts(tl_ann)
@@ -696,9 +692,9 @@ def shared_card_types_and_subtypes_query(
                 subs_out.update(st.lower() for st in s_p)
     if not ann_first and isinstance(ann, Mapping) and (not ann_only_if_no_tl or not tl):
         for k in ann_type_keys:
-            types_out.update(_collect_str_set(ann.get(k), strip=True))
+            types_out.update(_collect_str_set(ann.get(k)))
         for k in ann_subtype_keys:
-            subs_out.update(_collect_str_set(ann.get(k), strip=True))
+            subs_out.update(_collect_str_set(ann.get(k)))
     if return_frozenset:
         return frozenset(types_out), frozenset(subs_out)
     return types_out, subs_out
@@ -996,7 +992,6 @@ def shared_has_keyword_local(
     record_for_fn: Callable[[Any, Any], Any] | None = None, db: Any = None,
     check_card_flag: bool = False, check_granted_attr: bool = False,
     check_effective_data: bool = False, check_effective_keywords: bool = False,
-    check_state_granted: bool = False, resolve_state_fn: Callable[[Any], Any] | None = None,
     strip: bool = False, ann_truthy: bool = False, ann_first: bool = True,
 ) -> bool:
     """Return True iff ``card`` has ``keyword`` across configured metadata sources."""
@@ -1037,12 +1032,6 @@ def shared_has_keyword_local(
                     return True
             except Exception:
                 pass
-    if check_state_granted and resolve_state_fn is not None and host_or_query is not None:
-        oid, ref = str(getattr(card, "object_id", "") or ""), str(getattr(card, "ref", "") or "")
-        for ann in getattr(resolve_state_fn(host_or_query), "annotations", None) or ():
-            if isinstance(ann, Mapping) and (ann.get("target_object_id") == oid or ann.get("target_ref") == ref):
-                if _seq(ann.get("granted_keywords")):
-                    return True
     return False
 
 
@@ -1142,7 +1131,7 @@ def shared_card_has_type(
 def shared_card_printed_power(
     host_or_query: Any, card: Any, *,
     record_for_fn: Callable[[Any, Any], Any] | None = None,
-    missing_value: int | None = 0, non_numeric_value: int = 0, mapping_only: bool = True,
+    missing_value: int | None = 0, mapping_only: bool = True,
 ) -> int | None:
     """Parse a card's printed power from card, annotations, or database record."""
     raw = getattr(card, "power", None)
@@ -1153,7 +1142,7 @@ def shared_card_printed_power(
     if raw is None:
         return missing_value
     parsed = _parse_int_stat(raw, strip_str=True)
-    return parsed if parsed is not None else non_numeric_value
+    return parsed if parsed is not None else 0
 
 
 def shared_creature_effective_power(

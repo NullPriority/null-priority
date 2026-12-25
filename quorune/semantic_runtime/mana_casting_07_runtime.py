@@ -31,7 +31,8 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_is_card_type_or_annotation_flag,
 )
-from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top, shared_log_event_custom_id
+from .draw_replacements import draw_one_card
+from .semantic_runtime_helpers_08 import shared_log_event_custom_id
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
@@ -875,13 +876,17 @@ def ruinous_waterbending_additional_cost_was_paid(
 
 def _draw_one_card(sink: Any, actor: str) -> tuple[str | None, bool]:
     """Draw one card from ``actor``'s library to their hand (CR 121.1)."""
-    return shared_draw_one_card_zto_top(
-        sink,
-        actor,
-        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
-        return_mode="empty_flag",
-        untap_on_fallback=True,
-    )
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    zones = getattr(pstate, "zones", None) if pstate is not None else None
+    library = zones.get("library") if isinstance(zones, Mapping) else None
+    if not isinstance(library, list) or not library:
+        return (None, True)
+    drawn_ref = draw_one_card(sink, actor)
+    if drawn_ref is None:
+        return (None, True)
+    return (str(drawn_ref), False)
 
 
 # ---------------------------------------------------------------------------

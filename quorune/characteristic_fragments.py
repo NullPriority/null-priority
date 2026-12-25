@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
-import _quorune_rules_native as _native_codecs
+from .native_rules import native as _native_codecs
 
 
 

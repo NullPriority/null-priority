@@ -516,9 +516,7 @@ class TurnHistory:
                     or self.first_combat_progress not in FIRST_COMBAT_PROGRESS):
                 raise ValueError("Invalid first combat progress")
         if self.combat_phase_history_version is not None or self.combat_phases_begun is not None:
-            from _quorune_rules_native import native_validate_combat_phase_count
-
-            native_validate_combat_phase_count(self.combat_phase_history_version, self.combat_phases_begun)
+            _native.native_validate_combat_phase_count(self.combat_phase_history_version, self.combat_phases_begun)
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("Unsupported turn-history schema version")
         if type(self.turn_sequence) is not int or self.turn_sequence < 0:
@@ -753,9 +751,7 @@ class TurnHistory:
         if "first_combat_progress" in data and data["first_combat_progress"] is None:
             raise ValueError("Missing first combat progress")
         if "combat_phase_history_version" in data or "combat_phases_begun" in data:
-            from _quorune_rules_native import native_validate_combat_phase_count
-
-            native_validate_combat_phase_count(data.get("combat_phase_history_version"), data.get("combat_phases_begun"))
+            _native.native_validate_combat_phase_count(data.get("combat_phase_history_version"), data.get("combat_phases_begun"))
         if "crew_history_version" in data and data["crew_history_version"] is None:
             raise ValueError("Unsupported Crew history version")
         if "land_play_history_version" in data and data["land_play_history_version"] is None:

@@ -26,12 +26,20 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
-)
-from .semantic_choice_helpers_01 import (
-    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    automatic_preparation,
+    intent_completion,
+    legal_refs_choice_context,
+    requested_preparation,
+    shared_actor_source_turn_seq,
     shared_require_continuation_player_and_candidates,
-    shared_extract_optional_ref_for_keys,
+    shared_selected_max_one,
 )
+from .context import (
+    shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_row_mana_value_01e1a63a as _row_mana_value,
+)
+from .response_extraction import shared_extract_optional_ref_for_keys
+from .response_ref_lists import shared_extract_validated_ref_list
 from ..rules.p2_b1_w06 import (
     MIRKO_END_STEP_HANDLER_ID,
     MIRKO_END_STEP_OP,
@@ -41,15 +49,6 @@ from ..rules.p2_b1_w06 import (
     YAO_GUAI_RUNTIME_DEPS,
 )
 from ..semantic_runtime.combat_triggers_01_runtime import MirkoEndStepReanimateIntent
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     PERMANENT_TYPE_ORDER,
     REVIVAL_EXPERIMENT_HANDLER_ID,
@@ -81,10 +80,6 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     legal_creatures_for_thwip,
     legal_hand_cards_for_actor,
 )
-from .model import legal_refs_choice_context
-from .response_extraction import shared_extract_validated_ref_list
-from .model import shared_actor_source_turn_seq
-from .model import shared_selected_max_one
 
 
 # === p2_b1_w02_choices ===

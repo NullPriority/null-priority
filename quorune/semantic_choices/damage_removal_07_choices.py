@@ -31,7 +31,6 @@ from ..semantic_runtime.damage_removal_enter_explosion_runtime import (
     EnterTheGodEternalsIntent,
     is_army_row,
 )
-from .model import prepare_choice_request
 from .model import (
     ObjectChoice,
     ScalarChoice,
@@ -39,6 +38,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    prepare_choice_request,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.damage_removal_channeled_crystalline_runtime import (
     CHANNELED_FORCE_COST_CAPABILITY,
@@ -61,14 +70,6 @@ from ..semantic_runtime.damage_removal_channeled_crystalline_runtime import (
     legal_other_permanents,
     recorded_channeled_force_x,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_09_runtime import (
     KAMIS_FLARE_CAPABILITY,
     KAMIS_FLARE_HANDLER_ID,
@@ -81,17 +82,8 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     OldRutsteinMillIntent,
     _legal_kamis_flare_target_refs,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_for_keys, shared_extract_single_ref_da9b516e as _extract_single_ref,
-)
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .model import reject_auto_continue_response
-from .model import (
-    shared_require_version_actor_source_turn_seq,
-    shared_unpack_continuation_actor,
-    shared_validate_version_and_actor,
-)
+from .response_extraction import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .response_ref_lists import shared_extract_selected_refs_for_keys
 
 
 # === p2_b3_27_choices ===

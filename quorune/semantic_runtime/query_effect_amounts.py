@@ -217,4 +217,24 @@ def resolve_cast_x_amount(value: Mapping[str, Any], item: Any) -> int:
     return spec.coefficient * amount + spec.bonus
 
 
-__all__ = ["PublicQueryAmountHost", "resolve_public_query_amount", "resolve_cast_x_amount"]
+def resolve_x_value(effect: Mapping[str, Any], item: Any) -> int:
+    """Resolve a non-negative integer X value from ``effect`` then ``item.context``."""
+    for key in ("x_value", "chosen_x", "x", "value_x"):
+        raw = effect.get(key)
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            return max(0, raw)
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        for key in ("x_value", "chosen_x", "x", "value_x"):
+            raw = context.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                return max(0, raw)
+    return 0
+
+
+__all__ = [
+    "PublicQueryAmountHost",
+    "resolve_public_query_amount",
+    "resolve_cast_x_amount",
+    "resolve_x_value",
+]

@@ -20,19 +20,21 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
     VAULT_87_NAME,
     Vault87Ch2Intent,
 )
-from .model import prepare_choice_request
-from .semantic_choice_helpers_01 import (
-    shared_extract_single_candidate_card_ref,
-    shared_require_continuation_player_and_candidates,
-    shared_resolve_typed_candidate_row,
-)
 from .model import (
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    prepare_choice_request,
+    requested_preparation,
+    shared_extract_single_candidate_card_ref,
+    shared_require_continuation_player_and_candidates,
 )
+from .context import shared_resolve_typed_candidate_row
 from ..semantic_runtime.tokens_counters_adventure_defend_runtime import (
     ADVENTURE_AWAITS_CAPABILITY,
     ADVENTURE_AWAITS_HANDLER_ID,
@@ -53,10 +55,6 @@ from ..semantic_runtime.tokens_counters_adventure_defend_runtime import (
     legal_own_creatures,
     top_library_cards,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_12_runtime import (
     BILL_FERNY_CAPABILITY,
     BILL_FERNY_HANDLER_ID,
@@ -116,12 +114,9 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
     return FrozenMap(rows)
 
 
-from .semantic_choice_helpers_01 import (
-    shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates,
-    shared_extract_scalar_for_keys,
-    shared_extract_single_for_keys,
-    shared_extract_strict_ref_tuple_for_keys,
-)
+from .context import shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates
+from .response_extraction import shared_extract_scalar_for_keys, shared_extract_single_for_keys
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -932,7 +927,7 @@ P2_B6_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b7_04_choices ===
-from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .response_extraction import shared_extract_single_ref_values as _extract_single_ref
 from .model import capability_choice_context
 from .model import choice_source_binding
 

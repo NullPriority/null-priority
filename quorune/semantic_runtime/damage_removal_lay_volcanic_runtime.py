@@ -21,7 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
-from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_legal_zone_card_refs,
@@ -132,12 +132,21 @@ def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
 
 def _move_card_to_library_bottom(sink: Any, card: Any, controller: str) -> None:
     """Move ``card`` from hand to the bottom of its owner's library (index 0)."""
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or controller)
-    shared_move_card_to_library_bottom(
+    dispatch_zone_move(
         sink,
         card,
-        owner,
-        remove_mode="hand_all_players",
+        ZoneMoveRequest(
+            oid,
+            "library",
+            controller=owner or None,
+            position="bottom",
+        ),
     )
 
 

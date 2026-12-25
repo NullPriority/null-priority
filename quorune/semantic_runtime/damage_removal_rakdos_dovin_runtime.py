@@ -93,7 +93,7 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
     return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -268,6 +268,7 @@ def _execute_rakdoss_return(
     intent: RakdossReturnIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -368,6 +369,7 @@ def _execute_dovins_dismissal(
     intent: DovinsDismissalIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

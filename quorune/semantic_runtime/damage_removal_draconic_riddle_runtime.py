@@ -410,6 +410,7 @@ def _execute_draconic_roar(
     intent: DraconicRoarIntent,
 ) -> tuple[str, dict[str, Any]]:
     state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
+    players = getattr(state, "players", None) or {}
 
     rider = draconic_roar_cast_rider(sink, intent.controller, intent.source_ref)
     revealed_dragon = bool(

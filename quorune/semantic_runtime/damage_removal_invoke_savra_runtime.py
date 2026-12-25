@@ -143,7 +143,7 @@ def _card_has_color(
     return want in _card_colors(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

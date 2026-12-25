@@ -18,14 +18,19 @@ from ..semantic_runtime.draw_library_02_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    intent_completion,
+    requested_preparation,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_scalar_for_keys, shared_row_mana_value_01e1a63a as _row_mana_value,
-)
+from .response_extraction import shared_extract_scalar_for_keys
+from .response_ref_lists import shared_extract_recursive_strict_refs, shared_extract_selected_refs_dffa2074 as _extract_selected_refs
+from .context import shared_row_mana_value_01e1a63a as _row_mana_value
 from ..semantic_runtime.draw_library_danse_diviner_runtime import (
     DANSE_MACABRE_CAPABILITY,
     DANSE_MACABRE_HANDLER_ID,
@@ -41,7 +46,6 @@ from ..semantic_runtime.draw_library_danse_diviner_runtime import (
     danse_macabre_receipt_for_stack,
     legal_nontoken_creatures,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
 from ..semantic_runtime.draw_library_caparocti_case_runtime import (
     CAPAROCTI_CAPABILITY,
     CAPAROCTI_DISCOVER_HANDLER_ID,
@@ -75,12 +79,6 @@ from ..semantic_runtime.draw_library_caparocti_case_runtime import (
     legal_hand_card_refs,
     preview_discover_scan,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import capability_choice_context
-from .response_extraction import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_19_choices ===

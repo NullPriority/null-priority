@@ -28,10 +28,18 @@ from ..semantic_runtime.damage_removal_celebrate_celestial_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
+    ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_require_version_actor_source,
+    shared_validate_version_and_actor,
 )
 from ..semantic_runtime.damage_removal_hulk_jessica_runtime import (
     HULK_SMASH_CAPABILITY,
@@ -54,10 +62,6 @@ from ..semantic_runtime.damage_removal_hulk_jessica_runtime import (
     legal_hulk_smash_opponent_creatures,
     legal_hulk_smash_source_creatures,
 )
-from .model import (
-    ScalarChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     DOVINS_DISMISSAL_CAPABILITY,
     DOVINS_DISMISSAL_HANDLER_ID,
@@ -78,12 +82,6 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     _resolve_x_value,
 )
 from .response_extraction import shared_extract_normalized_mode_for_keys
-from .model import (
-    shared_bind_continuation_source,
-    shared_choice_source_binding_and_target,
-    shared_require_version_actor_source,
-    shared_validate_version_and_actor,
-)
 
 
 # === p2_b4_07_choices ===
@@ -440,7 +438,7 @@ P2_B4_07_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_21_choices ===
-from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
+from .response_extraction import shared_extract_first_stripped_ref as _extract_single_ref
 
 
 # ---------------------------------------------------------------------------
@@ -887,7 +885,7 @@ P2_B5_21_CHOICE_HANDLERS = (
 _SEARCH_MODES = ("decline", "graveyard", "library", "both")
 
 
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .response_ref_lists import shared_extract_string_ref_tuple as _extract_ref_tuple
 
 
 def _extract_search_mode(response: Any) -> str:

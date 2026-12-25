@@ -554,7 +554,7 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -602,10 +602,15 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, destination, controller=controller,
-        dispatch_order="sink_only", catch_dispatch=False,
-        remove_mode="old_ctrl_and_owner",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, destination, controller=controller or None),
     )
 
 

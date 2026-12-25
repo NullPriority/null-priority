@@ -30,6 +30,10 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
 )
 from ..semantic_runtime.damage_removal_06_runtime import (
     BOB_CAPABILITY,
@@ -80,20 +84,10 @@ from ..semantic_runtime.damage_removal_invoke_savra_runtime import (
     _resolve_target_ref,
     _resolve_x_value,
 )
-from .model import (
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
 from .response_extraction import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_normalized_mode_for_keys,
 )
-from .model import shared_actor_source_turn_seq
-from .model import shared_bind_continuation_source
 
 
 # === p2_b4_08_choices ===
@@ -428,10 +422,8 @@ P2_B4_08_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_26_choices ===
-from .semantic_choice_helpers_01 import (
-    shared_extract_bool_for_keys,
-    shared_extract_str_tuple_recursive as _extract_str_tuple,
-)
+from .response_extraction import shared_extract_bool_for_keys
+from .response_ref_lists import shared_extract_str_tuple_recursive as _extract_str_tuple
 from .model import choice_source_binding
 
 

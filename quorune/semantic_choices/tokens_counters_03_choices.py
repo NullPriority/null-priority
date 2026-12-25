@@ -38,6 +38,10 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    requested_preparation,
+    shared_actor_source_oid,
 )
 from ..semantic_runtime.tokens_counters_10_runtime import (
     EMERGENT_WOODWURM_NAME,
@@ -46,14 +50,6 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     WOODWURM_ATTACK_OP,
     WoodwurmAttackCommitIntent,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     CLAIM_THE_KINGDOM_FOURTH_PLAN_CAPABILITY,
     CLAIM_THE_KINGDOM_FOURTH_PLAN_HANDLER_ID,
@@ -79,7 +75,6 @@ from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     legal_controlled_creatures,
     validate_and_pay_teamwork,
 )
-from .model import shared_actor_source_oid
 
 
 # === p2_b2_03_choices ===
@@ -766,7 +761,7 @@ P2_B3_21_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_20_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .response_extraction import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 
 

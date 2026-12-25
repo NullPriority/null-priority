@@ -1505,3 +1505,60 @@ def effective_type_line(host: Any, card: Any) -> str:
         if tl := _extract_type_line(card_record_fn(card)):
             return tl
     return printed_type_line(_resolve_card_db(host), card)
+
+
+def card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
+    """Return casefolded ``(types, subtypes, supertypes)`` for ``card``."""
+    eff_fn = getattr(host, "_effective_card_data", None)
+    if callable(eff_fn):
+        try:
+            eff = eff_fn(card)
+            if isinstance(eff, Mapping):
+                raw_tl = str(eff.get("type_line") or "")
+                types, subtypes, supertypes = type_parts(raw_tl)
+                t_set = {str(t).casefold() for t in types if t}
+                s_set = {str(s).casefold() for s in subtypes if s}
+                sup_set = {str(p).casefold() for p in supertypes if p}
+                if eff.get("types"):
+                    t_set |= {str(t).casefold() for t in eff["types"] if t}
+                if eff.get("subtypes"):
+                    s_set |= {str(s).casefold() for s in eff["subtypes"] if s}
+                if eff.get("supertypes"):
+                    sup_set |= {str(p).casefold() for p in eff["supertypes"] if p}
+                if t_set or s_set:
+                    return t_set, s_set, sup_set
+        except Exception:
+            pass
+
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        t_set = {str(t).casefold() for t in (chars.get("types") or ()) if t}
+        s_set = {str(s).casefold() for s in (chars.get("subtypes") or ()) if s}
+        sup_set = {str(p).casefold() for p in (chars.get("supertypes") or ()) if p}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            types, subtypes, supertypes = type_parts(tl)
+            t_set |= {str(t).casefold() for t in types if t}
+            s_set |= {str(s).casefold() for s in subtypes if s}
+            sup_set |= {str(p).casefold() for p in supertypes if p}
+        if t_set or s_set:
+            return t_set, s_set, sup_set
+
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None and not getattr(card, "is_token", False):
+        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+        if name and hasattr(card_db, "lookup"):
+            try:
+                rec = card_db.lookup(str(name))
+                if rec is not None:
+                    tl = str(getattr(rec, "type_line", "") or "")
+                    if tl:
+                        types, subtypes, supertypes = type_parts(tl)
+                        return (
+                            {str(t).casefold() for t in types if t},
+                            {str(s).casefold() for s in subtypes if s},
+                            {str(p).casefold() for p in supertypes if p},
+                        )
+            except Exception:
+                pass
+    return set(), set(), set()

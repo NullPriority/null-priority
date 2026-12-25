@@ -87,7 +87,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 
 
 def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:

@@ -77,7 +77,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import reject_auto_continue_response
-from .response_extraction import shared_extract_recursive_strict_refs
+from .response_ref_lists import shared_extract_recursive_strict_refs
 from .model import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,

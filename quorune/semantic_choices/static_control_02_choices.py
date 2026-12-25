@@ -38,11 +38,16 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    capability_choice_context,
+    choice_source_binding,
+    intent_completion,
+    require_choice_version,
+    shared_bind_continuation_source,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
-from .semantic_choice_helpers_01 import (
-    shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys,
-    shared_extract_strict_ref_tuple_for_keys, shared_resolve_actor_d65c6cbd as _resolve_actor,
-)
+from .response_extraction import shared_extract_bool_for_keys, shared_extract_normalized_mode_for_keys, shared_extract_optional_ref_for_keys, shared_extract_optional_single_ref_recursive
+from .response_ref_lists import shared_extract_strict_ref_tuple_for_keys
 from ..semantic_runtime.static_control_10_runtime import (
     FIRES_FREE_CAST_CAPABILITY,
     FIRES_FREE_CAST_HANDLER_ID,
@@ -81,23 +86,6 @@ from ..semantic_runtime.static_control_15_runtime import (
     is_land_controlled_by,
     legal_controlled_land_refs,
 )
-from .model import (
-    ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
-)
-from .model import automatic_preparation, intent_completion
-from .model import capability_choice_context
-from .model import choice_source_binding
-from .model import require_choice_version
-from .response_extraction import (
-    shared_extract_normalized_mode_for_keys,
-    shared_extract_optional_single_ref_recursive,
-)
-from .model import shared_bind_continuation_source
-from .model import shared_bind_continuation_source
 
 
 # === p2_b4_53_choices ===
@@ -118,7 +106,7 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
     )
 
 
-from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .context import shared_resolve_choice_source_ids as _resolve_source_ids
 
 
 

@@ -22,11 +22,17 @@ from ..semantic_runtime.static_control_01_runtime import (
     OverencumberedCombatTaxIntent,
 )
 from .model import (
+    ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
+    automatic_preparation,
+    intent_completion,
+    reject_auto_continue_response,
+    requested_preparation,
+    shared_actor_source_turn_seq,
 )
 from ..semantic_runtime.static_control_gwafa_oath_runtime import (
     GWAFA_BRIBE_CAPABILITY,
@@ -49,14 +55,9 @@ from ..semantic_runtime.static_control_gwafa_oath_runtime import (
     oath_of_druids_legal_targets,
     oath_of_druids_target_is_legal,
 )
-from .model import (
-    ObjectChoice,
-)
-from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import (
-    shared_extract_bool_for_keys, shared_extract_coerced_ref_tuple_for_keys,
-    shared_host_from_context_29cd3880 as _host_from_context,
-)
+from .response_extraction import shared_extract_bool_for_keys, shared_extract_optional_str_recursive_tm, shared_extract_strict_choice_value
+from .response_ref_lists import shared_extract_coerced_ref_tuple_for_keys
+from .context import shared_host_from_context_29cd3880 as _host_from_context
 from ..connive import CONNIVE_CAPABILITY
 from ..semantic_runtime.static_control_06_runtime import (
     UNSTABLE_EXPERIMENT_CAPABILITY,
@@ -83,12 +84,6 @@ from ..semantic_runtime.static_control_06_runtime import (
     legal_target_spells_on_stack,
     we_say_thee_nay_tax,
 )
-from .model import reject_auto_continue_response
-from .response_extraction import (
-    shared_extract_optional_str_recursive_tm,
-    shared_extract_strict_choice_value,
-)
-from .model import shared_actor_source_turn_seq
 
 
 # === p2_b1_16_choices ===
