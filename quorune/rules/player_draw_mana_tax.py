@@ -137,10 +137,9 @@ def resolve_drawing_player(host, item) -> str:
 
 
 def _validate_resolving_trigger(host, effect: Mapping, *, actor: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+    source_meta, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (
         item is None

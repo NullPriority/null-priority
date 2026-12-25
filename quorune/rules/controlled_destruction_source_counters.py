@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, selected_target_count_descriptor
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .rdup_5_common import is_closed_native_program
 
 
 SOURCE_COUNTER_REWARD_KIND = "controller_creature_destruction_source_counters"
@@ -131,11 +132,7 @@ def controlled_destruction_source_counter_program_dependencies(program):
 
 
 def closed_controlled_destruction_source_counter_program(program):
-    try:
-        required = controlled_destruction_source_counter_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(controlled_destruction_source_counter_program_dependencies, program)
 
 
 def decode_announced_destruction_followup(value, *, resolved=False):

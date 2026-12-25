@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Close an ordered draw and life-loss result over one owned commander."""
 
@@ -44,8 +45,4 @@ def owned_commander_amount_runtime_dependencies(program):
 
 
 def is_closed_owned_commander_amount_program(program):
-    try:
-        required = owned_commander_amount_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(owned_commander_amount_runtime_dependencies, program)

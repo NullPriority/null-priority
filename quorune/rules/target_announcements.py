@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_native_program
 
 """Public target occurrences sealed by authoritative stack target commits."""
 
@@ -75,11 +76,7 @@ def target_announcing_player_damage_dependencies(program):
 
 
 def is_closed_target_announcing_player_damage(program):
-    try:
-        required = target_announcing_player_damage_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(target_announcing_player_damage_dependencies, program)
 
 
 def source_attack_or_spell_target_condition():

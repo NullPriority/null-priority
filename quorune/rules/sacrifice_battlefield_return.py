@@ -4,7 +4,7 @@ from ..value_codec import record_to_dict as _value_record_to_dict
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 
@@ -237,8 +237,7 @@ def apply_sacrifice_return(host, effect, *, actor, reason):
 
     try:
         arrivals = validate_resolved(effect)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         graveyard = effect[VERSION] == GRAVEYARD_VERSION
         field = GRAVEYARD_ARRIVALS if graveyard else ARRIVALS
         event = item.context.get("event") if item is not None else None

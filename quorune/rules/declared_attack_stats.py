@@ -7,8 +7,9 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import ATTACK_BATCH_CONDITION, QUALIFIED_ATTACK_BATCH_CAPABILITY, QualifiedAttackBatchSpec
 from ..continuous_effect_model import ContinuousOperation, Layer
 from ..continuous_effect_state import (
-    ResolutionContinuousComponent, ResolutionEffectSource, create_resolution_continuous_effect_components,
+    ResolutionContinuousComponent, create_resolution_continuous_effect_components,
 )
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY
@@ -80,8 +81,7 @@ def program_dependencies(program):
 
 def apply_declared_attack_stats(host, effect, *, actor, reason):
     try:
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         raw = {key: value for key, value in effect.items() if key not in {"_runtime_source", "reason"}}
         if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}

@@ -3,6 +3,7 @@ from _quorune_rules_native import native_closed_turn_result, native_distinct_dam
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_turn_history import COMBAT_DAMAGE_HISTORY_MARKER
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='trigger.postcombat.damaged_opponents_life_draw'
 OPERATION='postcombat_damaged_opponents_life_draw'
 TEMPLATE='postcombat-distinct-damaged-opponents-life-draw-v1'
@@ -38,6 +39,4 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..gift_card_model import GIFT_CARD_CAPABILITY
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_native_program
 
 GIFT_COUNTER_COST_FIELD = "gift_a_card_counter_target"
 GIFT_COUNTER_TEMPLATE = "gift-card-counter-target-replacement-v1"
@@ -52,8 +53,4 @@ def gift_counter_runtime_dependencies(program):
 
 
 def is_closed_gift_counter_spell(program):
-    try:
-        required = gift_counter_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(gift_counter_runtime_dependencies, program)

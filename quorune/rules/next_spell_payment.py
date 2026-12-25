@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 from ..casting_payment_keywords import PAYMENT_GRANT_SCOPE_FIELD
+from .rdup_5_common import single_effect_node_capabilities
 from ..target_source import (
     TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,
     TURN_SPELL_SOURCE_COLOR_PROTECTION_OPERATION, TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW,
@@ -43,12 +44,11 @@ def next_spell_payment_payload_dependencies(effect: Mapping[str, Any]) -> tuple[
 
 
 def next_spell_payment_node_capabilities(*, effects, target_schema, mechanic_ids, **_kwargs):
-    if target_schema is not None or len(effects) != 1 or NEXT_SPELL_PAYMENT_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return next_spell_payment_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=NEXT_SPELL_PAYMENT_MECHANIC,
+        payload_dependencies_fn=next_spell_payment_payload_dependencies,
+    )
 
 
 def is_closed_next_spell_payment_program(program):
@@ -107,13 +107,12 @@ def is_closed_turn_color_spell_protection_program(program):
 
 
 def turn_spell_source_color_protection_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        turn_spell_source_color_grant(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return (TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY,)
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC,
+        payload_dependencies_fn=turn_spell_source_color_grant,
+        capabilities=(TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY,),
+    )
 
 
 def turn_spell_source_color_protection_runtime_dependencies(program):

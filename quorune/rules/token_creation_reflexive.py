@@ -20,6 +20,7 @@ from ..semantic_runtime.context import semantic_source_context
 from .effect_shape_walkers import contains_nested_key
 from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+from .rdup_5_common import is_closed_native_program
 
 
 REFLEXIVE_OTHER_COLOR_FIELD = "reflexive_other_permanent_color"
@@ -318,11 +319,7 @@ def empower_jace_runtime_dependencies(program):
 
 
 def is_closed_empower_jace_program(program):
-    try:
-        required = empower_jace_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(empower_jace_runtime_dependencies, program)
 
 
 def bind_empower_jace(host, item, effect):

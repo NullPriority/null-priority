@@ -23,6 +23,7 @@ Note on type-line parsing:
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
@@ -62,6 +63,7 @@ __all__ = [
     "WUBRG_COLORS",
     "WUBRG_SET",
     "apnap_order",
+    "apnap_order_active",
     "card_subtypes",
     "card_types",
     "count_wubrg_colors",
@@ -77,6 +79,7 @@ __all__ = [
     "mana_value_from_symbols",
     "non_empty_str",
     "normalize_tokens",
+    "normalize_tokens_ordered",
     "normalize_types",
     "primary_types",
     "require_nonneg_int",
@@ -102,6 +105,27 @@ def normalize_tokens(raw: Iterable[str] | None) -> frozenset[str]:
         for token in raw
         if isinstance(token, str) and token.strip()
     )
+
+
+def normalize_tokens_ordered(raw: Iterable[str]) -> tuple[str, ...]:
+    """Return stripped non-empty string tokens preserving original case and order.
+
+    Deduplicates case-insensitively (via ``casefold()``), keeping the first
+    seen casing. Non-string elements and whitespace-only strings are ignored.
+    """
+    seen: list[str] = []
+    lower_seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        key = cleaned.casefold()
+        if key not in lower_seen:
+            lower_seen.add(key)
+            seen.append(cleaned)
+    return tuple(seen)
 
 
 def split_type_line(type_line: str | None) -> tuple[frozenset[str], frozenset[str]]:
@@ -277,8 +301,21 @@ def require_nonneg_int(value: Any, label: str = "value") -> int:
     return value
 
 
-def state_replay_hash(payload: Any) -> str:
-    """Return a deterministic SHA-256 hex digest using ``stable_json_bytes``."""
+def state_replay_hash(payload: Any, *, ensure_ascii: bool = False) -> str:
+    """Return a deterministic SHA-256 hex digest using canonical JSON.
+
+    By default (``ensure_ascii=False``), delegates to ``stable_json_bytes``.
+    Pass ``ensure_ascii=True`` for callers whose replay digests match
+    ``json.dumps(..., sort_keys=True, separators=(",", ":"), ensure_ascii=True)``.
+    """
+    if ensure_ascii:
+        encoded = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        ).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
     return hashlib.sha256(stable_json_bytes(payload)).hexdigest()
 
 
@@ -290,6 +327,26 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
         raise ValueError(f"active_seat {active_seat!r} is not in seats")
     idx = seats.index(active_seat)
     return tuple(seats[idx:]) + tuple(seats[:idx])
+
+
+def apnap_order_active(
+    active_seats: Sequence[str],
+    active_player: str,
+    eliminated: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """Return active non-eliminated seats starting at ``active_player`` in turn order.
+
+    Filters out ``eliminated`` seats, returns ``()`` when no active seats
+    remain, and returns the remaining seats in their original order when
+    ``active_player`` is absent or eliminated.
+    """
+    eliminated_set = set(eliminated)
+    seats = [seat for seat in active_seats if seat not in eliminated_set]
+    if not seats:
+        return ()
+    if active_player not in seats:
+        return tuple(seats)
+    return apnap_order(seats, active_player)
 
 
 def count_wubrg_colors(colors: Iterable[str]) -> int:

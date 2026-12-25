@@ -4,6 +4,7 @@ from _quorune_rules_native import native_closed_turn_result, native_controller_i
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_source import DamageSourceSnapshot
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='damage.source.cast_spell_turn_spell_count'
 OPERATION='cast_spell_turn_count_damage_opponents'
 TEMPLATE='cast-spell-turn-count-damage-opponents-v1'
@@ -68,6 +69,4 @@ def bind(host,item,raw):
     return {'op':'damage_each_opponent','source':snapshot.ref,'source_snapshot':snapshot.to_dict(),'amount':amount}
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

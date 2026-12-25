@@ -8,6 +8,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
 
 
 PUBLIC_MILLED_CARDS_CAPABILITY = "zone.mill.committed_public_cards"
@@ -341,11 +342,7 @@ def committed_town_mill_hand_life(host, effect, moved, *, actor):
 
 
 def is_closed_committed_mill_card_program(program):
-    try:
-        required = committed_mill_card_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, committed_mill_card_program_dependencies)
 
 
 def _current_mill_move_cards(host, snapshots, player):

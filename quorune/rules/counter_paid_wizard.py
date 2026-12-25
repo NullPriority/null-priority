@@ -2,6 +2,7 @@
 
 from _quorune_rules_native import CounterPaidWizard
 from ..semantic_choices.model import SemanticChoiceError
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "stack.counter.wizard_paid_mana_next_main"
 MECHANIC = "counter-wizard-paid-mana-next-main"
@@ -25,11 +26,7 @@ def paid_wizard_counter_runtime_dependencies(program):
 
 
 def is_closed_paid_wizard_counter_program(program):
-    try:
-        required = paid_wizard_counter_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paid_wizard_counter_runtime_dependencies, program)
 
 
 def bind_paid_wizard_counter(host, item, raw, resolve):

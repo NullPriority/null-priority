@@ -9,6 +9,7 @@ from ..optional_sacrifice_stat_model import RESOLUTION_PAID_STAT_CAPABILITY, Res
 from .optional_sacrifice_stats import OPTIONAL_SACRIFICE_STAT_MECHANIC
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import PaidCreatureStatSnapshot
+from .rdup_5_common import is_closed_native_program
 
 ACTION = "attack_sacrifice_combat_mana"
 SCHEMA_VERSION = 42
@@ -84,11 +85,7 @@ def dependencies(program) -> tuple[str, ...]:
 
 
 def is_closed_program(program) -> bool:
-    try:
-        required = dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(dependencies, program)
 
 
 def _payment_spec(actor: str) -> FixedEffectPaymentSpec:

@@ -6,6 +6,7 @@ from itertools import permutations
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_4_common import is_closed_redirection_program
 
 
 ORDERED_TYPE_SACRIFICE_OPERATION = "choose_sacrifice_type_order"
@@ -67,8 +68,4 @@ def ordered_type_sacrifice_program_dependencies(program):
 
 
 def is_closed_ordered_type_sacrifice_program(program):
-    try:
-        required = ordered_type_sacrifice_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, ordered_type_sacrifice_program_dependencies)

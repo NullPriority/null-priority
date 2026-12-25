@@ -9,6 +9,7 @@ from ..damage_modifier_state import (
 )
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program as _is_closed_redirection_program
 
 CAPABILITY = "damage.redirection.controller_scope_until_cleanup"
 MECHANIC = "controller-damage-redirection"
@@ -116,8 +117,4 @@ def redirection_program_dependencies(program):
 
 
 def is_closed_redirection_program(program):
-    try:
-        required = redirection_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return _is_closed_redirection_program(program, redirection_program_dependencies)

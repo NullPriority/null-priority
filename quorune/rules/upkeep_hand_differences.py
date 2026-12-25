@@ -8,6 +8,7 @@ from ..upkeep_hand_difference_model import (
     HandDifferenceDirection,
     UpkeepHandDifferenceSpec,
 )
+from .rdup_5_common import is_closed_native_program
 
 CONTROLLER_HAND_SURPLUS = UpkeepHandDifferenceSpec(HandDifferenceDirection.HAND_MINUS_CONSTANT, 4)
 
@@ -75,9 +76,7 @@ def upkeep_hand_difference_program_dependencies(program):
 
 
 def is_closed_upkeep_hand_difference_program(program):
-    try:required=upkeep_hand_difference_program_dependencies(program)
-    except (ValueError,TypeError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(upkeep_hand_difference_program_dependencies, program)
 
 
 def resolve_upkeep_hand_difference(host,item,difference):

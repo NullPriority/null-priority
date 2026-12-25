@@ -12,6 +12,7 @@ from ..scalar_effect_amount_model import (
 from .casting_additional_costs import fixed_creature_sacrifice_price
 from .effect_shape_walkers import nested_effects
 from .spell_self_exile import SELF_EXILE, terminal_spell_move
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "library.search.paid_creature_mana_value_bound"
 MECHANIC = "paid-creature-mana-value-library-search"
@@ -95,11 +96,7 @@ def paid_creature_search_program_dependencies(program):
 
 
 def is_closed_paid_creature_search_program(program):
-    try:
-        required = paid_creature_search_program_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paid_creature_search_program_dependencies, program)
 
 
 def materialize_paid_creature_search(host, item, effect, *, already_materialized=False):

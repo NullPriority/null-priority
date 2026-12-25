@@ -7,6 +7,7 @@ from ..replacement.immutable import FrozenMap
 from .committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
 
 
 MILL_PERMANENT_ENTRY_KIND = "choose_one_permanent_to_battlefield"
@@ -142,8 +143,4 @@ def milled_permanent_battlefield_program_dependencies(program):
 
 
 def is_closed_milled_permanent_battlefield_program(program):
-    try:
-        required = milled_permanent_battlefield_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, milled_permanent_battlefield_program_dependencies)

@@ -6,6 +6,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from ..turn_history import current_turn_history_events
+from .rdup_5_common import is_closed_native_program
 
 
 EXPERIENCE_CAPABILITY = "counter.producer.discarding_player_experience_and_pump"
@@ -316,11 +317,7 @@ def experience_program_dependencies(program):
 
 
 def is_closed_experience_program(program):
-    try:
-        need = experience_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(need) and set(need) <= set(program.capability_dependencies)
+    return is_closed_native_program(experience_program_dependencies, program)
 
 
 def resolve_experience_amount(host, value, item):

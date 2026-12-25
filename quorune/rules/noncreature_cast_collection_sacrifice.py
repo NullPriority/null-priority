@@ -13,6 +13,7 @@ from ..library_search_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "noncreature_cast_collection_sacrifice"
@@ -67,20 +68,22 @@ def program_dependencies(program) -> tuple[str, ...]:
 def bind_noncreature_cast_collection_sacrifice(host, item, effects) -> list[dict] | None:
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Noncreature-cast collection sacrifice lost its original ability or committed cast event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != EVENT
-            or tuple(thaw_value(FrozenMap(effect)) for effect in effects) != (instruction(),)
             or item.controller not in host.state.players
         ):
-            raise ValueError("Noncreature-cast collection sacrifice lost its original ability or committed cast event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

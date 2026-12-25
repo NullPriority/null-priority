@@ -6,6 +6,7 @@ from ..multikicker_model import MULTIKICKER_CAPABILITY, MULTIKICKER_FIELD, Fixed
 from ..replacement.immutable import FrozenMap
 from ..target_cardinality import AnnouncedTargetCardinality, bind_announced_target_schema, resolve_selected_target_count, selected_target_count_descriptor
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_native_program
 
 
 TARGET_FIELD = "multikicker_target_cost"
@@ -65,11 +66,7 @@ def program_dependencies(program):
 
 
 def is_closed_program(program):
-    try:
-        required = program_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(program_dependencies, program)
 
 
 def target_count(schema, option):

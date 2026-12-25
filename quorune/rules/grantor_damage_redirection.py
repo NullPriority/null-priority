@@ -6,6 +6,7 @@ from ..granted_activation_model import GRANTOR_REDIRECTION_CAPABILITY, GRANTOR_R
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
 from .rdup_4_common import has_fixed_mana_price
+from .rdup_5_common import is_closed_native_program
 
 FIELD = "grantor_owned_redirect"
 MECHANIC = "grantor-only-finite-redirection"
@@ -82,11 +83,7 @@ def grantor_redirect_activation_dependencies(program):
 
 
 def is_closed_grantor_redirect_activation(program):
-    try:
-        required = grantor_redirect_activation_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(grantor_redirect_activation_dependencies, program)
 
 
 def validate_grantor_redirect_grant_child(program, lookup):

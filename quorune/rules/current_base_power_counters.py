@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from _quorune_rules_native import CurrentBasePowerCounters
 from ..semantic_choices.model import SemanticChoiceError
+from .rdup_5_common import is_closed_native_program
 
 
 OPERATION = "place_controller_power_above_base_counters"
@@ -25,11 +26,7 @@ def current_base_power_runtime_dependencies(program):
 
 
 def is_closed_current_base_power_program(program):
-    try:
-        required = current_base_power_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(current_base_power_runtime_dependencies, program)
 
 
 def current_base_power_snapshot(host, actor, item):

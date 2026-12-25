@@ -390,9 +390,8 @@ def commit_play(host, grant):
 
 def resolve_shared_exile(host, effect, *, actor, reason):
     from ..errors import GameRuleError
-    from ..continuous_effect_state import ResolutionEffectSource
-    frame = ResolutionEffectSource.from_effect(effect)
-    item = next((s for s in host.state.stack if s.ref == frame.stack_ref), None)
+    from .scope_store_common import resolving_stack_item
+    frame, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item and item.semantic_key else None
     raw = {key: val for key, val in effect.items() if key not in {"reason", "_runtime_source"}}
     if (program is None or item.controller != actor or item.kind not in {"triggered_ability", "triggered_ability_copy"}

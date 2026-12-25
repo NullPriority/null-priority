@@ -1,7 +1,7 @@
 """Trust and commit one resolved activation's temporary Escape grant."""
 
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..temporary_graveyard_escape import (
@@ -50,8 +50,7 @@ def validate_target_graveyard_escape_effect(effect, *, resolved=False):
 
 
 def resolving_graveyard_grant_source(host, effect, *, actor, kinds):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or item.kind not in kinds or item.controller != actor
             or item.context.get("currently_resolving") is not True
             or source.object_id is None or source.object_id not in (item.source_object_id, item.card_object_id)):

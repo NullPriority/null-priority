@@ -8,6 +8,7 @@ from ..fixed_token_production import (
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 PAIRED_TOKEN_FIELD = "paired_token_creators"
 PAIRED_TOKEN_STATS = "stats"
@@ -87,11 +88,7 @@ def paired_token_program_dependencies(program):
 
 
 def is_closed_paired_token_program(program):
-    try:
-        required = paired_token_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paired_token_program_dependencies, program)
 
 
 def paired_token_result(token, amount, use, opponent):

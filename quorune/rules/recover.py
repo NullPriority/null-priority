@@ -4,6 +4,7 @@ from ..recover_model import (RecoverSpec, RECOVER_CAPABILITY, RECOVER_RESULT_CAP
     RECOVER_PAYMENT_WRAPPER_VERSION, RECOVER_RESULT_OPERATION)
 from .fractional_life_payment import FractionalLifeRecoverSpec, FRACTIONAL_RECOVER_KIND, FRACTIONAL_RECOVER_CAPABILITY
 from ..fractional_life_payment_model import FRACTIONAL_LIFE_PAYMENT_CAPABILITY
+from .rdup_5_common import is_closed_native_program
 
 RECOVER_EVENT = 'creature.dies'
 RECOVER_CONDITION = {'field': 'owner', 'op': 'eq', 'value': '$source.owner'}
@@ -104,8 +105,4 @@ def recover_program_dependencies(program):
 
 
 def is_closed_recover_program(program):
-    try:
-        required = recover_program_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(recover_program_dependencies, program)

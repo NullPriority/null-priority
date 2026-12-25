@@ -82,11 +82,10 @@ def protects_spell_from_counter(host, item):
 def protects_resolving_damage(host, effect, actor):
     if FIELD not in effect:
         return False
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..errors import GameRuleError
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or not _authorized_spell(host, item) or item.controller != actor
             or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
             or tuple(item.targets) != (effect.get("target"),) or type(effect.get(FIELD)) is not int

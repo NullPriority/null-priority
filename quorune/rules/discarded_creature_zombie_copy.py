@@ -3,6 +3,7 @@ from _quorune_rules_native import native_closed_turn_result, native_discard_copy
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..token_copy_recipes import TokenCopyExceptionSpec,TokenCopyRecipeSpec
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='token.copy.paid_discarded_creature_zombie'
 OPERATION='paid_discarded_creature_zombie_copy'
 COPY_OPERATION='commit_discarded_creature_zombie_copy'
@@ -55,6 +56,4 @@ def bind_copy(host,item,raw):
     return {**copy_effect(),'controller':item.controller}
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

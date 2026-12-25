@@ -14,6 +14,7 @@ try:
     from scripts.source_syntax import SyntaxSnapshot, analysis_syntax
     from scripts.architecture_observability import (
         classify_state_writes,
+        load_json_object as _load_json,
         runtime_text_accesses,
         runtime_text_growth,
     )
@@ -32,6 +33,7 @@ except ModuleNotFoundError:  # Direct `python scripts/...` execution.
     from source_syntax import SyntaxSnapshot, analysis_syntax
     from architecture_observability import (
         classify_state_writes,
+        load_json_object as _load_json,
         runtime_text_accesses,
         runtime_text_growth,
     )
@@ -76,13 +78,6 @@ def _baseline_allowance_fingerprint(baseline: Mapping[str, Any]) -> str:
         )
     }
     return hashlib.sha256(stable_json(payload).encode("utf-8")).hexdigest()
-
-
-def _load_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _identity(item: Mapping[str, Any], *fields: str) -> tuple[Any, ...]:

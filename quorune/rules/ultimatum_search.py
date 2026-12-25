@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
 from .rdup_4_common import execute_free_cast,free_cast_pairs
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='library.search.distinct_monocolor_opponent_exclusion_free_cast'
 MECHANIC='distinct-monocolor-opponent-choice-free-casts'
@@ -177,6 +178,4 @@ def execute_cast(host,intent):
 
 
 def is_closed_program(program):
-    try:required=runtime_dependencies(program)
-    except (KeyError,TypeError,ValueError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

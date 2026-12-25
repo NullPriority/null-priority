@@ -19,6 +19,7 @@ from ..replacement.immutable import thaw_value
 from .token_creation_capability_shapes import (
     fixed_token_creation_node_capabilities, token_creation_component_mechanics,
 )
+from .rdup_5_common import is_closed_native_program
 
 OPPONENT_DISCARD_CAPABILITY = "trigger.source.opponent_effect_discard"
 OPPONENT_DISCARD_DAMAGE_CAPABILITY = "trigger.source.opponent_effect_discard_damage"
@@ -171,8 +172,4 @@ def opponent_discard_runtime_dependencies(program):
 
 
 def is_closed_opponent_discard_program(program):
-    try:
-        required = opponent_discard_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(opponent_discard_runtime_dependencies, program)

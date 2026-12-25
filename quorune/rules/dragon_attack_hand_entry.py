@@ -7,6 +7,7 @@ from _quorune_rules_native import (native_port_c10_dragon_query,native_port_c10_
 from ..attack_batch_model import ATTACK_BATCH_CONDITION,QUALIFIED_ATTACK_BATCH_CAPABILITY,QualifiedAttackBatchSpec,attack_batch_conditions
 from ..attack_transition_model import AttackTransitionEvent
 from ..object_predicate import ObjectQuerySpec
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='trigger.attack_batch.dragon_draw_and_permanent_hand_entry'
 MECHANIC='dragon-attack-batch-draw-permanent-entry'
@@ -48,11 +49,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def bind(host,item,raw):

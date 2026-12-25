@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping
 from enum import StrEnum
 
+from .rdup_5_common import single_effect_node_capabilities
 from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
 
 
@@ -50,12 +51,11 @@ def next_cast_protection_payload_dependencies(effect):
 
 
 def next_cast_protection_node_capabilities(*, effects, target_schema, mechanic_ids, **_unused):
-    if target_schema is not None or len(effects) != 1 or NEXT_CAST_PROTECTION_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        return next_cast_protection_payload_dependencies(effects[0])
-    except (TypeError, ValueError):
-        return ()
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=NEXT_CAST_PROTECTION_MECHANIC,
+        payload_dependencies_fn=next_cast_protection_payload_dependencies,
+    )
 
 
 def is_closed_next_cast_protection_program(program):

@@ -88,10 +88,9 @@ def saga_combat_loss_child_is_closed(child):
 
 
 def require_saga_combat_loss_grant(host, effect, source, fragment, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    runtime = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == runtime.stack_ref), None)
+    runtime, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     child = host.semantics.get(fragment.semantic_key)
     if (item is None or program is None or child is None or not host.semantic_program_is_current_trusted(program)

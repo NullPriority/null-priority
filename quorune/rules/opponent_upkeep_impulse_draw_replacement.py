@@ -13,6 +13,7 @@ from ..next_draw_replacement_model import (
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "opponent_upkeep_impulse_draw_replacement"
@@ -58,24 +59,26 @@ def program_dependencies(program) -> tuple[str, ...]:
 def bind_opponent_upkeep_impulse_draw_replacement(host, item, effects) -> list[dict] | None:
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Opponent upkeep impulse draw replacement lost its original ability or committed upkeep event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         target_player = item.context.get("player")
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != EVENT
             or item.context.get("step") != "upkeep"
-            or tuple(thaw_value(FrozenMap(effect)) for effect in effects) != (instruction(),)
             or type(target_player) is not str
             or target_player not in host.state.players
             or target_player == item.controller
         ):
-            raise ValueError("Opponent upkeep impulse draw replacement lost its original ability or committed upkeep event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

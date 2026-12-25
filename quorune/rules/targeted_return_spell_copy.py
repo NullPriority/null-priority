@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from ..target_controller_reference import TARGET_CONTROLLER_INFORMATION_CAPABILITY, target_controller_reference
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 LAND_PAYMENT_FIELD = "returned_permanent_land_payment"
@@ -53,11 +54,7 @@ def targeted_return_copy_runtime_dependencies(program):
 
 
 def is_closed_targeted_return_copy_program(program):
-    try:
-        required = targeted_return_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(targeted_return_copy_runtime_dependencies, program)
 
 
 def return_copy_control_is_bound(effect, target, actor):

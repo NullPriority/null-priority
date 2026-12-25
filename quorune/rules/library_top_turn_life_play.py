@@ -8,6 +8,7 @@ from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import single_effect_node_capabilities
 
 
 LIBRARY_TOP_LIFE_PLAY_TURN_OPERATION = "grant_cast_permission"
@@ -42,13 +43,12 @@ def validate_library_top_life_play_turn_effect(effect: object, *, player: str = 
 
 
 def library_top_life_play_turn_node_capabilities(*, effects, target_schema, mechanic_ids, **_unused) -> tuple[str, ...]:
-    if target_schema is not None or len(effects) != 1 or LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        validate_library_top_life_play_turn_effect(effects[0])
-    except ValueError:
-        return ()
-    return LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC,
+        payload_dependencies_fn=validate_library_top_life_play_turn_effect,
+        capabilities=LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, exceptions=(ValueError,),
+    )
 
 
 def _read_turn_receipts(stats: Mapping[str, object], turn_sequence: int) -> list[dict[str, object]]:

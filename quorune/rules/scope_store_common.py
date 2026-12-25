@@ -12,6 +12,7 @@ __all__ = [
     "card_by_id_or_ref",
     "decode_enum_scopes",
     "load_turn_scopes",
+    "resolving_stack_item",
     "source_card_from_item",
     "store_turn_scopes",
 ]
@@ -114,3 +115,12 @@ def source_card_from_item(host: Any, item: Any) -> Any | None:
             return card
     source_ref = getattr(item, "source", None) or ctx.get("source_ref") or ctx.get("source")
     return card_by_id_or_ref(host, source_ref)
+
+
+def resolving_stack_item(host: Any, effect: Mapping[str, Any]) -> tuple[Any, Any | None]:
+    """Decode ``ResolutionEffectSource`` from ``effect`` and find its live stack item."""
+    from ..continuous_effect_state import ResolutionEffectSource
+
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    return source, item

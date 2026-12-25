@@ -6,7 +6,7 @@ from ..value_codec import record_to_dict as _value_record_to_dict
 from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..counter_snapshot import permanent_counter_snapshot
 from ..delayed_object_model import DEATH_BATTLEFIELD_ARRIVALS, SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT
 from ..entry_counter_model import EffectEntryCounter
@@ -363,8 +363,7 @@ def apply_death_battlefield_return(host, effect, *, actor, reason):
     arrivals_field = DEATH_EQUIPMENT_ARRIVALS if equipment_return else DEATH_BATTLEFIELD_ARRIVALS
     try:
         arrivals = validate_death_battlefield_return(effect)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.controller != actor or item.context.get("event") != "creature.dies"
                 or item.context.get("currently_resolving") is not True or effect["source"] != item.ref
                 or decode_death_battlefield_arrivals(item.context.get(arrivals_field)) != arrivals):

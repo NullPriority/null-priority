@@ -182,13 +182,12 @@ def gift_graveyard_resolution(program, promised):
 
 
 def _resolving_return_copy(host, effect, actor, field):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise
 
     if type(effect.get(field)) is not int or effect[field] != 1:
         raise ValueError("Gift return capture requires its explicit version")
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True or len(item.targets) != 1
