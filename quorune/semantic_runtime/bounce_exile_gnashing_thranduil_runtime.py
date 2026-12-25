@@ -92,9 +92,9 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 
 

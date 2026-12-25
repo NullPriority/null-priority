@@ -20,7 +20,7 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 
 def _card_by_ref(host: Any, ref: str) -> Any | None:
     return lookup_card_by_ref(host, ref, unwrap_state=True)
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 def _card_type_line(host: Any, card: Any) -> str:
     eff = getattr(host, "_effective_card_data", None)
     if callable(eff):

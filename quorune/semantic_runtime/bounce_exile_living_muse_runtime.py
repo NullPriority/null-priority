@@ -33,7 +33,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_top_n_library_cards
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------

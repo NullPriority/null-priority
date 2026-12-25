@@ -89,7 +89,23 @@ def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:

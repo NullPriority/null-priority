@@ -31,7 +31,7 @@ from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_owner_hand
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
 
 

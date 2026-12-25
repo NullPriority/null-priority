@@ -515,7 +515,8 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/each-player-life-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Each player life', land_count=10)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Each player life', land_count=10, db=cls.db)
 
     tearDownClass = native_database_teardown()
 

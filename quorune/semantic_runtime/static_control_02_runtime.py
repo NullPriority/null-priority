@@ -23,9 +23,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-)
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller

@@ -25,7 +25,10 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------

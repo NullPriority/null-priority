@@ -9,6 +9,7 @@ Covers:
 """
 
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
@@ -59,7 +60,8 @@ class NobleQuarryTests(unittest.TestCase):
             ],
             path,
         )
-        attach_fixture_db_deck(cls, path, 'Noble Quarry test', commander='Isamaru, Hound of Konda')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Noble Quarry test', commander='Isamaru, Hound of Konda', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

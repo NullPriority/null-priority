@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import sys
 from typing import Any, Mapping
 
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -228,11 +236,7 @@ def main() -> int:
         args.tracked_only or not (args.check_history or args.update_history)
     ):
         parser.error("--base-bundle requires full --check-history or --update-history")
-    catalog = json.loads(
-        (ROOT / "platform" / "rules-subsystems.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    catalog = read_json(ROOT / "platform" / "rules-subsystems.json")
     work_policy = catalog.get("work_selection") or {}
     if args.validate_policy:
         validate_bundle_policy(work_policy.get("coverage_family") or {})
@@ -247,7 +251,7 @@ def main() -> int:
             if history_path.is_file():
                 validate_semantic_transition_source_identity(
                     declaration,
-                    json.loads(history_path.read_text(encoding="utf-8")),
+                    read_json(history_path),
                     repository=ROOT,
                 )
         return 0
@@ -260,9 +264,7 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
-            history_payload = json.loads(
-                HARVEST_HISTORY_OUTPUT.read_text(encoding="utf-8")
-            )
+            history_payload = read_json(HARVEST_HISTORY_OUTPUT)
             if not isinstance(history_payload, dict) or not isinstance(
                 history_payload.get("entries"), list
             ):
@@ -308,9 +310,7 @@ def main() -> int:
             return 1
         return 0
     if HARVEST_HISTORY_OUTPUT.is_file():
-        harvest_history = json.loads(
-            HARVEST_HISTORY_OUTPUT.read_text(encoding="utf-8")
-        )
+        harvest_history = read_json(HARVEST_HISTORY_OUTPUT)
     else:
         harvest_history = build_harvest_outcome_history(
             ROOT,

@@ -198,9 +198,10 @@ def pass_until_seat_main_loop(
     phase: str = "precombat_main",
     *,
     max_steps: int = 24,
+    engine: Any | None = None,
 ) -> None:
     """Pass priority until active_player == seat and phase == phase."""
-    engine = session.engine
+    engine = session.engine if engine is None else engine
     for _ in range(max_steps):
         if engine.state.phase == phase and engine.state.active_player == seat:
             break

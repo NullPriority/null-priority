@@ -1,4 +1,5 @@
 """CR 730 topology and read-only capture; these values do not enable Mutate."""
+from quorune.carddb import CardDatabase
 from dataclasses import FrozenInstanceError
 import unittest
 
@@ -270,7 +271,8 @@ class CompositionCaptureNativeTests(unittest.TestCase):
             ROOT/'tests/fixtures/spell-history-transformations-cards.json',
             ROOT/'tests/fixtures/conditional-copy-value-cards.json',
             ROOT/'tests/fixtures/state-based-destination-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Composition capture')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Composition capture', db=cls.db)
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

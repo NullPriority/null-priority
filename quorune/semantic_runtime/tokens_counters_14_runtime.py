@@ -32,7 +32,7 @@ def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
     if "hexproof" in keywords and card.controller != actor:
         return False
     return True
-from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref

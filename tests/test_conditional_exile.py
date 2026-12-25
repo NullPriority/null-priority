@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import read_capability_registry_document
 from fixture_db_support import attach_fixture_db_deck
 
@@ -820,7 +821,8 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
             raise unittest.SkipTest('Conditional gameplay admission waits for complete parent-continuation evidence')
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'original-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Generic original conditional deck')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic original conditional deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

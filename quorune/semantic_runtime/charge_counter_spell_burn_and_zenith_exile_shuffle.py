@@ -15,7 +15,7 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .context import SemanticNodeError, shared_bind_controller_source
 from .query_effect_amounts import resolve_x_value as _resolve_x_value
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,

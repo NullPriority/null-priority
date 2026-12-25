@@ -20,7 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
+from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..object_query import is_battlefield_creature
 from .context import (

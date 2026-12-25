@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------

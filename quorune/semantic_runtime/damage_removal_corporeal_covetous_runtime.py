@@ -120,7 +120,25 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _shared_card_record_for_cd29ebf8
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        try:
+            rec = card_db.by_oracle_id(oid)
+            if rec is not None:
+                return rec
+        except Exception:
+            pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -131,7 +149,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
         ann_tl = ann.get("type_line")
         if isinstance(ann_tl, str) and ann_tl:
             return ann_tl
-    rec = _shared_card_record_for_cd29ebf8(host_or_query, card)
+    rec = _card_record_for(host_or_query, card)
     if rec is not None:
         rec_tl = getattr(rec, "type_line", None)
         if isinstance(rec_tl, str) and rec_tl:

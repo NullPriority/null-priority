@@ -1,6 +1,6 @@
 """Shared Layer-7c effective power/toughness query helpers for semantic runtimes.
 
-This module intentionally exposes distinct functions for the four distinct
+This module intentionally exposes distinct functions for the five distinct
 contracts found in semantic runtime callers rather than collapsing differing
 fallback rules behind flags:
 
@@ -8,6 +8,11 @@ fallback rules behind flags:
   ``card.annotations[<stat>]`` -> ``card_db`` record ``<stat>`` (first
   parseable int wins), plus ``+1/+1``/``-1/-1`` counters, plus matching
   ``state.annotations`` ``<stat>_delta`` entries (respecting ``end_of_turn``).
+- ``effective_int_stat_from_annotations``: same Layer-7c contract as
+  ``effective_int_stat``, except it intentionally skips direct
+  ``getattr(card, stat, None)`` and resolves ``end_of_turn`` expiry using
+  ``state.turn_sequence`` / ``state.turn_history.turn_sequence`` without
+  falling back to ``state.turn_number``.
 - ``effective_int_stat_mapping_safe``: same Layer-7c lookup/delta contract as
   ``effective_int_stat``, additionally accepting ``Mapping`` card/record
   sources, stripping numeric strings, and ignoring non-``Mapping`` or boolean
@@ -25,7 +30,7 @@ fallback rules behind flags:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .semantic_runtime_helpers_01 import (
@@ -34,6 +39,7 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090,
 )
 from .semantic_runtime_helpers_02 import (
+    shared_current_turn_sequence_3606e6e2,
     shared_current_turn_sequence_d6fcaa9f,
     shared_lookup_card_record_f7917812,
 )
@@ -82,12 +88,17 @@ def _counter_delta(
     return plus_val - minus_val
 
 
-def _state_annotation_delta(host_or_query: Any, card: Any, stat: str) -> int:
+def _sum_state_annotation_delta(
+    host_or_query: Any,
+    card: Any,
+    stat: str,
+    turn_sequence_fn: Callable[[Any], int],
+) -> int:
     delta = 0
     state = shared_resolve_state_87928090(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):
-        cur_turn = shared_current_turn_sequence_d6fcaa9f(host_or_query)
+        cur_turn = turn_sequence_fn(host_or_query)
         target_ref = str(getattr(card, "ref", "") or "")
         delta_key = f"{stat}_delta"
         for entry in state_ann:
@@ -101,6 +112,15 @@ def _state_annotation_delta(host_or_query: Any, card: Any, stat: str) -> int:
             if isinstance(entry_delta, int) and not isinstance(entry_delta, bool):
                 delta += entry_delta
     return delta
+
+
+def _state_annotation_delta(host_or_query: Any, card: Any, stat: str) -> int:
+    return _sum_state_annotation_delta(
+        host_or_query,
+        card,
+        stat,
+        shared_current_turn_sequence_d6fcaa9f,
+    )
 
 
 def effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
@@ -122,6 +142,31 @@ def effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
         base
         + _counter_delta(card, require_mapping=False, ignore_bool=False)
         + _state_annotation_delta(host_or_query, card, stat)
+    )
+
+
+def effective_int_stat_from_annotations(host_or_query: Any, card: Any, stat: str) -> int:
+    """Compute effective power/toughness from host hook, annotations, or card_db."""
+    base = _resolve_host_effective_stat(host_or_query, card, stat)
+    if base is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            base = _parse_int_stat(ann.get(stat), strip=False)
+    if base is None:
+        rec = shared_card_record_for_371592cf(host_or_query, card)
+        if rec is not None:
+            base = _parse_int_stat(getattr(rec, stat, None), strip=False)
+    if base is None:
+        base = 0
+    return (
+        base
+        + _counter_delta(card, require_mapping=False, ignore_bool=False)
+        + _sum_state_annotation_delta(
+            host_or_query,
+            card,
+            stat,
+            shared_current_turn_sequence_3606e6e2,
+        )
     )
 
 
@@ -214,6 +259,7 @@ def effective_power_from_card_data(host_or_query: Any, card: Any) -> int:
 
 __all__ = [
     "effective_int_stat",
+    "effective_int_stat_from_annotations",
     "effective_int_stat_mapping_safe",
     "effective_power_from_card_data",
     "effective_power_raw",

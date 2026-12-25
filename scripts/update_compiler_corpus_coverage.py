@@ -9,6 +9,15 @@ import sys
 from typing import Any, Mapping
 
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -202,7 +211,7 @@ def _load() -> dict[str, dict[str, Any]]:
                 f"Missing compiler corpus coverage output: {path}"
             )
         try:
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = read_json(path)
         except json.JSONDecodeError as exc:
             raise CompilerCorpusCoverageError(
                 f"Invalid compiler corpus coverage output: {path}"

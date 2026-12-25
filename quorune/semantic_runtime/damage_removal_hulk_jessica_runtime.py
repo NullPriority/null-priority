@@ -92,9 +92,9 @@ P2_B5_21_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 
 

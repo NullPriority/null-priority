@@ -208,60 +208,6 @@ def shared_effective_card_data_0d486ff2(host_or_query: Any, card: Any) -> dict[s
     }
 
 
-def shared_emit_event_6db84374(
-    sink: Any,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-    *,
-    changed_players: list[str] | tuple[str, ...] = (),
-    actor: str | None = None,
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(
-            actor,
-            code,
-            summary,
-            dict(details),
-            importance=2,
-            changed_players=list(changed_players),
-        )
-        return
-    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
-    if callable(emit):
-        try:
-            emit(code, summary, details, changed_players=list(changed_players))
-            return
-        except TypeError:
-            try:
-                emit(code, summary, details)
-                return
-            except TypeError:
-                pass
-    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
-        sink.state.annotations.append({"code": code, "actor": actor, **details})
-
-
-def shared_card_type_line_7f5749e7(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            tl = data.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    return ""
-
-
 def shared_lookup_card_record_21d55f0a(host_or_query: Any, card: Any) -> Any | None:
     db = getattr(host_or_query, "card_db", None) or getattr(host_or_query, "db", None)
     if db is None:
@@ -360,27 +306,6 @@ def shared_ensure_annotations_list_9b07a60a(state: Any) -> list[dict[str, Any]]:
         state.annotations = annotations
     return annotations
 
-
-
-def shared_card_record_for_cd29ebf8(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if isinstance(oid, str) and oid:
-        try:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
 
 
 def shared_ensure_stats_dict_c290c436(pstate: Any, key: str) -> dict[str, Any]:

@@ -18,7 +18,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
 from .event_logging import emit_log_event
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

@@ -1,5 +1,6 @@
 """Closed quote punctuation and recipient-owned attachment grants."""
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -87,7 +88,8 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/job-select-cards.json',
             ROOT / 'tests/fixtures/ascend-city-blessing-cards.json'], path)
-        attach_fixture_db_deck(cls, path, 'Attached quotes')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Attached quotes', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -247,11 +249,13 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
             ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json',
             ROOT / 'tests/fixtures/granting-equipment-payment-cards.json',
         ], path)
+        cls.db = CardDatabase(path)
         attach_fixture_db_deck(
             cls,
             path,
             'Granting Equipment payment',
             commander='Isamaru, Hound of Konda',
+            db=cls.db,
         )
 
     def equip_fixture(self, session, creature, equipment):

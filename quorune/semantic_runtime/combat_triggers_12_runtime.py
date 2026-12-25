@@ -18,7 +18,10 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    is_creature_card_checked as shared_is_creature_card_checked,
+)
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .event_logging import log_event_with_defaults
 

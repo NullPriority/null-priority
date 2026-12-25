@@ -110,7 +110,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_zone
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,

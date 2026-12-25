@@ -1,4 +1,5 @@
 """CR 605.3b/608.2c: counter depletion is a post-mana resolution result."""
+from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
@@ -63,7 +64,8 @@ class DepletingManaNativeTests(unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/depleting-mana-source-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Depleting mana sources', commander='Sliver Hivelord')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Depleting mana sources', commander='Sliver Hivelord', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

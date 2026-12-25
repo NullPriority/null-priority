@@ -20,7 +20,39 @@ def _is_creature_card(host: Any, card: Any) -> bool:
     types, _, _ = type_parts(tl)
     return "creature" in types
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list

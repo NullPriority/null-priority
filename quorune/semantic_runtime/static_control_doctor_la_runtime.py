@@ -24,9 +24,9 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_card_counters_dict
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY

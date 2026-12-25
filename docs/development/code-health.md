@@ -275,13 +275,13 @@ authored-production size; measure accepted-card throughput separately.
   `dispatch_face_handlers`. Neutral aliases (`FaceHandler`,
   `register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`,
   `load_face_spec_handlers`) back all 9 `p2_wire_*.py` modules.
-- **Numbered helper retirements:** `11/15` numbered helper buckets retired
+- **Numbered helper retirements:** `12/15` numbered helper buckets retired
   (`0/3` `semantic_choice_helpers_*` remaining; `semantic_runtime_helpers_04`,
-  `06`, `07`, `08`, `09`, `10`, `11`, and `12` retired). `4/15` remain at `2,689`
-  physical lines (`01`: `534`, `02`: `565`, `03`: `939`, `05`: `651`), down from
-  `9,967` lines. Shared test-support `.lookup()` helpers remain pure in
-  `fixture_db_support.py`, `runtime_assertion_support.py`, and
-  `session_fixture_support.py`.
+  `05` → `card_type_queries.py` + `zone_target_queries.py`, `06`, `07`, `08`,
+  `09`, `10`, `11`, and `12` retired). `3/15` remain at `1,902` physical lines
+  (`01`: `459`, `02`: `546`, `03`: `897`), down from `9,967` lines. Shared
+  test-support `.lookup()` helpers remain pure in `fixture_db_support.py`,
+  `runtime_assertion_support.py`, and `session_fixture_support.py`.
 - **Rule binder, placement, and module splits:** `p2_bind_common.py` retired
   into `op_guarded_effect_binder.py`; `place_card_instance` and
   `place_state_card` retired; `test_neutral_face_handler_registry` registered.
@@ -297,7 +297,7 @@ authored-production size; measure accepted-card throughput separately.
   `157 → 76` lines) are table-driven.
   `quorune/engine.py:_ability_choice_payable` replaced `O(12!)` DFS with exact
   Kuhn bipartite matching (`6,839 / 6,840` logical lines).
-  `scripts/tooling_io.py` is shared by 50 scripts.
+  `scripts/tooling_io.py` is shared by 61 scripts.
 - **Native loader & verified pilots:** `0` raw `_quorune_rules_native` bypasses
   remain in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
   `native_rules.py`).

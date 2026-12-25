@@ -38,9 +38,9 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import (
-    shared_parse_int_or_none,
-    shared_plan_single_d20_roll,
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    plan_single_d20_roll as shared_plan_single_d20_roll,
 )
 from ..characteristic_evaluation import type_parts
 

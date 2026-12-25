@@ -44,7 +44,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_27_runtime ===

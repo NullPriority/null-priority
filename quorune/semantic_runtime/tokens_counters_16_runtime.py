@@ -31,7 +31,10 @@ def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
         None,
     )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .library_shuffle import deterministic_shuffle_in_place
 

@@ -866,7 +866,8 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
             [ROOT / "tests/fixtures" / name for name in ("bound-effect-program-cards.json", "rite-of-oblivion-cards.json")],
             path,
         )
-        attach_fixture_db_deck(cls, path, 'Nonland sacrifice and Flashback')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Nonland sacrifice and Flashback', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

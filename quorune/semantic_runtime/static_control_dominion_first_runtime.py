@@ -26,7 +26,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------

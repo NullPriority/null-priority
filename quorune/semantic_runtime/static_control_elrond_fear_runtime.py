@@ -128,7 +128,16 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
     )
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

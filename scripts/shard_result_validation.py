@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-import json
 import math
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -16,6 +15,15 @@ from scripts.test_shards import (
     suite_modules,
     test_collection_fingerprint,
 )
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
 
 
 class ShardResultError(ValueError):
@@ -54,7 +62,7 @@ RESULT_FIELDS = frozenset(
 def result_documents(directory: Path) -> list[dict]:
     documents: list[dict] = []
     for path in sorted(directory.rglob("*.json")):
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
         if not isinstance(value, dict):
             raise ShardResultError(f"{path} must contain an object")
         documents.append(value)

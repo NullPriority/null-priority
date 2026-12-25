@@ -26,7 +26,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

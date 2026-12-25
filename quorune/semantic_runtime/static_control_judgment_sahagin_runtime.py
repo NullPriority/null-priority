@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_cards
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------

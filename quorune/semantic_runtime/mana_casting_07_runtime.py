@@ -31,9 +31,9 @@ from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _car
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
-    shared_is_card_type_or_annotation_flag,
+from .card_type_queries import (
+    card_type_line_ordered as shared_card_type_line_ordered,
+    is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag,
 )
 from .draw_replacements import draw_one_card
 from .event_logging import log_event_with_id

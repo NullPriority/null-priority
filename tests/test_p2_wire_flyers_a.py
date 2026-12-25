@@ -164,12 +164,14 @@ def _build_temp_registry(
 class P2WireFlyersATests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        cls.db = CardDatabase(PINNED_DB)
         setup_p2_wire_temp_registry_class(
             cls, registry_path=DEFAULT_CAPABILITY_REGISTRY,
             load_default_fn=load_default_capability_registry,
             read_doc_fn=read_capability_registry_document,
             build_temp_registry_fn=_build_temp_registry,
             card_db_cls=CardDatabase, pinned_db=PINNED_DB, include_ids=ALL_NEW_CAP_IDS,
+            db=cls.db,
         )
 
     def _reg_without_cap(self, cap_id: str) -> CapabilityRegistry:

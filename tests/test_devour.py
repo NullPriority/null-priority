@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -283,7 +284,8 @@ class DevourRuntimeTests(unittest.TestCase):
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name)/'devour.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/devour-cards.json'],p)
-        attach_fixture_db_deck(cls, p, 'Devour witness')
+        cls.db = CardDatabase(p)
+        attach_fixture_db_deck(cls, p, 'Devour witness', db=cls.db)
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

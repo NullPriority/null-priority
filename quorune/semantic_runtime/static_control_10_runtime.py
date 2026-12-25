@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
+from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
 from .event_logging import emit_event_with_fallback
 
 

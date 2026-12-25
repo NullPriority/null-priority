@@ -283,7 +283,7 @@ class TestCruelUltimatumP2Sb169(unittest.TestCase):
 
         # Clear default starting zones for controlled test setup.
         for pid in ("p1", "p2"):
-            for z in ("hand", "library", "graveyard", "battlefield"):
+            for z in ("hand", "library", "graveyard", "battlefield", "command"):
                 engine.state.players[pid].zones[z] = []
         engine.state.cards.clear()
 

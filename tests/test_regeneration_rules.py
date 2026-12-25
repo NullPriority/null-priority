@@ -1931,7 +1931,8 @@ class QualifiedRegenerationRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "qualified-regeneration.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/qualified-regeneration-cards.json"], path)
-        attach_fixture_db_deck(cls, path, 'Qualified regeneration', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Qualified regeneration', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -2091,7 +2092,8 @@ class StateBasedReplacementOnlyRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'state-based-replacement-only.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/regeneration-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Replacement-only stabilization')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Replacement-only stabilization', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

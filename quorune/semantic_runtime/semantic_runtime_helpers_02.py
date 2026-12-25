@@ -9,23 +9,27 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
 from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
-
-def shared_ensure_stats_dict_ccdd921b(player_state: Any, key: str) -> dict[str, Any]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(player_state, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, dict):
-        bucket = {}
-        stats[key] = bucket
-    return bucket
-
 
 def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[str, Any]]:
     return shared_ensure_stats_list_789c30e6(player_state, key)
@@ -33,13 +37,6 @@ def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[
 
 def shared_in_graveyard_4c762151(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "graveyard"
-
-
-def shared_card_by_ref_21aea180(sink: Any, ref: str) -> Any | None:
-    return next(
-        (card for card in sink.state.cards.values() if card.ref == ref),
-        None,
-    )
 
 
 def shared_card_controller_62e1619e(card: Any) -> str:
@@ -431,22 +428,6 @@ def shared_card_by_oid_687b2761(host_or_query: Any, oid: str) -> Any | None:
     return cards.get(oid)
 
 
-def shared_card_type_line_fc3b17f2(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
-
-
 def shared_card_by_ref_cbfd3851(host_or_query: Any, ref: str) -> Any | None:
     if not ref:
         return None
@@ -459,7 +440,7 @@ def shared_card_by_ref_cbfd3851(host_or_query: Any, ref: str) -> Any | None:
 
 
 def shared_is_creature_b91ed467(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_7f5749e7(host_or_query, card)
+    tl = _card_type_line(host_or_query, card)
     if not tl:
         return False
     types, _subtypes, _supertypes = type_parts(tl)

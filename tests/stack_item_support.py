@@ -283,9 +283,10 @@ def put_spell_card_on_stack(
     *,
     ref: str,
     is_permanent_spell: bool,
+    card: CardInstance,
 ) -> StackItem:
-    """Move a fixture card to the stack and append a matching spell StackItem."""
-    card = fixture.card(engine, owner, name)
+    """Move a pre-resolved fixture card to the stack and append a matching spell StackItem."""
+    del fixture
     engine._remove_from_zone(card)
     engine._reset_zone_change(card, "stack")
     card.zone = "stack"

@@ -34,7 +34,7 @@ def _is_token(card: Any) -> bool:
     return False
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
-from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
+from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
 from .event_logging import emit_log_event
 
 

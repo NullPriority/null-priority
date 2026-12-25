@@ -34,10 +34,8 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
     setattr(card, "annotations", new_anns)
     return new_anns
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_05 import (
-    shared_is_card_type_or_annotation_flag,
-    shared_next_state_seq,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 

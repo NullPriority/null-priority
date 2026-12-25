@@ -23,10 +23,8 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_is_card_type_or_annotation_flag,
-    shared_next_state_seq,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 from .event_logging import emit_event_safe_log_or_event
 from ..mana import shared_deduct_generic_mana_pool
 from ..rules.p2_host_helpers import lookup_card_by_ref

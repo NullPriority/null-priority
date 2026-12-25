@@ -527,6 +527,7 @@ def setup_p2_wire_temp_registry_class(
     card_db_cls: Any,
     pinned_db: Any,
     include_ids: Any,
+    db: Any | None = None,
 ) -> None:
     """Populate temp capability registry and pinned CardDatabase on a P2 wire test class."""
     import tempfile
@@ -543,7 +544,7 @@ def setup_p2_wire_temp_registry_class(
         include_ids=include_ids,
         evidence_fingerprint=cls._evidence_fingerprint,
     )
-    cls.db = card_db_cls(pinned_db)
+    cls.db = db if db is not None else card_db_cls(pinned_db)
     cls.addClassCleanup(cls.db.close)
     cls.addClassCleanup(cls._tmp.cleanup)
 

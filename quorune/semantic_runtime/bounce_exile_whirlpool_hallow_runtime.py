@@ -23,7 +23,37 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
@@ -482,7 +512,7 @@ def bind_p2_b5_02_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_02_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_02_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_02_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

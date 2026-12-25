@@ -1,4 +1,5 @@
 """CR 708.2a and 708.3 across private snapshots and live entry listeners."""
+from quorune.carddb import CardDatabase
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,7 +33,8 @@ class FaceDownEntryTests(InheritedNativeFixture, unittest.TestCase):
             "morph-rules-cards.json", "composed-manifest-cards.json",
             "entry-keyword-counter-choice-cards.json", "announced-populate-cards.json",
         )], database)
-        attach_fixture_db_deck(cls, database, 'Face-down entry')
+        cls.db = CardDatabase(database)
+        attach_fixture_db_deck(cls, database, 'Face-down entry', db=cls.db)
 
     def assert_private(self, game, card):
         self.assertIn("A", card.known_to)

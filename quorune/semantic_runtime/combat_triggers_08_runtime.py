@@ -53,7 +53,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from ..target_predicates import controlled_creature_refs_unsorted
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b5_06_runtime ===

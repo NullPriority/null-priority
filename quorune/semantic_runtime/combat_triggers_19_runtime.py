@@ -24,9 +24,7 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_legal_battlefield_creatures_for_relation,
-)
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..mana import shared_spend_generic_mana
 

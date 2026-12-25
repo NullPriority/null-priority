@@ -791,6 +791,8 @@ def _query_objects_native(rows, spec):
 
 
 def _query_objects_direct_native(rows, spec):
+    if _quorune_rules_native is None:
+        return None
     validated = _validate_native_query_spec(spec)
     if validated is None:
         return None
@@ -812,6 +814,8 @@ def _query_objects_direct_native(rows, spec):
 def _count_objects_direct_native(rows, specs):
     if not specs:
         return 0
+    if _quorune_rules_native is None:
+        return None
     need_frozen = False
     plans = []
     for spec in specs:
@@ -854,7 +858,9 @@ def _is_direct_numeric_creature_query(spec: ObjectQuerySpec) -> bool:
 
 
 def _query_numeric_creatures_native(rows, spec):
-    if (type(rows) is not tuple or type(spec) is not ObjectQuerySpec
+    if (
+        _quorune_rules_native is None
+        or type(rows) is not tuple or type(spec) is not ObjectQuerySpec
             or not _supports_native_numeric(spec.numeric_characteristic)
             or not (spec.controller is None or type(spec.controller) is str)):
         return None

@@ -39,7 +39,7 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

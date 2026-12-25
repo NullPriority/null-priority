@@ -36,7 +36,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------

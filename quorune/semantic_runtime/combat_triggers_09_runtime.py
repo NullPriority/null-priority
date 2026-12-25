@@ -18,7 +18,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import type_parts
 from ..target_predicates import legal_own_creature_refs
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from .library_shuffle import shuffle_library_in_place
 from ..object_query import is_battlefield_creature
 

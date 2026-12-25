@@ -29,10 +29,8 @@ from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import (
-    shared_is_card_type_or_annotation_flag,
-    shared_zone_seat_matching_refs,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_15_runtime ===

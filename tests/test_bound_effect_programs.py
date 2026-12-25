@@ -767,9 +767,14 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         self.replay(session)
 
 
-@bind_witness_methods(BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class BoundTargetControllerRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
+    session = BoundEffectProgramRuntimeTests.session
+    add = BoundEffectProgramRuntimeTests.add
+    ready = BoundEffectProgramRuntimeTests.ready
+    checkpoint = BoundEffectProgramRuntimeTests.checkpoint
+    resolve = BoundEffectProgramRuntimeTests.resolve
+    replay = BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='target-controller-damage.sqlite3',

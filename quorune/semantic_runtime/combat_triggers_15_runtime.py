@@ -712,7 +712,33 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
-from .semantic_runtime_helpers_03 import shared_pay_teamwork_if_needed
+
+def _pay_teamwork_if_needed_impl(
+    sink: Any,
+    *,
+    actor: str,
+    source_card: Any,
+    threshold: int,
+    used_teamwork: bool,
+    teamwork_refs: Any,
+    teamwork_already_paid: bool,
+    validate_fn: Any,
+    require_refs: bool = False,
+    recheck_tapped: bool = False,
+) -> list[str]:
+    """Validate and tap declared Teamwork creatures when not already paid."""
+    if not used_teamwork or teamwork_already_paid or (require_refs and not teamwork_refs):
+        return []
+    declaration = build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
+    selected = validate_fn(sink, actor, source_card, declaration)
+    tapped_refs: list[str] = []
+    for item in selected:
+        card = _card_by_object_id_or_ref(sink, item.object_id) if recheck_tapped else item
+        if card is not None and (not recheck_tapped or not bool(getattr(card, "tapped", False))):
+            card.tapped = True
+            tapped_refs.append(str(card.ref))
+    return tapped_refs
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import log_event_with_id
 
@@ -813,7 +839,7 @@ def _pay_teamwork_if_needed(
     teamwork_refs: tuple[str, ...],
     teamwork_already_paid: bool,
 ) -> list[str]:
-    return shared_pay_teamwork_if_needed(
+    return _pay_teamwork_if_needed_impl(
         sink,
         actor=actor,
         source_card=source_card,

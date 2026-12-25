@@ -14,7 +14,7 @@ from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
 from .event_logging import emit_log_event
 from ..characteristic_evaluation import shared_is_historic_type_line

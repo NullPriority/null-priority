@@ -98,7 +98,23 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:

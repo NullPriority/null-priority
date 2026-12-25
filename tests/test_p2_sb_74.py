@@ -248,8 +248,15 @@ class TestGaladrielElvenQueen(unittest.TestCase):
         self.assertIn("A", pkt["state"]["players"])
 
     def test_tie_vote_draws_card_no_ring(self) -> None:
+        from quorune.turn_history import roll_turn_history
+
         engine, _db = _make_engine(seats=("A", "B"))
         engine.state.turn_sequence = 2
+        engine.state.turn_history = roll_turn_history(
+            engine.state.turn_history,
+            next_turn_sequence=2,
+            previous_active_player=engine.state.active_player,
+        )
         gal = _add_card(
             engine,
             seat="A",

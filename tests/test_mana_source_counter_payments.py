@@ -1,4 +1,5 @@
 """CR 601.2h/602.2b: automatic mana never omits its source-counter cost."""
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
@@ -62,7 +63,8 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/mana-source-counter-payment-cards.json',
                                 ROOT/'tests/fixtures/precons-finish-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Mana source counter costs', commander='Sliver Hivelord')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Mana source counter costs', commander='Sliver Hivelord', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

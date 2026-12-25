@@ -49,9 +49,7 @@ def _ensure_counters_dict(card: Any) -> dict[str, int]:
 
 
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-)
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 
 
 # === p2_b1_18_runtime ===

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from ..target_predicates import battlefield_creature_refs_from_cards
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..object_query import is_battlefield_creature

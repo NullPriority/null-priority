@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from ..characteristic_evaluation import type_parts
 from .context import (
     shared_bind_versioned_actor_source,

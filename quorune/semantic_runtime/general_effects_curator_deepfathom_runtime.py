@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 

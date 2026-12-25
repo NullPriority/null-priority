@@ -14,7 +14,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 
 
 # === p2_b2_31_runtime ===

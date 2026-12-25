@@ -29,7 +29,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from ..target_predicates import battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

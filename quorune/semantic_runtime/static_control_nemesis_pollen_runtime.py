@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_05 import shared_next_state_seq
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

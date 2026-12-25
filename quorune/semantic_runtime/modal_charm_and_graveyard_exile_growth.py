@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 
 from ..entity_models import CardInstance
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,

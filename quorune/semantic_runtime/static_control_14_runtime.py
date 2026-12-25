@@ -19,7 +19,11 @@ from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .intents import ShuffleLibraryIntent
 from .roll_d4_treasure_pass_right import player_to_right
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state

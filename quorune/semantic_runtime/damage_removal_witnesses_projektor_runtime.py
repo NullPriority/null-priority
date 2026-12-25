@@ -23,7 +23,7 @@ from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from ..rules.p2_host_helpers import active_seat
 
 # ---------------------------------------------------------------------------

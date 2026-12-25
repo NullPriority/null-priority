@@ -225,7 +225,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
             self.assertEqual('battlefield',game.state.cards[token.object_id].zone)
 
         witness()
-        with patch.object(owner,'native_triggered_creature_token_move_subject',return_value=False):
+        with patch.object(owner.native,'native_triggered_creature_token_move_subject',return_value=False):
             with self.assertRaises(AssertionError):
                 witness()
 

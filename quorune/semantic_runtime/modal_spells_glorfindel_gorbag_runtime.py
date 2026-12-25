@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------

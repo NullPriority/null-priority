@@ -14,7 +14,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
 from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337
@@ -167,37 +166,6 @@ def shared_bind_item_card_actor_source_ref(
     bound = dict(raw_effect)
     bound["_actor"] = actor
     bound["_source_ref"] = source_ref
-    return bound
-
-
-def shared_bind_actor_source_optional_ids(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-    source_oid = str(
-        bound.get("_source_object_id")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "card_object_id", "")
-        or ""
-    )
-    source_ref = str(bound.get("_source_ref") or "")
-    if source_oid and not source_ref:
-        card = shared_card_by_object_id_or_ref_457fd0d8(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    if source_ref:
-        bound["_source_ref"] = source_ref
-    if source_oid:
-        bound["_source_object_id"] = source_oid
     return bound
 
 
@@ -549,6 +517,22 @@ def shared_is_uncounterable_7e8d8301(host_or_query: Any, item: Any) -> bool:
     return False
 
 
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
+
+
 def shared_is_battlefield_creature_2713b122(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False
@@ -556,7 +540,7 @@ def shared_is_battlefield_creature_2713b122(host_or_query: Any, card: Any) -> bo
         return False
     if getattr(card, "phased_out", False):
         return False
-    tl = shared_card_type_line_fc3b17f2(host_or_query, card)
+    tl = _card_type_line(host_or_query, card)
     if not tl:
         return False
     types, _, _ = type_parts(tl)
@@ -911,29 +895,3 @@ def shared_build_teamwork_declaration_explicit(
     )
     return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
 
-
-def shared_pay_teamwork_if_needed(
-    sink: Any,
-    *,
-    actor: str,
-    source_card: Any,
-    threshold: int,
-    used_teamwork: bool,
-    teamwork_refs: TypingSequence[str],
-    teamwork_already_paid: bool,
-    validate_fn: Any,
-    require_refs: bool = False,
-    recheck_tapped: bool = False,
-) -> list[str]:
-    """Validate and tap declared Teamwork creatures when not already paid."""
-    if not used_teamwork or teamwork_already_paid or (require_refs and not teamwork_refs):
-        return []
-    declaration = shared_build_teamwork_declaration(sink, actor, threshold, teamwork_refs)
-    selected = validate_fn(sink, actor, source_card, declaration)
-    tapped_refs: list[str] = []
-    for item in selected:
-        card = shared_card_by_object_id_or_ref_457fd0d8(sink, item.object_id) if recheck_tapped else item
-        if card is not None and (not recheck_tapped or not bool(getattr(card, "tapped", False))):
-            card.tapped = True
-            tapped_refs.append(str(card.ref))
-    return tapped_refs

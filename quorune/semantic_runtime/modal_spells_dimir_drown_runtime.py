@@ -284,10 +284,10 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _m
 
 
 from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_parse_int_or_none,
-    shared_resolve_target_ref_from_effect_or_item,
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item,
 )
 
 

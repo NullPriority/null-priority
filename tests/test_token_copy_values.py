@@ -13,6 +13,7 @@ from quorune.record_state_provenance import format_state_versions,validate_state
 from quorune.token_copy_value_model import TOKEN_COPY_VALUE_VERSION_FIELD as FIELD,token_copy_value_version
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from quorune.carddb import CardDatabase
 
 
 class TokenCopyValueVersionTests(unittest.TestCase):
@@ -101,7 +102,8 @@ class TokenCopyValueNativeTests(unittest.TestCase):
             "bound-effect-program-cards.json", "token-copy-recipe-cards.json",
             "copied-aura-token-entry-cards.json",
         )], path)
-        attach_fixture_db_deck(cls, path, 'Copy-value witness')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Copy-value witness', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -431,7 +433,8 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json", fixtures / "token-copy-recipe-cards.json",
             fixtures / "copied-aura-token-entry-cards.json", legend,
         ], path)
-        attach_fixture_db_deck(cls, path, 'Current copy batches')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Current copy batches', db=cls.db)
 
     def _tokens(self, game, *, controller="A"):
         return [card for card in game.state.cards.values()
@@ -973,12 +976,14 @@ class ChosenEntryTokenCopyNativeTests(InheritedNativeFixture, unittest.TestCase)
                 "life-gain-counted-result-cards.json", "additional-token-definition-cards.json",
                 "cast-creature-targets.json")
         ], folder / "chosen-entry-token-copy.sqlite3")
+        cls.db = CardDatabase(folder / "chosen-entry-token-copy.sqlite3")
         attach_fixture_db_deck(
             cls,
             folder / 'chosen-entry-token-copy.sqlite3',
             'Chosen-type token copies',
             commander='Isamaru, Hound of Konda',
             land='Plains',
+            db=cls.db,
         )
 
     def test_renewed_exact_same_face_entry_end_step_and_batch(self):

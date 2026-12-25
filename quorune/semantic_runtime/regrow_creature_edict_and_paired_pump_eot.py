@@ -22,7 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 from ..rules.p2_host_helpers import filtered_active_seats
 
 

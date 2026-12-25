@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from ..target_predicates import controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_05 import shared_next_state_seq
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

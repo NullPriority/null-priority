@@ -47,7 +47,7 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .stack_item_queries import stack_source_ids as _source_ids
-from .semantic_runtime_helpers_05 import shared_plan_single_d20_roll
+from .zone_target_queries import plan_single_d20_roll as shared_plan_single_d20_roll
 
 
 # === p2_b1_19_runtime ===

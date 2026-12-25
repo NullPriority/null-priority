@@ -35,7 +35,16 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in shared_card_types_2a1d806a(host_or_query, card)
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import legal_own_creature_refs

@@ -19,10 +19,8 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_05 import (
-    shared_card_types_and_subtypes_lower_frozen,
-    shared_legal_battlefield_creatures_for_relation,
-)
+from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------

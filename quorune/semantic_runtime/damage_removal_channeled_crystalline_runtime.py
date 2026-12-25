@@ -27,9 +27,9 @@ from ..continuous_effect_model import (
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_card_type_line_ordered,
+from .card_type_queries import (
+    card_has_type_via_parts as shared_card_has_type_via_parts,
+    card_type_line_ordered as shared_card_type_line_ordered,
 )
 
 # ---------------------------------------------------------------------------

@@ -4267,7 +4267,8 @@ class FlavorNamedTriggerRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "flavor-named-triggers.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/flavor-named-trigger-cards.json"], path)
-        attach_fixture_db_deck(cls, path, 'Flavor named triggers', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Flavor named triggers', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -4383,7 +4384,8 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'main-phase.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/main-phase-trigger-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Main phase')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Main phase', db=cls.db)
     tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
