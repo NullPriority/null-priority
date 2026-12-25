@@ -115,16 +115,15 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
+    def _make_game(self, seed: int, *records):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
         register_current_fixture_programs(
-            self.db, session.engine.semantics, records, capability_registry=self.registry,
+            self.db, session.engine.semantics, list(records), capability_registry=self.registry,
         )
         engine = session.engine
         engine.state.phase = "precombat_main"
@@ -135,7 +134,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "sob", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "sob", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         engine = session.engine
@@ -182,7 +181,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
                 self.assertEqual(nonhand_cast_draw_payload_dependencies(bad), ())
 
         # Missing spell_origin_history_version must fail closed.
-        session = self._make_game(5201, "Surge of Brilliance")
+        session = self._make_game(5201, self.db.lookup("Surge of Brilliance", fuzzy=False))
         legacy_state = replace(
             session.engine.state,
             turn_history=replace(session.engine.state.turn_history, spell_origin_history_version=None),
@@ -194,7 +193,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
     def test_p1_surge_of_brilliance_counts_only_own_nonhand_casts_and_replays(self) -> None:
         # Case 1: cast from hand with only hand cast + opponent command cast -> draws 0.
         with self.subTest(case="hand_only_draws_zero"):
-            session = self._make_game(5211, "Surge of Brilliance")
+            session = self._make_game(5211, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             b_cmd = engine.state.players["B"].zones["command"][0]
             engine.state.active_player = "B"
@@ -224,7 +223,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
 
         # Case 2: cast commander from command zone, then Surge from hand -> draws 1.
         with self.subTest(case="command_cast_draws_one"):
-            session = self._make_game(5212, "Surge of Brilliance")
+            session = self._make_game(5212, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             a_cmd = engine.state.players["A"].zones["command"][0]
             engine.state.players["A"].mana_pool = {"W": 1, "U": 1, "B": 0, "R": 0, "G": 0, "C": 1}
@@ -244,7 +243,7 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         # Case 3: Foretell Surge on turn 1, then cast Surge from exile on next turn -> counts itself (draws 1),
         # plus casting commander first -> draws 2!
         with self.subTest(case="foretell_self_plus_command_draws_two"):
-            session = self._make_game(5213, "Surge of Brilliance")
+            session = self._make_game(5213, self.db.lookup("Surge of Brilliance", fuzzy=False))
             engine = session.engine
             surge = self._put_card(session, "Surge of Brilliance", owner="A", zone="hand", ref="sob-3")
             engine.state.players["A"].mana_pool = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 2}

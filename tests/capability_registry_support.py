@@ -800,7 +800,7 @@ def add_fixture_card(
     db: Any,
     session: Any,
     caps: CapabilityRegistry,
-    name: str,
+    record: Any,
     *,
     seat: str,
     zone: str,
@@ -808,9 +808,8 @@ def add_fixture_card(
     register_programs: Callable[..., Any],
     card_cls: Any,
 ) -> Any:
-    """Register fixture programs for name and place a CardInstance into seat's zone."""
+    """Register fixture programs for record and place a CardInstance into seat's zone."""
     engine = session.engine
-    record = db.lookup(name)
     register_programs(
         db,
         engine.semantics,
@@ -836,62 +835,31 @@ def add_fixture_card(
 
 
 def compile_pinned_card(
-    testcase: Any,
-    pinned_db: Path | str,
     registry: CapabilityRegistry,
-    name: str,
+    record: Any,
     *,
-    card_db_cls: Any,
     compile_card_fn: Callable[..., Any],
     capability_profile: str = "commander_review",
 ) -> Any:
-    """Look up name in pinned_db and compile its oracle card under registry."""
-    with card_db_cls(pinned_db) as db:
-        row = db.connection.execute(
-            "SELECT oracle_id FROM cards WHERE name = ? LIMIT 1", (name,)
-        ).fetchone()
-        testcase.assertIsNotNone(row, name)
-        return compile_card_fn(
-            db.by_oracle_id(row[0]),
-            capability_registry=registry,
-            capability_profile=capability_profile,
-        )
-
-
-def build_combined_fixture_db(primary_db: Any, fallback_db: Any) -> Any:
-    """Return a thin database proxy trying primary_db before falling back to fallback_db."""
-
-    class _CombinedDb:
-        def __getattr__(self, name: str) -> Any:
-            return getattr(primary_db, name)
-
-        def lookup(self, name: str, *args: Any, **kwargs: Any) -> Any:
-            try:
-                return primary_db.lookup(name, *args, **kwargs)
-            except KeyError:
-                return fallback_db.lookup(name, *args, **kwargs)
-
-        def by_oracle_id(self, oracle_id: str) -> Any:
-            try:
-                return primary_db.by_oracle_id(oracle_id)
-            except KeyError:
-                return fallback_db.by_oracle_id(oracle_id)
-
-    return _CombinedDb()
+    """Compile a pinned oracle card record under registry."""
+    return compile_card_fn(
+        record,
+        capability_registry=registry,
+        capability_profile=capability_profile,
+    )
 
 
 def strict_bind_status(
     db: Any,
     caps: CapabilityRegistry,
-    name: str,
+    record: Any,
     *,
     compile_program_fn: Callable[..., Any],
     semantic_registry_cls: Any,
     bind_runtime_fn: Callable[..., Any],
     profile: str = "commander_review",
 ) -> tuple[bool, tuple[str, ...]]:
-    """Compile and bind name under caps, returning (strict_capability_ready, blockers)."""
-    record = db.lookup(name)
+    """Compile and bind record under caps, returning (strict_capability_ready, blockers)."""
     program = compile_program_fn(
         db,
         record,
@@ -907,7 +875,7 @@ def assert_card_exact_closed_bound(
     testcase: Any,
     pinned_db: Any,
     registry: CapabilityRegistry,
-    name: str,
+    record: Any,
     *,
     compile_card_fn: Callable[..., Any],
     compile_program_fn: Callable[..., Any],
@@ -917,11 +885,10 @@ def assert_card_exact_closed_bound(
     assert_empty_residuals: bool = False,
     include_name_in_msg: bool = False,
 ) -> tuple[Any, Any, Any]:
-    """Assert name compiles exact, closes capability trust, and binds with no blockers."""
-    record = pinned_db.lookup(name, fuzzy=False)
+    """Assert record compiles exact, closes capability trust, and binds with no blockers."""
     ir = compile_card_fn(record, capability_registry=registry, capability_profile=profile)
-    msg = (name, ir.material_residuals) if include_name_in_msg else ir.material_residuals
-    name_msg = name if include_name_in_msg else None
+    msg = (record.name, ir.material_residuals) if include_name_in_msg else ir.material_residuals
+    name_msg = record.name if include_name_in_msg else None
     testcase.assertEqual("exact", ir.status, msg)
     if assert_empty_residuals:
         testcase.assertEqual((), ir.material_residuals, name_msg)
@@ -967,20 +934,20 @@ def setup_pinned_commander_fixture(
 
 def assert_fail_closed_and_altered_non_exact(
     testcase: Any,
-    name: str,
-    downgraded_cap: str,
+    record: Any,
+    ok: bool,
+    blockers: Any,
+    ok_missing: bool,
     *,
     replace_fn: Callable[..., Any],
     compile_card_fn: Callable[..., Any],
     capability_profile: str = "commander_review",
     **altered_fields: Any,
 ) -> None:
-    """Assert name binds strictly, fails closed when downgraded_cap is demoted, and altered text is non-exact."""
-    ok, blockers = testcase._strict_bind_ok(name)
+    """Assert precomputed strict bind passes, downgraded bind fails closed, and altered record is non-exact."""
     testcase.assertTrue(ok, blockers)
-    ok_missing, _ = testcase._strict_bind_ok(name, registry_downgrading(downgraded_cap))
     testcase.assertFalse(ok_missing)
-    altered = replace_fn(testcase.db.lookup(name), **altered_fields)
+    altered = replace_fn(record, **altered_fields)
     ir = compile_card_fn(altered, capability_registry=testcase.caps, capability_profile=capability_profile)
     testcase.assertNotEqual("exact", ir.status)
 

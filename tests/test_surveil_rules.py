@@ -301,9 +301,9 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             )
         return expected
 
-    def register(self, engine, *names: str) -> None:
+    def register(self, engine, *records) -> None:
         register_fixture_card(
-            self, engine, *names, register_fn=register_generated_programs
+            self, engine, *records, register_fn=register_generated_programs
         )
 
     def add_card(self, engine, *, seat: str, name: str, ref: str):
@@ -469,7 +469,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
     def test_modified_surveil_replacement_is_private_until_arrival(self):
         session = self.session(7012525)
         engine = session.engine
-        self.register(engine, "Dauthi Voidwalker")
+        self.register(engine, self.db.lookup("Dauthi Voidwalker"))
         source = self.add_card(
             engine, seat="B", name="Dauthi Voidwalker", ref="extra-voidwalker",
         )
@@ -716,7 +716,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
     def test_surveil_destination_replacement_resumes_before_public_commit(self):
         session = self.session(7012505)
         engine = session.engine
-        self.register(engine, "Dauthi Voidwalker")
+        self.register(engine, self.db.lookup("Dauthi Voidwalker"))
         voidwalker = self.add_card(
             engine,
             seat="B",

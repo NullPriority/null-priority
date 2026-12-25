@@ -78,10 +78,12 @@ class P2WireSa20Tests(unittest.TestCase):
         wired_indices: tuple[int, ...],
         expected_program_count: int,
     ) -> None:
+        rec = self.db.lookup(name, fuzzy=False)
+        self.assertIsNotNone(rec, name)
         ir_none = assert_card_exact_and_fail_closed(
             self,
             self.db,
-            name=name,
+            rec=rec,
             cap_id=cap_id,
             deps=deps,
             expected_node_count=expected_node_count,

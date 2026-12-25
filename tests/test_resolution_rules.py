@@ -34,7 +34,14 @@ class ResolutionRuleTests(unittest.TestCase):
         *,
         ref: str,
     ) -> StackItem:
-        return put_spell_card_on_stack(self, engine, owner, name, ref=ref)
+        return put_spell_card_on_stack(
+            self,
+            engine,
+            owner,
+            name,
+            ref=ref,
+            is_permanent_spell=self.db.lookup(name).is_permanent_spell,
+        )
 
     def test_contract_traces_every_cr_608_rule(self):
         root = Path(__file__).resolve().parents[1]

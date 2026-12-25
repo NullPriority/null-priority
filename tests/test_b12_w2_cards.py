@@ -299,15 +299,21 @@ class Batch12Wave2CardTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        return put_named_card(self.db, session, "b12w2", name, owner=owner, zone=zone, ref=ref, tapped=tapped)
+        return put_named_card(self.db, session, "b12w2", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _assert_state_roundtrip(self, session) -> None:
         before_hash = authoritative_state_hash(session.engine.state)
@@ -318,10 +324,19 @@ class Batch12Wave2CardTests(unittest.TestCase):
         drain_stack_until_choice(session)
 
     def test_b12w2_pinned_catalog_exact_parity(self):
-        for name in _WAVE2_NAMES:
+        for name, record in (
+            ("Putrid Warrior", self.db.lookup("Putrid Warrior", fuzzy=False)),
+            ("Orc General", self.db.lookup("Orc General", fuzzy=False)),
+            ("Mephitic Ooze", self.db.lookup("Mephitic Ooze", fuzzy=False)),
+            ("Dripping Dead", self.db.lookup("Dripping Dead", fuzzy=False)),
+        ):
             with self.subTest(card=name):
-                self._assert_matches_pinned_if_available(name)
-                record = self.db.lookup(name, fuzzy=False)
+                assert_matches_pinned_if_available(
+                    self,
+                    self.db,
+                    record,
+                    fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
+                )
                 compiled = compile_oracle_card(
                     record,
                     capability_registry=self.registry,
@@ -356,7 +371,10 @@ class Batch12Wave2CardTests(unittest.TestCase):
     def test_b12w2_putrid_warrior_both_modes_and_replay(self):
         for mode_id, expected_delta in (("mode_1", -1), ("mode_2", 1)):
             with self.subTest(mode=mode_id):
-                session = self._make_game(1210 + (0 if mode_id == "mode_1" else 1), "Putrid Warrior")
+                session = self._make_game(
+                    1210 + (0 if mode_id == "mode_1" else 1),
+                    self.db.lookup("Putrid Warrior", fuzzy=False),
+                )
                 engine = session.engine
                 warrior = self._put_card(session, "Putrid Warrior", owner="A", zone="battlefield", ref="pw-1")
                 before_life = {seat: engine.state.players[seat].life for seat in ("A", "B", "C", "D")}
@@ -411,7 +429,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self.assertEqual(effects[0]["predicate"]["exclude_ref"], "$source.zone_object")
         self.assertEqual(effects[0]["predicate"]["subtypes_all"], ["orc"])
 
-        session = self._make_game(1220, "Orc General")
+        session = self._make_game(1220, self.db.lookup("Orc General", fuzzy=False))
         engine = session.engine
         general = self._put_card(session, "Orc General", owner="A", zone="battlefield", ref="og-1")
         own_orc = self._put_card(session, "Ironclaw Orcs", owner="A", zone="battlefield", ref="orc-a")
@@ -463,7 +481,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self.assertEqual(self._pt(engine, cards[opp_orc.object_id]), (2, 2))
 
     def test_b12w2_mephitic_ooze_destroys_through_regeneration_and_scales_with_artifacts(self):
-        session = self._make_game(1230, "Mephitic Ooze")
+        session = self._make_game(1230, self.db.lookup("Mephitic Ooze", fuzzy=False))
         engine = session.engine
         ooze = self._put_card(session, "Mephitic Ooze", owner="A", zone="battlefield", ref="ooze-1")
         self._put_card(session, "Sol Ring", owner="A", zone="battlefield", ref="sr-1")
@@ -517,7 +535,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_b12w2_dripping_dead_cannot_block_and_destroys_without_regeneration(self):
-        session = self._make_game(1240, "Dripping Dead")
+        session = self._make_game(1240, self.db.lookup("Dripping Dead", fuzzy=False))
         engine = session.engine
         dead = self._put_card(session, "Dripping Dead", owner="A", zone="battlefield", ref="dd-1")
         attacker = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="bear-atk")

@@ -23,7 +23,8 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from capability_registry_support import assert_card_exact_closed_bound, build_combined_fixture_db
+from capability_registry_support import assert_card_exact_closed_bound
+from combined_fixture_db_support import build_combined_fixture_db
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -52,7 +53,7 @@ class FamTriggerEffectWave10AspiringChampionTests(InheritedNativeFixture, unitte
 
     def test_fam_te10_aspiring_champion_compiles_exact_and_binds_strictly(self):
         _, ir, _ = assert_card_exact_closed_bound(
-            self, self.pinned_db, self.registry, "Aspiring Champion",
+            self, self.pinned_db, self.registry, self.pinned_db.lookup("Aspiring Champion", fuzzy=False),
             compile_card_fn=compile_oracle_card,
             compile_program_fn=compile_best_available_card_program,
             semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,

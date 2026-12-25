@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Sequence
 from quorune.model import CardInstance, GameState
 
 if TYPE_CHECKING:
-    from quorune.carddb import CardDatabase
+    from quorune.carddb import CardDatabase, CardRecord
     from quorune.deck import DeckDefinition
     from quorune.engine import CommanderEngine
     from quorune.semantics import SemanticRegistry
@@ -156,26 +156,6 @@ def place_card_instance(
     if not dedup_zone or entry not in bucket:
         bucket.append(entry)
     return card
-
-
-def add_engine_card(
-    engine: CommanderEngine,
-    name_or_oid: str,
-    seat: str = "A",
-    zone: str = "battlefield",
-    *,
-    attach_card: Callable[..., CardInstance],
-    by_oid: bool = False,
-    ref: str | None = None,
-    require_record: bool = False,
-    **attach_kwargs: object,
-) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    if require_record:
-        assert record is not None, f"Card not found: {name_or_oid}"
-    if ref is not None:
-        attach_kwargs["ref"] = ref
-    return attach_card(engine, record, seat, zone, **attach_kwargs)
 
 
 def all_blockers(card_ir: object) -> set[str]:
@@ -950,14 +930,13 @@ def pass_priority_stack(test_case: Any, game: Any, *, max_steps: int = 40) -> No
 def register_exact_card_programs(
     db: CardDatabase,
     semantics: SemanticRegistry,
-    name: str,
+    record: CardRecord,
     *,
     capability_registry: object,
     capability_profile: str = "commander_review",
 ):
     from quorune.compiler.program_generation import register_generated_programs
 
-    record = db.lookup(name, fuzzy=False)
     register_generated_programs(
         db,
         semantics,

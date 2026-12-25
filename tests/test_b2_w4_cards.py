@@ -149,15 +149,21 @@ class Batch2Wave4CardTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "b2w4", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "b2w4", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _assert_state_roundtrip(self, session) -> None:
         before_hash = authoritative_state_hash(session.engine.state)
@@ -189,7 +195,7 @@ class Batch2Wave4CardTests(unittest.TestCase):
         )
 
         # Positive runtime: cast Court Hussar spending {W}{U}{U} -> keeps Hussar and picks 1 of top 3 privately.
-        session = self._make_game(48101, "Court Hussar")
+        session = self._make_game(48101, self.db.lookup("Court Hussar", fuzzy=False))
         engine = session.engine
         hussar = self._put_card(session, "Court Hussar", owner="A", zone="hand", ref="hussar-w")
         top1 = self._put_card(session, "Craw Wurm", owner="A", zone="library", ref="top-wurm")
@@ -281,7 +287,7 @@ class Batch2Wave4CardTests(unittest.TestCase):
                 {**revealed_top_hand_life_effect(gain=True), "extra": 1}
             )
 
-        session = self._make_game(55901, "Augury Adept")
+        session = self._make_game(55901, self.db.lookup("Augury Adept", fuzzy=False))
         engine = session.engine
         adept = self._put_card(session, "Augury Adept", owner="A", zone="battlefield", ref="adept-1")
         wurm = self._put_card(session, "Craw Wurm", owner="A", zone="library", ref="top-mv6")

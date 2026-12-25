@@ -237,9 +237,9 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         return session
 
-    def register(self, engine, *names: str) -> None:
+    def register(self, engine, *records) -> None:
         register_fixture_card(
-            self, engine, *names, register_fn=register_generated_programs
+            self, engine, *records, register_fn=register_generated_programs
         )
 
     def add_card(
@@ -297,7 +297,7 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
         engine._prepare_stack_resolution()
 
     def cast_fixed_impulse_spark(self, engine, *, ref: str) -> CardInstance:
-        self.register(engine, "Fixed Impulse Spark")
+        self.register(engine, self.db.lookup("Fixed Impulse Spark"))
         source = self.add_card(
             engine,
             seat="A",
@@ -775,7 +775,7 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
             ref="departing-impulse-target",
             zone="battlefield",
         )
-        self.register(engine, "Blazing Crescendo")
+        self.register(engine, self.db.lookup("Blazing Crescendo"))
         engine.state.players["A"].mana_pool.update({"C": 1, "R": 1})
         self.issue_main_priority(engine)
         action = next(

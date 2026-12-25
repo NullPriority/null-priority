@@ -183,15 +183,21 @@ class FamilySpellEffectWave4Tests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "famse4", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "famse4", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)
@@ -236,7 +242,7 @@ class FamilySpellEffectWave4Tests(unittest.TestCase):
         )
         for label, seed, a_life, opp_lives, expected_life, expected_draw in cases:
             with self.subTest(case=label):
-                session = self._make_game(seed, "Survival Cache")
+                session = self._make_game(seed, self.db.lookup("Survival Cache", fuzzy=False))
                 engine = session.engine
                 engine.state.players["A"].life = a_life
                 for seat, life in zip(("B", "C", "D"), opp_lives):
@@ -259,7 +265,7 @@ class FamilySpellEffectWave4Tests(unittest.TestCase):
             ("becomes_ahead", 4412, 31, 41, 1),
         ):
             with self.subTest(case=label):
-                session = self._make_game(seed, "Feudkiller's Verdict")
+                session = self._make_game(seed, self.db.lookup("Feudkiller's Verdict", fuzzy=False))
                 engine = session.engine
                 engine.state.players["A"].life = a_life
                 for seat in ("B", "C", "D"):
@@ -291,7 +297,7 @@ class FamilySpellEffectWave4Tests(unittest.TestCase):
             ("neither", 4423, 40, 0, 40, 0),
         ):
             with self.subTest(case=label):
-                session = self._make_game(seed, "Timely Reinforcements")
+                session = self._make_game(seed, self.db.lookup("Timely Reinforcements", fuzzy=False))
                 engine = session.engine
                 engine.state.players["A"].life = a_life
                 for seat in ("B", "C", "D"):
@@ -319,7 +325,7 @@ class FamilySpellEffectWave4Tests(unittest.TestCase):
             ("ahead", 4432, 41, True),
         ):
             with self.subTest(case=label):
-                session = self._make_game(seed, "Glorious Enforcer")
+                session = self._make_game(seed, self.db.lookup("Glorious Enforcer", fuzzy=False))
                 engine = session.engine
                 engine.state.players["A"].life = a_life
                 for seat in ("B", "C", "D"):

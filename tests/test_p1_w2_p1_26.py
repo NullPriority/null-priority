@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from stack_item_support import make_semantic_choice_continuation
 from quorune.rules.capabilities import read_capability_registry_document
-from capability_registry_support import registry_without_cap_transitive, build_combined_fixture_db
+from capability_registry_support import registry_without_cap_transitive
+from combined_fixture_db_support import build_combined_fixture_db
 
 import json
 from pathlib import Path

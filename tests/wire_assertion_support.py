@@ -126,7 +126,7 @@ def assert_single_face_exact_indices(
 def assert_sa_fail_closed_and_exact(
     test_case: unittest.TestCase,
     db: Any,
-    name: str,
+    card: Any,
     cap_id: str,
     *,
     promoted_reg: Any,
@@ -134,12 +134,11 @@ def assert_sa_fail_closed_and_exact(
     exact_indices: tuple[int, ...],
     wired_indices: tuple[int, ...],
     compile_fn: Callable[..., Any],
-    compile_by_name: Callable[[str, Any], Any],
     generated_programs_fn: Callable[..., Any],
     registry_without_fn: Callable[[Any, str], Any],
     profile: str,
 ) -> None:
-    card = db.lookup(name)
+    test_case.assertIsNotNone(card)
     assert_single_face_exact_indices(
         test_case,
         db,
@@ -154,7 +153,11 @@ def assert_sa_fail_closed_and_exact(
     )
 
     reg_missing = registry_without_fn(base_reg, cap_id)
-    ir_missing = compile_by_name(name, reg_missing)
+    ir_missing = compile_fn(
+        card,
+        capability_registry=reg_missing,
+        capability_profile=profile,
+    )
     test_case.assertTrue(ir_missing.faces[0].residuals)
     blockers = {b for r in ir_missing.faces[0].residuals for b in r.blockers}
     test_case.assertIn(f"capability:missing:{cap_id}", blockers)
@@ -163,7 +166,7 @@ def assert_sa_fail_closed_and_exact(
         test_case.assertFalse(ir_missing.faces[0].nodes[idx].lowerable)
 
     ir_none = compile_fn(
-        db.lookup(name),
+        card,
         capability_registry=None,
         capability_profile=profile,
     )
@@ -173,22 +176,20 @@ def assert_sa_fail_closed_and_exact(
 
 def lookup_and_assert_exact_face(
     test_case: unittest.TestCase,
-    db: Any,
-    name: str,
+    rec: Any,
     reg_with_caps: Any,
     *,
     compile_fn: Callable[..., Any],
     profile: str,
 ) -> tuple[Any, Any]:
-    rec = db.lookup(name, fuzzy=False)
-    test_case.assertIsNotNone(rec, name)
+    test_case.assertIsNotNone(rec)
 
     ir = compile_fn(
         rec,
         capability_registry=reg_with_caps,
         capability_profile=profile,
     )
-    test_case.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
+    test_case.assertEqual("exact", ir.status, f"{rec.name} residuals={ir.material_residuals!r}")
     test_case.assertEqual((), ir.material_residuals)
     test_case.assertTrue(ir.faces[0].exact)
     return rec, ir
@@ -229,7 +230,7 @@ def assert_card_exact_and_fail_closed(
     test_case: unittest.TestCase,
     db: Any,
     *,
-    name: str,
+    rec: Any,
     cap_id: str,
     deps: tuple[str, ...],
     expected_node_count: int,
@@ -246,8 +247,7 @@ def assert_card_exact_and_fail_closed(
 ) -> Any:
     rec, ir = lookup_and_assert_exact_face(
         test_case,
-        db,
-        name,
+        rec,
         reg_with_caps,
         compile_fn=compile_fn,
         profile=profile,

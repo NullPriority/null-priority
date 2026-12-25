@@ -21,10 +21,15 @@ class Batch1Commit11RustUnlockTests(unittest.TestCase):
         cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
-        return compile_pinned_card(
-            self, self.pinned_db, self.registry, name,
-            card_db_cls=CardDatabase, compile_card_fn=compile_oracle_card,
-        )
+        with CardDatabase(self.pinned_db) as db:
+            row = db.connection.execute(
+                "SELECT oracle_id FROM cards WHERE name = ? LIMIT 1", (name,)
+            ).fetchone()
+            self.assertIsNotNone(row, name)
+            return compile_pinned_card(
+                self.registry, db.by_oracle_id(row[0]),
+                compile_card_fn=compile_oracle_card,
+            )
 
     def test_sister_of_silence_mixed_counter_exact_and_predicates(self):
         tpl = targeted_counter_effect_template(

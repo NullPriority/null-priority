@@ -98,10 +98,11 @@ class P2WireCombatDeclTests(unittest.TestCase):
         kept_exact_template: str,
         wired_indices: tuple[int, ...],
     ) -> None:
+        rec = self.db.lookup(name, fuzzy=False)
+        self.assertIsNotNone(rec, name)
         rec, ir = lookup_and_assert_exact_face(
             self,
-            self.db,
-            name,
+            rec,
             self.reg_with_caps,
             compile_fn=compile_oracle_card,
             profile=PROFILE,

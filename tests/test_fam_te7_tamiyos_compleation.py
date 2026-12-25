@@ -50,7 +50,7 @@ class FamTriggerEffectWave7TamiyosCompleationTests(InheritedNativeFixture, unitt
 
     def test_fam_te7_tamiyo_compiles_exact_and_binds_strictly(self):
         _, ir, _ = assert_card_exact_closed_bound(
-            self, self.pinned_db, self.registry, "Tamiyo's Compleation",
+            self, self.pinned_db, self.registry, self.pinned_db.lookup("Tamiyo's Compleation", fuzzy=False),
             compile_card_fn=compile_oracle_card,
             compile_program_fn=compile_best_available_card_program,
             semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,

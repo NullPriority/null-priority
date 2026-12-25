@@ -547,7 +547,14 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         *,
         ref: str,
     ) -> StackItem:
-        return put_spell_card_on_stack(self, engine, owner, name, ref=ref)
+        return put_spell_card_on_stack(
+            self,
+            engine,
+            owner,
+            name,
+            ref=ref,
+            is_permanent_spell=self.db.lookup(name).is_permanent_spell,
+        )
 
     def copy_spell(self, engine, original: StackItem) -> StackItem:
         return engine._copy_stack_item(

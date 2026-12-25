@@ -195,12 +195,18 @@ class Batch2Wave3CardTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, controller: str | None = None) -> CardInstance:
         record = self.db.lookup(name, fuzzy=False)
@@ -258,7 +264,11 @@ class Batch2Wave3CardTests(unittest.TestCase):
         )
 
         # Positive runtime: instant cast from top of library triggers Melek copy and deals 6 total damage.
-        session = self._make_game(37101, "Melek, Izzet Paragon", "Lightning Bolt")
+        session = self._make_game(
+            37101,
+            self.db.lookup("Melek, Izzet Paragon", fuzzy=False),
+            self.db.lookup("Lightning Bolt", fuzzy=False),
+        )
         engine = session.engine
         self._put_card(session, "Melek, Izzet Paragon", owner="A", zone="battlefield", ref="melek-1")
         bolt_top = self._put_card(session, "Lightning Bolt", owner="A", zone="library", ref="bolt-top")
@@ -325,7 +335,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         )
 
         # Positive runtime + privacy check.
-        session = self._make_game(35801, "Liliana's Reaver")
+        session = self._make_game(35801, self.db.lookup("Liliana's Reaver", fuzzy=False))
         engine = session.engine
         reaver = self._put_card(session, "Liliana's Reaver", owner="A", zone="battlefield", ref="reaver-1")
         b_hand_card = self._put_card(session, "Grizzly Bears", owner="B", zone="hand", ref="b-bear-1")
@@ -399,7 +409,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_patron_of_the_nezumi_charges_owner_and_ignores_self_or_discard(self) -> None:
-        session = self._make_game(39001, "Patron of the Nezumi")
+        session = self._make_game(39001, self.db.lookup("Patron of the Nezumi", fuzzy=False))
         engine = session.engine
         self._put_card(session, "Patron of the Nezumi", owner="A", zone="battlefield", ref="patron-1")
         # Stolen permanent: owned by B, controlled by A!
@@ -468,7 +478,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         self.assertIsNotNone(fixed_public_history_condition("no creatures died this turn"))
 
         # Positive runtime: end step with no creature deaths deals 4 to active player B.
-        session = self._make_game(45501, "Titan Hunter")
+        session = self._make_game(45501, self.db.lookup("Titan Hunter", fuzzy=False))
         engine = session.engine
         self._put_card(session, "Titan Hunter", owner="A", zone="battlefield", ref="hunter-1")
         engine.state.active_player = "B"

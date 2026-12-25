@@ -179,11 +179,17 @@ class P1MindIntoMatterTests(unittest.TestCase):
             self.assertEqual(ir.status, "exact", ir.material_residuals)
             self.assertEqual(ir.material_residuals, ())
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "mim", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "mim", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_to_choice_or_empty(self, session) -> None:
         engine = session.engine
@@ -231,7 +237,7 @@ class P1MindIntoMatterTests(unittest.TestCase):
     def test_p1_mind_into_matter_x_values_privacy_and_replay(self) -> None:
         # Case 1: X=3 draws 3, allows MV<=3 permanent tapped, excludes MV 4+, hides hand choice from opponents.
         with self.subTest(case="x_3_put_mv3_tapped_private"):
-            session = self._make_game(5601, "Mind into Matter")
+            session = self._make_game(5601, self.db.lookup("Mind into Matter", fuzzy=False))
             engine = session.engine
             spell = self._put_card(session, "Mind into Matter", owner="A", zone="hand", ref="mim-3")
             courser = self._put_card(session, "Centaur Courser", owner="A", zone="hand", ref="mv3")
@@ -279,7 +285,7 @@ class P1MindIntoMatterTests(unittest.TestCase):
 
         # Case 2: X=0 draws 0, offers only MV 0 permanents (Ornithopter/Plains), excludes MV 3.
         with self.subTest(case="x_0_allows_only_mv0_and_optional_decline"):
-            session = self._make_game(5602, "Mind into Matter")
+            session = self._make_game(5602, self.db.lookup("Mind into Matter", fuzzy=False))
             engine = session.engine
             spell = self._put_card(session, "Mind into Matter", owner="A", zone="hand", ref="mim-0")
             thopter = self._put_card(session, "Ornithopter", owner="A", zone="hand", ref="mv0")

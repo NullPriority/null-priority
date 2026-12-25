@@ -85,7 +85,7 @@ class Batch7Wave1Tests(unittest.TestCase):
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
         return add_fixture_card(
-            self.db, session, self.caps, name,
+            self.db, session, self.caps, self.db.lookup(name),
             seat=seat, zone=zone, ref=ref,
             register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
@@ -373,8 +373,12 @@ class Batch7Wave1Tests(unittest.TestCase):
         assert_fixture_replays(self, session_yes, self.db, "sabertooth_mauler")
 
     def test_sabertooth_mauler_fail_closed_missing_untap_cap_and_altered_text(self) -> None:
+        ok, blockers = self._strict_bind_ok("Sabertooth Mauler")
+        ok_missing, _ = self._strict_bind_ok(
+            "Sabertooth Mauler", registry_downgrading("permanent.untap.effect"),
+        )
         assert_fail_closed_and_altered_non_exact(
-            self, "Sabertooth Mauler", "permanent.untap.effect",
+            self, self.db.lookup("Sabertooth Mauler"), ok, blockers, ok_missing,
             replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70105",
             name="Altered Mauler",

@@ -219,7 +219,7 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
-        return register_exact_card_programs(self.pinned_db, engine.semantics, name, capability_registry=self.registry)
+        return register_exact_card_programs(self.pinned_db, engine.semantics, self.pinned_db.lookup(name, fuzzy=False), capability_registry=self.registry)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str, is_token: bool = False) -> CardInstance:
         row = self.pinned_db.lookup(name, fuzzy=False)

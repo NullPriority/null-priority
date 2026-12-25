@@ -171,12 +171,18 @@ class P1CorpseExplosionTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
         record = self.db.lookup(name, fuzzy=False)
@@ -254,7 +260,7 @@ class P1CorpseExplosionTests(unittest.TestCase):
     def test_p1_corpse_explosion_requires_creature_and_deals_exiled_power_with_replay(self) -> None:
         # Cannot cast without a creature card in graveyard.
         with self.subTest(case="no_creature_in_graveyard_rejected"):
-            session = self._make_game(5401, "Corpse Explosion")
+            session = self._make_game(5401, self.db.lookup("Corpse Explosion", fuzzy=False))
             engine = session.engine
             spell = self._put_card(session, "Corpse Explosion", owner="A", zone="hand", ref="ce-fail")
             engine.state.players["A"].mana_pool = {"W": 0, "U": 0, "B": 1, "R": 1, "G": 0, "C": 1}
@@ -263,7 +269,7 @@ class P1CorpseExplosionTests(unittest.TestCase):
 
         # Exile 2/2 -> kills B's 2/2, leaves C's 5/5 with 2 marked damage, leaves D's Jace at 1 loyalty.
         with self.subTest(case="exile_power_2"):
-            session = self._make_game(5402, "Corpse Explosion")
+            session = self._make_game(5402, self.db.lookup("Corpse Explosion", fuzzy=False))
             engine = session.engine
             gy_bear = self._put_card(session, "Grizzly Bears", owner="A", zone="graveyard", ref="gy-bear")
             b_bear = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="b-bear")
@@ -288,7 +294,7 @@ class P1CorpseExplosionTests(unittest.TestCase):
 
         # Exile 5/5 -> kills B's 2/2, C's 5/5, and D's Jace (3 loyalty)!
         with self.subTest(case="exile_power_5"):
-            session = self._make_game(5403, "Corpse Explosion")
+            session = self._make_game(5403, self.db.lookup("Corpse Explosion", fuzzy=False))
             engine = session.engine
             gy_dragon = self._put_card(session, "Shivan Dragon", owner="A", zone="graveyard", ref="gy-dragon")
             b_bear = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="b-bear5")
@@ -307,7 +313,7 @@ class P1CorpseExplosionTests(unittest.TestCase):
 
         # Exile 0/2 Ornithopter -> resolves cleanly with 0 damage (all survive)!
         with self.subTest(case="exile_power_0"):
-            session = self._make_game(5404, "Corpse Explosion")
+            session = self._make_game(5404, self.db.lookup("Corpse Explosion", fuzzy=False))
             engine = session.engine
             gy_zero = self._put_card(session, "Ornithopter", owner="A", zone="graveyard", ref="gy-zero")
             b_bear = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="b-bear0")

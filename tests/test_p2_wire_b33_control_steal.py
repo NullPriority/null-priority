@@ -152,7 +152,9 @@ class P2WireB33ControlStealCompilerTests(unittest.TestCase):
 
     def test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
-            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
             compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
             assert_residuals=True, split_mode_subtests=True,
         )

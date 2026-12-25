@@ -63,7 +63,7 @@ class Batch7Wave5Tests(unittest.TestCase):
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
         return strict_bind_status(
-            self.db, registry if registry is not None else self.caps, name,
+            self.db, registry if registry is not None else self.caps, self.db.lookup(name),
             compile_program_fn=compile_best_available_card_program,
             semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
