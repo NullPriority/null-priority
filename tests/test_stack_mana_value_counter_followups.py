@@ -12,7 +12,7 @@ from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.bounded_hand_cast_model import BoundedHandCastSpec, bounded_hand_cast_payload_dependencies
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.card_programs.stack_counter_overlay import shadowed_reviewed_stack_mana_keys
+from quorune.card_programs.reviewed_overlay_rules import shadowed_reviewed_stack_mana_keys
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.stack_counter_followup import STACK_MANA_VALUE_FOLLOWUP_VERSION

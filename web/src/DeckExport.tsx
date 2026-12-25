@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { request, triggerBlobDownload, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin, type DeckToken } from "./api";
+import { errorMessage, request, triggerBlobDownload, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin, type DeckToken } from "./api";
 import { ManualDeckPrint } from "./DeckManualPrint";
 import { deckEditorText, tokenFaceLabel, useRelatedDeckTokens } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
@@ -115,7 +115,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
       setBackFile({ name: file.name, image: await validatePrintBack(file) });
     } catch (caught) {
       setBackFile(undefined);
-      setError(caught instanceof Error ? caught.message : "Couldn’t open the card back.");
+      setError(errorMessage(caught, "Couldn’t open the card back."));
     } finally {
       setCheckingBack(false);
     }
@@ -149,7 +149,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
       }
     } catch (caught) {
       if (!controller.signal.aborted) {
-        setError(caught instanceof Error ? caught.message : "Couldn’t export this PDF.");
+        setError(errorMessage(caught, "Couldn’t export this PDF."));
         setStatus("");
       }
     } finally {

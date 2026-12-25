@@ -5,7 +5,7 @@ import { DeckTabs } from "./DeckTabs";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { LobbyNavigationGuard } from "./lobbyRoutes";
-import { ApiError, request } from "./api";
+import { ApiError, errorMessage, request } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkDirectionEditor, ThemeBriefFields, themeWithinLimit } from "./ArtworkDirectionEditor";
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
@@ -409,7 +409,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
       setUnavailable(true);
       setPreview(undefined);
     }
-    setError(caught instanceof Error ? caught.message : fallback);
+    setError(errorMessage(caught, fallback));
   }
 
   function updateWorkspace(updated: ArtworkWorkspace) {

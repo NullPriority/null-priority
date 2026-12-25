@@ -1,6 +1,6 @@
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import { api, errorMessage, type GameLifecycle, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
 import { tableSeat } from "./SeatLabel";
 import { asRecord } from "./CardSurface";
 import { isEliminatedSeat } from "./combatPresentation";
@@ -153,7 +153,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
       const { proposal: next } = await api.proposeRewind(gameId, options.revision, target.command);
       setLocalId(next.id);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t start the rewind vote.");
+      setProblem(errorMessage(error, "Couldn’t start the rewind vote."));
     } finally {
       setSending(false);
     }
@@ -165,7 +165,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
     try {
       await api.voteRewind(gameId, proposal.id, approve);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save your vote.");
+      setProblem(errorMessage(error, "Couldn’t save your vote."));
     } finally {
       setSending(false);
     }

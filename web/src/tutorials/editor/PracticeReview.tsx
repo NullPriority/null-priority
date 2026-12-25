@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type CodexDeckReview, type EditableDeckEntry, type WorkspaceDeckCheck } from "../../api";
+import { api, errorMessage, type CodexDeckReview, type EditableDeckEntry, type WorkspaceDeckCheck } from "../../api";
 import { CodexDeckReviewView } from "../../CodexDeckReview";
 import { deckEditorText } from "../../DeckEditor";
 import { deckName } from "./krenko";
@@ -54,7 +54,7 @@ export function PracticeReview({ entries }: { entries: EditableDeckEntry[] }) {
         if (!controller.signal.aborted) setReview(result);
       }
     } catch (problem) {
-      if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : "Request unavailable.");
+      if (!controller.signal.aborted) setError(errorMessage(problem, "Request unavailable."));
     } finally {
       if (!controller.signal.aborted) { setBusy(undefined); request.current = null; }
     }

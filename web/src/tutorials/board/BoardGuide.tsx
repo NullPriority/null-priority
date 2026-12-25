@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import { errorMessage } from "../../api";
 import type {ProjectedView} from "../../protocol";
 import {Narration} from "../Narration";
 import {LessonSpotlight} from "../gameplay/LessonSpotlight";
@@ -58,7 +59,7 @@ export function BoardGuide({chapter,view,guestId,onExit,onGame,winner,finished,b
    try{
      const game=await startPosition(key,abort.signal);
      if(!abort.signal.aborted)onGame(game.game_id,game.room_id);
-   }catch(e){if(!abort.signal.aborted)setHint(e instanceof Error?e.message:"Couldn’t load this position.");}
+   }catch(e){if(!abort.signal.aborted)setHint(errorMessage(e, "Couldn’t load this position."));}
    finally{run.current=null;setBusy(false);}
  }
  const end=finished||done||blocked;

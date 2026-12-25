@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, request, type SavedDeck } from "./api";
+import { api, errorMessage, request, type SavedDeck } from "./api";
 import { artworkPath as deckArtworkRoute } from "./lobbyRoutes";
 import { ArtworkTemplateGrid } from "./ArtworkTemplateGallery";
 import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
@@ -13,7 +13,7 @@ type Page = { templates: CreatorRecipe[]; has_more: boolean };
 const base = "/api/v1/me/artwork/templates";
 const gallery = "/api/v1/public/artwork/templates";
 const pendingKey = "null-priority:template-selection:";
-const message = (error: unknown) => error instanceof Error ? error.message : "Could not complete the template request.";
+const message = (error: unknown) => errorMessage(error, "Could not complete the template request.");
 
 // Only the selection crosses routes. Recheck visibility before loading the recipe.
 export async function takeTemplate(path: string, signal: AbortSignal) {

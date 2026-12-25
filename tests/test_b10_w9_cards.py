@@ -26,7 +26,7 @@ from quorune.compiler.destruction_followup_templates import _damage_target_creat
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune import destruction
-from quorune.effect_runtime.captured_draw_keyword_grant import apply_captured_draw_keyword_grant
+from quorune.effect_runtime.characteristic_version_dispatch import apply_captured_draw_keyword_grant
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.object_query import ObjectQueryResult, object_query_result

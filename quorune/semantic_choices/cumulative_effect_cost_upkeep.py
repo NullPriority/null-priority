@@ -3,7 +3,7 @@ from __future__ import annotations
 """Collect per-age benefits before one all-or-none upkeep payment."""
 from typing import Any, Mapping
 
-from ..cumulative_effect_cost_upkeep import UpkeepEffectCostSpec
+from ..cumulative_upkeep_specs import UpkeepEffectCostSpec
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import PlaceCountersIntent,AddManaIntent
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent

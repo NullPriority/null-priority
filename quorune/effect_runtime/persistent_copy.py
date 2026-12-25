@@ -49,31 +49,31 @@ def persistent_copy_effect_handler(effect):
     from ..rules.persistent_self_copy_trigger import is_persistent_self_copy_trigger
 
     if is_persistent_self_copy_trigger(effect):
-        from .persistent_self_copy_trigger import apply_persistent_self_copy_trigger
+        from .persistent_copy_handlers import apply_persistent_self_copy_trigger
 
         return apply_persistent_self_copy_trigger
     if is_retained_color_upkeep_copy(effect):
-        from .color_retaining_copy import apply_retained_color_upkeep_copy
+        from .persistent_copy_handlers import apply_retained_color_upkeep_copy
 
         return apply_retained_color_upkeep_copy
     if is_announced_artifact_copy_effect(effect):
-        from .announced_artifact_copy import apply_announced_artifact_copy
+        from .persistent_copy_handlers import apply_announced_artifact_copy
 
         return apply_announced_artifact_copy
     if is_announced_graveyard_copy_effect(effect):
-        from .announced_graveyard_copy import apply_announced_graveyard_copy
+        from .persistent_copy_handlers import apply_announced_graveyard_copy
 
         return apply_announced_graveyard_copy
     if is_linked_exile_copy_effect(effect):
-        from .linked_exile_copy import apply_linked_exile_copy
+        from .persistent_copy_handlers import apply_linked_exile_copy
 
         return apply_linked_exile_copy
     if is_land_self_copy_effect(effect):
-        from .land_self_copy import apply_land_self_copy
+        from .persistent_copy_handlers import apply_land_self_copy
 
         return apply_land_self_copy
     if is_graveyard_exile_copy_effect(effect):
-        from .graveyard_exile_copy import apply_graveyard_exile_copy
+        from .persistent_copy_handlers import apply_graveyard_exile_copy
 
         return apply_graveyard_exile_copy
     if is_controlled_artifact_copy_effect(effect):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..cumulative_graveyard_upkeep import GraveyardLibraryCostSpec, GraveyardLibraryCostUnit, STATE_FIELD
+from ..cumulative_upkeep_specs import GraveyardLibraryCostSpec, GraveyardLibraryCostUnit, STATE_FIELD
 from ..library_order_model import LibraryArrivalOrder
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent

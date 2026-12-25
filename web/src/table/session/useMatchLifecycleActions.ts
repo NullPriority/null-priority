@@ -22,7 +22,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
       setLifecycle(result.game);
       setNotice("Match stopped. The authoritative record is saved and resumable.");
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : String(caught));
+      setNotice(errorMessage(caught, String(caught)));
     } finally {
       setControlling(false);
     }
@@ -38,7 +38,7 @@ export function useMatchLifecycleActions({ gameId, lifecycle, setLifecycle, setN
         ? "Match resumed from the saved decision. Codex seats will use fresh chats."
         : "Match resumed from the preserved decision boundary.");
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : String(caught));
+      setNotice(errorMessage(caught, String(caught)));
     } finally {
       setControlling(false);
     }

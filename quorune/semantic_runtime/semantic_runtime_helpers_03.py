@@ -137,6 +137,82 @@ def shared_bind_item_controller_first_actor_source(
     return actor
 
 
+def shared_bind_raw_actor_source_ref(
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect after binding ``_actor`` and direct ``_source_ref`` fallback."""
+    actor = str(
+        raw_effect.get("_actor")
+        or getattr(item, "controller", None)
+        or ""
+    )
+    source_ref = str(
+        raw_effect.get("_source_ref")
+        or getattr(item, "source_object_id", None)
+        or getattr(item, "ref", None)
+        or ""
+    )
+    bound = dict(raw_effect)
+    bound["_actor"] = actor
+    bound["_source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_item_card_actor_source_ref(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect after binding ``item.controller`` and ``card_object_id`` card ref."""
+    actor = str(item.controller)
+    source_ref = ""
+    card_oid = getattr(item, "card_object_id", None)
+    if card_oid:
+        source_card = host.state.cards.get(card_oid)
+        if source_card is not None:
+            source_ref = source_card.ref
+    if not source_ref:
+        source_ref = str(
+            getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
+        )
+    bound = dict(raw_effect)
+    bound["_actor"] = actor
+    bound["_source_ref"] = source_ref
+    return bound
+
+
+def shared_bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = shared_card_by_object_id_or_ref_457fd0d8(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
+
 def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False

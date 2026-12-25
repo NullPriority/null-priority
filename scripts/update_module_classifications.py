@@ -168,14 +168,12 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative == "quorune/spell_cast_names.py":
         return "rules"
     if relative == 'quorune/turn_life_loss_amount_model.py':return 'domain'
-    if relative == 'quorune/cumulative_graveyard_upkeep.py':return 'domain'
+    if relative == 'quorune/cumulative_upkeep_specs.py':return 'domain'
     if relative == 'quorune/per_player_query_life_model.py':return 'rules'
     if relative == 'quorune/attachment_source_return.py':return 'rules'
     if relative == 'quorune/attachment_source_return_model.py':return 'domain'
     if relative == 'quorune/per_player_query_damage_model.py':return 'rules'
     if relative == 'quorune/target_player_query_amount_model.py':return 'domain'
-    if relative == 'quorune/cumulative_effect_cost_upkeep.py':return 'domain'
-    if relative == 'quorune/cumulative_alternative_mana_upkeep.py':return 'domain'
     if relative == 'quorune/cumulative_counter_upkeep.py':return 'domain'
     if relative == 'quorune/cumulative_object_upkeep.py':return 'rules'
     if relative == 'quorune/paid_alternative_cast_model.py':return 'domain'
@@ -911,8 +909,7 @@ def _owner(relative: str, layer: str) -> str:
         return "legacy_rules"
     if relative == 'quorune/colored_hand_reveal_model.py':return 'semantic_effect_execution'
     if relative == 'quorune/qualified_return_cost_model.py':return 'activated_abilities'
-    if relative == 'quorune/cumulative_effect_cost_upkeep.py':return 'semantic_effect_execution'
-    if relative == 'quorune/cumulative_alternative_mana_upkeep.py':return 'semantic_effect_execution'
+    if relative == 'quorune/cumulative_upkeep_specs.py':return 'semantic_effect_execution'
     if relative == 'quorune/cumulative_counter_upkeep.py':return 'semantic_effect_execution'
     if relative == 'quorune/cumulative_object_upkeep.py':return 'legacy_rules'
     if relative == 'quorune/cast_source_sacrifice_payment.py':return 'legacy_rules'

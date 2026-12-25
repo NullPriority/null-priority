@@ -21291,7 +21291,7 @@
         "CommanderEngine.create_token",
         "quorune.replacement.application._shared_token_creation_status",
         "quorune.compiler.token_templates._fixed_additional_token_definition",
-        "quorune.card_programs.additional_token_equivalence.shadowed_reviewed_additional_token_keys"
+        "quorune.card_programs.reviewed_view_equivalence.shadowed_reviewed_additional_token_keys"
       ],
       "implementation_mutation_rationale": "The focused mutation test removes the typed additional-token event transformation and proves the expected token plus type and subtype closure no longer holds.",
       "implementation_mutation_status": "killed",

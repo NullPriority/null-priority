@@ -1,5 +1,5 @@
 import { Fragment, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { api, type CatalogDeckCard, type DeckBoard, type DeckCardSummary, type DeckPrinting, type DeckPrintingPage, type DeckTokenResult, type EditableDeckEntry } from "./api";
+import { api, errorMessage, type CatalogDeckCard, type DeckBoard, type DeckCardSummary, type DeckPrinting, type DeckPrintingPage, type DeckTokenResult, type EditableDeckEntry } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./deckArtworkWorkspace";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
@@ -311,7 +311,7 @@ export function DeckEditor({
         ));
       }).catch((caught) => {
         if (current) setLookup({ key: requestKey,
-          error: caught instanceof Error ? caught.message : "Could not load printings." });
+          error: errorMessage(caught, "Could not load printings.") });
       });
     }, printingIntent === printingIdentity ? 0 : 140);
     return () => { current = false; window.clearTimeout(timer); };

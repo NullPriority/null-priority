@@ -2,7 +2,7 @@
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
-from quorune.cumulative_effect_cost_upkeep import UpkeepEffectCostSpec,compile_effect_cost_upkeep
+from quorune.cumulative_upkeep_specs import UpkeepEffectCostSpec,compile_effect_cost_upkeep
 from native_database_fixture import native_database_teardown
 
 class CumulativeEffectCostModelTests(unittest.TestCase):

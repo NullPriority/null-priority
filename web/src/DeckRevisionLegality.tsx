@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type SavedDeckLegalityComparison, type SavedRevisionLegality } from "./api";
+import { api, errorMessage, type SavedDeckLegalityComparison, type SavedRevisionLegality } from "./api";
 
 function revisionStatus(revision: SavedRevisionLegality): string {
   if (!revision.available) return revision.problem ?? "Unavailable in the current catalog.";
@@ -51,7 +51,7 @@ export function DeckRevisionLegality({ deckId }: { deckId: string }) {
       if (comparison) setResult(comparison);
       else setProblem("The previous revision is unavailable.");
     } catch (caught) {
-      if (!controller.signal.aborted) setProblem(caught instanceof Error ? caught.message : "Could not compare legality.");
+      if (!controller.signal.aborted) setProblem(errorMessage(caught, "Could not compare legality."));
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;

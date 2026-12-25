@@ -582,23 +582,29 @@ def shadowed_reviewed_program_keys(
         shadowed_reviewed_fixed_search_keys, shadowed_reviewed_greatest_artifact_upkeep_keys,
         shadowed_reviewed_reanimation_life_loss_keys, shadowed_reviewed_upkeep_type_count_keys,
     )
-    from .kicker_view_equivalence import shadowed_reviewed_kicker_target_keys
+    from .reviewed_overlay_rules import (
+        shadowed_reviewed_attached_copy_payment_keys,
+        shadowed_reviewed_distinct_land_entry_keys,
+        shadowed_reviewed_grouped_graveyard_departure_keys,
+        shadowed_reviewed_pact_counter_keys,
+        shadowed_reviewed_resolution_mana_keys,
+        shadowed_reviewed_stack_mana_keys,
+    )
+    from .reviewed_view_equivalence import (
+        shadowed_reviewed_additional_token_keys,
+        shadowed_reviewed_empty_permanent_keys,
+        shadowed_reviewed_kicker_target_keys,
+        shadowed_reviewed_linked_graveyard_aura_keys,
+        shadowed_reviewed_overload_keys,
+    )
     from .modal_catalog_equivalence import (
         shadowed_reviewed_color_modal_keys, shadowed_reviewed_meld_modal_keys, shadowed_reviewed_modal_catalog_keys,
     )
-    from .resolution_mana_overlay import shadowed_reviewed_resolution_mana_keys
-    from .stack_counter_overlay import shadowed_reviewed_pact_counter_keys, shadowed_reviewed_stack_mana_keys
-    from .additional_token_equivalence import shadowed_reviewed_additional_token_keys
-    from .empty_permanent_equivalence import shadowed_reviewed_empty_permanent_keys
     from .trigger_view_equivalence import shadowed_reviewed_trigger_view_keys
     from .activation_view_equivalence import shadowed_reviewed_activation_view_keys
     from .attached_grant_equivalence import shadowed_reviewed_attached_grant_keys
-    from .grouped_graveyard_departure_overlay import shadowed_reviewed_grouped_graveyard_departure_keys
-    from .distinct_land_entry_overlay import shadowed_reviewed_distinct_land_entry_keys
-    from .overload_view_equivalence import shadowed_reviewed_overload_keys
     from .saga_chapter_equivalence import shadowed_reviewed_saga_chapter_keys
     from .void_counter_play_overlay import shadowed_reviewed_void_counter_replacement_keys
-    from .attached_copy_payment_overlay import shadowed_reviewed_attached_copy_payment_keys
     void_replacement = shadowed_reviewed_void_counter_replacement_keys(
         record, generated, reviewed, capability_registry=capability_registry, capability_profile=capability_profile,
     ) | shadowed_reviewed_attached_copy_payment_keys(
@@ -630,7 +636,6 @@ def shadowed_reviewed_program_keys(
         capability_profile=capability_profile, oracle_ir=oracle_ir,
     )
     hand_exile_evoke = shadowed_reviewed_hand_exile_evoke_keys(record, generated, reviewed)
-    from .linked_graveyard_aura_equivalence import shadowed_reviewed_linked_graveyard_aura_keys
 
     linked_aura = shadowed_reviewed_linked_graveyard_aura_keys(
         generated, reviewed, capability_registry=capability_registry, capability_profile=capability_profile,

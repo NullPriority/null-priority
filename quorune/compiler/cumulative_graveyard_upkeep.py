@@ -1,6 +1,6 @@
 """Source-spanned grouped graveyard costs over the existing upkeep owner."""
 
-from ..cumulative_graveyard_upkeep import compile_graveyard_library_upkeep
+from ..cumulative_upkeep_specs import compile_graveyard_library_upkeep
 from .cumulative_object_upkeep import build_cumulative_upkeep_node
 
 

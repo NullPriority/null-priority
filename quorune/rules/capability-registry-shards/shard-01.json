@@ -4206,7 +4206,7 @@
         "quorune.rules.announced_artifact_copy.announced_artifact_copy_runtime_dependencies",
         "quorune.rules.activation.graveyard_copy.activation_public_targets",
         "quorune.rules.activation.graveyard_copy.bind_activation_targets",
-        "quorune.effect_runtime.announced_artifact_copy.apply_announced_artifact_copy",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_announced_artifact_copy",
         "quorune.entry_results.record_persistent_copy"
       ],
       "implementation_mutation_rationale": "The exact main producer and both siblings are required for full source closure.",
@@ -4287,7 +4287,7 @@
       "implementation_components": [
         "quorune.compiler.temporary_self_copy_templates.announced_graveyard_self_copy_template",
         "quorune.rules.activation.graveyard_copy.activation_public_targets",
-        "quorune.effect_runtime.announced_graveyard_copy.apply_announced_graveyard_copy"
+        "quorune.effect_runtime.persistent_copy_handlers.apply_announced_graveyard_copy"
       ],
       "implementation_mutation_rationale": "Removing the scoped template leaves the same paid activation unresolved.",
       "implementation_mutation_status": "killed",
@@ -4382,7 +4382,7 @@
         "quorune.rules.announced_graveyard_copy.retained_announced_graveyard_ability",
         "quorune.rules.announced_graveyard_copy.announced_graveyard_copy_runtime_dependencies",
         "quorune.rules.announced_graveyard_copy.prepare_announced_graveyard_copy_values",
-        "quorune.effect_runtime.announced_graveyard_copy.apply_announced_graveyard_copy",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_announced_graveyard_copy",
         "quorune.granted_activation_model.GrantedActivatedAbilitySpec"
       ],
       "implementation_mutation_rationale": "Dropping Flying from the copy exception fails the native Elvish Visionary copy witness.",
@@ -4464,7 +4464,7 @@
       "implementation_components": [
         "quorune.rules.creature_subtype_set_results.paid_controller_subtype_set_runtime_dependencies",
         "quorune.rules.creature_subtype_set_results.paid_controller_subtype_set_components",
-        "quorune.effect_runtime.creature_subtype_set_results.apply_creature_subtype_set_result",
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_creature_subtype_set_result",
         "quorune.activation_x.exact_mana_only_x_activation_cost"
       ],
       "implementation_mutation_rationale": "Changing the amount, including a tap requirement, or omitting the type effect prevents exact admission.",
@@ -5713,7 +5713,7 @@
       "id": "continuous.resolution.creature_subtype_set_result",
       "implementation_components": [
         "quorune.rules.creature_subtype_set_results.creature_subtype_set_runtime_dependencies",
-        "quorune.effect_runtime.creature_subtype_set_results.apply_creature_subtype_set_result",
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_creature_subtype_set_result",
         "quorune.continuous_effects._apply_creature_subtype_change"
       ],
       "implementation_mutation_rationale": "Removing the type layer from the printed Wings effect leaves the creature’s subtype unchanged.",
@@ -8654,7 +8654,7 @@
       "implementation_components": [
         "quorune.compiler.graveyard_exile_copy.graveyard_exile_self_copy_template",
         "quorune.rules.graveyard_exile_copy.graveyard_exile_copy_runtime_dependencies",
-        "quorune.effect_runtime.graveyard_exile_copy.apply_graveyard_exile_copy"
+        "quorune.effect_runtime.persistent_copy_handlers.apply_graveyard_exile_copy"
       ],
       "implementation_mutation_rationale": "Omitting the exact paired clause makes the printed activated ability residual.",
       "implementation_mutation_status": "killed",
@@ -9197,7 +9197,7 @@
       "implementation_components": [
         "quorune.compiler.land_self_copy.land_self_copy_template",
         "quorune.rules.land_self_copy.land_self_copy_runtime_dependencies",
-        "quorune.effect_runtime.land_self_copy.apply_land_self_copy",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_land_self_copy",
         "quorune.rules.persistent_public_copy.persistent_public_copy_values",
         "quorune.entry_results.record_persistent_copy"
       ],
@@ -9449,7 +9449,7 @@
       "implementation_components": [
         "quorune.compiler.temporary_self_copy_templates.linked_exile_self_copy_template",
         "quorune.rules.linked_exile_copy.linked_exile_copy_target_matches",
-        "quorune.effect_runtime.linked_exile_copy.apply_linked_exile_copy",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_linked_exile_copy",
         "quorune.activation_usage.reset_copied_activation_usage"
       ],
       "implementation_mutation_rationale": "Removing the linked-exile copy template leaves the complete activation unresolved.",
@@ -9700,7 +9700,7 @@
       "implementation_components": [
         "quorune.compiler.persistent_self_copy_trigger._persistent_self_copy_trigger_node",
         "quorune.rules.persistent_self_copy_trigger.persistent_self_copy_trigger_dependencies",
-        "quorune.effect_runtime.persistent_self_copy_trigger.apply_persistent_self_copy_trigger"
+        "quorune.effect_runtime.persistent_copy_handlers.apply_persistent_self_copy_trigger"
       ],
       "implementation_mutation_rationale": "Withholding the native named attack clause restores the printed trigger residual.",
       "implementation_mutation_status": "killed",
@@ -10289,7 +10289,7 @@
       "id": "continuous.resolution.self_copy_retains_trigger",
       "implementation_components": [
         "quorune.rules.persistent_self_copy_trigger.persistent_self_copy_trigger_dependencies",
-        "quorune.effect_runtime.persistent_self_copy_trigger.apply_persistent_self_copy_trigger",
+        "quorune.effect_runtime.persistent_copy_handlers.apply_persistent_self_copy_trigger",
         "quorune.rules.persistent_public_copy.persistent_public_copy_values",
         "quorune.entry_results.record_persistent_copy"
       ],
@@ -10946,7 +10946,7 @@
       "implementation_components": [
         "quorune.rules.source_subtype_progression.progression_program_dependencies",
         "quorune.compiler.source_subtype_progression.source_subtype_progression_nodes",
-        "quorune.effect_runtime.source_subtype_progression.apply_source_subtype_progression",
+        "quorune.effect_runtime.characteristic_version_dispatch.apply_source_subtype_progression",
         "quorune.continuous_effect_state.create_resolution_continuous_effect_components"
       ],
       "implementation_mutation_rationale": "Changing the resulting subtype or broadening the quoted event fails the authored progression shape.",
@@ -13947,7 +13947,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "cost.graveyard_to_library.grouped",
       "implementation_components": [
-        "quorune.cumulative_graveyard_upkeep.GraveyardLibraryCostSpec",
+        "quorune.cumulative_upkeep_specs.GraveyardLibraryCostSpec",
         "quorune.semantic_runtime.graveyard_library_cost_intent.GraveyardLibraryCostBatchIntent",
         "quorune.semantic_choices.graveyard_library_cost.commit_graveyard_library_cost",
         "quorune.semantic_choices.graveyard_library_cost.cost_event_namespace",
@@ -17713,7 +17713,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "counter.producer.cumulative_upkeep_alternative_mana",
       "implementation_components": [
-        "quorune.cumulative_alternative_mana_upkeep.CumulativeAlternativeManaSpec",
+        "quorune.cumulative_upkeep_specs.CumulativeAlternativeManaSpec",
         "quorune.compiler.cumulative_alternative_mana_upkeep.cumulative_alternative_mana_upkeep_node",
         "quorune.rules.cumulative_alternative_mana_upkeep.cumulative_alternative_mana_upkeep_runtime_dependencies",
         "quorune.semantic_choices.cumulative_alternative_mana_upkeep.prepare_cumulative_alternative_mana_upkeep",
@@ -18056,7 +18056,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "counter.producer.cumulative_upkeep_effect_costs",
       "implementation_components": [
-        "quorune.cumulative_effect_cost_upkeep.UpkeepEffectCostSpec",
+        "quorune.cumulative_upkeep_specs.UpkeepEffectCostSpec",
         "quorune.compiler.cumulative_effect_cost_upkeep.cumulative_effect_cost_upkeep_node",
         "quorune.rules.cumulative_effect_cost_upkeep.cumulative_effect_cost_upkeep_runtime_dependencies",
         "quorune.semantic_choices.cumulative_effect_cost_upkeep.prepare_cumulative_effect_cost_upkeep",
@@ -18552,7 +18552,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "counter.producer.cumulative_upkeep_graveyard_library",
       "implementation_components": [
-        "quorune.cumulative_graveyard_upkeep.GraveyardLibraryCostSpec",
+        "quorune.cumulative_upkeep_specs.GraveyardLibraryCostSpec",
         "quorune.compiler.cumulative_graveyard_upkeep.cumulative_graveyard_upkeep_node",
         "quorune.semantic_choices.cumulative_graveyard_upkeep.prepare_cumulative_graveyard_upkeep",
         "quorune.semantic_choices.cumulative_graveyard_upkeep.complete_cumulative_graveyard_upkeep",
@@ -73827,7 +73827,7 @@
         "quorune.compiler.fixed_resolution_mana.fixed_resolution_mana_effect_template",
         "quorune.semantic_choices.resolution_mana.prepare_resolution_mana",
         "quorune.semantic_choices.resolution_mana.complete_resolution_mana",
-        "quorune.card_programs.resolution_mana_overlay.shadowed_reviewed_resolution_mana_keys"
+        "quorune.card_programs.reviewed_overlay_rules.shadowed_reviewed_resolution_mana_keys"
       ],
       "implementation_mutation_rationale": "Fresh native Manamorphose full effect and spend witness kills omitted produced mana despite a following draw.",
       "implementation_mutation_status": "killed",

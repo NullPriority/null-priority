@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -403,29 +404,7 @@ def bind_p2_b5_13_effect(
     if raw_effect.get("p2_b5_13_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b5_13_version for {op}")
 
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-
-    source_oid = str(
-        bound.get("_source_object_id")
-        or getattr(item, "source_object_id", "")
-        or getattr(item, "card_object_id", "")
-        or ""
-    )
-    source_ref = str(bound.get("_source_ref") or "")
-    if source_oid and not source_ref:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    if source_ref:
-        bound["_source_ref"] = source_ref
-    if source_oid:
-        bound["_source_object_id"] = source_oid
+    bound = shared_bind_actor_source_optional_ids(host, item, raw_effect)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

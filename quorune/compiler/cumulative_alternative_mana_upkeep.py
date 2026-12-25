@@ -1,6 +1,6 @@
 """Closed source-spanned per-age alternative-color mana prices."""
 
-from ..cumulative_alternative_mana_upkeep import compile_alternative_mana_upkeep
+from ..cumulative_upkeep_specs import compile_alternative_mana_upkeep
 from .cumulative_object_upkeep import build_cumulative_upkeep_node
 
 

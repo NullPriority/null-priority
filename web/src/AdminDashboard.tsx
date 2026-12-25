@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import "./adminDashboard.css";
 import { useAdminSnapshot } from "./useAdminSnapshot";
 import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
@@ -249,7 +249,7 @@ function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) 
       if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
       refresh();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "Could not update match controls.");
+      setMessage(errorMessage(e, "Could not update match controls."));
     } finally { setPending(false); }
   }
   return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen}>

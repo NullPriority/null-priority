@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { errorMessage } from "./api";
 import { restoreSubtitleUnderlay, validSubtitleArea, type SubtitleProof } from "./subtitleUnderlay";
 
 export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image: string; initialRow: number; subtitle: string }) {
@@ -18,7 +19,7 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
     try {
       setResult(await restoreSubtitleUnderlay(image, file, { text: subtitle, row: Number(row), width: Number(width), drop: Number(drop) }));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t restore the source artwork.");
+      setError(errorMessage(caught, "Couldn’t restore the source artwork."));
     } finally {
       setBusy(false);
     }

@@ -4,7 +4,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import unittest
 
-from quorune.cumulative_graveyard_upkeep import GraveyardLibraryCostSpec, GraveyardLibraryCostUnit
+from quorune.cumulative_upkeep_specs import GraveyardLibraryCostSpec, GraveyardLibraryCostUnit
 
 
 class CumulativeGraveyardUpkeepModelTests(unittest.TestCase):
@@ -321,7 +321,7 @@ class CumulativeGraveyardUpkeepChoiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.offer(context, selected.repeat_effect)
 
     def test_grouped_upkeep_grammar_and_wrapper_refuse_targets_riders_versions_and_unknown_fields(self):
-        from quorune.cumulative_graveyard_upkeep import compile_graveyard_library_upkeep
+        from quorune.cumulative_upkeep_specs import compile_graveyard_library_upkeep
         text = "Cumulative upkeep—Put two cards from a single graveyard on the bottom of their owner's library."
         spec = compile_graveyard_library_upkeep(text); self.assertIsNotNone(spec)
         self.assertEqual(spec, GraveyardLibraryCostSpec.from_effect(spec.effect()))
@@ -369,7 +369,7 @@ class CumulativeGraveyardUpkeepCompilerTests(CumulativeGraveyardUpkeepFixture, u
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-        from quorune.cumulative_graveyard_upkeep import CAPABILITY, COST_CAPABILITY
+        from quorune.cumulative_upkeep_specs import CAPABILITY, COST_CAPABILITY
         card = self.db.lookup('Jötun Grunt', fuzzy=False); semantics = SemanticRegistry()
         register_generated_programs(self.db, semantics, [card], trust_level='provisional',
             capability_registry=self.registry, capability_profile='commander_review',
@@ -397,7 +397,7 @@ class CumulativeGraveyardUpkeepCompilerTests(CumulativeGraveyardUpkeepFixture, u
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        from quorune.cumulative_graveyard_upkeep import COST_CAPABILITY
+        from quorune.cumulative_upkeep_specs import COST_CAPABILITY
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == COST_CAPABILITY).update(status='blocked', blockers=['grouped library cost withdrawn'])
         registry = CapabilityRegistry(raw)

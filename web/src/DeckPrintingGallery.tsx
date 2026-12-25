@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api, type DeckPrinting, type DeckPrintingPage, type DeckPrintingSet } from "./api";
+import { api, errorMessage, type DeckPrinting, type DeckPrintingPage, type DeckPrintingSet } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { catalogCache } from "./catalogCache";
@@ -211,7 +211,7 @@ export function DeckPrintingGallery({
     setApplying(true);
     setApplyProblem("");
     try { await operation(); dialog.current?.close(); }
-    catch (error) { setApplyProblem(error instanceof Error ? error.message : "Could not select artwork."); }
+    catch (error) { setApplyProblem(errorMessage(error, "Could not select artwork.")); }
     finally { setApplying(false); }
   }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 
 type DecisionBookmark = {
   id: string;
@@ -37,7 +37,7 @@ export function DecisionBookmarkAction({ gameId, decisionId, revision }: {
         setSaved(true);
       }
     } catch (error) {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t save the bookmark.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t save the bookmark."));
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(false);

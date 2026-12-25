@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CodexSeatSpeed } from "./api";
+import { errorMessage, type CodexSeatSpeed } from "./api";
 import "./codex-speed.css";
 
 export function CodexSpeedControls({ seats, disabled, onChange }: {
@@ -17,7 +17,7 @@ export function CodexSpeedControls({ seats, disabled, onChange }: {
     try {
       await onChange(seat, !ultrafast);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t change Codex speed.");
+      setProblem(errorMessage(caught, "Couldn’t change Codex speed."));
     } finally {
       setChanging("");
     }

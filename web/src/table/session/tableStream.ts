@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { api, ApiError, streamProtocols, streamUrl, type GameLifecycle } from "../../api";
+import { api, ApiError, errorMessage, streamProtocols, streamUrl, type GameLifecycle } from "../../api";
 import type { DecisionPacket } from "../../generated/protocol";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "../../protocol";
 import { DISPLAY_TEXT_PROTOCOL, restoreProjectionText } from "./projectionText";
@@ -105,7 +105,7 @@ export function startTableStream({
         })
         .catch((error) => {
           if (stopped || socket !== stream) return;
-          setNotice(error instanceof Error ? error.message : String(error));
+          setNotice(errorMessage(error, String(error)));
           stream.close();
         });
     };
@@ -128,7 +128,7 @@ export function startTableStream({
         if (!viewRef.current) setConnection((current) => current === "REWIND_WAITING" ? current : "DELAYED_WAITING");
         return;
       }
-      setNotice(caught instanceof Error ? caught.message : String(caught));
+      setNotice(errorMessage(caught, String(caught)));
     });
   function stop() {
     window.removeEventListener("pagehide", departing);

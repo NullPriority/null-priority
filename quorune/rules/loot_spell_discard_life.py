@@ -1,11 +1,10 @@
 """Loot and life change gated by the actual selected discard transaction."""
-from collections.abc import Mapping
 from dataclasses import dataclass
 from _quorune_rules_native import native_loot_discard_spell_life_text,native_discarded_spell_qualifies
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
-from .rdup_5_common import is_closed_native_program
+from .rdup_5_common import decode_closed_intent,is_closed_native_program
 
 CAPABILITY='activation.resolution.loot_spell_discard_life'
 MECHANIC='loot-spell-discard-opponent-life'
@@ -64,9 +63,12 @@ class LootSpellDiscardIntent:
 
 
 def decode_intent(value):
-    if not isinstance(value,Mapping) or set(value)!={'actor','stack_ref','ref','logical_object_id'}:
-        raise ValueError('Loot discard replacement identity has closed fields')
-    return LootSpellDiscardIntent(**value).identity()
+    return decode_closed_intent(
+        value,
+        frozenset({'actor','stack_ref','ref','logical_object_id'}),
+        LootSpellDiscardIntent,
+        'Loot discard replacement identity has closed fields',
+    )
 
 
 def execute(host,intent):
