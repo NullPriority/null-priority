@@ -75,7 +75,6 @@ def fixed_afterlife_keyword_node(
         if blockers
         else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",

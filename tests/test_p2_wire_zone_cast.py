@@ -11,7 +11,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.rules.p2_zone_cast import P2_ZONE_CAST_CAPABILITIES
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 
 CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
 CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
@@ -61,9 +61,6 @@ from quorune.rules.p2_zone_cast import (
     transpose_wizard_trigger_damage,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -76,10 +73,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids)
 
 
 def _all_blockers(ir) -> set[str]:

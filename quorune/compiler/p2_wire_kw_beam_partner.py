@@ -42,6 +42,7 @@ from ..rules.partner_references import (
     PartnerReferenceSpec,
 )
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_keyword_node, build_gated_static_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
 from .untap_step_templates import static_untap_step_handler
@@ -79,7 +80,6 @@ def _compile_beam_me_up_keyword_faces(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     updated: list[OracleFaceIR] = []
     for face in faces:
         if face.face_name not in BEAM_ME_UP_CARDS:
@@ -98,25 +98,18 @@ def _compile_beam_me_up_keyword_faces(
                 continue
             changed = True
             lowered_texts.add(node.text)
-            residual_ids = gate.blocked_residuals(
-                residuals,
-                text=node.text,
-                span=node.span,
-                reason=(
-                    "Beam me up requires trusted capability "
-                    f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
-                ),
-            )
             new_nodes.append(
-                OracleNode(
+                build_gated_keyword_node(
                     node_id=node.node_id,
-                    kind="keyword_ability",
-                    text=node.text,
+                    line=node.text,
                     span=node.span,
+                    gate=gate,
+                    residuals=residuals,
+                    reason=(
+                        "Beam me up requires trusted capability "
+                        f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
+                    ),
                     active_zone="graveyard",
-                    event="cast.cost",
-                    lowerable=True,
-                    exact=not residual_ids,
                     template_id=BEAM_ME_UP_TEMPLATE_ID,
                     mechanics=("beam-me-up",),
                     handlers=(
@@ -127,9 +120,8 @@ def _compile_beam_me_up_keyword_faces(
                             fingerprint=spec.fingerprint,
                         ),
                     ),
-                    residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana",),
-                    **gate.node_capabilities(closure_is_not_none=True),
+                    closure_is_not_none=True,
                 )
             )
         if not changed:
@@ -164,7 +156,6 @@ def _compile_marooned_faces(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     updated: list[OracleFaceIR] = []
     for face in faces:
         if face.face_name != MAROONED_NAME:
@@ -238,37 +229,25 @@ def _compile_marooned_faces(
                 untap_cap_tuple = (
                     (untap_caps,) if isinstance(untap_caps, str) else tuple(untap_caps)
                 )
-                untap_gate = explicit_capabilities_gate(
-                    untap_cap_tuple,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                )
-                untap_residuals = untap_gate.blocked_residuals(
-                    residuals,
-                    text=node.text,
-                    span=node.span,
-                    reason=(
-                        "Marooned untap restriction requires trusted capability "
-                        f"{untap_cap_tuple!r} for profile {capability_profile!r}."
-                    ),
-                )
-                untap_closure = untap_gate.closure
                 new_nodes.append(
-                    OracleNode(
+                    build_gated_static_node(
                         node_id=f"{node.node_id}:untap-step",
-                        kind="static_ability",
-                        text=node.text,
+                        line=node.text,
                         span=node.span,
-                        active_zone="battlefield",
+                        dependencies=untap_cap_tuple,
+                        capability_registry=capability_registry,
+                        capability_profile=capability_profile,
+                        residuals=residuals,
+                        reason=(
+                            "Marooned untap restriction requires trusted capability "
+                            f"{untap_cap_tuple!r} for profile {capability_profile!r}."
+                        ),
                         event=untap_descriptor["event"],
-                        lowerable=True,
-                        exact=not untap_residuals,
                         template_id=untap_template,
                         mechanics=("cr-502.3-untap-step",),
                         handlers=(untap_descriptor,),
-                        residual_ids=untap_residuals,
                         runtime_coverage=("untap_step_static_participation",),
-                        **untap_gate.node_capabilities(closure_is_not_none=True),
+                        closure_is_not_none=True,
                     )
                 )
         if not changed:
@@ -303,7 +282,6 @@ def _compile_scotty_faces(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     updated: list[OracleFaceIR] = []
     for face in faces:
         if face.face_name != SCOTTY_NAME:
@@ -320,25 +298,17 @@ def _compile_scotty_faces(
                 continue
             changed = True
             lowered_texts.add(node.text)
-            residual_ids = gate.blocked_residuals(
-                residuals,
-                text=node.text,
-                span=node.span,
-                reason=(
-                    "Scotty's Beam me up grant requires trusted capability "
-                    f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
-                ),
-            )
             new_nodes.append(
-                OracleNode(
+                build_gated_static_node(
                     node_id=node.node_id,
-                    kind="static_ability",
-                    text=node.text,
+                    line=node.text,
                     span=node.span,
-                    active_zone="battlefield",
-                    event="continuous",
-                    lowerable=True,
-                    exact=not residual_ids,
+                    gate=gate,
+                    residuals=residuals,
+                    reason=(
+                        "Scotty's Beam me up grant requires trusted capability "
+                        f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
+                    ),
                     template_id=SCOTTY_GRANT_TEMPLATE_ID,
                     mechanics=("beam-me-up", "cant-be-beamed-up"),
                     handlers=(
@@ -353,9 +323,8 @@ def _compile_scotty_faces(
                             },
                         ),
                     ),
-                    residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana", "cant_be_beamed_up_continuous"),
-                    **gate.node_capabilities(closure_is_not_none=True),
+                    closure_is_not_none=True,
                 )
             )
         if not changed:
@@ -390,7 +359,6 @@ def _compile_akroma_faces(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     ref_spec = PartnerReferenceSpec(kind=None)
     updated: list[OracleFaceIR] = []
     for face in faces:

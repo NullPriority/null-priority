@@ -31,7 +31,9 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_0afef171 as _extract_selected_refs, shared_extract_single_ref_for_keys,
+)
 from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     CHANDRAS_PYRELING_CAPABILITY,
     CHANDRAS_PYRELING_HANDLER_ID,
@@ -395,22 +397,11 @@ P2_B4_28_CHOICE_HANDLERS = (
 
 # === p2_b6_42_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return "" if response.lower() in ("", "decline", "none") else response
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected single string ref for '{field_name}', got {response!r}"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported object choice response for '{field_name}': {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=True,
+        decline_tokens=('', 'decline', 'none'),
+        list_error="Expected single string ref for '{field}', got {response!r}",
+        error_template="Unsupported object choice response for '{field}': {type}",
     )
 
 

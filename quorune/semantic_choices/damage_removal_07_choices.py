@@ -82,7 +82,9 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     OldRutsteinMillIntent,
     _legal_kamis_flare_target_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_for_keys, shared_extract_single_ref_da9b516e as _extract_single_ref,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
@@ -601,39 +603,10 @@ P2_B3_27_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_26_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "discard_refs",
-            "card_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            for key in ("target_ref", "copy_target_ref", "damage_target_ref", "object_ref", "selected_ref"):
-                if key in response:
-                    val = response[key]
-                    raw = () if val is None or val == "" else (val,)
-                    break
-            else:
-                raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,) if response else ()
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(
+        response, field_name, ('discard_refs', 'card_refs', 'selected_refs', 'target_refs', 'refs'),
+        ('target_ref', 'copy_target_ref', 'damage_target_ref', 'object_ref', 'selected_ref'),
+    )
 
 
 # ---------------------------------------------------------------------------

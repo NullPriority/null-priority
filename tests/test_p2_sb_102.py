@@ -59,17 +59,12 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
     is_base_1_1_creature,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_42.json"
 _TARGET_ORACLE_IDS = (BESS_ORACLE_ID, CHANGE_OF_PLANS_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

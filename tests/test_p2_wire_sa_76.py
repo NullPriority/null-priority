@@ -33,10 +33,7 @@ from quorune.rules.p2_sa_76 import (
     resolve_butch_deloria_attack_trigger,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_normalizing_dependencies,
-)
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_76_capabilities.json")
@@ -48,10 +45,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_normalizing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
 
 
 class P2WireSa76Tests(unittest.TestCase):

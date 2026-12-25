@@ -18,6 +18,7 @@ from .context import SemanticNodeError
 from .current_ability_components import program_has_current_ability_fragments
 from .life_replacements import collect_life_change_replacement_effects
 from .player_target_protection import PlayerContinuousEffectKind, evaluate_player_continuous_effects
+from .semantic_runtime_helpers_05 import shared_relation_predicate
 
 
 _LIFE_FLOOR_HANDLER_ID = "replacement.damage.result.life_floor.v1"
@@ -59,11 +60,7 @@ def _relation_condition(
     relation: str,
     source_controller: str,
 ) -> Mapping[str, Any] | None:
-    if relation == "any":
-        return None
-    if relation == "source_controller":
-        return {"eq": source_controller}
-    return {"not_in": [source_controller, None]}
+    return shared_relation_predicate(relation, source_controller)
 
 
 def _relation(value: Any, *, field: str) -> str:

@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_creature_toughness
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_temporary_toughness_delta
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -169,22 +169,7 @@ def _parse_int_or_none(raw: Any) -> int | None:
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, Mapping):
-        return 0
-    mods = ann.get(TEMPORARY_PT_MODIFIERS_KEY)
-    if not isinstance(mods, list):
-        return 0
-    total = 0
-    for entry in mods:
-        if not isinstance(entry, Mapping):
-            continue
-        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
-            continue
-        parsed = _parse_int_or_none(entry.get("toughness_delta", 0))
-        if parsed is not None:
-            total += parsed
-    return total
+    return shared_temporary_toughness_delta(card, modifiers_key=TEMPORARY_PT_MODIFIERS_KEY, parse_int_fn=_parse_int_or_none, turn_sequence=turn_sequence)
 
 
 def _counter_toughness_delta(card: Any) -> int:

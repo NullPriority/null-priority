@@ -16,8 +16,7 @@ from .public_quantity_mana import (
     controlled_land_subtype_pair_mana_template, public_quantity_mana_template,
 )
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_mana_node
 
 
 def public_quantity_activated_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals,*,source_name):
@@ -78,10 +77,10 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
     capabilities=(*output.capability_dependencies,*activated_ability_cost_capabilities(ability),
         *characteristic_quantity_capabilities(output.amount.to_dict()),
         *object_query_capabilities(output.amount.to_dict()))
-    gate=explicit_capabilities_gate(capabilities,capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Public quantity activated mana lacks trusted capability closure',)
-    return ability,OracleNode(node_id=node_id,kind='mana_ability',text=line,span=span,active_zone='battlefield',event='activate',
-        lowerable=True,exact=not gate.blockers,template_id='activated-mana-public-quantity-v1',cost=activated_ability_cost(ability),
-        handlers=(public_quantity_mana_handler_descriptor(spec),),mechanics=(),residual_ids=residual_ids,
-        **gate.node_capabilities(),)
+    return ability,build_gated_mana_node(
+        node_id=node_id,line=line,span=span,dependencies=capabilities,
+        capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals,
+        reason='Public quantity activated mana lacks trusted capability closure',
+        template_id='activated-mana-public-quantity-v1',cost=activated_ability_cost(ability),
+        handlers=(public_quantity_mana_handler_descriptor(spec),),exact_uses_blockers=True,
+    )

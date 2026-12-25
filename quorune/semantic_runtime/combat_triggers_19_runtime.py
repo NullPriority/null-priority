@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f a
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 
 
 # === p2_b6_47_runtime ===
@@ -1080,14 +1081,7 @@ def is_land_controlled_by(
     controller: str,
 ) -> bool:
     """Return True iff ``card`` is a land on the battlefield controlled by ``controller``."""
-    if card is None or not controller:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if str(getattr(card, "controller", "") or "") != controller:
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "land" in types
+    return shared_is_land_controlled_by(host_or_query, card, controller, card_types_and_subtypes_fn=_card_types_and_subtypes)
 
 
 def elemental_uprising_active(

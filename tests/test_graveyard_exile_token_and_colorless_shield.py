@@ -48,25 +48,8 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
     legal_battlefield_creature_refs,
     legal_graveyard_creature_refs,
 )
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
+from session_fixture_support import open_recovery_db as _open_recovery_db
 
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
-
-
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]

@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_card_type_parts_ab100d0e as _car
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
 
 
 # === p2_b6_59_runtime ===
@@ -178,20 +179,7 @@ def _legal_kamis_flare_target_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:
-    if amount <= 0:
-        return
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    if "creature" in types:
-        current = getattr(card, "marked_damage", 0)
-        if not isinstance(current, int) or isinstance(current, bool):
-            current = 0
-        card.marked_damage = current + amount
-    if "planeswalker" in types:
-        counters = getattr(card, "counters", None)
-        if isinstance(counters, dict):
-            loyalty = counters.get("loyalty", 0)
-            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
-                counters["loyalty"] = max(0, loyalty - amount)
+    return shared_apply_damage_to_permanent(host_or_query, card, amount, card_type_parts_fn=_card_type_parts)
 
 
 def _next_token_seq(pstate: Any) -> int:

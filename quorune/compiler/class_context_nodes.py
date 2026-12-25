@@ -26,7 +26,11 @@ from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
 from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
 from .dependency_gate import explicit_capabilities_gate
-from .gated_node import build_gated_triggered_node
+from .gated_node import (
+    build_gated_activated_node,
+    build_gated_static_node,
+    build_gated_triggered_node,
+)
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .descriptor_template_common import descriptor_envelope
@@ -372,28 +376,15 @@ def _level_node(
         mana_cost=parsed.mana_cost,
         level=parsed.level,
     )
-    gate = explicit_capabilities_gate(
-        (CLASS_LIFECYCLE_CAPABILITY_ID,),
+    return build_gated_activated_node(
+        node_id=f"{face_id}:class-level:{parsed.level}",
+        line=line,
+        span=span,
+        dependencies=(CLASS_LIFECYCLE_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Class activation depends on untrusted lifecycle semantics",
-        )
-    )
-    return OracleNode(
-        node_id=f"{face_id}:class-level:{parsed.level}",
-        kind="activated_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="activate",
-        lowerable=True,
-        exact=not gate.blockers,
+        residuals=residuals,
+        reason="Class activation depends on untrusted lifecycle semantics",
         template_id=CLASS_LEVEL_ACTIVATION_TEMPLATE_ID,
         cost=activated_ability_cost(spec.to_activated_ability()),
         effects=(
@@ -406,8 +397,7 @@ def _level_node(
         handlers=(class_level_handler_descriptor(spec),),
         mechanics=(CLASS_MECHANIC_ID,),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(),
+        exact_uses_blockers=True,
     )
 
 
@@ -424,32 +414,19 @@ def _level_scope_node(
     residuals: list[OracleResidual],
 ) -> OracleNode:
     line, _material, span = row
-    gate = explicit_capabilities_gate(
-        (CLASS_LIFECYCLE_CAPABILITY_ID,),
+    provisional = build_gated_static_node(
+        node_id=f"{face_id}:class-level:{parsed.level}:scope",
+        line=line,
+        span=span,
+        dependencies=(CLASS_LIFECYCLE_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Class level scope depends on untrusted lifecycle semantics",
-        )
-    )
-    provisional = OracleNode(
-        node_id=f"{face_id}:class-level:{parsed.level}:scope",
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="Class level scope depends on untrusted lifecycle semantics",
         event="characteristics.evaluate",
-        lowerable=True,
-        exact=not gate.blockers,
         template_id=CLASS_LEVEL_SCOPE_TEMPLATE_ID,
         mechanics=(CLASS_MECHANIC_ID,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(),
+        exact_uses_blockers=True,
     )
     parent_ability_id = generated_ability_id(
         kind=provisional.kind,

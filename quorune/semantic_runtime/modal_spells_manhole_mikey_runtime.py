@@ -202,17 +202,7 @@ def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, .
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("hand", ()):
-        card = cards.get(oid)
-        if card is not None:
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_player_zone_matching_refs_sorted(host_or_query, seat, "hand", predicate_fn=lambda _h, _c: True)
 
 
 def legal_graveyard_creature_or_land_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

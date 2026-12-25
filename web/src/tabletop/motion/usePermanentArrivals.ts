@@ -9,6 +9,7 @@ import { consecutiveMotion, type BoardMotion } from "./planCues";
 import {
   arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, type PermanentArrival,
 } from "./planPermanentArrivals";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 const emptyArrivals: ActiveArrival[] = [];
 
@@ -29,7 +30,7 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
   useLayoutEffect(() => {
     const root = field.current, owner = root?.ownerDocument.defaultView;
     if (!root || !owner || !enabled) return;
-    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = reducedMotionQuery(owner);
     function contact(e: Event){
       const ref=(e as CustomEvent<string>).detail;
       const now=owner!.performance.now();
@@ -77,7 +78,7 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
       return;
     }
     const now = owner.performance.now();
-    const still = renderer === "flat" || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = renderer === "flat" || prefersReducedMotion(owner);
     const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
     const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => {
       // The destination can be waiting for its authorized face before

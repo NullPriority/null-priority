@@ -2,6 +2,7 @@ import {useLayoutEffect,useRef} from "react";
 import {useThree} from "@react-three/fiber";
 
 import { appointment, cameoLength, nextIdle } from "./characters/cameoClock";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 type Glance={routine?:number;cameo?:boolean;start:number;direction:1|-1;duration:number;brief:boolean};
 const hash=(key:string)=>[...key].reduce((n,c)=>Math.imul(n^c.charCodeAt(0),16777619)>>>0,2166136261);
@@ -24,7 +25,7 @@ function shared(canvas:HTMLCanvasElement,draw:()=>void):Clock {
   const current=clocks.get(canvas);
   if(current)return current;
   const owner=canvas.ownerDocument.defaultView!;
-  const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+  const media=reducedMotionQuery(owner);
   const members=new Set<Member>();
   let timer=0,frame=0,deadline=0;
   const stop=()=>{
@@ -71,7 +72,7 @@ export function useAmbientDraw(enabled:boolean){
   useLayoutEffect(()=>{
     if(!enabled)return;
     const doc=canvas.ownerDocument;
-    const media=doc.defaultView!.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(doc.defaultView!);
     const clock=shared(canvas,invalidate);
     const tick:Member=now=>({draw:true,next:now+ambientInterval});
     clock.members.add(tick);
@@ -97,7 +98,7 @@ export function useIdleVisit(key:string,enabled:boolean,ms:number,area:"seat"|"e
   const blocked=useRef(0);
   useLayoutEffect(()=>{
     if(!enabled)return;
-    const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(owner);
     const clock=shared(canvas,invalidate);
     const ticket=area==="seat"?appointment(key[0],clock):undefined;
     let routine=-1,long=0,short=0,due=0,look=0;
@@ -182,7 +183,7 @@ export function useGroveBreeze(enabled: boolean) {
   useLayoutEffect(() => {
     if (!enabled) return;
     const clock = shared(canvas, invalidate);
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     let start = 0, serial = 0;
     const tick: Member = now => {
       if (now < start) return {draw:false, next:start};

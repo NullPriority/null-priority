@@ -55,17 +55,12 @@ from quorune.semantic_runtime.damage_removal_enter_explosion_runtime import (
     execute_p2_b3_27_intent,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_27.json"
 _TARGET_ORACLE_IDS = (ENTER_THE_GOD_ETERNALS_ORACLE_ID, EXPLOSION_OF_RICHES_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

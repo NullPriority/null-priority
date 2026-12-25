@@ -46,7 +46,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_str_01e289f5 as _extract_str
 from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     BRAZEN_BLADEMASTER_CAPABILITY,
     BRAZEN_BLADEMASTER_CHOICE_RESOLVE,
@@ -1078,13 +1078,7 @@ P2_B5_54_CHOICE_HANDLERS = (
 
 # === p2_b6_14_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "action", "choice", "value", "decision"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported scalar response for {field_name}: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(response, field_name, ('action', 'choice', 'value', 'decision'))
 
 
 def _prepare_blitz_choice(

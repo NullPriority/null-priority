@@ -78,17 +78,12 @@ from quorune.semantic_runtime.emblem_creation import CreateCompiledEmblemHandler
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
 
 
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    excluded = set(cap_ids)
-    base = load_default_capability_registry()
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_excluding_caps(*cap_ids, use_default_fingerprint=True)
 
 
 def _cont(handler, eff):

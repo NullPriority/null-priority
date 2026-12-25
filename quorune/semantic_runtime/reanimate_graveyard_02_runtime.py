@@ -714,18 +714,14 @@ P2_B4_21_OPS: frozenset[str] = frozenset(
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(types)
+    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 
 
 
 
-from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
+from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats, shared_card_types_via_type_line
 
 
 

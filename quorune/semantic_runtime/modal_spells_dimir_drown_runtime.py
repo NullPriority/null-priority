@@ -122,21 +122,7 @@ def _is_sorcery_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _parse_int(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value)
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int_or_none(value)
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
@@ -323,6 +309,7 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _m
 
 
 from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
+from .semantic_runtime_helpers_05 import shared_parse_int_or_none
 
 
 def _count_lands_in_graveyard(host_or_query: Any, seat: str) -> int:

@@ -19,7 +19,7 @@ from ..combat_entry_activations import (
     FIXED_COMBAT_ENTRY_LIFECYCLE_CAPABILITY_ID,
 )
 from ..rules.capabilities import CapabilityRegistry
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_keyword_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 
 
@@ -250,28 +250,17 @@ def fixed_cast_lifecycle_keyword_node(
                     reason=face_blocker[0],
                     blockers=(face_blocker[1],),
                 )
-            gate = explicit_capabilities_gate(
-                VARIABLE_SUSPEND_DEPENDENCIES,
+            return build_gated_keyword_node(
+                node_id=node_id,
+                line=line,
+                span=span,
+                dependencies=VARIABLE_SUSPEND_DEPENDENCIES,
                 capability_registry=capability_registry,
                 capability_profile=capability_profile,
-            )
-            residual_ids = (
-                gate.blocked_residuals(
-                    residuals,
-                    text=line,
-                    span=span,
-                    reason="Variable Suspend X lacks trusted capability closure",
-                )
-            )
-            return OracleNode(
-                node_id=node_id,
-                kind="keyword_ability",
-                text=line,
-                span=span,
-                active_zone="all",
+                residuals=residuals,
+                reason="Variable Suspend X lacks trusted capability closure",
                 event=FIXED_CAST_LIFECYCLE_RUNTIME_EVENT,
                 lowerable=False,
-                exact=not residual_ids,
                 template_id=VARIABLE_SUSPEND_TEMPLATE_ID,
                 handlers=(var_spec.handler_descriptor(),),
                 runtime_coverage=(
@@ -283,8 +272,7 @@ def fixed_cast_lifecycle_keyword_node(
                     CURRENT_ABILITY_FRAGMENT_COVERAGE,
                 ),
                 mechanics=mechanics,
-                residual_ids=residual_ids,
-                **gate.node_capabilities(closure_is_not_none=True),
+                closure_is_not_none=True,
             )
     if spec is None:
         return _residual_lifecycle_node(
@@ -354,29 +342,17 @@ def fixed_cast_lifecycle_keyword_node(
     if spec.schema_version == 5:
         from ..rules.nonmana_buyback_costs import nonmana_buyback_cost_dependencies
         dependencies = (*dependencies, *nonmana_buyback_cost_dependencies(spec.additional_costs))
-    gate = explicit_capabilities_gate(
-        dependencies,
+    coverage = (*_lifecycle_runtime_coverage(spec), CURRENT_ABILITY_FRAGMENT_COVERAGE)
+    return build_gated_keyword_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=dependencies,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason="Fixed casting lifecycle lacks trusted capability closure",
-        )
-    )
-    coverage = (*_lifecycle_runtime_coverage(spec), CURRENT_ABILITY_FRAGMENT_COVERAGE)
-    return OracleNode(
-        node_id=node_id,
-        kind="keyword_ability",
-        text=line,
-        span=span,
-        active_zone="all",
+        residuals=residuals,
+        reason="Fixed casting lifecycle lacks trusted capability closure",
         event=FIXED_CAST_LIFECYCLE_RUNTIME_EVENT,
-        lowerable=True,
-        exact=not residual_ids,
         template_id={
             FixedCastLifecycleKind.BLITZ: "fixed-blitz-cast-lifecycle-v1",
             FixedCastLifecycleKind.SNEAK: "fixed-sneak-cast-lifecycle-v1",
@@ -387,8 +363,7 @@ def fixed_cast_lifecycle_keyword_node(
         handlers=(fixed_cast_lifecycle_handler_descriptor(spec),),
         runtime_coverage=coverage,
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 

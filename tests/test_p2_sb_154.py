@@ -21,7 +21,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -65,6 +64,7 @@ from quorune.semantic_runtime.modal_spells_road_runic_runtime import (
     legal_exiled_flashback_cards,
     legal_graveyard_permanent_cards,
 )
+from session_fixture_support import make_deck as _make_deck
 
 # Real DB oracle_ids for fixture cards
 AZUSA_ORACLE_ID = "6c2c8bf3-9bf8-4a86-89d3-3bb36260dc51"
@@ -73,13 +73,6 @@ SOL_RING_ORACLE_ID = "6ad8011d-3471-4369-9d68-b264cc027487"
 LIGHTNING_BOLT_ORACLE_ID = "4457ed35-7c10-48c8-9776-456485fdf070"
 THINK_TWICE_ORACLE_ID = "fa85c5a2-8e83-4624-a35a-a0bbf17ecbb4"
 FAITHLESS_LOOTING_ORACLE_ID = "3d6fa57a-aa53-4b5c-b8af-a7612c823117"
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
 
 
 class TestP2Sb154(unittest.TestCase):

@@ -336,3 +336,248 @@ def shared_player_state_direct(state: Any, seat: str) -> Any | None:
     if isinstance(players, Mapping):
         return players.get(seat)
     return None
+
+
+def shared_mana_value_from_effective_data(
+    host_or_query: Any,
+    card: Any,
+    *,
+    effective_card_data_fn: Callable[[Any, Any], Mapping[str, Any]],
+    parse_mana_value_fn: Callable[[str], int],
+) -> int:
+    """Return integer mana value from effective card data or its parsed ``mana_cost``."""
+    data = effective_card_data_fn(host_or_query, card)
+    raw_mv = data.get("mana_value")
+    if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
+        return int(raw_mv)
+    cost = str(data.get("mana_cost") or "")
+    if cost:
+        return parse_mana_value_fn(cost)
+    return 0
+
+
+def shared_source_identity_for_item(
+    host: Any,
+    item: Any,
+    *,
+    card_by_ref_fn: Callable[[Any, str], Any],
+) -> tuple[str, str, str]:
+    """Return ``(source_oid, source_logical, source_ref)`` for a stack/trigger ``item``."""
+    source_oid = str(item.source_object_id or "")
+    source_logical = str(item.context.get("source_logical_object_id") or "")
+    source_ref = str(item.context.get("source_ref") or "")
+    if source_oid:
+        card = host.state.cards.get(source_oid)
+        if card is not None:
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+            if not source_ref:
+                source_ref = str(card.ref or "")
+    if not source_oid and source_ref:
+        card = card_by_ref_fn(host, source_ref)
+        if card is not None:
+            source_oid = str(card.object_id or "")
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+    return source_oid, source_logical, source_ref
+
+
+def shared_relation_predicate(
+    relation: str,
+    source_controller: str,
+) -> Mapping[str, Any] | None:
+    """Return a filter predicate mapping for ``relation`` relative to ``source_controller``."""
+    if relation == "any":
+        return None
+    if relation == "source_controller":
+        return {"eq": source_controller}
+    return {"not_in": [source_controller, None]}
+
+
+def shared_temporary_toughness_delta(
+    card: Any,
+    *,
+    modifiers_key: str,
+    parse_int_fn: Callable[[Any], int | None],
+    turn_sequence: int | None = None,
+) -> int:
+    """Sum temporary toughness deltas on ``card`` optionally filtered by ``turn_sequence``."""
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return 0
+    mods = ann.get(modifiers_key)
+    if not isinstance(mods, list):
+        return 0
+    total = 0
+    for entry in mods:
+        if not isinstance(entry, Mapping):
+            continue
+        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
+            continue
+        parsed = parse_int_fn(entry.get("toughness_delta", 0))
+        if parsed is not None:
+            total += parsed
+    return total
+
+
+def shared_legal_creature_target_refs(
+    host_or_query: Any,
+    *,
+    iter_state_cards_fn: Callable[[Any], Any],
+    is_legal_target_fn: Callable[..., bool],
+    controller: str = "",
+    source_ref: str = "",
+) -> tuple[str, ...]:
+    """Return sorted unique refs of cards matching ``is_legal_target_fn``."""
+    refs: list[str] = []
+    for card in iter_state_cards_fn(host_or_query):
+        if is_legal_target_fn(
+            host_or_query,
+            card,
+            controller=controller,
+            source_ref=source_ref,
+        ):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
+
+
+def shared_parse_int_or_none(value: Any) -> int | None:
+    """Parse ``value`` as an ``int`` (excluding ``bool``), returning ``None`` on failure."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
+
+
+def shared_apply_damage_to_permanent(
+    host_or_query: Any,
+    card: Any,
+    amount: int,
+    *,
+    card_type_parts_fn: Callable[[Any, Any], tuple[Any, Any, Any]],
+) -> None:
+    """Apply ``amount`` damage to a creature (marked damage) or planeswalker (loyalty)."""
+    if amount <= 0:
+        return
+    types, _subtypes, _supertypes = card_type_parts_fn(host_or_query, card)
+    if "creature" in types:
+        current = getattr(card, "marked_damage", 0)
+        if not isinstance(current, int) or isinstance(current, bool):
+            current = 0
+        card.marked_damage = current + amount
+    if "planeswalker" in types:
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            loyalty = counters.get("loyalty", 0)
+            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
+                counters["loyalty"] = max(0, loyalty - amount)
+
+
+def shared_effective_type_line(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+) -> str:
+    """Return effective ``type_line`` via ``_effective_card_data`` with fallback."""
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    tl = card_type_line_fn(host_or_query, card)
+    if tl:
+        return str(tl)
+    return str(getattr(card, "type_line", "") or "")
+
+
+def shared_player_is_targetable_by_shroud_hexproof(
+    host_or_query: Any,
+    controller: str,
+    seat: str,
+) -> bool:
+    """Return whether player ``seat`` is targetable by ``controller`` checking shroud/hexproof."""
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
+        return False
+    if seat != controller and (
+        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
+    ):
+        return False
+    return True
+
+
+def shared_is_land_controlled_by(
+    host_or_query: Any,
+    card: Any | None,
+    controller: str,
+    *,
+    card_types_and_subtypes_fn: Callable[[Any, Any], tuple[Any, Any]],
+) -> bool:
+    """Return True iff ``card`` is a land on the battlefield controlled by ``controller``."""
+    if card is None or not controller:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    if str(getattr(card, "controller", "") or "") != controller:
+        return False
+    types, _ = card_types_and_subtypes_fn(host_or_query, card)
+    return "land" in types
+
+
+def shared_iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
+    """Collect mapping entries stored under ``player.stats[stats_key]`` across all players."""
+    riders: list[Mapping[str, Any]] = []
+    players = getattr(state, "players", None) or {}
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, Mapping):
+            continue
+        bucket = stats.get(stats_key)
+        if isinstance(bucket, list):
+            for entry in bucket:
+                if isinstance(entry, Mapping):
+                    riders.append(entry)
+    return riders
+
+
+def shared_current_combat_id(
+    host_or_query: Any,
+    fallback: str = "",
+    *,
+    turn_sequence_fn: Callable[[Any], int],
+) -> str:
+    """Return a deterministic combat identifier for the current turn and phase/combat index."""
+    if fallback:
+        return str(fallback)
+    state = shared_resolve_state_87928090(host_or_query)
+    if state is None:
+        return "combat-0"
+    turn_seq = turn_sequence_fn(host_or_query)
+    phase = str(getattr(state, "phase", "") or "combat")
+    combat_index = getattr(state, "combat_index", None)
+    if isinstance(combat_index, int) and not isinstance(combat_index, bool):
+        return f"t{turn_seq}-c{combat_index}"
+    return f"t{turn_seq}-{phase}"

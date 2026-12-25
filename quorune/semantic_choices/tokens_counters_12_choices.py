@@ -51,7 +51,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
-    shared_extract_mode_c8f0ab1d as _extract_mode,
+    shared_extract_mode_c8f0ab1d as _extract_mode, shared_extract_optional_ref_strict_for_keys,
     shared_extract_single_for_keys,
 )
 from ..semantic_runtime.tokens_counters_nimble_pippin_runtime import (
@@ -997,30 +997,9 @@ P2_B6_32_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_27_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response if response else None
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        if len(set(response)) != len(response):
-            raise SemanticChoiceError(
-                f"Duplicate refs for '{field_name}': {response!r}"
-            )
-        if len(response) > 1:
-            raise SemanticChoiceError(
-                f"Expected at most 1 ref for '{field_name}', got {len(response)}"
-            )
-        return response[0] if response else None
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), preserve_empty_list_elem=True,
+        reject_duplicates=True, error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 

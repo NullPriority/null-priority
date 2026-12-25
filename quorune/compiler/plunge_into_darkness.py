@@ -64,7 +64,6 @@ def compile_plunge_into_darkness_face(
             "with actual-count life gain, and private life-payment library look/pick/exile."
         ),
     )
-    closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
         kind="spell_ability",

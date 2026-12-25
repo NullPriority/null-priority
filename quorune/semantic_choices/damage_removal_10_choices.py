@@ -105,7 +105,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
 
 
 # === p2_b5_45_choices ===
@@ -1040,24 +1040,8 @@ from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] or None
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return _extract_optional_ref(response[field_name], field_name)
-        for key in ("selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Expected optional object ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), return_empty_on_miss=True,
     )
 
 

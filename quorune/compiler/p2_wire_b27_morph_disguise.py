@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_activated_node, build_gated_mana_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import normalize_line
@@ -96,7 +97,6 @@ def compile_component_pouch_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        closure = gate.closure
         residuals: list[Any] = []
         reason = (
             "Component Pouch requires a two-different-colors mana ability costing a "
@@ -104,16 +104,15 @@ def compile_component_pouch_faces(
         )
 
         span0, text0 = _node_span_and_text(face, nodes[0])
-        blocked0 = _blocked_residual(residuals, text=text0, span=span0, reason=reason, blockers=gate.blockers)
-        mana_node = OracleNode(
+        mana_node = build_gated_mana_node(
             node_id=nodes[0].node_id,
-            kind="mana_ability",
-            text=text0,
+            line=text0,
             span=span0,
-            active_zone="battlefield",
+            gate=gate,
+            residuals=residuals,
+            reason=reason,
             event=None,
             lowerable=False,
-            exact=not blocked0,
             template_id="component-pouch-two-different-colors-v1",
             effects=(
                 {
@@ -127,21 +126,18 @@ def compile_component_pouch_faces(
                 "p2-b27-morph-disguise-component-pouch",
                 "cr-605-mana-abilities",
             ),
-            residual_ids=blocked0,
-            **gate.node_capabilities(),
         )
 
         span1, text1 = _node_span_and_text(face, nodes[1])
-        blocked1 = _blocked_residual(residuals, text=text1, span=span1, reason=reason, blockers=gate.blockers)
-        roll_node = OracleNode(
+        roll_node = build_gated_activated_node(
             node_id=nodes[1].node_id,
-            kind="activated_ability",
-            text=text1,
+            line=text1,
             span=span1,
-            active_zone="battlefield",
+            gate=gate,
+            residuals=residuals,
+            reason=reason,
             event=None,
             lowerable=False,
-            exact=not blocked1,
             template_id="component-pouch-roll-d20-v1",
             effects=(
                 {
@@ -158,8 +154,6 @@ def compile_component_pouch_faces(
                 "p2-b27-morph-disguise-component-pouch",
                 "cr-706-rolling-a-die",
             ),
-            residual_ids=blocked1,
-            **gate.node_capabilities(),
         )
 
         span2, text2 = _node_span_and_text(face, nodes[2])

@@ -103,23 +103,7 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    source_oid = str(item.source_object_id or "")
-    source_logical = str(item.context.get("source_logical_object_id") or "")
-    source_ref = str(item.context.get("source_ref") or "")
-    if source_oid:
-        card = host.state.cards.get(source_oid)
-        if card is not None:
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-            if not source_ref:
-                source_ref = str(card.ref or "")
-    if not source_oid and source_ref:
-        card = _card_by_ref(host, source_ref)
-        if card is not None:
-            source_oid = str(card.object_id or "")
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-    return source_oid, source_logical, source_ref
+    return shared_source_identity_for_item(host, item, card_by_ref_fn=_card_by_ref)
 
 
 def _is_nonland_permanent_on_battlefield(host: Any, card: Any | None) -> bool:
@@ -152,6 +136,7 @@ def _card_mana_value(host: Any, card: Any) -> int | None:
 
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as bronzebeak_linked_exiled_cards
+from .semantic_runtime_helpers_05 import shared_source_identity_for_item
 
 
 def is_legal_bronzebeak_etb_target(host: Any, card: Any | None, actor: str) -> bool:

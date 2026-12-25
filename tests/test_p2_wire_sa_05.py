@@ -45,11 +45,9 @@ from quorune.rules.p2_sa_05 import (
     should_seek_out_trigger,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 from session_fixture_support import fetch_rulings
+from capability_registry_support import registry_without_caps
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -69,10 +67,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids)
 
 
 def _all_blockers(ir) -> set[str]:

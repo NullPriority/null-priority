@@ -43,15 +43,14 @@ from quorune.replacement_effects import ReplacementEffectError
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
+from capability_registry_support import load_trusted_registry
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def counter_cost(

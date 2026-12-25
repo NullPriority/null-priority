@@ -62,17 +62,12 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
     phyrexian_died_under_control_this_turn,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_20.json"
 _TARGET_ORACLE_IDS = (BRIMAZ_ORACLE_ID, DROMOKAS_COMMAND_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb80_program(prog: SemanticProgram) -> bool:

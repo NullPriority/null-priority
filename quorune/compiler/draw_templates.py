@@ -660,7 +660,6 @@ def _draw_reveal_rider_node(
         if blockers
         else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",

@@ -66,7 +66,6 @@ def fixed_mana_bestow_keyword_node(
             )
             if blockers else ()
         )
-        closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="static_ability", text=line, span=span,
             active_zone="all", event=BESTOW_RUNTIME_EVENT,
@@ -101,7 +100,6 @@ def fixed_mana_bestow_keyword_node(
         )
         if blockers else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="static_ability", text=line, span=span,
         active_zone="all", event=BESTOW_RUNTIME_EVENT,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { attackerBreak, blockerBreak, clashGeometry, publicClashes, type Clash } from "./combatClash";
@@ -32,6 +32,7 @@ import {
   type Size,
   type CardPlacement,
 } from "../scene/boardLayout";
+import { useReducedMotionQuery } from "../../reducedMotion";
 
 type Slot = { x: number; y: number; width?: number };
 type Prints=ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
@@ -130,7 +131,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
     invalidate = useThree((state) => state.invalidate);
   const canvas = gl.domElement,
     owner = canvas.ownerDocument.defaultView!;
-  const media = useMemo(() => owner.matchMedia("(prefers-reduced-motion: reduce)"), [owner]);
+  const media = useReducedMotionQuery(owner);
   const previous = useRef<State | undefined>(undefined);
   const [acts, set] = useState<Act[]>(none);
   useLayoutEffect(() => {

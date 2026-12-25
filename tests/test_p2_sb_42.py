@@ -92,6 +92,7 @@ from quorune.semantic_runtime.static_control_09_runtime import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,12 +102,6 @@ _TARGET_ORACLE_IDS = (
     SUSAN_FOREMAN_ORACLE_ID,
     TEGAN_JOVANKA_ORACLE_ID,
 )
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb42_program(prog) -> bool:

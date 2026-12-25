@@ -5,12 +5,13 @@ import {buildGroveStag} from "./GroveStag";
 import {clearOf,obstructions} from "./visitPath";
 import {type BoardLayout,type Size,unprojectPoint,screenToWorld} from "../boardLayout";
 import {disposeRelic} from "./RelicStage";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 export function GroveWatcher({layout,size,perspective,enabled}:{layout:BoardLayout;size:Size;perspective:boolean;enabled:boolean}){
   const stag=useMemo(buildGroveStag,[]);
   const canvas=useThree(s=>s.gl.domElement),invalidate=useThree(s=>s.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const unit=Math.min(size.width/1600,size.height/1000)*1.28;
   const point=useMemo(()=>{
     const blocked=obstructions(layout,size,perspective);

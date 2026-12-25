@@ -6,6 +6,7 @@ import {worlds,type World} from "../worlds";
 import {limit} from "./gutter";
 import {hash} from "./motionMath";
 import {floorDepth} from "./threads";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props={world:World;size:Size;perspective:boolean;enabled:boolean;victory?:boolean};
 const {cos,sin,PI}=Math;
@@ -16,7 +17,7 @@ export function ShoulderLife({world,size,perspective,enabled,victory=false}:Prop
   const ref=useRef<InstancedMesh>(null);
   const canvas=useThree(s=>s.gl.domElement);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const material=worlds[world],drift=material.drift;
   const flowers=world==="sakura"||world==="maple"||world==="grove";
   const hot=drift==="heat",rain=drift==="rain";

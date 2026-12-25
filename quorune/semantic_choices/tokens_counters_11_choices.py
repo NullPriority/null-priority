@@ -114,7 +114,7 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
 
 from .semantic_choice_helpers_01 import (
     shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates,
-    shared_extract_single_for_keys,
+    shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys,
 )
 
 
@@ -352,28 +352,8 @@ def _extract_optional_single_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "refs",
-            "values",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('target_refs', 'selected_refs', 'refs', 'values', 'value', 'choice'),
     )
 
 

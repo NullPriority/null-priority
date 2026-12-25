@@ -67,6 +67,7 @@ from quorune.semantic_runtime.combat_triggers_06_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -81,12 +82,6 @@ _TARGET_ORACLE_IDS = (
     THE_RANI_ORACLE_ID,
     THE_SEVENTH_DOCTOR_ORACLE_ID,
 )
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb61_program(prog) -> bool:

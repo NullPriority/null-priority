@@ -103,6 +103,7 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     top_two_library_refs,
 )
 from .model import capability_choice_context
+from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys
 
 
 # === p2_b2_27_choices ===
@@ -938,32 +939,15 @@ P2_B5_48_CHOICE_HANDLERS = (
 
 # === p2_b6_31_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "selected_ref", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str) and val:
-                return val
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    raise SemanticChoiceError(
-        f"Expected single ref for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_single_ref_for_keys(
+        response, field_name, ('ref', 'selected_ref', 'value', 'choice'), non_empty=True,
     )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response.lower()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val.lower()
-    raise SemanticChoiceError(
-        f"Expected scalar string for '{field_name}', got {type(response).__name__}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice'), lower=True,
+        error_template="Expected scalar string for '{field}', got {type}",
     )
 
 

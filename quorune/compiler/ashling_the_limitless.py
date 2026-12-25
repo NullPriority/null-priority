@@ -12,9 +12,8 @@ from ..rules.ashling_the_limitless import (
     trigger_event_condition,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .gated_node import build_gated_triggered_node
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_static_node, build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _GRANT_RE = re.compile(
@@ -51,34 +50,22 @@ def compile_ashling_the_limitless_faces(
             continue
 
         residuals = []
-        grant_gate = explicit_capabilities_gate(
-            (CAPABILITY_GRANT, "casting.evoke.fixed_mana"),
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-
         span0 = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
         text0 = face.oracle_text[span0.start:span0.end]
-        blocked0 = grant_gate.blocked_residuals(
-            residuals,
-            text=text0,
-            span=span0,
-            reason="Ashling, the Limitless requires granted evoke {4} for Elemental permanents cast from hand.",
-        )
-        closure0 = grant_gate.closure
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
         from ..semantic_runtime.battlefield_evoke_grants import BattlefieldEvokeGrantHandler
 
         grant = BattlefieldEvokeGrantHandler()
-        grant_node = OracleNode(
+        grant_node = build_gated_static_node(
             node_id=f"{face.face_id}:n1",
-            kind="static_ability",
-            text=text0,
+            line=text0,
             span=span0,
-            active_zone="battlefield",
+            dependencies=(CAPABILITY_GRANT, "casting.evoke.fixed_mana"),
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+            reason="Ashling, the Limitless requires granted evoke {4} for Elemental permanents cast from hand.",
             event=grant.event,
-            lowerable=True,
-            exact=not blocked0,
             template_id="ashling-the-limitless-evoke-grant-v1",
             handlers=(grant.descriptor(),),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
@@ -88,8 +75,6 @@ def compile_ashling_the_limitless_faces(
                 "cr-702-74-evoke",
                 "cr-601-2-casting-spells",
             ),
-            residual_ids=blocked0,
-            **grant_gate.node_capabilities(),
         )
 
         span1 = SourceSpan(nodes[1].span.start, nodes[1].span.end, nodes[1].span.line)

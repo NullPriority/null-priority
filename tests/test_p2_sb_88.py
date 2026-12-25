@@ -34,7 +34,6 @@ from quorune.damage_modifier_state import (
     DamageSubject,
     PreventionMode,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, Event, GameConfig, StackItem, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
@@ -59,18 +58,11 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     controller_cast_or_activated_from_graveyard_this_turn,
     execute_p2_b3_28_intent,
 )
+from session_fixture_support import make_filler_deck as _make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_28.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_88.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:

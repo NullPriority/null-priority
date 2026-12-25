@@ -59,7 +59,7 @@ from quorune.rules.kellan_the_kid import (
 from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
-from session_fixture_support import fetch_rulings
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -141,14 +141,6 @@ class _FakeHost:
 
     def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
         self.zone_resets.append((card.ref, destination))
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
 
 
 def _apply_generic_reduction(cost: dict[str, int], generic_reduction: int) -> dict[str, int]:

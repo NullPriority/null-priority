@@ -53,6 +53,7 @@ from quorune.semantic_runtime.draw_library_09_runtime import (
     execute_p2_b3_59_intent,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -63,12 +64,6 @@ _ISAMARU_ORACLE_ID = "cfb756dd-6fe1-430a-8f04-8b10cac62a86"
 _PLAINS_ORACLE_ID = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
 _ISLAND_ORACLE_ID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 _MOUNTAIN_ORACLE_ID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

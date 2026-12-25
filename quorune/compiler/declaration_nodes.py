@@ -27,7 +27,8 @@ from ..semantic_runtime.ability_fragments import (
     DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
     DECLARATION_RESTRICTION_FRAGMENT_HANDLER_ID,
 )
-from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
+from .dependency_gate import explicit_capability_gate
+from .gated_node import build_gated_static_node
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 from .continuous_templates import (
     _ATTACHED_SUBJECT,
@@ -165,36 +166,16 @@ def _typed_declaration_node(
     cost: dict[str, Any] | None = None,
 ) -> OracleNode:
     dependencies = template.mechanics
-    gate = explicit_capabilities_gate(
-        _typed_declaration_dependencies((template,)),
+    return build_gated_static_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=_typed_declaration_dependencies((template,)),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    missing = gate.blockers
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=dependency_reason,
-                blockers=missing,
-            ),
-        )
-        if missing
-        else ()
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason=dependency_reason,
         event="combat.declaration",
-        lowerable=True,
-        exact=not missing,
         template_id=template.template_id,
         cost=cost,
         handlers=(
@@ -205,8 +186,8 @@ def _typed_declaration_node(
             ),
         ),
         mechanics=dependencies,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 
@@ -222,39 +203,19 @@ def _typed_declaration_fragment_sequence_node(
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        _typed_declaration_dependencies(templates),
+    return build_gated_static_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=_typed_declaration_dependencies(templates),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    missing = gate.blockers
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "declaration fragment composition depends on untrusted "
-                    "mechanic or capability contracts"
-                ),
-                blockers=missing,
-            ),
-        )
-        if missing
-        else ()
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id,
-        kind="static_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason=(
+            "declaration fragment composition depends on untrusted "
+            "mechanic or capability contracts"
+        ),
         event="combat.declaration",
-        lowerable=True,
-        exact=not missing,
         template_id="intrinsic-compound-declaration-fragments-v1",
         handlers=tuple(
             descriptor_envelope(
@@ -273,8 +234,8 @@ def _typed_declaration_fragment_sequence_node(
                 }
             )
         ),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 

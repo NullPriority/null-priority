@@ -21,6 +21,7 @@ import { directPermanentDrops, libraryArrivals } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
 import styles from "./zoneMotion.module.css";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 type ZonePrint = { src: string; slot: string; tapped: boolean; mask: boolean };
 type Frame = { casts?: Map<string, PendingCast>; hovering?: HandLift; edition: string; lifted?: LiftedFace; motion: BoardMotion; fans: Map<string,Fan>; sources: Map<string, DOMRect>; prints: ReadonlyMap<string, ZonePrint>; slots: Map<string, DOMRect> };
@@ -236,7 +237,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
         before.current.lifted = { ref: face.dataset.fanFace, src: image.currentSrc };
       }
     }
-    const query = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const query = reducedMotionQuery(owner);
     let width = root.clientWidth, height = root.clientHeight;
     const resize = new ResizeObserver(() => {
       if (root.clientWidth === width && root.clientHeight === height) return;
@@ -290,7 +291,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
     // A resize can clear the old pixel anchors just before React lays out
     // the new field. Restore only the same authorized view, without motion.
     if (switched && sameView && motion && before.current && !previous && owner.document.visibilityState === "visible"
-      && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      && !prefersReducedMotion(owner)) {
       presentSpells(held.current, layer, before.current, motion, [], matched, followed);
       return;
     }
@@ -345,7 +346,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       if (flight.land ? reflowed : fresh || flight.hand.some(node => !node.isConnected)) forget(flight);
     }
     const now = owner.performance.now();
-    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = prefersReducedMotion(owner);
     const cues = fresh ? planStackCues(previous.motion, motion) : [];
     const zoneCues = fresh ? planZoneCues(previous.motion, motion, ownSeat) : [];
     if (!reduced && fresh && waiting?.motion.view !== motion.view &&

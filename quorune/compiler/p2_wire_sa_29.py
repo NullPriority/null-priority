@@ -80,7 +80,6 @@ def _make_wired_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     text = face.oracle_text[span.start : span.end]
     blocked = (
         gate.blocked_residuals(

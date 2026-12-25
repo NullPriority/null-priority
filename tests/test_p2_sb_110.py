@@ -61,17 +61,12 @@ from quorune.semantic_runtime.combat_triggers_protection_sizzling_runtime import
     sizzling_soloist_resolution_count_this_turn,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_50.json"
 _TARGET_ORACLE_IDS = (PROTECTION_RACKET_ORACLE_ID, SIZZLING_SOLOIST_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

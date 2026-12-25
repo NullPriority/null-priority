@@ -10,8 +10,8 @@ from ..rules.floating_shield import (
     target_schema,
 )
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_activated_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 _ACTIVATED_PATTERN = re.compile(
     r"Sacrifice this Aura: Target creature gains protection from the chosen color until end of turn\.",
@@ -59,42 +59,23 @@ def compile_floating_shield_faces(
             | set(nodes[2].residual_ids)
         )
         residuals = [r for r in face.residuals if r.residual_id in kept_residual_ids]
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        activated_node = build_gated_activated_node(
+            node_id=nodes[3].node_id,
+            line=nodes[3].text,
+            span=span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=nodes[3].text,
-                    span=span,
-                    reason=(
-                        "Floating Shield requires LKI chosen-color lookup on sacrifice "
-                        "and temporary Layer 6 protection grant authority."
-                    ),
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
-        )
-        closure = gate.closure
-        activated_node = OracleNode(
-            node_id=nodes[3].node_id,
-            kind="activated_ability",
-            text=nodes[3].text,
-            span=span,
-            active_zone="battlefield",
-            event="activate",
+            residuals=residuals,
+            reason=(
+                "Floating Shield requires LKI chosen-color lookup on sacrifice "
+                "and temporary Layer 6 protection grant authority."
+            ),
             template_id=TEMPLATE_ID,
             # The rules helper has no registered semantic operation. Keep this
             # material instruction visible without generating an invalid program.
             lowerable=False,
             runtime_coverage=("requires_effect_lowering",),
-            exact=not blocked,
             cost=nodes[3].cost,
             effects=(floating_shield_protection_instruction(),),
             handlers=(),
@@ -106,8 +87,6 @@ def compile_floating_shield_faces(
                 "cr-608-resolving-spells-and-abilities",
                 "cr-611-continuous-effects",
             ),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         updated.append(
             OracleFaceIR(

@@ -29,12 +29,12 @@ from .class_context_nodes import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
+from .gated_node import build_gated_static_node
 from .ir_model import (
     OracleFaceIR,
     OracleNode,
     OracleResidual,
     SourceSpan,
-    append_residual,
 )
 from .oracle_source_text import material_source_lines
 
@@ -305,41 +305,23 @@ def _band_node(
     header = material_rows[parsed.header_row][2]
     power_toughness = material_rows[parsed.power_toughness_row][2]
     span = SourceSpan(header.start, power_toughness.end, header.line)
-    gate = explicit_capabilities_gate(
-        (LEVELER_BANDS_CAPABILITY_ID,),
+    return build_gated_static_node(
+        node_id=f"{face_id}:level-band:{band_index}",
+        line=oracle_text[span.start : span.end],
+        span=span,
+        dependencies=(LEVELER_BANDS_CAPABILITY_ID,),
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=oracle_text[span.start : span.end],
-                span=span,
-                reason="Leveler band depends on untrusted characteristic semantics",
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=f"{face_id}:level-band:{band_index}",
-        kind="static_ability",
-        text=oracle_text[span.start : span.end],
-        span=span,
-        active_zone="battlefield",
+        residuals=residuals,
+        reason="Leveler band depends on untrusted characteristic semantics",
         event=("characteristics.evaluate" if handlers else "continuous"),
-        lowerable=True,
-        exact=not gate.blockers,
         template_id=(
             "leveler-bands-v1" if handlers else "leveler-band-range-v1"
         ),
         handlers=tuple(handlers),
         mechanics=(LEVELER_MECHANIC_ID,),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 

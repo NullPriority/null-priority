@@ -10,7 +10,7 @@ from ..counter_keyword_abilities import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .activated_costs import activated_ability_cost
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_activated_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 
 
@@ -73,22 +73,6 @@ def fixed_counter_keyword_activation_node(
         capabilities.append("activation.source_zone_change.fixed")
     if spec.targets_creature:
         capabilities.append("target.revalidate_resolution")
-    gate = explicit_capabilities_gate(
-        capabilities,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "fixed counter-keyword activation lacks a trusted "
-                "capability closure"
-            ),
-        )
-    )
     ability = spec.to_activated_ability()
     target_schema = (
         dict(ability.target_schema) if ability.target_schema is not None else None
@@ -99,23 +83,26 @@ def fixed_counter_keyword_activation_node(
         "cr-122-counters",
         *( ("cr-115-targets",) if spec.targets_creature else () ),
     )
-    return OracleNode(
+    return build_gated_activated_node(
         node_id=node_id,
-        kind="activated_ability",
-        text=line,
+        line=line,
         span=span,
+        dependencies=capabilities,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason=(
+            "fixed counter-keyword activation lacks a trusted "
+            "capability closure"
+        ),
         active_zone=spec.active_zone,
-        event="activate",
-        lowerable=True,
-        exact=not residual_ids,
         template_id=f"fixed-{spec.mechanic.replace(' ', '-')}-activation-v1",
         cost=activated_ability_cost(ability),
         effects=(effect,),
         handlers=(fixed_counter_keyword_handler_descriptor(spec),),
         target_schema=target_schema,
         mechanics=mechanic_coverage,
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 

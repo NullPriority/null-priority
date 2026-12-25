@@ -84,6 +84,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -95,12 +96,6 @@ _TARGET_CAPABILITIES = frozenset({
     REGENERATIONS_CAPABILITY,
 })
 _HELPER_ARTIFACT_NAMES = ("Sol Ring", "Ichor Wellspring", "Wayfarer's Bauble")
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb48_program(prog) -> bool:

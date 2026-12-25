@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import random
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -21,6 +20,7 @@ from quorune.compiler.p2_wire_trample_menace import (
     UMARO_DEPS,
     UMARO_TEMPLATE,
 )
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 CAP_CRIMSON_HONOR_GUARD = "trigger.end_step.each_player_damage_unless_controls_commander"
 CAP_MOLDGRAF_MONSTROSITY = "trigger.dies.self_exile_then_return_random_creatures"
@@ -295,25 +295,8 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
     return stripped
 
 
-def _all_blockers(card_ir: object) -> set[str]:
-    return {
-        blocker
-        for residual in card_ir.material_residuals  # type: ignore[attr-defined]
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(f"file:{PINNED_DB}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published_at, id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id, read_only=True, order_by="published_at, id")
 
 
 class P2WireTrampleMenaceTests(unittest.TestCase):

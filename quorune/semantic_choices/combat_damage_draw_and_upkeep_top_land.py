@@ -35,39 +35,14 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
-    shared_extract_str_01e289f5 as _extract_str,
+    shared_extract_attr_or_mapping_refs, shared_extract_str_01e289f5 as _extract_str,
 )
 from .model import choice_source_binding
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
     """Extract a tuple of object refs from common response shapes."""
-    raw: Any = None
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "refs" in response:
-            raw = response["refs"]
-        elif "value" in response:
-            raw = response["value"]
-        elif "choices" in response:
-            raw = response["choices"]
-    elif hasattr(response, field_name):
-        raw = getattr(response, field_name)
-    elif hasattr(response, "values") and not isinstance(response, (str, bytes)):
-        raw = getattr(response, "values")
-    else:
-        raw = response
-
-    if raw is None or raw == "" or raw == ():
-        return ()
-    if isinstance(raw, str):
-        return (raw,)
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        return tuple(str(r) for r in raw if r is not None and str(r))
-    raise SemanticChoiceError(
-        f"Invalid object choice response for {field_name!r}: {response!r}"
-    )
+    return shared_extract_attr_or_mapping_refs(response, field_name)
 
 
 def _parse_yes_no(response: Any, field_name: str) -> bool:

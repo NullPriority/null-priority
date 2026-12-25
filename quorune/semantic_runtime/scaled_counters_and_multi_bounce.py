@@ -107,6 +107,7 @@ def _iter_state_cards(host_or_query: Any) -> list[Any]:
 from .semantic_runtime_helpers_04 import (
     shared_is_legal_creature_target as _shared_is_legal_creature_target,
 )
+from .semantic_runtime_helpers_05 import shared_legal_creature_target_refs
 
 
 def is_legal_creature_target(
@@ -142,16 +143,7 @@ def legal_creature_target_refs(
     controller: str = "",
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    refs: list[str] = []
-    for card in _iter_state_cards(host_or_query):
-        if is_legal_creature_target(
-            host_or_query,
-            card,
-            controller=controller,
-            source_ref=source_ref,
-        ):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_creature_target_refs(host_or_query, iter_state_cards_fn=_iter_state_cards, is_legal_target_fn=is_legal_creature_target, controller=controller, source_ref=source_ref)
 
 
 def legal_opponent_creature_refs(

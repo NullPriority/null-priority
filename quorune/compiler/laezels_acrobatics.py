@@ -45,7 +45,6 @@ def compile_laezels_acrobatics_face(
             "capability authority for delayed owner-controlled returns."
         ),
     )
-    closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
         kind="spell_ability",

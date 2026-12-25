@@ -26,7 +26,6 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, GameConfig, StackItem
@@ -61,18 +60,11 @@ from quorune.semantic_runtime.bounce_exile_kayla_muzzio_runtime import (
     kayla_exiled_cards_for_source,
     kayla_playable_exiled_cards,
 )
+from session_fixture_support import make_filler_deck as _make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_30.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_90.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_duel_engine(card_db: CardDatabase, *, seed: int = 90) -> CommanderEngine:

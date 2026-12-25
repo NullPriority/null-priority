@@ -65,6 +65,7 @@ from quorune.semantic_runtime.draw_library_07_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -84,12 +85,6 @@ _OID_ELESH_NORN = "958d71ff-c9f7-46f0-96ca-79e7f4d65a16"  # Legendary Creature {
 _OID_ECD = "40c88392-2aa7-4e12-86a4-8d680219e670"  # Enchantment — Saga {3}{W}{W} MV 5
 _OID_WALKING_BALLISTA = "4b515bb0-f275-4400-8032-3173b799ab40"  # Artifact Creature {X}{X} MV 0
 _OID_DREADMAW = "08c7db90-c0cf-4482-b7ee-bb033e5996d2"  # Creature — Dinosaur {4}{G}{G} MV 6
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb65_program(prog) -> bool:

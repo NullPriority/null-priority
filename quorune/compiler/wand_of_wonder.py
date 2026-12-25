@@ -5,8 +5,8 @@ from __future__ import annotations
 from ..fixed_top_exile import FIXED_TOP_EXILE_MECHANIC
 from ..rules.wand_of_wonder import DEPENDENCIES, MECHANIC, cost_schema, effect_spec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_activated_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _LINES = (
@@ -37,33 +37,19 @@ def compile_wand_of_wonder_faces(faces, *, material_line_for, capability_registr
         span = SourceSpan(nodes[0].span.start, nodes[3].span.end, nodes[0].span.line)
         text = face.oracle_text[span.start:span.end]
         residuals: list = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
+        node = build_gated_activated_node(
+            node_id=f"{face.face_id}:n1",
+            line=text,
+            span=span,
+            dependencies=DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
+            residuals=residuals,
             reason="Wand of Wonder requires d20 exile-until-instant-or-sorcery and free-cast authority.",
-        )
-        closure = gate.closure
-        node = OracleNode(
-            node_id=f"{face.face_id}:n1",
-            kind="activated_ability",
-            text=text,
-            span=span,
-            active_zone="battlefield",
-            event="activate",
-            lowerable=True,
-            exact=not blocked,
             template_id="wand-of-wonder-d20-exile-free-cast-v1",
             cost=cost_schema(),
             effects=(effect_spec(),),
             mechanics=(MECHANIC, FIXED_TOP_EXILE_MECHANIC, "cr-706-rolling-a-die", "cr-118-9-without-paying-mana-cost"),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         updated.append(OracleFaceIR(
             face_id=face.face_id,

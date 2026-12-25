@@ -72,7 +72,6 @@ def runtime_handler_node(
             reason=dependency_reason,
         )
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind=kind,

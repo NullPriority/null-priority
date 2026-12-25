@@ -69,7 +69,6 @@ def _impending_end_step_node(*, node_id, line, span, capability_registry, capabi
          "trigger.placement.apnap"),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    closure = gate.closure
     return OracleNode(
         node_id=f"{node_id}:end-step", kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="step.begin", event_condition=impending_end_step_condition(),

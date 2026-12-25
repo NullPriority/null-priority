@@ -7,7 +7,8 @@ from . import regex_working_set as re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.amplify import AMPLIFY_CAPABILITY, AMPLIFY_HANDLER, AmplifySpec
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, SourceSpan
+from .gated_node import build_gated_static_node
+from .ir_model import SourceSpan
 from .descriptor_template_common import descriptor_envelope
 
 
@@ -30,14 +31,18 @@ def amplify_keyword_nodes(*, node_id, line, material_line, span, capability_regi
             source = part[0]
             source_span = SourceSpan(span.start + part.start(), span.start + part.end(), span.line)
         spec = AmplifySpec(int(part[1]))
-        blocked = gate.blocked_residuals(residuals, text=source, span=source_span,
-            reason="Amplify requires the private entry choice and counter capabilities",)
-        nodes.append(OracleNode(
+        nodes.append(build_gated_static_node(
             node_id=node_id if len(parts) == 1 else f"{node_id}:amplify:{index}",
-            kind="static_ability", text=source, span=source_span, active_zone="all", event="zone.change",
-            lowerable=True, exact=not gate.blockers, template_id="amplify-entry-v1",
+            line=source,
+            span=source_span,
+            gate=gate,
+            residuals=residuals,
+            reason="Amplify requires the private entry choice and counter capabilities",
+            active_zone="all",
+            event="zone.change",
+            template_id="amplify-entry-v1",
             handlers=(descriptor_envelope(AMPLIFY_HANDLER, "zone.change", amplify=spec.to_dict()),),
             runtime_coverage=("typed_amplify_entry", CURRENT_ABILITY_FRAGMENT_COVERAGE),
-            residual_ids=blocked, **gate.node_capabilities(),
+            exact_uses_blockers=True,
         ))
     return tuple(nodes)

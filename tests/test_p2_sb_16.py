@@ -69,6 +69,7 @@ from quorune.semantic_runtime.combat_triggers_11_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,12 +77,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_16.json"
 
 _TARGET_ORACLE_IDS = (MR_HOUSE_ORACLE_ID, TAGGERDY_ORACLE_ID)
 _TARGET_OPS = frozenset({MR_HOUSE_TRIGGER_OP, MR_HOUSE_ACTIVATE_OP, TAGGERDY_BATTALION_OP})
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb16_program(prog) -> bool:

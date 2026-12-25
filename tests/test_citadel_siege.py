@@ -46,6 +46,7 @@ from quorune.rules.citadel_siege import CITADEL_SIEGE_CAPABILITY
 from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
+from tests.capability_registry_support import registry_appending_fragment
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -54,18 +55,7 @@ PROFILE = "commander_review"
 
 
 def _registry_with_citadel_siege_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [
-        entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids
-    ]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 class SiegeProjectionTests(unittest.TestCase):

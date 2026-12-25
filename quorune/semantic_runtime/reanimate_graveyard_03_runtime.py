@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_05 import shared_parse_int_or_none
 
 
 # === p2_b7_16_runtime ===
@@ -653,21 +654,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
 
 
 def _parse_int_stat(value: Any) -> int | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value)
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return None
-        try:
-            return int(text)
-        except ValueError:
-            return None
-    return None
+    return shared_parse_int_or_none(value)
 
 
 def _card_toughness(host_or_query: Any, card: Any) -> int | None:

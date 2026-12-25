@@ -62,6 +62,7 @@ from quorune.semantic_runtime.mana_casting_03_runtime import (
     execute_p2_b2_47_intent,
 )
 from quorune.zone_object_state import turn_card_face_up
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,12 +72,6 @@ _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_47.json"
 
 _ASHCLOUD_ORACLE_HASH = "e86de88f21435ecb437e45ee31d57dea93d5c81ba2de80ce979cd9117094243e"
 _DUST_ORACLE_HASH = "a66d9b4c428e2ed7035f73d0126fdf2a89757c435094a70740594790f8b61b3e"
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 5701) -> CommanderEngine:

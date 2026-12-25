@@ -113,6 +113,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_05 import shared_iter_player_riders
 
 
 def _record_rider_on_state(
@@ -135,18 +136,7 @@ def _record_rider_on_state(
 
 
 def _iter_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
-    riders: list[Mapping[str, Any]] = []
-    players = getattr(state, "players", None) or {}
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, Mapping):
-            continue
-        bucket = stats.get(stats_key)
-        if isinstance(bucket, list):
-            for entry in bucket:
-                if isinstance(entry, Mapping):
-                    riders.append(entry)
-    return riders
+    return shared_iter_player_riders(state, stats_key)
 
 
 def _base_int_stat(host_or_query: Any, card: Any, stat: str) -> int:

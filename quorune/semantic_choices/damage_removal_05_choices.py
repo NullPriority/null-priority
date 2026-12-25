@@ -65,7 +65,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     legal_spells_on_stack,
 )
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_01 import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
 
 
 # === p2_b2_13_choices ===
@@ -763,21 +763,11 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 
 
 def _extract_bool(response: Any, field_name: str, default: bool = False) -> bool:
-    if response is None:
-        return default
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in ("yes", "true", "1", "accept"):
-            return True
-        if val in ("no", "false", "0", "decline"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "accepted"):
-            if key in response:
-                return _extract_bool(response[key], field_name, default=default)
-    raise SemanticChoiceError(f"Unsupported boolean choice response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'accepted'), true_tokens=('yes', 'true', '1', 'accept'),
+        false_tokens=('no', 'false', '0', 'decline'), allow_none=True, default=default,
+        error_template='Unsupported boolean choice response: {response!r}',
+    )
 
 
 # ---------------------------------------------------------------------------

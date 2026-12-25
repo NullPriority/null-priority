@@ -39,6 +39,7 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
     resolve_goldwardens_gambit,
     validate_attachment_choices,
 )
+from tests.capability_registry_support import registry_appending_fragment
 
 GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 
@@ -91,18 +92,7 @@ def _rebel_salvo_record() -> CardRecord:
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [
-        entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids
-    ]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 def _make_card(

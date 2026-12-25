@@ -41,8 +41,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import (
+    shared_extract_single_for_keys, shared_extract_single_ref_for_keys,
     shared_extract_str_01e289f5 as _extract_str,
-    shared_extract_single_for_keys,
 )
 from ..semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     FERTILIDS_FAVOR_CAPABILITY,
@@ -1110,20 +1110,10 @@ P2_B6_39_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_25_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected single ref for '{field_name}', got {response!r}"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected single ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'),
+        list_error="Expected single ref for '{field}', got {response!r}",
+        error_template="Expected single ref response for '{field}', got {type}",
     )
 
 

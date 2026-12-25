@@ -56,18 +56,14 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
 
 
 PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    excluded = set(cap_ids)
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+    return registry_excluding_caps(*cap_ids)
 
 
 def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependencies: list[str]) -> CapabilityRegistry:

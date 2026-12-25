@@ -42,6 +42,7 @@ from quorune.semantic_runtime.battlemages_bracers import (
     trigger_controller_for_equipment,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from capability_registry_support import registry_appending_fragment
 
 BATTLEMAGES_BRACERS_ORACLE_ID = "bd56225e-8c80-4328-9ca0-0fff4969573d"
 
@@ -182,16 +183,7 @@ def _make_activation(
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 class BattlemagesBracersTriggerAndRuntimeTests(unittest.TestCase):

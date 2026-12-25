@@ -7,6 +7,7 @@ import {
   type SeatAvatarObservation, type SeatAvatarVisit,
 } from "../motion/seatAvatarMotion";
 import { rectCenter, screenToWorld, type SeatPlacement, type Size } from "./boardLayout";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 export type AvatarPose = { handlesRecoil?: boolean; torso: Group; head: Group; interruptCue: () => void };
 const noPicking = () => undefined;
@@ -79,7 +80,7 @@ export function SeatAvatar({ anchor, size, illuminated, register, observation, m
     const now = owner.performance.now();
     const cues = planSeatAvatar(lastVisit.current, next, now);
     lastVisit.current = next;
-    if (cues.reset || !motion || owner.document.visibilityState === "hidden" || owner.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (cues.reset || !motion || owner.document.visibilityState === "hidden" || prefersReducedMotion(owner)) {
       interruptCue();
       return;
     }
@@ -92,7 +93,7 @@ export function SeatAvatar({ anchor, size, illuminated, register, observation, m
   useLayoutEffect(() => {
     if (!owner) return;
     function clear() { interruptCue(); invalidate(); }
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     owner.document.addEventListener("visibilitychange", clear);
     media.addEventListener("change", clear);
     return () => {

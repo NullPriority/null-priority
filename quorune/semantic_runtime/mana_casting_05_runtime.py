@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
 
 
 # === p2_b2_24_runtime ===
@@ -766,20 +767,7 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:
-    if amount <= 0:
-        return
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    if "creature" in types:
-        current = getattr(card, "marked_damage", 0)
-        if not isinstance(current, int) or isinstance(current, bool):
-            current = 0
-        card.marked_damage = current + amount
-    if "planeswalker" in types:
-        counters = getattr(card, "counters", None)
-        if isinstance(counters, dict):
-            loyalty = counters.get("loyalty", 0)
-            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
-                counters["loyalty"] = max(0, loyalty - amount)
+    return shared_apply_damage_to_permanent(host_or_query, card, amount, card_type_parts_fn=_card_type_parts)
 
 
 # ---------------------------------------------------------------------------

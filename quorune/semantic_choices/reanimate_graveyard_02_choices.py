@@ -82,6 +82,7 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_noncreature_art_or_ench,
 )
 from .model import require_choice_version
+from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
 
 
 # === p2_b3_35_choices ===
@@ -482,28 +483,7 @@ P2_B3_35_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_21_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "selected_refs" in response:
-            raw = response["selected_refs"]
-        elif "refs" in response:
-            raw = response["refs"]
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,)
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(response, field_name, ('selected_refs', 'refs'))
 
 
 # ---------------------------------------------------------------------------

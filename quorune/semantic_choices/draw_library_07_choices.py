@@ -124,7 +124,10 @@ from ..semantic_runtime.draw_library_10_runtime import (
     legal_creature_target_refs,
     legal_invent_library_refs,
 )
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys,
+    shared_extract_strict_ref_tuple_for_keys,
+)
 
 
 # === p2_b4_03_choices ===
@@ -558,27 +561,11 @@ P2_B6_05_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_58_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        if response.lower() in ("", "none", "decline"):
-            return ""
-        return response
-    if isinstance(response, (list, tuple)):
-        if not response:
-            return ""
-        if len(response) > 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected at most one ref string for '{field_name}'"
-            )
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), empty_value='',
+        decline_tokens=('', 'none', 'decline'), return_empty_on_miss=True, raise_on_bad_list=True,
+        list_error="Expected at most one ref string for '{field}'",
+        error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 
@@ -1033,17 +1020,11 @@ P2_B7_06_CHOICE_HANDLERS = (
 
 # === p2_b7_34_choices ===
 def _extract_selected_refs(response: Any, field_name: str, label: str) -> tuple[str, ...]:
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(f"Expected list of refs for '{label}', got {response!r}")
-        return tuple(response)
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_selected_refs(response[key], field_name, label)
-    raise SemanticChoiceError(f"Expected ref selection for '{label}', got {response!r}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=False, label=label,
+        entry_error="Expected list of refs for '{label}', got {response!r}",
+        error_template="Expected ref selection for '{label}', got {response!r}",
+    )
 
 
 @dataclass(frozen=True)

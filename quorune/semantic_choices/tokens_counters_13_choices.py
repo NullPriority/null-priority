@@ -113,7 +113,9 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_01 import (
+    shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
+)
 
 
 # === p2_b1_17_choices ===
@@ -1050,34 +1052,17 @@ P2_B6_13_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_38_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "quality", "color"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(f"Expected scalar response for {field_name!r}, got {response!r}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'quality', 'color'),
+        error_template='Expected scalar response for {field!r}, got {response!r}',
+    )
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        val = response.get(field_name)
-        if isinstance(val, str):
-            return val
-        if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-            return val[0]
-        for key in ("refs", "selected_refs", "value"):
-            alt = response.get(key)
-            if isinstance(alt, str):
-                return alt
-            if isinstance(alt, (list, tuple)) and len(alt) == 1 and isinstance(alt[0], str):
-                return alt[0]
-    raise SemanticChoiceError(f"Expected single object ref for {field_name!r}, got {response!r}")
+    return shared_extract_flat_single_ref_for_keys(
+        response, field_name, ('refs', 'selected_refs', 'value'),
+        error_template='Expected single object ref for {field!r}, got {response!r}',
+    )
 
 
 @dataclass(frozen=True, slots=True)

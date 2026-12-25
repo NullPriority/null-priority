@@ -53,45 +53,19 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "placement"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option', 'placement'))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str) and response[0]:
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "ring_bearer_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "objects",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Expected a single non-empty ref for {field_name}")
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_ref', 'object_ref', 'creature_ref', 'ring_bearer_ref', 'selected_ref', 'selected_refs', 'target_refs', 'objects', 'refs', 'value', 'choice'),
+        non_empty=True, error_template='Expected a single non-empty ref for {field}',
+    )
 
 
 @dataclass(frozen=True)

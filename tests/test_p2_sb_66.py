@@ -65,18 +65,13 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.tap_state import untap_permanent
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_06.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_66.json"
 _TARGET_ORACLE_IDS = (WILFRED_ORACLE_ID, ZYGON_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:

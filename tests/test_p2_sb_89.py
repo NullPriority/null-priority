@@ -24,7 +24,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -52,18 +51,11 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     execute_p2_b3_29_intent,
     resolve_unbreathing_horde_damage_prevention,
 )
+from session_fixture_support import make_filler_deck as _make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_29.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_89.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_2p_engine(card_db: CardDatabase) -> CommanderEngine:

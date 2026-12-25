@@ -36,7 +36,6 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
         residuals, text=line, span=span,
         reason="A controlled spell counter requires a committed effect occurrence and closed optional loot",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=CONTROLLED_SPELL_COUNTER_EVENT, event_condition=controlled_spell_counter_condition(),
@@ -66,7 +65,6 @@ def _shortfall_node(*, node_id, line, span, trusted_mechanics, capability_regist
         residuals, text=line, span=span,
         reason="Cast shortfall requires committed payment and a targeted intervening life loss",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="spell.cast", event_condition=shortfall_condition(), target_schema=target,

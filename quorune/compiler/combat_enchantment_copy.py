@@ -13,7 +13,6 @@ def combat_enchantment_copy_node(*,node_id,line,material_line,span,card_name,cap
     gate=explicit_capabilities_gate(DEPENDENCIES,capability_registry=capability_registry,capability_profile=capability_profile)
     blocked=gate.blocked_residuals(residuals,text=line,span=span,
         reason='Combat copy requires its actual enchanted dealer, once-only result and untargeted token owner',)
-    closure=gate.closure
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
         event=EVENT,event_condition=condition(),effects=(effect(),),lowerable=True,exact=not blocked,
         template_id=TEMPLATE,trigger_limit={"schema_version": LIMIT_VERSION, "kind": OPTIONAL_RESULT_LIMIT_KIND},

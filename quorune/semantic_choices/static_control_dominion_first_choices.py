@@ -43,31 +43,13 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .model import require_choice_version
+from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref_for_keys
 
 
 def _extract_optional_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_optional_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (field_name, "copy_ref", "return_ref", "target_ref", "selected_ref", "chosen_ref", "ref"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_first_stripped_ref_for_keys(
+        response, field_name, ('copy_ref', 'return_ref', 'target_ref', 'selected_ref', 'chosen_ref', 'ref'),
+        decline_first=True,
     )
 
 

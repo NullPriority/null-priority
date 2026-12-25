@@ -15,9 +15,17 @@ from quorune.rules.capabilities import (
 )
 
 try:
-    from capability_registry_fixture import promote_fragment_capabilities
+    from capability_registry_fixture import (
+        promote_fragment_capabilities,
+        without_capabilities_normalizing_dependencies,
+        without_capabilities_preserving_missing_dependencies,
+    )
 except ImportError:
-    from tests.capability_registry_fixture import promote_fragment_capabilities
+    from tests.capability_registry_fixture import (
+        promote_fragment_capabilities,
+        without_capabilities_normalizing_dependencies,
+        without_capabilities_preserving_missing_dependencies,
+    )
 
 
 def registry_without_cap(registry_path: Path, cap_id: str) -> CapabilityRegistry:
@@ -91,4 +99,79 @@ def build_registry_with_caps(
     raw["capabilities"] = existing + added
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified("0" * 64)
+    return reg
+
+
+def integrated_registry() -> CapabilityRegistry:
+    """Return the default capability registry with its real dependencies and evidence."""
+    return load_default_capability_registry()
+
+
+def load_trusted_registry(
+    value: dict[str, Any] | None = None,
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    owns_document: bool = False,
+) -> CapabilityRegistry:
+    if value:
+        registry = CapabilityRegistry(value)
+    elif owns_document:
+        registry = CapabilityRegistry.from_path(Path(registry_path))
+    else:
+        registry = CapabilityRegistry(read_capability_registry_document(Path(registry_path)))
+    registry.mark_evidence_verified("0" * 64)
+    return registry
+
+
+def registry_without_caps(
+    base: CapabilityRegistry,
+    *cap_ids: str,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    normalize_dependencies: bool = False,
+) -> CapabilityRegistry:
+    raw = read_capability_registry_document(Path(registry_path))
+    removed = set(cap_ids)
+    helper = (
+        without_capabilities_normalizing_dependencies
+        if normalize_dependencies
+        else without_capabilities_preserving_missing_dependencies
+    )
+    return helper(base, raw, removed, registry_type=CapabilityRegistry)
+
+
+def registry_excluding_caps(
+    *cap_ids: str,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    use_default_fingerprint: bool = False,
+    fallback_fingerprint: bool = False,
+) -> CapabilityRegistry:
+    excluded = set(cap_ids)
+    base = load_default_capability_registry() if use_default_fingerprint else None
+    raw = read_capability_registry_document(Path(registry_path))
+    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+    registry = CapabilityRegistry(raw)
+    if base is not None:
+        fp = (
+            base.evidence_fingerprint or ("0" * 64)
+            if fallback_fingerprint
+            else base.evidence_fingerprint
+        )
+    else:
+        fp = "0" * 64
+    registry.mark_evidence_verified(fp)
+    return registry
+
+
+def registry_appending_fragment(
+    fragment_path: Path | str,
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+) -> CapabilityRegistry:
+    raw_base = read_capability_registry_document(Path(registry_path))
+    raw_frag = json.loads(Path(fragment_path).read_text(encoding="utf-8"))
+    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
+    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
+    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
+    reg = CapabilityRegistry(raw_base)
+    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
     return reg

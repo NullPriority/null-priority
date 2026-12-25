@@ -45,6 +45,7 @@ from ..rules.prevention_component_shapes import (
     OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES, OTHER_CREATURE_COUNTER_PREVENTION_HANDLER,
     other_creature_counter_prevention_descriptor,
 )
+from .semantic_runtime_helpers_05 import shared_relation_predicate
 
 
 _QUANTITY_HANDLER_ID = "replacement.damage.quantity.v1"
@@ -334,11 +335,7 @@ def _relation_predicate(
     relation: str,
     source_controller: str,
 ) -> Mapping[str, Any] | None:
-    if relation == "any":
-        return None
-    if relation == "source_controller":
-        return {"eq": source_controller}
-    return {"not_in": [source_controller, None]}
+    return shared_relation_predicate(relation, source_controller)
 
 
 def _event_conditions(

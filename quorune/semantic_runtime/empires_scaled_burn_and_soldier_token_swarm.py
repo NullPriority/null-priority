@@ -169,20 +169,7 @@ def _effective_card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        return str(tl)
-    return str(getattr(card, "type_line", "") or "")
+    return shared_effective_type_line(host_or_query, card, card_type_line_fn=_card_type_line)
 
 
 def _is_artifact_permanent(host_or_query: Any, card: Any) -> bool:
@@ -215,6 +202,7 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as
 
 
 from .semantic_runtime_helpers_04 import shared_record_stats as _shared_record_stats
+from .semantic_runtime_helpers_05 import shared_effective_type_line
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:

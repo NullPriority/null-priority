@@ -24,7 +24,6 @@ def departure_search_node(*, node_id, line, material_line, span, card_name,
         capability_profile=capability_profile, explicit_capabilities=DEPS)
     blocked = gate.blocked_residuals(residuals, text=line, span=span,
         reason="Departure search requires land comparison and ordered placement",)
-    closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.leave.self", effects=effects,
         lowerable=True, exact=not blocked, template_id="departure-land-surplus-search-v1",

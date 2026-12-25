@@ -39,8 +39,8 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
-    shared_host_from_context_29cd3880 as _host_from_context,
-    shared_extract_single_for_keys,
+    shared_extract_scalar_for_keys, shared_extract_single_for_keys, shared_extract_single_ref_for_keys,
+    shared_extract_strict_ref_tuple_for_keys, shared_host_from_context_29cd3880 as _host_from_context,
 )
 from ..semantic_runtime.damage_removal_whirlwind_flame_runtime import (
     FLAME_SPILL_CAPABILITY,
@@ -796,76 +796,24 @@ P2_B6_11_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_26_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "mode"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option', 'mode'))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 1 and isinstance(response[0], str) and response[0]:
-            return response[0]
-        raise SemanticChoiceError(
-            f"Expected exactly 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported single-ref response for {field_name}: {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_ref', 'object_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs', 'value', 'choice'),
+        non_empty=True, list_error='Expected exactly 1 ref for {field}, got {length}',
+        error_template='Unsupported single-ref response for {field}: {type}',
     )
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for entry in response:
-            if not isinstance(entry, str) or not entry:
-                raise SemanticChoiceError(
-                    f"Non-string ref in {field_name}: {entry!r}"
-                )
-            out.append(entry)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "kept_refs",
-            "object_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response for {field_name}: {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name,
+        ('selected_refs', 'kept_refs', 'object_refs', 'target_refs', 'refs', 'value', 'choice'), reject_empty=True,
+        entry_error='Non-string ref in {field}: {entry!r}',
+        error_template='Unsupported multi-ref response for {field}: {type}',
     )
 
 

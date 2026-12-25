@@ -30,7 +30,9 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_for_keys, shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+)
 from ..semantic_runtime.tokens_counters_netherborn_selective_runtime import (
     NETHERBORN_ALTAR_CAPABILITY,
     NETHERBORN_ALTAR_HANDLER_ID,
@@ -294,38 +296,10 @@ P2_B2_30_CHOICE_HANDLERS = (
 
 # === p2_b4_29_choices ===
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            raw = response[field_name]
-        elif "selected_refs" in response:
-            raw = response["selected_refs"]
-        elif "target_refs" in response:
-            raw = response["target_refs"]
-        elif "refs" in response:
-            raw = response["refs"]
-        elif "commander_ref" in response:
-            raw = (response["commander_ref"],)
-        elif "battlefield_ref" in response:
-            raw = (response["battlefield_ref"],)
-        elif "object_ref" in response:
-            raw = (response["object_ref"],)
-        elif "selected_ref" in response:
-            raw = (response["selected_ref"],)
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,)
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(
+        response, field_name, ('selected_refs', 'target_refs', 'refs'),
+        ('commander_ref', 'battlefield_ref', 'object_ref', 'selected_ref'),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -94,6 +94,9 @@ from ..semantic_runtime.tokens_counters_unseal_elrond_runtime import (
     legal_graveyard_creature_cards,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_for_keys, shared_extract_strict_ref_tuple_for_keys,
+)
 
 
 # === p2_b1_15_choices ===
@@ -603,26 +606,9 @@ P2_B3_45_CHOICE_HANDLERS = (
 
 # === p2_b4_19_choices ===
 def _extract_selected_refs(response: Any, field_name: str = "selected_land_refs") -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        for key in (field_name, "land_refs", "selected_refs", "refs"):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            raw = ()
-    elif isinstance(response, (list, tuple)):
-        raw = response
-    elif isinstance(response, str):
-        raw = (response,) if response else ()
-    elif response is None:
-        raw = ()
-    else:
-        raise SemanticChoiceError(f"Unsupported land choice response: {type(response).__name__}")
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if raw is None:
-        return ()
-    return tuple(str(ref) for ref in raw if ref is not None and str(ref))
+    return shared_extract_selected_refs_for_keys(
+        response, field_name, ('land_refs', 'selected_refs', 'refs'), unsupported_label='land choice',
+    )
 
 
 def _resolve_die_results(effect: Mapping[str, Any], context: Any, actor: str, source_ref: str) -> tuple[int, int]:
@@ -981,31 +967,9 @@ P2_B4_19_CHOICE_HANDLERS = (
 
 # === p2_b6_35_choices ===
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response.lower() in ("", "decline", "none"):
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Multi-ref response entries must be strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "return_refs",
-            "target_refs",
-            "selected_refs",
-            "refs",
-            "values",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported multi-ref response: {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('return_refs', 'target_refs', 'selected_refs', 'refs', 'values', 'value', 'choice'),
+        decline_tokens=('', 'decline', 'none'),
     )
 
 

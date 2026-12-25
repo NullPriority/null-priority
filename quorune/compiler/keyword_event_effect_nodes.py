@@ -426,7 +426,6 @@ def fixed_keyword_event_effect_node(
         if gate.blockers
         else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",

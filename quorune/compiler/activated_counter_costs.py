@@ -57,8 +57,7 @@ def storage_activation(ability):
 def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
     from ..rules.storage_mana import CAPABILITY, HANDLER
     from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_mana_node
 
     if not ability.mana_ability or not ability.uncompiled_costs:
         return None
@@ -68,22 +67,23 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
         return None
     if bound is None:
         return None
-    gate = explicit_capabilities_gate(
-        (CAPABILITY, *activated_ability_cost_capabilities(bound)),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual_ids = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return bound, build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(CAPABILITY, *activated_ability_cost_capabilities(bound)),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
         reason="Storage mana requires its announced counter payment and split",
-    )
-    return bound, OracleNode(
-        node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
-        event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
-        cost=activated_ability_cost(bound), handlers=(descriptor_envelope(
+        template_id="storage-split-mana-v1",
+        cost=activated_ability_cost(bound),
+        handlers=(descriptor_envelope(
             HANDLER,
             "activate",
             ability=bound.to_dict(),
-        ),), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
+        ),),
+        exact_uses_blockers=True,
     )
 
 

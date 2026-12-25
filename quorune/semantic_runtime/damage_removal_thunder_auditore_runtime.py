@@ -26,6 +26,7 @@ from .context import card_has_rules_name, SemanticNodeError
 from .semantic_runtime_helpers_04 import (
     shared_battlefield_creature_refs_from_cards,
     shared_card_type_line_ann_rec,
+    shared_card_types_via_type_line,
 )
 
 # ---------------------------------------------------------------------------
@@ -129,11 +130,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
+    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:

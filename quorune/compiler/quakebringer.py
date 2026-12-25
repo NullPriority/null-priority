@@ -81,7 +81,6 @@ def compile_quakebringer_faces(
             if gate.blockers
             else ()
         )
-        closure = gate.closure
         trigger_node = OracleNode(
             node_id=nodes[1].node_id,
             kind="triggered_ability",

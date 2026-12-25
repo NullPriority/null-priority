@@ -37,6 +37,7 @@ from quorune.record import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from tests.capability_registry_support import load_trusted_registry
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -50,9 +51,7 @@ SCOPE_TEMPLATE = "class-level-static-scope-v1"
 
 
 def trusted_registry() -> CapabilityRegistry:
-    registry = CapabilityRegistry.from_path(REGISTRY_PATH)
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(registry_path=REGISTRY_PATH, owns_document=True)
 
 
 def class_record(

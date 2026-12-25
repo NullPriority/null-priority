@@ -54,8 +54,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import (
+    shared_extract_flat_str_for_keys, shared_extract_optional_ref_strict_for_keys,
     shared_extract_str_01e289f5 as _extract_str,
-    shared_extract_flat_str_for_keys,
 )
 from ..semantic_runtime.draw_library_04_runtime import (
     CRY_CAPABILITY,
@@ -978,27 +978,11 @@ P2_B6_55_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_37_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        norm = response.strip()
-        if norm.lower() in ("", "decline", "no", "none", "skip"):
-            return ""
-        return norm
-    if isinstance(response, (list, tuple)):
-        if not response:
-            return ""
-        if len(response) > 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected at most one string ref for '{field_name}', got {response!r}"
-            )
-        return response[0].strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "selected_refs", "ref", "refs", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_ref', 'selected_refs', 'ref', 'refs', 'value', 'choice'), empty_value='',
+        strip=True, decline_tokens=('', 'decline', 'no', 'none', 'skip'), raise_on_bad_list=True,
+        list_error="Expected at most one string ref for '{field}', got {response!r}",
+        error_template="Expected optional ref response for '{field}', got {type}",
     )
 
 

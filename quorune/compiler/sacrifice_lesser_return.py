@@ -17,7 +17,6 @@ def sacrifice_lesser_return_node(*, node_id, line, material_line, span, capabili
                                      capability_profile=capability_profile)
     blockers = gate.blocked_residuals(residuals, text=line, span=span,
         reason="The chosen sacrifice return requires its exact target, prior mana value and once-per-turn use",)
-    closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.sacrificed", event_condition=rules.condition(),
         effects=rules.effects(), target_schema=rules.target(), lowerable=True, exact=not blockers,

@@ -79,6 +79,10 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
+    shared_extract_single_ref_for_keys,
+)
 
 
 # === p2_b3_20_choices ===
@@ -464,59 +468,25 @@ P2_B3_20_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_40_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        if len(response) == 0:
-            return ""
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "card_ref",
-            "creature_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_ref', 'card_ref', 'creature_ref', 'object_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs'),
+        allow_empty_list=True,
+    )
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-    if isinstance(response, Mapping):
-        if response.get("decline"):
-            return ""
-        for key in (field_name, "card_ref", "object_ref", "selected_ref", "selected_refs", "refs"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported optional-ref response: {type(response).__name__}")
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('card_ref', 'object_ref', 'selected_ref', 'selected_refs', 'refs'), empty_value='',
+        check_decline_truthy=True, error_template='Unsupported optional-ref response: {type}',
+    )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option", "target_player"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option', 'target_player'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 # ---------------------------------------------------------------------------

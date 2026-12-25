@@ -65,7 +65,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
+from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
+    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
+)
 from ..semantic_runtime.mana_casting_09_runtime import (
     ALANIA_CAPABILITY,
     ALANIA_HANDLER_ID,
@@ -931,49 +934,15 @@ P2_B4_24_CHOICE_HANDLERS = (
 
 # === p2_b6_12_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "seat", "target"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option', 'seat', 'target'))
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        raise SemanticChoiceError(
-            f"Expected 0 or 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported optional-ref response for {field_name}: {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name,
+        ('target_ref', 'object_ref', 'creature_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs', 'value', 'choice'),
+        empty_value='', raise_on_bad_list=True, list_error='Expected 0 or 1 ref for {field}, got {length}',
+        error_template='Unsupported optional-ref response for {field}: {type}',
     )
 
 
