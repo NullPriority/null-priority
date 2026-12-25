@@ -20,7 +20,7 @@ from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore, match_artwork_decks, room_artwork_decks
 from .match_artwork_tokens import catalog_token_art_key, match_token_artwork
 from .deck_tokens import resolve_saved_deck_card
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import SHA256_HEX_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .spectator_delay import game_spectator_delay
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -283,7 +283,7 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
         game_id: _ID, reference: Annotated[str, Query(min_length=1, max_length=100)],
         face: Annotated[int, Query(ge=0, le=15)], guest: dict = Depends(_guest),
         runtime: MatchArtworkRuntime = Depends(_runtime),
-        known: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
+        known: Annotated[str | None, Query(pattern=SHA256_HEX_PATTERN)] = None,
         preview: bool = False,
         preview_width: Annotated[int, Query(ge=488, le=976)] = 976,
     ):

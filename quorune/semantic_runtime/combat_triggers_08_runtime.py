@@ -53,7 +53,6 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from ..target_predicates import controlled_creature_refs_unsorted
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
@@ -401,12 +400,39 @@ def cleanup_dathon_temba_eot_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Temba end-of-turn riders."""
-    return shared_cleanup_stats_riders_and_annotations(
-        host_or_query,
-        stats_key=DATHON_TEMBA_STATS_KEY,
-        annotation_kind=DATHON_TEMBA_ANNOTATION,
-        turn_sequence=turn_sequence,
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    removed = 0
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, dict):
+            continue
+        entries = stats.get(DATHON_TEMBA_STATS_KEY)
+        if not isinstance(entries, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                removed += 1
+                continue
+            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
+                removed += 1
+            else:
+                kept.append(dict(entry))
+        stats[DATHON_TEMBA_STATS_KEY] = kept
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        kept_anns = []
+        for ann in anns:
+            if (
+                isinstance(ann, Mapping)
+                and ann.get("kind") == DATHON_TEMBA_ANNOTATION
+                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
+            ):
+                continue
+            kept_anns.append(ann)
+        state.annotations = kept_anns
+    return removed
 
 
 # ---------------------------------------------------------------------------

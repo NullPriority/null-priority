@@ -12,7 +12,17 @@ from collections.abc import Mapping, Sequence
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
+def _stack_source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
+    src_oid = item.source_object_id
+    src_lid = item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None
+    if not src_lid and src_oid:
+        source_card = host.state.cards.get(src_oid)
+        if source_card is not None:
+            src_lid = source_card.logical_object_id
+    return (
+        src_oid if isinstance(src_oid, str) and src_oid else None,
+        src_lid if isinstance(src_lid, str) and src_lid else None,
+    )
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
@@ -25,9 +35,6 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     )
 from .event_logging import emit_log_event
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-)
 
 
 # === p2_b3_11_runtime ===
@@ -591,7 +598,17 @@ def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str]
 
 
 def _card_name(card: Any, host: Any | None = None) -> str:
-    return shared_card_name_query(host, card, sources=("printed", "name", "ann")) or str(getattr(card, "ref", "Token"))
+    if card is not None:
+        for attr in ("printed_name", "name"):
+            val = getattr(card, attr, None)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            val = anns.get("name")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return str(getattr(card, "ref", "Token"))
 
 
 def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:

@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_require_controller_and_bind_source,
 )
-from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,10 +114,36 @@ SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES: tuple[
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
     """Resolve effective type line, consulting `_effective_card_data` first."""
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("host_eff", "ann", "card", "rec"),
-        record_for_fn=_card_record_for, check_nested_host=True, require_strip=True,
-    )
+    if card is None:
+        return ""
+    candidates: list[Any] = [host_or_query]
+    nested = getattr(host_or_query, "host", None)
+    if nested is not None:
+        candidates.append(nested)
+    for owner in candidates:
+        eff_fn = getattr(owner, "_effective_card_data", None)
+        if not callable(eff_fn):
+            continue
+        data = eff_fn(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    for owner in candidates:
+        rec = _card_record_for(owner, card)
+        if rec is not None:
+            tl = getattr(rec, "type_line", None)
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    return ""
 
 
 def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
@@ -139,7 +164,6 @@ def _resolve_card_in_state(host_or_query: Any, ref: str) -> Any | None:
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state_for
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 
 def _zone_id_list(pstate: Any, zone_name: str) -> list[str]:
@@ -189,7 +213,11 @@ def _move_card_to_owner_graveyard(sink: Any, card: Any) -> None:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card, casefold=True)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def is_swamp_permanent(host_or_query: Any, card: Any) -> bool:

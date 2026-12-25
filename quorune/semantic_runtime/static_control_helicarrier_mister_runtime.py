@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -100,9 +99,29 @@ from .draw_replacements import draw_one_card
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("db_lookup", "card", "ann"), catch_all=True,
-    )
+    if card is None:
+        return ""
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(getattr(card, "printed_name", "") or "")
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    if tl:
+        return str(tl)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl:
+            return tl
+        if tl:
+            return str(tl)
+    return ""
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

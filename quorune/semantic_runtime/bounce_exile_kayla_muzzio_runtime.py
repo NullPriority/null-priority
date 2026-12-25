@@ -32,7 +32,6 @@ from typing import Any, Mapping
 
 from ..errors import GameRuleError
 from ..rules.p2_common import mana_value_from_cost
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
@@ -135,10 +134,20 @@ def _mana_value_from_cost(mana_cost: str | None) -> int:
 
 def card_mana_value(host: Any, card: Any) -> int:
     """Return the non-negative integer mana value (CR 202.3) of ``card``."""
-    return shared_resolve_mana_value(
-        host, card, sources=("chars", "rec"), cost_fallback=_mana_value_from_cost,
-        record_for_fn=_lookup_record, clamp_nonneg=True,
-    )
+    if card is None:
+        return 0
+    ch = getattr(card, "characteristics", None)
+    for obj in (ch if isinstance(ch, Mapping) else None, _lookup_record(host, card)):
+        if obj is None:
+            continue
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return max(0, int(val))
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+    return 0
 
 
 def greatest_artifact_mana_value(host: Any, controller: str) -> int:

@@ -163,7 +163,10 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
+    oid = str(getattr(card, "object_id", "") or "")
+    ref = str(getattr(card, "ref", "") or "")
+    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
 
 
 def _move_card_zone_fallback(

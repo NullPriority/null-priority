@@ -25,7 +25,6 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -133,10 +132,43 @@ def _is_instant_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_mana_value(
-        host_or_query, card, sources=("card_mv", "ann_mv", "ann_cmc", "rec_mv"),
-        record_for_fn=_lookup_card_record, parse_str=True, missing=None,
-    )
+    if card is None:
+        return None
+
+    def _parse(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        if isinstance(raw, int):
+            return raw
+        if isinstance(raw, float):
+            return int(raw) if raw.is_integer() else None
+        s = str(raw).strip()
+        if s.isdigit():
+            return int(s)
+        try:
+            f = float(s)
+            if f.is_integer():
+                return int(f)
+        except ValueError:
+            pass
+        return None
+
+    val = _parse(getattr(card, "mana_value", None))
+    if val is not None:
+        return val
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = _parse(ann.get(key))
+            if val is not None:
+                return val
+    try:
+        rec = _lookup_card_record(host_or_query, card)
+    except Exception:
+        rec = None
+    if rec is not None:
+        return _parse(getattr(rec, "mana_value", None))
+    return None
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:

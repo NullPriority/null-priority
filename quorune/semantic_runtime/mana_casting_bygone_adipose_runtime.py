@@ -94,8 +94,16 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 # Internal helpers (aligned to real quorune.model.GameState / CardInstance)
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+def _card_record(card_db: Any, card: Any) -> Any | None:
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if not oid:
+        return None
+    try:
+        return card_db.by_oracle_id(oid)
+    except Exception:
+        return None
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
@@ -129,7 +137,16 @@ def _card_is_creature(card: Any, card_db: Any = None) -> bool:
 
 
 def _card_mana_value(card: Any, card_db: Any = None) -> int:
-    return shared_resolve_mana_value(card_db, card, sources=("rec", "ann"), keys=("mana_value",), record_for_fn=_card_record, clamp_nonneg=True)
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (_card_record(card_db, card), ann if isinstance(ann, Mapping) else None):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+    return 0
 
 
 def _card_toughness(card: Any, card_db: Any = None) -> int:

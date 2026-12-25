@@ -193,7 +193,15 @@ def card_mana_value(host_or_query: Any, card: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
 
 
 def _deal_damage_to_permanent(

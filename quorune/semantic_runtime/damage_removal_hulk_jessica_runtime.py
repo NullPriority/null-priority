@@ -28,7 +28,6 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -165,12 +164,53 @@ def _is_indestructible(host_or_query: Any, card: Any) -> bool:
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power using Layer 7c when available."""
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
-        base_sources=("ann", "rec", "card"), record_for_fn=_lookup_card_record,
-        try_host_attr=True, pass_max_layer_none=True,
-        add_counters=True, ann_mod_keys=("power_mod",), default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    hosts = (host_or_query, getattr(host_or_query, "host", None))
+    if oid:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "effective_power", None)):
+                continue
+            try:
+                try:
+                    v = _parse_int(fn(str(oid), _maximum_layer=None))
+                except TypeError:
+                    v = _parse_int(fn(str(oid)))
+                if v is not None:
+                    return v
+            except Exception:
+                continue
+    if oid is not None:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "_numeric_stat", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                continue
+    ann = getattr(card, "annotations", None)
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    if base is None:
+        base = _parse_int(getattr(card, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list

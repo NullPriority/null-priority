@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_05 import (
     shared_parse_int_or_none,
     shared_plan_single_d20_roll,
 )
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from ..characteristic_evaluation import type_parts
 
 
@@ -632,7 +631,22 @@ P2_B7_32_OPS: frozenset[str] = frozenset(
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "card", "rec"), default=None, check_none=True, require_key_in_ann=True)
+    if card is None:
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and "mana_value" in ann:
+        val = ann.get("mana_value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    val = getattr(card, "mana_value", None)
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        val = getattr(rec, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return None
 
 
 def _parse_int_stat(value: Any) -> int | None:

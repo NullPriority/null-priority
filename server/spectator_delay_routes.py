@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from pydantic import Field
 
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime
 from .room_presence import _same_origin
 from .spectator_delay import MAX_DELAY_SECONDS, SpectatorDelayError, configure_spectator_delay
 
@@ -20,7 +20,7 @@ class SpectatorDelaySettings(StrictModel):
 def register_spectator_delay_routes(app: FastAPI) -> None:
     @app.put("/api/v1/rooms/{room_id}/spectator-delay", dependencies=[Depends(_same_origin), Depends(_csrf)])
     async def update_spectator_delay(
-        room_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")], settings: SpectatorDelaySettings, response: Response,
+        room_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)], settings: SpectatorDelaySettings, response: Response,
         guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
     ) -> dict:
         response.headers["Cache-Control"] = "private, no-store"

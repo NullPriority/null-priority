@@ -26,9 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
 # === p2_b2_09_runtime ===
@@ -799,7 +797,31 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, clamp_nonneg=True, allow_str_float=True, first_non_none=True)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return max(0, int(val))
+        if isinstance(val, str):
+            try:
+                return max(0, int(float(val.strip())))
+            except ValueError:
+                return 0
+        return 0
+    return 0
 
 
 
@@ -888,9 +910,20 @@ def legal_controlled_lands(host_or_query: Any, controller: str) -> tuple[str, ..
 
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_hand_cards(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    hand = pstate.zones.get("hand") or ()
+    refs = [
+        str(card.ref)
+        for oid in hand
+        for card in (cards.get(oid),)
+        if card is not None and getattr(card, "ref", None)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def latest_spark_exile_record(

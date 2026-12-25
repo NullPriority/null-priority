@@ -10,7 +10,12 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
+def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
+    """Locate the resolving stack item by ref, scanning top-down."""
+    for candidate in reversed(sink.state.stack):
+        if candidate.ref == stack_ref:
+            return candidate
+    return None
 from ..replacement.immutable import FrozenMap
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence

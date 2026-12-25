@@ -33,7 +33,6 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b2_01_runtime ===
@@ -579,11 +578,38 @@ def _is_spider(host_or_query: Any, card: Any) -> bool:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat",),
-        base_sources=("ann", "card", "db"), db_attr="card_db", db_lookup="lookup",
-        ann_mod_keys=("power_mod",), default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None:
+        base = _parse_int(getattr(card, "power", None))
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
+        try:
+            key = getattr(card, "printed_name", None)
+            row = db.lookup(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
+        except Exception:
+            pass
+    total = 0 if base is None else base
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 def _log_event(

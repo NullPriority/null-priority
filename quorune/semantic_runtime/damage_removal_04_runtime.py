@@ -22,7 +22,17 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
 from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        new_anns: dict[str, Any] = {}
+        setattr(card, "annotations", new_anns)
+        return new_anns
+    new_anns = dict(anns)
+    setattr(card, "annotations", new_anns)
+    return new_anns
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,

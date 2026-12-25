@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .event_logging import emit_event_with_fallback
-from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b3_34_runtime ===
@@ -768,10 +767,45 @@ def _stack_item_by_ref(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    return shared_card_mana_value(
-        host_or_query, card, sources=("ann_mv", "db_by_oid"),
-        return_float=True, missing=None,
-    )
+    if card is None:
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("mana_value")
+        if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+            return float(raw)
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        oid = getattr(card, "oracle_id", None)
+        rec = None
+        if oid:
+            for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                fn = getattr(card_db, lname, None)
+                if callable(fn):
+                    try:
+                        rec = fn(oid)
+                        if rec is not None:
+                            break
+                    except Exception:
+                        pass
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
+            rcost = getattr(rec, "mana_cost", None)
+            if isinstance(rcost, str) and rcost.strip():
+                from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, mana_value_from_cost
+
+                return int(
+                    mana_value_from_cost(
+                        rcost,
+                        variable_symbols=VARIABLE_MANA_SYMBOLS,
+                        hybrid_mode="first_numeric",
+                    )
+                )
+    return None
 
 
 def count_controlled_lands(host_or_query: Any, controller: str) -> int:

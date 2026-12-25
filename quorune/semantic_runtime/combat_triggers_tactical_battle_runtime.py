@@ -78,7 +78,6 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .event_logging import log_event_with_defaults
-from .semantic_runtime_helpers_06 import shared_card_power_query
 from ..characteristic_evaluation import type_parts
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
@@ -108,10 +107,30 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Return effective power (Layer 7c) with graceful fallback."""
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("public_query",), base_sources=("card", "rec"),
-        record_for_fn=_card_record, add_counters=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    if host_or_query is not None and callable(fn := getattr(host_or_query, "_public_object_query_result", None)):
+        try:
+            if (v := _parse_int(getattr(fn(card, _maximum_layer=None), "effective_power", None))) is not None:
+                return v
+        except Exception:
+            pass
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (rec := _card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    return total
 
 
 def _card_toughness(host_or_query: Any, card: Any) -> int:

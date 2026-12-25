@@ -18,7 +18,7 @@ from pydantic import Field, field_validator
 from quorune.runtime import GameActorClosed, GameActorUnavailable, GameManager
 
 from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
 
@@ -34,7 +34,7 @@ _TALK_PATH = "/api/v1/games/{game_id}/table-talk"
 _TALK_TTL_SECONDS = 10 * 60
 _TALK_COOLDOWN_SECONDS = 6
 _CHAT_COOLDOWN_SECONDS = 1
-_GameID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_GameID = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 
 
 class _EmoteRuntime(RequestRuntime, Protocol):

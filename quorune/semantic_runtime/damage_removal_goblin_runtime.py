@@ -21,10 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_is_on_battlefield,
-    shared_has_keyword_local,
-)
+from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -89,7 +86,11 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    return shared_is_on_battlefield(card)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line

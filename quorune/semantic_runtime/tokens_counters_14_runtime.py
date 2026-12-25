@@ -39,7 +39,27 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters_dict
-from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
+def _graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return zone_move_cls(
+        actor=intent.actor,
+        object_ref=intent.card_ref,
+        expected_zones=("graveyard",),
+        destination="battlefield",
+        reason=intent.reason,
+        new_controller=intent.actor,
+        tapped_policy="untapped",
+        optional_if_missing=True,
+        expected_zone_change_counter=card.zone_change_counter,
+        effect_entry_counters=(
+            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
+        ),
+    )
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import log_event_with_defaults
 
@@ -554,7 +574,7 @@ def execute_admiral_brass_reanimate_intent(sink: Any, intent: AdmiralBrassReanim
         return None
 
     object_id = card.object_id
-    zone_intent = shared_graveyard_to_battlefield_zone_move_intent(
+    zone_intent = _graveyard_to_battlefield_zone_move_intent(
         intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)

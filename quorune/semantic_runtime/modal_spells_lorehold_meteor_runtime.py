@@ -24,7 +24,6 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,7 +102,17 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_with_added_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    types_found: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        types, _, _ = type_parts(tl)
+        types_found.update(t.lower() for t in types)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)):
+            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
+    return frozenset(types_found)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list

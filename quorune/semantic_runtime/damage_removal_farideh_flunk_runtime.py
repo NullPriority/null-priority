@@ -70,10 +70,35 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89
+from .semantic_runtime_helpers_01 import shared_card_db_b94565c3
+
+
+def _card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
+    db = shared_card_db_b94565c3(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        lookup_oid = getattr(db, "by_oracle_id", None)
+        if callable(lookup_oid):
+            try:
+                rec = lookup_oid(oracle_id)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if name:
+        lookup_name = getattr(db, "lookup", None)
+        if callable(lookup_name):
+            try:
+                return lookup_name(name)
+            except Exception:
+                pass
+    return None
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    rec = shared_card_record_b23eec89(host_or_query, card)
+    rec = _card_record_b23eec89(host_or_query, card)
     if rec is not None:
         tl = getattr(rec, "type_line", None)
         if isinstance(tl, str) and tl:

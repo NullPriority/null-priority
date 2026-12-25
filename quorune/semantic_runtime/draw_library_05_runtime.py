@@ -15,7 +15,16 @@ from ..entity_models import StackItem
 from ..ring_state import commit_ring_bearer_choice
 from ..ring_model import RING_TEMPTED_EVENT, RingBearerChoicePlan
 from ..rules.p2_common import non_empty_str
-from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
+def _card_record(card_db: Any, card: Any) -> Any | None:
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if not oid:
+        return None
+    try:
+        return card_db.by_oracle_id(oid)
+    except Exception:
+        return None
 from ..rules.p2_host_helpers import filtered_active_seats
 
 

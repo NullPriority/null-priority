@@ -101,7 +101,15 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
     return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

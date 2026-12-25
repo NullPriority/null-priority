@@ -26,9 +26,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -160,7 +158,17 @@ def _iter_player_seats(host_or_query: Any) -> list[str]:
 
 
 def _current_turn_sequence(host_or_query: Any, override: int | None = None) -> int:
-    return int(shared_current_turn_sequence(host_or_query, override, resolve_state_fn=_resolve_state, default=0) or 0)
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return int(
+        current_turn_sequence(
+            host_or_query,
+            override,
+            resolve_state_fn=_resolve_state,
+            default=0,
+        )
+        or 0
+    )
 
 
 def _is_end_step(host_or_query: Any) -> bool:
@@ -188,7 +196,11 @@ def _is_phased_out(card: Any) -> bool:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:

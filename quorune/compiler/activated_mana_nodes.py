@@ -77,6 +77,7 @@ from .ir_model import (
     OracleResidual,
     SourceSpan,
 )
+from .keyword_nodes import _blocker_residuals
 from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 from . import temporary_declaration_templates as declaration_templates
 from .public_quantity_mana_nodes import public_quantity_activated_mana_node
@@ -85,24 +86,6 @@ from .public_quantity_mana_nodes import public_quantity_activated_mana_node
 def _reminder_only(line: str) -> bool:
     text = line.strip()
     return text.startswith("(") and text.endswith(")")
-
-
-def _blocker_residuals(
-    residuals: list[OracleResidual],
-    *,
-    kind: str,
-    text: str,
-    span: SourceSpan,
-    reason: str,
-    blockers: tuple[str, ...],
-) -> tuple[str, ...]:
-    return DependencyGate(blockers=blockers).blocked_residuals(
-        residuals,
-        kind=kind,
-        text=text,
-        span=span,
-        reason=reason,
-    )
 
 
 def _required_gate(
@@ -1119,7 +1102,7 @@ def _intrinsic_basic_land_mana_reminder_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = _blocker_residuals(
+    residual_ids = gate.blocked_residuals(
         residuals,
         kind="dependency_contract",
         text=line,
@@ -1128,7 +1111,6 @@ def _intrinsic_basic_land_mana_reminder_node(
             "intrinsic basic-land-type mana reminder lacks "
             "a trusted capability closure"
         ),
-        blockers=gate.blockers,
     )
     closure, profile, fingerprint = _dependency_metadata(gate)
     return OracleNode(

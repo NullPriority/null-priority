@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_card_by_ref
 from ..object_query import is_battlefield_creature
 
@@ -794,11 +793,44 @@ def is_warrior_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat", "effective_data"),
-        base_sources=("card", "db"), db_attr="card_db", db_lookup="by_oracle_id",
-        add_counters=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    if host_or_query is not None:
+        oid = getattr(card, "object_id", None)
+        if oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+            try:
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                pass
+        if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+            try:
+                eff = fn(card)
+                if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
+                    return v
+            except Exception:
+                pass
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
+        try:
+            key = getattr(card, "oracle_id", None)
+            row = db.by_oracle_id(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
+        except Exception:
+            pass
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    return total
 
 
 def count_warriors_controlled(host_or_query: Any, controller: str) -> int:

@@ -21,9 +21,28 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385
-
-    tl = shared_card_type_line_774c7385(host_or_query, card)
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    tl = ""
+    if card_db is not None and oracle_id:
+        lookup = getattr(card_db, "by_oracle_id", None)
+        if callable(lookup):
+            entry = lookup(str(oracle_id))
+            if entry is not None:
+                cand_tl = getattr(entry, "type_line", None)
+                if not cand_tl and isinstance(entry, Mapping):
+                    cand_tl = entry.get("type_line")
+                if isinstance(cand_tl, str) and cand_tl:
+                    tl = cand_tl
+    if not tl:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            cand_tl = annotations.get("type_line")
+            if isinstance(cand_tl, str) and cand_tl:
+                tl = cand_tl
     return type_parts(tl)
 
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event

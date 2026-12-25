@@ -15,10 +15,45 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_draw_one_card_7018ca30 as _draw_one_card,
-)
+from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
+
+
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
 from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
@@ -129,7 +164,6 @@ def is_graveyard_creature_owned_by(
     return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
 
 
-from .semantic_runtime_helpers_06 import shared_move_card_to_state_zone
 
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
@@ -284,7 +318,44 @@ def _move_card_to_zone(
     *,
     owner_zone: bool = True,
 ) -> None:
-    shared_move_card_to_state_zone(state, card, zone, owner_zone=owner_zone, include_zones_dict=True, remove_from_all_zones_fn=_remove_from_all_zones, owner_fn=_card_owner, controller_fn=_card_controller)
+    oid = str(getattr(card, "object_id", "") or "")
+    if oid:
+        _remove_from_all_zones(state, oid)
+    card.zone = zone
+    if zone == "battlefield":
+        ctrl = _card_controller(card)
+        pstate = (getattr(state, "players", None) or {}).get(ctrl)
+        if pstate is not None:
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                zlist = zones.setdefault("battlefield", [])
+                if isinstance(zlist, list) and oid and oid not in zlist:
+                    zlist.append(oid)
+            zone_list = getattr(pstate, "battlefield", None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        bf_list = getattr(state, "battlefield", None)
+        if isinstance(bf_list, list) and oid and oid not in bf_list:
+            bf_list.append(oid)
+    elif owner_zone:
+        owner = _card_owner(card)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                zlist = zones.setdefault(zone, [])
+                if isinstance(zlist, list) and oid and oid not in zlist:
+                    zlist.append(oid)
+            zone_list = getattr(pstate, zone, None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
+    else:
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
 
 
 def _apply_temporary_pt_modifier(

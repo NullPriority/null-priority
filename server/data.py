@@ -12,6 +12,8 @@ from tempfile import TemporaryDirectory
 import time
 import urllib.error
 import urllib.parse
+
+from .request_auth import ORACLE_UUID_RE
 from typing import Any, Literal
 
 from quorune.bulk import (
@@ -539,7 +541,7 @@ class CardImageCache:
         path = self._printing_path(printing)
         card = await self._metadata_for_printing(path)
         oracle = card.get("oracle_id")
-        if not isinstance(oracle, str) or not re.fullmatch(r"[0-9a-f-]{36}", oracle):
+        if not isinstance(oracle, str) or not ORACLE_UUID_RE.fullmatch(oracle):
             raise KeyError("The printing has no Oracle identity")
         return oracle
 
@@ -582,7 +584,7 @@ class CardImageCache:
         oracle_id: str, page: int, include_other_languages: bool = False, set_code: str = "", *,
         budget: HttpsFetchBudget,
     ) -> dict[str, Any]:
-        if not re.fullmatch(r"[0-9a-f-]{36}", oracle_id):
+        if not ORACLE_UUID_RE.fullmatch(oracle_id):
             raise ValueError("Invalid Oracle identity")
         language_filter = "" if include_other_languages else " lang:en"
         if set_code and not re.fullmatch(r"[a-z0-9]{2,10}", set_code):

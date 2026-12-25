@@ -137,7 +137,23 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, return_type="float", default=0.0)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _lookup_card_record(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    return 0.0
 
 
 
@@ -220,7 +236,6 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
     return True
 
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _apply_case(src: str, dst: str) -> str:

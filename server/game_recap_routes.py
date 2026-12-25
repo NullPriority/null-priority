@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from pydantic import Field, StringConstraints
 
 from .game_recaps import RecapHighlights, read_public_recap, recap_settings, recap_snapshot, write_recap_deck, write_recap_publication
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, HexId32, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
@@ -29,10 +29,10 @@ class RecapPublication(StrictModel):
 
 class RecapDeckApproval(StrictModel):
     revision: int = Field(ge=0, strict=True)
-    deck_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")] | None
+    deck_id: HexId32 | None
 
 
-_GameId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_GameId = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 _StoreError = (StoreNotFound, StoreForbidden, StoreConflict)
 
 

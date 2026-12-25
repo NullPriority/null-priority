@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..token_creation_identity import next_token_object_id_from_len
 from ..object_query import is_battlefield_creature
@@ -675,7 +674,25 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any | None) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, clamp_nonneg=True, check_none=True)
+    if card is None:
+        return 0
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _lookup_card_record(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return max(0, int(val))
+    return 0
 
 
 

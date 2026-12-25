@@ -34,7 +34,6 @@ from .context import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import shared_top_n_library_cards
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,10 +102,43 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host_or_query, card, sources=("eff", "db", "ann", "card"),
-        keys=("mana_value",), clamp_nonneg=True, check_state_db=True,
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
+        except Exception:
+            pass
+    db = (
+        getattr(host_or_query, "card_db", None)
+        or getattr(host_or_query, "db", None)
+        or getattr(getattr(host_or_query, "engine", None), "card_db", None)
+        or getattr(_resolve_state(host_or_query), "card_db", None)
     )
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
+    return 0
 
 
 def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:

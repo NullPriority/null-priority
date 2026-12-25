@@ -11,7 +11,7 @@ from quorune.deck import DeckDefinition
 
 from .card_name_search import card_details
 from .deck_discovery import _public_printing
-from .request_auth import RequestRuntime, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, _guest, _runtime
 from .store import StoreForbidden
 
 
@@ -51,7 +51,7 @@ def register_game_deck_routes(
 ) -> None:
     @app.get("/api/v1/games/{game_id}/my-deck")
     def submitted_deck(
-        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        game_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         response: Response,
         guest: dict[str, Any] = Depends(_guest),
         runtime: GameDeckRuntime = Depends(_runtime),
@@ -69,7 +69,7 @@ def register_game_deck_routes(
 
     @app.get("/api/v1/games/{game_id}/deck-primers")
     def game_deck_primers(
-        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        game_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         guest: dict[str, Any] = Depends(_guest),
         runtime: GameDeckRuntime = Depends(_runtime),
     ) -> dict[str, list[dict[str, str]]]:

@@ -119,7 +119,23 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e4b918c3 as _card_type_line
+from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _shared_card_record_for_cd29ebf8
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _shared_card_record_for_cd29ebf8(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

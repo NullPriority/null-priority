@@ -22,7 +22,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
 from ..target_predicates import battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_10 import shared_numeric_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -145,10 +144,26 @@ from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, check_base_power_override=True,
-    )
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    base = _parse_optional_int(ann_map.get("base_power_override"))
+    if base is None:
+        base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:

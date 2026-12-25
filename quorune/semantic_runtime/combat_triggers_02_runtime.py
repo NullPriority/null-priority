@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from ..target_predicates import battlefield_creature_refs_from_zone
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_numeric_power
 
 
 # === p2_b2_04_runtime ===
@@ -856,7 +855,32 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(host_or_query, card, effective_card_data_fn=_effective_card_data)
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    data = _effective_card_data(host_or_query, card)
+    raw = data.get("power")
+    base: int | None = None
+    if isinstance(raw, float) and not isinstance(raw, bool):
+        base = int(raw)
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            base = int(text)
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 def _is_creature_attacking(host_or_query: Any, card: Any) -> bool:

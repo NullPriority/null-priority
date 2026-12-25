@@ -72,7 +72,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
@@ -82,10 +81,34 @@ def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Compute a card's mana value (CR 202.3) using card DB or mana cost."""
-    return shared_resolve_mana_value(
-        host_or_query, card, sources=("db", "card"), cost_fallback=_mana_value_from_cost,
-        db_attrs=("card_db",), clamp_nonneg=True, check_state_db=True,
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return max(0, int(val))
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+        return None
+    db = (
+        getattr(host_or_query, "card_db", None)
+        or getattr(getattr(host_or_query, "engine", None), "card_db", None)
+        or getattr(_resolve_state(host_or_query), "card_db", None)
     )
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    if (res := _extract(card)) is not None:
+        return res
+    return 0
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:

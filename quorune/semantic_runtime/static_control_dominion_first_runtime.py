@@ -27,7 +27,6 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list, shared_is_permanent_card
 from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
@@ -131,7 +130,9 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(pstate, key)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
@@ -216,7 +217,15 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_query, card, PERMANENT_CARD_TYPES, type_line_fn=_card_type_line, check_annotations=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host_or_query,
+        card,
+        PERMANENT_CARD_TYPES,
+        type_line_fn=_card_type_line,
+        check_annotations=True,
+    )
 
 
 def _snapshot_counters(card: Any) -> dict[str, int]:

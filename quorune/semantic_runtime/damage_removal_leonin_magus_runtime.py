@@ -36,7 +36,6 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_player
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from ..mana import shared_deduct_generic_mana_pool
 
 
@@ -119,7 +118,17 @@ def _resolve_state(host_or_state: Any) -> Any:
 
 
 def _current_turn_sequence(host_or_state: Any) -> int:
-    return int(shared_current_turn_sequence(host_or_state, resolve_state_fn=_resolve_state, attrs=("turn_number", "turn_sequence", "turn"), default=0) or 0)
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return int(
+        current_turn_sequence(
+            host_or_state,
+            resolve_state_fn=_resolve_state,
+            attrs=("turn_number", "turn_sequence", "turn"),
+            default=0,
+        )
+        or 0
+    )
 
 
 def _card_by_ref_or_id(state: Any, ref_or_id: str) -> Any | None:

@@ -13,7 +13,7 @@ from .deck_discovery import add_commander_art
 from .deck_workspace import register_deck_workspace_routes
 from .local_print_routes import register_local_print_routes
 from .precon_routes import register_precon_routes
-from .request_auth import _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import ORACLE_UUID_PATTERN, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreNotFound
 
 
@@ -112,7 +112,7 @@ def register_deck_library_routes(app: FastAPI) -> None:
         include_other_languages: bool = Query(default=False),
         set_code: str = Query(default="", pattern=r"^(?:[a-z0-9]{2,10})?$"),
         sets_only: bool = Query(default=False),
-        token_oracle_id: str | None = Query(default=None, pattern=r"^[0-9a-f-]{36}$"),
+        token_oracle_id: str | None = Query(default=None, pattern=ORACLE_UUID_PATTERN),
         guest: dict[str, Any] = Depends(_guest),
         runtime=Depends(_runtime),
     ) -> dict[str, Any]:

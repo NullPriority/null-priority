@@ -46,7 +46,6 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b7_02_runtime ===
@@ -434,11 +433,30 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat",),
-        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
-        clamp_nonneg=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return max(0, v)
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
+        return max(0, v)
+    if (rec := _card_record_for(host_or_query, card)) is not None:
+        if (v := _parse_int(getattr(rec, "power", None))) is not None:
+            return max(0, v)
+    return 0
 
 
 

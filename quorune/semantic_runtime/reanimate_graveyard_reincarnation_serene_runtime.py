@@ -85,7 +85,6 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 
 
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
@@ -273,7 +272,7 @@ def cleanup_serene_master_eoc_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove Serene Master end-of-combat power exchanges."""
-    return shared_cleanup_stats_riders_and_annotations(
+    return _cleanup_stats_riders_and_annotations(
         host_or_query,
         stats_key=SERENE_MASTER_STATS_KEY,
         annotation_kind=SERENE_MASTER_ANNOTATION,
@@ -287,12 +286,54 @@ def cleanup_reincarnation_riders(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Reincarnation delayed-trigger riders at end of turn."""
-    return shared_cleanup_stats_riders_and_annotations(
+    return _cleanup_stats_riders_and_annotations(
         host_or_query,
         stats_key=REINCARNATION_STATS_KEY,
         annotation_kind=REINCARNATION_ANNOTATION,
         turn_sequence=turn_sequence,
     )
+
+
+def _cleanup_stats_riders_and_annotations(
+    host_or_query: Any,
+    *,
+    stats_key: str,
+    annotation_kind: str,
+    turn_sequence: int | None = None,
+) -> int:
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    removed = 0
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, dict):
+            continue
+        entries = stats.get(stats_key)
+        if not isinstance(entries, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                removed += 1
+                continue
+            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
+                removed += 1
+            else:
+                kept.append(dict(entry))
+        stats[stats_key] = kept
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        kept_anns = []
+        for ann in anns:
+            if (
+                isinstance(ann, Mapping)
+                and ann.get("kind") == annotation_kind
+                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
+            ):
+                continue
+            kept_anns.append(ann)
+        state.annotations = kept_anns
+    return removed
 
 
 # ---------------------------------------------------------------------------

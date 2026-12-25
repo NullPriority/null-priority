@@ -152,31 +152,58 @@ _BASIC_LAND_SUBTYPES = {
     "forest": "forest",
     "forests": "forest",
 }
-_BASIC_LAND_PLURAL_SUBTYPES = {
-    "plains": "plains",
-    "islands": "island",
-    "swamps": "swamp",
-    "mountains": "mountain",
-    "forests": "forest",
-}
 _THIS_PERMANENT_NOUN = (
     r"this (?:artifact|battle|creature|enchantment|equipment|land|"
     r"permanent|planeswalker|token|vehicle)"
 )
-_SIMPLE_TYPE_WORDS = {
-    "artifact",
-    "artifacts",
-    "battle",
-    "battles",
-    "creature",
-    "creatures",
-    "enchantment",
-    "enchantments",
-    "land",
-    "lands",
-    "planeswalker",
-    "planeswalkers",
+_PRIMARY_EXACT_FIELDS: dict[str, dict[str, Any]] = {
+    **{w: {"types_all": (w.removesuffix("s"),)} for w in (
+        "artifact", "artifacts", "battle", "battles", "creature", "creatures",
+        "enchantment", "enchantments", "land", "lands", "planeswalker", "planeswalkers",
+    )},
+    **{k: {"types_all": ("land",), "subtypes_all": (v,)} for k, v in (
+        ("plains", "plains"), ("islands", "island"), ("swamps", "swamp"),
+        ("mountains", "mountain"), ("forests", "forest"),
+    )},
+    "permanent": {}, "permanents": {},
+    "snow permanents": {"supertypes_all": ("snow",)},
+    "nonland permanents": {"excluded_types": ("land",)},
+    "creature tokens": {"types_all": ("creature",), "token": True},
+    "nontoken creatures": {"types_all": ("creature",), "token": False},
+    "colorless creatures": {"types_all": ("creature",), "colorless": True},
+    "multicolored permanent": {"minimum_color_count": 2},
+    "multicolored permanents": {"minimum_color_count": 2},
+    "nonartifact creatures": {"types_all": ("creature",), "excluded_types": ("artifact",)},
+    "artifact creatures": {"types_all": ("artifact", "creature")},
+    "enchantment creatures": {"types_all": ("creature", "enchantment")},
+    "attraction": {"types_all": ("artifact",), "subtypes_all": ("attraction",)},
+    "attractions": {"types_all": ("artifact",), "subtypes_all": ("attraction",)},
+    "equipment": {"types_all": ("artifact",), "subtypes_all": ("equipment",)},
 }
+_OUTLAW_QUERY_WORDS = frozenset({"outlaw", "outlaws", "outlaw creature", "outlaw creatures"})
+_NEGATIVE_COLOR_CREATURE = re.compile(r"non(?P<color>white|blue|black|red|green) creatures?")
+_COLOR_UNION_QUERY = re.compile(
+    r"(?P<first>black|blue|green|red|white) or (?P<second>black|blue|green|red|white) "
+    r"(?P<kind>creatures?|permanents?)"
+)
+_EXCLUDED_SUBTYPE_CREATURES = re.compile(
+    r"non-(?P<subtype>[A-Za-z][A-Za-z'-]*) creatures", re.IGNORECASE,
+)
+_CHAR_RELATIVE_SUBTYPES = re.compile(
+    r"creature(?P<controlled> you control)? that['’]s (?:a |an )?(?P<terms>.+)", re.IGNORECASE,
+)
+_CHAR_TYPE_WORD = r"artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?"
+_CHAR_TYPE_UNION = re.compile(
+    rf"(?P<left>{_CHAR_TYPE_WORD}) (?:and|or) (?P<right>{_CHAR_TYPE_WORD})", re.IGNORECASE,
+)
+_SUBTYPE_CONJUNCTION = re.compile(r",|\b(?:and|or)\b", re.IGNORECASE)
+_TRAILING_CREATURE_WORD = re.compile(r"\bcreatures?$", re.IGNORECASE)
+_CHAR_SUBTYPE_PATTERNS = (
+    (_CHAR_RELATIVE_SUBTYPES, {"types_all": ("creature",)}, False),
+    (re.compile(r"Legendary (?P<terms>[A-Za-z][A-Za-z' -]+)", re.IGNORECASE), {"supertypes_all": ("legendary",)}, False),
+    (re.compile(r"(?P<terms>.+?) creatures?", re.IGNORECASE), {"types_all": ("creature",)}, False),
+    (re.compile(r"(?P<terms>[A-Za-z][A-Za-z' ,\-]+)", re.IGNORECASE), {}, True),
+)
 
 
 def _canonical_subtype_terms(
@@ -332,101 +359,30 @@ def _negative_supertype_fields(text: str) -> dict[str, Any] | None:
 def _public_query_primary_fields(text: str) -> dict[str, Any] | None:
     fields: dict[str, Any] = {"zones": ("battlefield",)}
     normalized = text.casefold()
-    negative_color = re.fullmatch(r'non(?P<color>white|blue|black|red|green) creatures?', normalized)
-    if negative_color is not None:
-        return {**fields, 'types_all': ('creature',),
-            'colors_none': (_COLOR_SYMBOLS[negative_color['color']],)}
-
-    negative = _negative_supertype_fields(normalized)
-    if negative is not None:
+    if (negative_color := _NEGATIVE_COLOR_CREATURE.fullmatch(normalized)) is not None:
+        return {**fields, "types_all": ("creature",),
+            "colors_none": (_COLOR_SYMBOLS[negative_color["color"]],)}
+    if (negative := _negative_supertype_fields(normalized)) is not None:
         return {**fields, **negative}
-    if normalized in _SIMPLE_TYPE_WORDS:
-        fields["types_all"] = (normalized.removesuffix("s"),)
-    elif normalized in {"permanent", "permanents"}:
-        pass
-    elif normalized in _BASIC_LAND_PLURAL_SUBTYPES:
-        fields.update(
-            types_all=("land",),
-            subtypes_all=(_BASIC_LAND_PLURAL_SUBTYPES[normalized],),
-        )
-    elif normalized == "snow permanents":
-        fields["supertypes_all"] = ("snow",)
-    elif normalized == "nonland permanents":
-        fields["excluded_types"] = ("land",)
-    elif normalized == "creature tokens":
-        fields.update(types_all=("creature",), token=True)
-    elif normalized == "nontoken creatures":
-        fields.update(types_all=("creature",), token=False)
-    elif normalized == "colorless creatures":
-        fields.update(types_all=("creature",), colorless=True)
-    elif normalized in {"multicolored permanent", "multicolored permanents"}:
-        fields["minimum_color_count"] = 2
-    elif (
-        color_union := re.fullmatch(
-            r"(?P<first>black|blue|green|red|white) or "
-            r"(?P<second>black|blue|green|red|white) "
-            r"(?P<kind>creatures?|permanents?)",
-            normalized,
-        )
-    ) is not None:
-        colors = tuple(
-            sorted(
-                {
-                    _COLOR_SYMBOLS[color_union.group("first")],
-                    _COLOR_SYMBOLS[color_union.group("second")],
-                }
-            )
-        )
+    if (exact := _PRIMARY_EXACT_FIELDS.get(normalized)) is not None:
+        return {**fields, **exact}
+    if normalized in _OUTLAW_QUERY_WORDS:
+        outlaw = outlaw_permanent_query(creature_only=normalized in {"outlaw creature", "outlaw creatures"})
+        return {"zones": outlaw.zones, "types_all": outlaw.types_all, "subtypes_any": outlaw.subtypes_any}
+    if (color_union := _COLOR_UNION_QUERY.fullmatch(normalized)) is not None:
+        colors = tuple(sorted({_COLOR_SYMBOLS[color_union["first"]], _COLOR_SYMBOLS[color_union["second"]]}))
         if len(colors) != 2:
             return None
         fields["colors_any"] = colors
-        if color_union.group("kind").startswith("creature"):
+        if color_union["kind"].startswith("creature"):
             fields["types_all"] = ("creature",)
-    elif normalized == "nonartifact creatures":
-        fields.update(
-            types_all=("creature",),
-            excluded_types=("artifact",),
-        )
-    elif (
-        excluded_subtype_match := re.fullmatch(
-            r"non-(?P<subtype>[A-Za-z][A-Za-z'-]*) creatures",
-            text,
-            re.IGNORECASE,
-        )
-    ) is not None:
-        subtype = canonical_creature_subtype(
-            excluded_subtype_match.group("subtype")
-        )
+        return fields
+    if (excluded_subtype := _EXCLUDED_SUBTYPE_CREATURES.fullmatch(text)) is not None:
+        subtype = canonical_creature_subtype(excluded_subtype["subtype"])
         if subtype is None:
             return None
-        fields.update(
-            types_all=("creature",),
-            excluded_subtypes=(subtype,),
-        )
-    elif normalized == "artifact creatures":
-        fields.update(types_all=("artifact", "creature"))
-    elif normalized == "enchantment creatures":
-        fields.update(types_all=("creature", "enchantment"))
-    elif normalized in {"outlaw", "outlaws", "outlaw creature", "outlaw creatures"}:
-        outlaw = outlaw_permanent_query(
-            creature_only=normalized in {"outlaw creature", "outlaw creatures"},
-        )
-        fields.update(
-            zones=outlaw.zones, types_all=outlaw.types_all, subtypes_any=outlaw.subtypes_any,
-        )
-    elif normalized in {"attraction", "attractions"}:
-        fields.update(
-            types_all=("artifact",),
-            subtypes_all=("attraction",),
-        )
-    elif normalized == "equipment":
-        fields.update(
-            types_all=("artifact",),
-            subtypes_all=("equipment",),
-        )
-    else:
-        return None
-    return fields
+        return {**fields, "types_all": ("creature",), "excluded_subtypes": (subtype,)}
+    return None
 
 
 def _public_query_characteristic_fields(
@@ -435,78 +391,26 @@ def _public_query_characteristic_fields(
     primary = _public_query_primary_fields(text)
     if primary is not None:
         return primary, None
-    fields: dict[str, Any] = {"zones": ("battlefield",)}
-    relation_override: str | None = None
-    subtype_material: str | None = None
-    if (
-        relative_subtypes := re.fullmatch(
-            r"creature(?P<controlled> you control)? that['’]s "
-            r"(?:a |an )?(?P<terms>.+)",
-            text,
-            re.IGNORECASE,
-        )
-    ) is not None:
-        fields["types_all"] = ("creature",)
-        subtype_material = relative_subtypes.group("terms")
-        relation_override = (
-            "source_controller"
-            if relative_subtypes.group("controlled")
-            else None
-        )
-    elif (
-        type_union := re.fullmatch(
-            r"(?P<left>artifacts?|battles?|creatures?|enchantments?|"
-            r"lands?|planeswalkers?) (?:and|or) "
-            r"(?P<right>artifacts?|battles?|creatures?|enchantments?|"
-            r"lands?|planeswalkers?)",
-            text,
-            re.IGNORECASE,
-        )
-    ) is not None:
-        canonical_types = {
-            value.casefold().removesuffix("s")
-            for value in (type_union.group("left"), type_union.group("right"))
-        }
-        if len(canonical_types) != 2:
-            return None
-        fields["types_any"] = tuple(sorted(canonical_types))
-    elif (
-        legendary_subtypes := re.fullmatch(
-            r"Legendary (?P<terms>[A-Za-z][A-Za-z' -]+)",
-            text,
-            re.IGNORECASE,
-        )
-    ) is not None:
-        subtype_material = legendary_subtypes.group("terms")
-        fields["supertypes_all"] = ("legendary",)
-    else:
-        subtype_match = re.fullmatch(
-            r"(?P<terms>.+?) creatures?",
-            text,
-            re.IGNORECASE,
-        )
-        if subtype_match is None and re.search(
-            r",|\b(?:and|or)\b",
-            text,
-            re.IGNORECASE,
-        ):
-            subtype_match = re.fullmatch(
-                r"(?P<terms>[A-Za-z][A-Za-z' ,\-]+)",
-                text,
-                re.IGNORECASE,
-            )
-        if subtype_match is None:
-            return None
-        if re.search(r"\bcreatures?$", text, re.IGNORECASE):
-            fields["types_all"] = ("creature",)
-        subtype_material = subtype_match.group("terms")
-    if subtype_material is not None:
-        subtypes = _canonical_subtype_terms(subtype_material)
+    if (type_union := _CHAR_TYPE_UNION.fullmatch(text)) is not None:
+        canonical_types = {v.casefold().removesuffix("s") for v in (type_union["left"], type_union["right"])}
+        return ({"zones": ("battlefield",), "types_any": tuple(sorted(canonical_types))}, None) if len(canonical_types) == 2 else None
+    has_conjunction = bool(_SUBTYPE_CONJUNCTION.search(text))
+    for pattern, base_fields, needs_conjunction in _CHAR_SUBTYPE_PATTERNS:
+        if needs_conjunction and not has_conjunction:
+            continue
+        if (match := pattern.fullmatch(text)) is None:
+            continue
+        subtypes = _canonical_subtype_terms(match["terms"])
         if subtypes is None:
             return None
         values, union = subtypes
+        fields: dict[str, Any] = {"zones": ("battlefield",), **base_fields}
+        if needs_conjunction and _TRAILING_CREATURE_WORD.search(text):
+            fields["types_all"] = ("creature",)
         fields["subtypes_any" if union else "subtypes_all"] = values
-    return fields, relation_override
+        relation_override = "source_controller" if pattern is _CHAR_RELATIVE_SUBTYPES and match["controlled"] else None
+        return fields, relation_override
+    return None
 
 
 def _extended_public_battlefield_query(

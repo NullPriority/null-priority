@@ -21,9 +21,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_09 import shared_card_name_query
 
 
 # === p2_b7_14_runtime ===
@@ -79,7 +77,23 @@ P2_B7_14_OPS: frozenset[str] = frozenset(
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), default=None, check_none=True)
+    if card is None:
+        return None
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return None
 
 
 
@@ -901,7 +915,15 @@ P2_B7_31_OPS: frozenset[str] = frozenset(
 
 
 def _card_name(card: Any) -> str:
-    return shared_card_name_query(None, card, sources=("ann_override", "printed_or_name"))
+    if card is None:
+        return ""
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        override = anns.get("name_override") or anns.get("copied_name")
+        if isinstance(override, str) and override:
+            return override
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    return str(val) if val else ""
 
 
 

@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_lo
 from ..combat import resolve_defending_player as _combat_resolve_defending_player
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_numeric_power
 
 
 # === p2_b3_01_runtime ===
@@ -719,10 +718,27 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, earthbent_ann_base=True,
-    )
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    if ann_map.get("earthbent"):
+        base = _parse_optional_int(ann_map.get("base_power"))
+    else:
+        base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 

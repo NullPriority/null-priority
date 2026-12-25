@@ -35,8 +35,7 @@ MAIN_PHASE_CAST_UNTAP_TEMPLATE = "fixed-main-phase-cast-target-untap-v1"
 MAIN_PHASE_CAST_DISCARD_TEMPLATE = "fixed-main-phase-cast-target-discard-v1"
 
 
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _creature_cohort_addendum_template(default_text, tail):

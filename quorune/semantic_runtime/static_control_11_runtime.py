@@ -25,7 +25,13 @@ from .context import (
     shared_require_version_flag,
 )
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged

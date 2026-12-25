@@ -125,17 +125,47 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
-
-
-from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1
+def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
 from ..characteristic_evaluation import type_parts
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
     if card is None:
         return False
-    data = shared_effective_card_data_08a00de1(host_or_query, card)
+    data = _effective_card_data(host_or_query, card)
     type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
     types, _subtypes, _supertypes = type_parts(type_line)
     return card_type.lower() in types

@@ -77,7 +77,31 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, allow_str_float=True, first_non_none=True)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str):
+            try:
+                return int(float(val.strip()))
+            except ValueError:
+                return 0
+        return 0
+    return 0
 
 
 def _player_poison(state: Any, seat: str) -> int:
@@ -191,7 +215,6 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 
 from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .draw_replacements import draw_one_card
 
 

@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -249,10 +248,22 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("eff_fn", "tl_fn", "card"),
-        eff_data_fn=_effective_data, type_line_fn=_card_type_line, require_strip=True,
-    )
+    if card is None:
+        return ""
+    eff = _effective_data(host_or_query, card)
+    if eff is not None:
+        tl = getattr(eff, "type_line", None)
+        if tl is None and isinstance(eff, Mapping):
+            tl = eff.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        return str(tl)
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 
 
 def _effective_mana_cost(host_or_query: Any, card: Any) -> str:
@@ -332,7 +343,16 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
     return frozenset(types), frozenset(subtypes), frozenset(supertypes)
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
@@ -357,7 +377,20 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
         anns.append(dict(entry))
 
 
-from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
+def _active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return tuple(str(s) for s in players.keys())
+    return ()
 
 
 def _optional_int(raw: Any) -> int | None:

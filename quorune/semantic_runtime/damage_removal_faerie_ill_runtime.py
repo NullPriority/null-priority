@@ -16,6 +16,7 @@ Cards covered:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,7 +25,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..target_predicates import battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,7 +90,24 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_2713b122
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return integer mana value of ``card`` (CR 202.3; 0 for lands/unknown)."""
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), keys=("mana_value", "cmc"), clamp_nonneg=True, check_none=True)
+    if card is None:
+        return 0
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        for key in ("mana_value", "cmc"):
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return max(0, int(val))
+    return 0
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -106,7 +123,6 @@ def _next_object_id(state: Any) -> str:
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _move_creatures_to_owners_hands(
@@ -190,10 +206,22 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_hand_cards(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-        source="zone", require_hand_zone=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    hand = pstate.zones.get("hand") or ()
+    refs = [
+        str(card.ref)
+        for oid in hand
+        for card in (cards.get(oid),)
+        if card is not None
+        and getattr(card, "zone", None) == "hand"
+        and getattr(card, "ref", None)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 # ---------------------------------------------------------------------------

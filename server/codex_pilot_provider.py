@@ -22,6 +22,7 @@ from .codex_artwork_provider import (
     _arguments, _child_environment, _events, _identifier, _object,
 )
 from .openai_artwork_provider import ArtworkGenerationError
+from .request_auth import SHA256_HEX_RE
 from .strict_json import reject_nonfinite_json, unique_json_object
 
 
@@ -268,7 +269,7 @@ def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int =
 def _approved_instructions(home: Path) -> Path | None:
     """Allow an operator-pinned global file only, never project instructions."""
     expected = os.environ.get("QUORUNE_CODEX_PILOT_AGENTS_SHA256", "")
-    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+    if not SHA256_HEX_RE.fullmatch(expected):
         return None
     path = home / "AGENTS.md"
     try:

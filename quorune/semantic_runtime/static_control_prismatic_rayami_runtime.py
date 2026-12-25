@@ -160,7 +160,13 @@ def _in_graveyard(card: Any) -> bool:
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
 
 
 def _normalize_color(value: Any) -> str | None:

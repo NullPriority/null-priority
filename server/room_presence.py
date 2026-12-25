@@ -19,7 +19,7 @@ from .lobby_lifecycle import (
 )
 from .room_codex_backfill import AVAILABLE_SEAT, claim_lobby_seat, has_backfills, seat_for_join
 from .request_auth import (
-    RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, private_json as _private, same_http_origin,
+    HEX_ID_32_PATTERN, HexId32, RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, private_json as _private, same_http_origin,
 )
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
@@ -33,7 +33,7 @@ _PLAYER_LIMIT = 40
 _INVITE_LIMIT = 20
 _Seat = Literal["A", "B", "C", "D"]
 _Kind = Literal["seat", "watch"]
-_RoomId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+_RoomId = Annotated[str, Field(pattern=HEX_ID_32_PATTERN)]
 
 
 def initialize_room_presence(connection: sqlite3.Connection) -> None:
@@ -131,7 +131,7 @@ class _Presence(StrictModel):
 
 
 class _Invite(StrictModel):
-    player_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    player_id: HexId32
     kind: _Kind
 
 

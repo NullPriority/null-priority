@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -169,7 +168,11 @@ def _card_type_parts(
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card, casefold=True)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:

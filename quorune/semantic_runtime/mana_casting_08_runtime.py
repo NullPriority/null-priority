@@ -28,8 +28,18 @@ def _turn_seed(state: Any) -> Any:
         return config.seed
     return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
@@ -155,10 +165,26 @@ def _card_is_instant_or_sorcery(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return integer mana value for a card/permanent (CR 202.3)."""
-    return shared_resolve_mana_value(
-        host, card, sources=("public_query", "chars", "rec"), keys=("mana_value",),
-        record_for_fn=_lookup_card_record, clamp_nonneg=False,
-    )
+    if card is None:
+        return 0
+    if getattr(card, "zone", None) == "battlefield" and callable(fn := getattr(host, "_public_object_query_result", None)):
+        try:
+            val = getattr(fn(card), "mana_value", None)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        except Exception:
+            pass
+    ch = getattr(card, "characteristics", None)
+    if isinstance(ch, Mapping):
+        val = ch.get("mana_value")
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    rec = _lookup_card_record(host, card)
+    if rec is not None:
+        val = rec.get("mana_value") if isinstance(rec, Mapping) else getattr(rec, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    return 0
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any]) -> int:
@@ -1013,7 +1039,7 @@ class NikoChapter3Intent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "NikoChapter3Intent", error_cls=SemanticNodeError
         )
 

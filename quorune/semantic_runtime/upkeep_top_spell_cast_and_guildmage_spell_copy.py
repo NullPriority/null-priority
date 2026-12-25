@@ -47,9 +47,6 @@ def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[
         if card is not None:
             refs.append(str(getattr(card, "ref", oid)))
     return tuple(refs)
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -142,10 +139,15 @@ UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES: tuple[type[Any], ..
 def _card_name(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    return (
-        shared_card_name_query(host_or_query, card, sources=("printed_or_name", "rec"), record_for_fn=_card_record_for)
-        or str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-    )
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if val:
+        return str(val)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_name = getattr(rec, "name", None)
+        if isinstance(rec_name, str) and rec_name.strip():
+            return rec_name.strip()
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:

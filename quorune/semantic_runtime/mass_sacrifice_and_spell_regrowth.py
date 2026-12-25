@@ -105,7 +105,6 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
-from .semantic_runtime_helpers_06 import shared_move_card_to_state_zone
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -219,7 +218,34 @@ def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
 
 
 def _move_card_to_zone(state: Any, card: Any, zone: str, *, owner_zone: bool = True) -> None:
-    shared_move_card_to_state_zone(state, card, zone, owner_zone=owner_zone, include_zones_dict=False, remove_from_all_zones_fn=_remove_from_all_zones, owner_fn=_card_owner, controller_fn=_card_controller)
+    oid = str(getattr(card, "object_id", "") or "")
+    if oid:
+        _remove_from_all_zones(state, oid)
+    card.zone = zone
+    if zone == "battlefield":
+        ctrl = _card_controller(card)
+        pstate = (getattr(state, "players", None) or {}).get(ctrl)
+        if pstate is not None:
+            zone_list = getattr(pstate, "battlefield", None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        bf_list = getattr(state, "battlefield", None)
+        if isinstance(bf_list, list) and oid and oid not in bf_list:
+            bf_list.append(oid)
+    elif owner_zone:
+        owner = _card_owner(card)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            zone_list = getattr(pstate, zone, None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
+    else:
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
 
 
 def _create_eldrazi_horror_token(state: Any, controller: str, index: int) -> CardInstance:

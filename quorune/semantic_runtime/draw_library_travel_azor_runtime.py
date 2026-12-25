@@ -30,7 +30,6 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order, non_empty_str
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -144,10 +143,22 @@ def is_basic_land_card(card_db: Any, card: Any) -> bool:
 
 def card_mana_value(card_db: Any, card: Any) -> int:
     """Return the integer mana value of a card (CR 202.3; lands have MV 0)."""
-    return shared_resolve_mana_value(
-        card_db, card, sources=("chars", "rec"), keys=("mana_value",),
-        record_for_fn=_card_record, clamp_nonneg=True, allow_str_float=True,
-    )
+    if card is None:
+        return 0
+    ch = getattr(card, "characteristics", None)
+    for obj in (ch if isinstance(ch, Mapping) else None, _card_record(card_db, card)):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if isinstance(val, bool) or val is None:
+            continue
+        if isinstance(val, (int, float)):
+            return max(0, int(val))
+        try:
+            return max(0, int(float(val)))
+        except (TypeError, ValueError):
+            continue
+    return 0
 
 
 def tally_caradhras_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:

@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_10 import shared_numeric_power
 from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
@@ -163,11 +162,30 @@ from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, fallback=fallback,
-        guard_none_card=True, check_effective_power_method=True,
-    )
+    if card is None:
+        return fallback
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    eff_fn = getattr(host_or_query, "effective_power", None)
+    if callable(eff_fn):
+        try:
+            return int(eff_fn(card.object_id))
+        except Exception:
+            pass
+    base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (fallback if base is None else base) + delta
 
 
 

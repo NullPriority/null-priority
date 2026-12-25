@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_05 import (
     shared_card_record_for,
     shared_legal_battlefield_creatures_for_relation,
 )
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -135,11 +134,33 @@ def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power including +1/+1, -1/-1 counters and EOT deltas."""
-    total = int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn",),
-        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
-        add_counters=True, add_counters_on_host=True, default=0,
-    ))
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    total = 0
+    if card is not None:
+        base: int | None = None
+        oid = getattr(card, "object_id", None)
+        if host_or_query is not None and oid and callable(fn := getattr(host_or_query, "effective_power", None)):
+            try:
+                base = _parse_int(fn(str(oid)))
+            except Exception:
+                pass
+        if base is None:
+            ann = getattr(card, "annotations", None)
+            if isinstance(ann, Mapping):
+                base = _parse_int(ann.get("power"))
+        if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+            base = _parse_int(getattr(rec, "power", None))
+        total = 0 if base is None else base
+        cmap = getattr(card, "counters", None)
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
     state = _resolve_state(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):

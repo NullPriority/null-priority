@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { JsonValue, ManaColor, PublicManaLot } from "./generated/protocol";
 import { ManaText } from "./ManaText";
@@ -6,6 +6,7 @@ import {
   buildSeatManaPoolSummary,
   type ManaPoolColorGroup,
 } from "./seatManaPoolModel";
+import { useAnchoredPlacement } from "./useAnchoredPlacement";
 import styles from "./SeatManaPool.module.css";
 
 let dismissActiveManaPopover: (() => void) | null = null;
@@ -25,45 +26,28 @@ function ManaBreakdownPopover({
   const doc = anchor.ownerDocument;
   const host = anchor.closest("dialog[open]") ?? doc.body;
 
-  useLayoutEffect(() => {
-    const node = panelRef.current;
-    const win = doc.defaultView;
-    if (!node || !win) return;
-
-    const place = () => {
-      const target = anchor.getBoundingClientRect();
-      const box = node.getBoundingClientRect();
-      const pad = 8;
-      const gap = 8;
-      const maxLeft = Math.max(pad, win.innerWidth - box.width - pad);
-      const left = Math.min(Math.max(pad, target.left), maxLeft);
-      const belowTop = target.bottom + gap;
-      const aboveTop = target.top - box.height - gap;
-      const fitsBelow = belowTop + box.height <= win.innerHeight - pad;
-      const fitsAbove = aboveTop >= pad;
-      let top: number;
-      if (fitsBelow) {
-        top = belowTop;
-      } else if (fitsAbove) {
-        top = aboveTop;
-      } else {
-        top = Math.min(Math.max(pad, belowTop), Math.max(pad, win.innerHeight - box.height - pad));
-      }
-      node.style.left = `${Math.round(left)}px`;
-      node.style.top = `${Math.round(top)}px`;
-    };
-
-    const observer = new win.ResizeObserver(place);
-    observer.observe(node);
-    place();
-    win.addEventListener("resize", place);
-    doc.addEventListener("scroll", place, true);
-    return () => {
-      observer.disconnect();
-      win.removeEventListener("resize", place);
-      doc.removeEventListener("scroll", place, true);
-    };
-  }, [anchor, doc]);
+  useAnchoredPlacement(panelRef, doc, (node, win) => {
+    const target = anchor.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const pad = 8;
+    const gap = 8;
+    const maxLeft = Math.max(pad, win.innerWidth - box.width - pad);
+    const left = Math.min(Math.max(pad, target.left), maxLeft);
+    const belowTop = target.bottom + gap;
+    const aboveTop = target.top - box.height - gap;
+    const fitsBelow = belowTop + box.height <= win.innerHeight - pad;
+    const fitsAbove = aboveTop >= pad;
+    let top: number;
+    if (fitsBelow) {
+      top = belowTop;
+    } else if (fitsAbove) {
+      top = aboveTop;
+    } else {
+      top = Math.min(Math.max(pad, belowTop), Math.max(pad, win.innerHeight - box.height - pad));
+    }
+    node.style.left = `${Math.round(left)}px`;
+    node.style.top = `${Math.round(top)}px`;
+  }, [anchor]);
 
   const titleName = group.colorName[0].toUpperCase() + group.colorName.slice(1);
 

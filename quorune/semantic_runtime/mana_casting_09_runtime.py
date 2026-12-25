@@ -40,9 +40,6 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 
 # === p2_b5_57_runtime ===
@@ -752,7 +749,6 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
@@ -768,7 +764,23 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return 0
 
 
 
@@ -808,11 +820,15 @@ def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents."""
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
-        return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and "creature" in _card_type_parts_lower(host_or_query, card)[0]
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def legal_graveyard_reanimate_candidates(

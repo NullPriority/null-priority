@@ -21,7 +21,6 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -145,11 +144,33 @@ def _safe_int(value: Any, default: int = 0) -> int:
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, base_sources=("ann", "rec"), record_for_fn=_card_record_for,
-        copy_meta_key=PIRATED_COPY_ANNOTATION_KEY, add_counters=True,
-        ann_mod_keys=("power_bonus",), clamp_nonneg=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    ann = getattr(card, "annotations", None)
+    base: int | None = None
+    if isinstance(ann, Mapping):
+        meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
+        if isinstance(meta, Mapping) and "power" in meta:
+            base = _parse_int(meta.get("power"))
+        if base is None:
+            base = _parse_int(ann.get("power"))
+    if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_bonus")) or 0
+    return max(0, total)
 
 
 def _card_power_toughness(host_or_query: Any, card: Any) -> tuple[str, str]:

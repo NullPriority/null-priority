@@ -26,7 +26,23 @@ from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    getter = getattr(host_or_query, "card_record", None)
+    if callable(getter):
+        rec = getter(card)
+        if rec is not None:
+            return rec
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                return lookup(card.printed_name)
+            except Exception:
+                return None
+    return None
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 

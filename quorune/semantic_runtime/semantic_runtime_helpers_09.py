@@ -73,22 +73,6 @@ def shared_card_by_ref(
     return (None, None) if return_oid else None
 
 
-def shared_is_on_battlefield(
-    card: Any,
-    *,
-    casefold: bool = False,
-) -> bool:
-    """Return True iff ``card`` is on the battlefield and not phased out."""
-    if card is None:
-        return False
-    if bool(getattr(card, "phased_out", False)):
-        return False
-    zone = getattr(card, "zone", "")
-    if casefold:
-        return str(zone or "").casefold() == "battlefield"
-    return zone == "battlefield"
-
-
 def shared_lookup_card_record(
     host_or_db: Any,
     card: Any,
@@ -158,97 +142,6 @@ def shared_lookup_card_record(
     return None
 
 
-def _card_name_from_source(
-    host_or_query: Any,
-    card: Any,
-    source: str,
-    record_for_fn: Callable[[Any, Any], Any] | None,
-) -> tuple[bool, str]:
-    if source == "eff":
-        eff = getattr(host_or_query, "_effective_card_data", None)
-        if callable(eff):
-            try:
-                data = eff(card)
-                if isinstance(data, Mapping):
-                    val = data.get("name")
-                    if isinstance(val, str) and val.strip():
-                        return True, val.strip()
-            except Exception:
-                pass
-    elif source == "ann":
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            val = anns.get("name")
-            if isinstance(val, str) and val.strip():
-                return True, val.strip()
-    elif source == "ann_strict":
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            val = anns.get("name")
-            if isinstance(val, str):
-                return True, val.strip()
-    elif source == "ann_override":
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping):
-            override = anns.get("name_override") or anns.get("copied_name")
-            if isinstance(override, str) and override:
-                return True, override
-    elif source == "printed":
-        val = getattr(card, "printed_name", None)
-        if isinstance(val, str) and val.strip():
-            return True, val.strip()
-    elif source == "name":
-        val = getattr(card, "name", None)
-        if isinstance(val, str) and val.strip():
-            return True, val.strip()
-    elif source == "printed_or_name":
-        val = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if val:
-            return True, str(val)
-    elif source == "db":
-        oracle_id = getattr(card, "oracle_id", None)
-        card_db = getattr(host_or_query, "card_db", None)
-        if oracle_id and card_db is not None:
-            by_oid = getattr(card_db, "by_oracle_id", None)
-            if callable(by_oid):
-                try:
-                    entry = by_oid(oracle_id)
-                    val = getattr(entry, "name", None)
-                    if isinstance(val, str) and val.strip():
-                        return True, val.strip()
-                except Exception:
-                    pass
-    elif source == "rec" and record_for_fn is not None:
-        rec = record_for_fn(host_or_query, card)
-        if rec is not None:
-            val = getattr(rec, "name", None)
-            if isinstance(val, str) and val.strip():
-                return True, val.strip()
-    return False, ""
-
-
-def shared_card_name_query(
-    host_or_query: Any,
-    card: Any,
-    *,
-    sources: tuple[str, ...] = ("printed", "ann", "db"),
-    check_face_down: bool = False,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-) -> str:
-    """Resolve a card's display name across ordered metadata sources."""
-    if card is None:
-        return ""
-    if check_face_down:
-        anns = getattr(card, "annotations", None)
-        if isinstance(anns, Mapping) and anns.get("face_down") is True:
-            return ""
-    for source in sources:
-        hit, value = _card_name_from_source(host_or_query, card, source, record_for_fn)
-        if hit:
-            return value
-    return ""
-
-
 def shared_has_keyword_local(
     card: Any, keyword: str, *, host_or_query: Any = None,
     record_for_fn: Callable[[Any, Any], Any] | None = None, db: Any = None,
@@ -295,32 +188,6 @@ def shared_has_keyword_local(
             except Exception:
                 pass
     return False
-
-
-def shared_legal_battlefield_creatures(
-    host_or_query: Any, *,
-    resolve_state_fn: Callable[[Any], Any], is_creature_fn: Callable[[Any, Any], bool],
-    on_battlefield_fn: Callable[[Any], bool] | None = None,
-    check_phased_out: bool = False, return_refs: bool = False, dedupe: bool = False,
-) -> tuple[Any, ...]:
-    """Return sorted battlefield creatures (or their refs)."""
-    cards = getattr(resolve_state_fn(host_or_query), "cards", None) or {}
-    out: list[Any] = []
-    seen: set[str] = set()
-    for card in cards.values():
-        if not (on_battlefield_fn(card) if on_battlefield_fn is not None else getattr(card, "zone", None) == "battlefield"):
-            continue
-        if (check_phased_out and bool(getattr(card, "phased_out", False))) or not is_creature_fn(host_or_query, card):
-            continue
-        if return_refs:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and (not dedupe or ref not in seen):
-                seen.add(ref)
-                out.append(ref)
-        else:
-            out.append(card)
-    out.sort(key=(lambda r: r) if return_refs else (lambda c: str(getattr(c, "ref", ""))))
-    return tuple(out)
 
 
 def shared_legal_zone_card_refs(

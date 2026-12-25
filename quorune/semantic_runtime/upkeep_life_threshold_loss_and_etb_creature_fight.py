@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
 from ..object_query import is_battlefield_creature
 
@@ -194,10 +193,25 @@ def _card_has_keyword(card: Any, keyword: str) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, base_sources=("card", "rec"), record_for_fn=_card_record_for,
-        add_counters=True, card_bonus_attr="power_bonus_eot", default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    total += _parse_int(getattr(card, "power_bonus_eot", 0)) or 0
+    return total
 
 
 # ---------------------------------------------------------------------------

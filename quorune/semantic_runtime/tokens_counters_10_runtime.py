@@ -30,10 +30,6 @@ from .semantic_runtime_helpers_05 import (
 from .event_logging import emit_event_safe_log_or_event
 from ..mana import shared_deduct_generic_mana_pool
 from ..rules.p2_host_helpers import lookup_card_by_ref
-from .semantic_runtime_helpers_10 import (
-    shared_card_mana_value,
-    shared_is_permanent_card,
-)
 
 
 # === p2_b3_21_runtime ===
@@ -145,7 +141,9 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host, card, PERMANENT_CARD_TYPES, type_parts_fn=_card_type_parts)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host, card, PERMANENT_CARD_TYPES, type_parts_fn=_card_type_parts)
 
 
 def _is_nonland_permanent(host: Any, card: Any) -> bool:
@@ -155,11 +153,73 @@ def _is_nonland_permanent(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return non-negative integer mana value for ``card`` (CR 202.3)."""
-    return int(shared_card_mana_value(
-        host, card,
-        sources=("public_query_bf", "chars_mv", "db_by_oid", "db_lookup_name"),
-        clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+
+    def _coerce(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return None
+
+    pq = getattr(host, "_public_object_query_result", None)
+    if callable(pq) and getattr(card, "zone", None) == "battlefield":
+        try:
+            val = _coerce(getattr(pq(card), "mana_value", None))
+            if val is not None:
+                return val
+        except Exception:
+            pass
+    chars = getattr(card, "characteristics", None) or {}
+    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
+        return max(0, int(chars["mana_value"]))
+    card_db = getattr(host, "card_db", None)
+    for src_is_oid in (True, False):
+        db = (card_db if card_db is not None else getattr(host, "db", None)) if src_is_oid else card_db
+        if db is None:
+            continue
+        rec = None
+        if src_is_oid:
+            oid = getattr(card, "oracle_id", None)
+            if oid:
+                for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                    fn = getattr(db, lname, None)
+                    if callable(fn):
+                        try:
+                            rec = fn(oid)
+                            if rec is not None:
+                                break
+                        except Exception:
+                            pass
+        else:
+            pname = getattr(card, "printed_name", None)
+            if pname and hasattr(db, "lookup"):
+                try:
+                    rec = db.lookup(pname)
+                except Exception:
+                    rec = None
+        if rec is None:
+            continue
+        val = _coerce(getattr(rec, "mana_value", None))
+        if val is not None:
+            return val
+        rcost = getattr(rec, "mana_cost", None)
+        if isinstance(rcost, str) and rcost.strip():
+            from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, mana_value_from_cost
+
+            return max(
+                0,
+                int(
+                    mana_value_from_cost(
+                        rcost,
+                        variable_symbols=VARIABLE_MANA_SYMBOLS,
+                        hybrid_mode="first_numeric",
+                    )
+                ),
+            )
+    return 0
 
 
 def _card_power(host: Any, card: Any) -> int:

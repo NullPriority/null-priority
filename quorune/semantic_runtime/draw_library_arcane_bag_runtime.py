@@ -26,7 +26,6 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
@@ -120,9 +119,36 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host, card, sources=("eff", "ann", "db"), db_attrs=("db",), clamp_nonneg=False,
-    )
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        return None
+    if callable(fn := getattr(host, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (res := _extract(data)) is not None:
+                return res
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
+    db = getattr(host, "db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    return 0
 
 
 def is_creature_card(host: Any, card: Any) -> bool:

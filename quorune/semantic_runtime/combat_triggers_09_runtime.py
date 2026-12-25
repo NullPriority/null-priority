@@ -20,11 +20,9 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import shared_card_power_query
 from .library_shuffle import shuffle_library_in_place
 from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 
 # === p2_b2_19_runtime ===
@@ -83,9 +81,22 @@ def _is_creature(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int | None:
-    return shared_card_power_query(
-        engine, card, host_sources=("numeric_stat",), base_sources=(), default=None,
-    )
+    if card is None or engine is None:
+        return None
+    oid = getattr(card, "object_id", None)
+    if oid is None or not callable(fn := getattr(engine, "_numeric_stat", None)):
+        return None
+    try:
+        val = fn(oid, "power")
+    except Exception:
+        return None
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+        return int(s)
+    return None
 
 
 def _has_keyword(engine: Any, card: Any, keyword: str) -> bool:
@@ -616,7 +627,9 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:

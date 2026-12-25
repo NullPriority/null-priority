@@ -124,7 +124,16 @@ def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state

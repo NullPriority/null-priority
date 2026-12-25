@@ -22,7 +22,26 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
     types, _subtypes, _supertypes = type_parts(type_line)
     return "creature" in types
 
-from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _shared_effective_card_data_0d486ff2
+
+
+def _numeric_power(host_or_query: Any, card: Any) -> int:
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        return int(stat_fn(card.object_id, "power"))
+    data = _shared_effective_card_data_0d486ff2(host_or_query, card)
+    raw = data.get("power")
+    base = 0
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        base = int(raw)
+    elif isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.lstrip("-").isdigit():
+            base = int(stripped)
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    return base + plus - minus
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list

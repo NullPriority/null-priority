@@ -56,9 +56,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
-from .semantic_runtime_helpers_05 import (
-    shared_iter_state_cards_mapping_only,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,7 +115,11 @@ from ..target_protection import has_targeting_block as _has_targeting_block
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards_mapping_only(host_or_query, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    return []
 
 
 def is_legal_creature_target(

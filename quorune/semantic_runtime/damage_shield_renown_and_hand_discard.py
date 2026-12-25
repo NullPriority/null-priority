@@ -124,14 +124,14 @@ def is_card_renowned(card: Any) -> bool:
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards_mapping_only(host_or_query, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    return []
 
 
 from ..target_protection import is_legal_creature_target as _shared_is_legal_creature_target
-from .semantic_runtime_helpers_05 import (
-    shared_iter_state_cards_mapping_only,
-    shared_legal_creature_target_refs,
-)
 
 
 def is_legal_creature_target(
@@ -149,7 +149,16 @@ def legal_creature_target_refs(
     controller: str = "",
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    return shared_legal_creature_target_refs(host_or_query, iter_state_cards_fn=_iter_state_cards, is_legal_target_fn=is_legal_creature_target, controller=controller, source_ref=source_ref)
+    refs: list[str] = []
+    for card in _iter_state_cards(host_or_query):
+        if is_legal_creature_target(
+            host_or_query,
+            card,
+            controller=controller,
+            source_ref=source_ref,
+        ):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import shared_card_name_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,7 +114,28 @@ GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_INTENT_TYPES: tuple[ty
 
 
 def _card_name(host: Any, card: Any) -> str:
-    return shared_card_name_query(host, card, sources=("eff", "printed", "name", "rec"), record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                val = data.get("name")
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        except Exception:
+            pass
+    for attr in ("printed_name", "name"):
+        val = getattr(card, attr, None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    rec = _card_record_for(host, card)
+    if rec is not None:
+        val = getattr(rec, "name", None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 
 def _resolve_card_from_zone_entry(state: Any, entry: Any) -> Any | None:

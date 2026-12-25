@@ -22,9 +22,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -228,12 +225,23 @@ def legal_graveyard_creature_cards(
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        check_phased_out=True,
-        is_creature_fn=lambda h, c: (not _is_phased_out(c)) and _is_creature_card(h, c),
-        return_refs=True, dedupe=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    seen: set[str] = set()
+    out: list[str] = []
+    for card in cards.values():
+        if (
+            getattr(card, "zone", None) != "battlefield"
+            or bool(getattr(card, "phased_out", False))
+            or _is_phased_out(card)
+            or not _is_creature_card(host_or_query, card)
+        ):
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
+    out.sort()
+    return tuple(out)
 
 
 # ---------------------------------------------------------------------------

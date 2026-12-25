@@ -113,7 +113,44 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
+
+
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3

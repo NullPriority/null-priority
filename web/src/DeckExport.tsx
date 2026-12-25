@@ -4,6 +4,7 @@ import { ManualDeckPrint } from "./DeckManualPrint";
 import { deckEditorText, tokenFaceLabel, useRelatedDeckTokens } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
 import type { PrintBack, PrintImage } from "./deckPrintPdf";
+import { copyTextToClipboard } from "./clipboard";
 import "./deck-export.css";
 
 function saveFile(data: Blob, name: string, extension: string) {
@@ -189,12 +190,9 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
         <button type="button" className="secondary-button" disabled={!entries.length} onClick={() =>
           saveFile(new Blob([deckCsv(entries)], { type: "text/csv;charset=utf-8" }), title, ".csv")}>Export CSV</button>
         <button type="button" className="secondary-button" disabled={!entries.length} onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(deckEditorText(entries));
-            setStatus("Decklist copied.");
-          } catch {
-            setStatus("Clipboard unavailable. You can download the TXT instead.");
-          }
+          setStatus(await copyTextToClipboard(deckEditorText(entries))
+            ? "Decklist copied."
+            : "Clipboard unavailable. You can download the TXT instead.");
         }}>Copy to clipboard</button>
         {includeJson && <button type="button" className="secondary-button" onClick={exportJson}>Download Null Priority JSON</button>}
         {extraActions}

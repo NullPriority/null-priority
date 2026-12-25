@@ -6,8 +6,17 @@ import gzip
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 from urllib.parse import urlparse
+
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
 
 from quorune.bulk import (
     DATABASE_SOURCES, _download_bulk_item, build_discovered_database,
@@ -180,7 +189,7 @@ def profile_impact(previous, staged_sha256, capabilities, decisions, impact):
 
 def staged_impact(directory):
     def read(path):
-        return json.loads(path.read_text(encoding="utf-8"))
+        return read_json(path)
 
     entry = read(directory / "current.json")["rules"]
     if not verified(directory, entry):
@@ -213,9 +222,9 @@ def run(directory, *, update=False, printings=False):
     items, payload = fetch_bulk_manifest()
     plan = source_plan(items, locate_official_rules_txt(), printings)
     receipt = directory / "current.json"
-    saved = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {}
-    index = json.loads((ROOT / "rules/rule-index.json").read_text(encoding="utf-8"))
-    manifest = json.loads((ROOT / "rules/manifest.json").read_text(encoding="utf-8"))
+    saved = read_json(receipt) if receipt.exists() else {}
+    index = read_json(ROOT / "rules/rule-index.json")
+    manifest = read_json(ROOT / "rules/manifest.json")
     pending = []
     for key, version in plan.items():
         entry = saved.get(key, {})
@@ -291,7 +300,7 @@ def run(directory, *, update=False, printings=False):
                 file.replace(destination)
             entry["file"] = destination.relative_to(directory).as_posix()
         staged = temp / "current.json"
-        staged.write_text(json.dumps({**saved, **entries}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_json(staged, {**saved, **entries}, indent=2, sort_keys=True, ensure_ascii=True, trailing_newline=True, mkdir=False)
         staged.replace(receipt)
     if printings:
         report["printing_aliases"] = printing_alias_status({**saved, **entries})

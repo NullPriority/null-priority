@@ -58,7 +58,6 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
     return lookup_card_by_ref(state, ref, match_object_id=True)
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 
 # === p2_b3_08_runtime ===
@@ -196,7 +195,15 @@ def _card_mana_value(host: Any, card: Any) -> int | None:
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host, card, PERMANENT_TYPES, type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")), lowercase_types=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host,
+        card,
+        PERMANENT_TYPES,
+        type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")),
+        lowercase_types=True,
+    )
 
 
 def is_legal_desecrate_exile_target(host: Any, card: Any | None, actor: str, opponent: str) -> bool:

@@ -31,11 +31,19 @@ def _turn_seed(state: Any) -> Any:
         return config.seed
     return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 from ..turn_history import current_turn_history_events
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 
 # === p2_b4_15_runtime ===
@@ -133,10 +141,16 @@ def _active_player_seat(state: Any) -> str:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures."""
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        check_phased_out=True, is_creature_fn=_is_creature, return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+        and _is_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def roll_netherese_d4(
@@ -278,7 +292,7 @@ class HurlThroughHellIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "HurlThroughHellIntent", error_cls=SemanticNodeError
         )
 
@@ -806,7 +820,7 @@ class WillowduskCountersIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "WillowduskCountersIntent", error_cls=SemanticNodeError
         )
 

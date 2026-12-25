@@ -32,9 +32,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -154,7 +151,23 @@ def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _effective_card_name(host_or_query: Any, card: Any) -> str:
-    return shared_card_name_query(host_or_query, card, sources=("eff", "name", "printed"))
+    if card is None:
+        return ""
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                val = data.get("name")
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        except Exception:
+            pass
+    for attr in ("name", "printed_name"):
+        val = getattr(card, attr, None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
@@ -184,10 +197,32 @@ def _is_phased_out(card: Any) -> bool:
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
-from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
+def _active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return tuple(str(s) for s in players.keys())
+    return ()
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_05 import shared_effective_type_line

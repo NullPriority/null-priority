@@ -93,7 +93,28 @@ def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[s
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, keys=("mana_value", "cmc"), return_type="float", default=None, check_none=True, token_zero=True)
+    if card is None:
+        return None
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        for key in ("mana_value", "cmc"):
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    if getattr(card, "is_token", False):
+        return 0.0
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
@@ -116,7 +137,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:

@@ -18,7 +18,6 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
 )
-from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b2_31_runtime ===
@@ -613,11 +612,48 @@ def _card_type_line(host_or_sink: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_sink: Any, card: Any) -> int:
-    return int(shared_card_mana_value(
-        host_or_sink, card,
-        sources=("ann_mv", "card_mv", "db_by_oid", "card_cost", "ann_cost"),
-        mv_from_cost_fn=mana_value_from_cost, require_int_float=True,
-    ))
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    ann_map = ann if isinstance(ann, Mapping) else None
+    if ann_map is not None:
+        raw = ann_map.get("mana_value")
+        if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+            return int(raw)
+    raw = getattr(card, "mana_value", None)
+    if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        return int(raw)
+    card_db = getattr(host_or_sink, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_sink, "db", None)
+    if card_db is not None:
+        oid = getattr(card, "oracle_id", None)
+        rec = None
+        if oid:
+            for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                fn = getattr(card_db, lname, None)
+                if callable(fn):
+                    try:
+                        rec = fn(oid)
+                        if rec is not None:
+                            break
+                    except Exception:
+                        pass
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return int(raw)
+            rcost = getattr(rec, "mana_cost", None)
+            if isinstance(rcost, str) and rcost.strip():
+                return int(mana_value_from_cost(rcost))
+    raw_cost = getattr(card, "mana_cost", None)
+    if isinstance(raw_cost, str) and raw_cost.strip():
+        return int(mana_value_from_cost(raw_cost))
+    if ann_map is not None:
+        acost = ann_map.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return int(mana_value_from_cost(acost))
+    return 0
 
 
 def _is_permanent_card(host_or_sink: Any, card: Any) -> bool:

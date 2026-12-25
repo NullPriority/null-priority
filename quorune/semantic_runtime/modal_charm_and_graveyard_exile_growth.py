@@ -217,7 +217,21 @@ def legal_target_creature_refs(
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None or not seat:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    if not bool(getattr(pstate, "in_game", True)):
+        return False
+    if bool(getattr(pstate, "eliminated", False)):
+        return False
+    active_seats = getattr(host_or_query, "active_seats", None)
+    if active_seats is not None and seat not in {str(s) for s in active_seats}:
+        return False
+    return True
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:

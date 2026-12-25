@@ -1116,13 +1116,12 @@ def modular_keyword_nodes(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = _blocker_residuals(
+    residual_ids = gate.blocked_residuals(
         residuals,
         kind="dependency_contract",
         text=line,
         span=span,
         reason="Modular depends on a blocked typed lifecycle capability",
-        blockers=gate.blockers,
     )
     if sunburst:
         from ..semantic_runtime.sunburst import SunburstValue

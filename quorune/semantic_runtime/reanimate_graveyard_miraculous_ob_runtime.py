@@ -84,11 +84,26 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _car
 
 
 
+def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
+    from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = shared_card_record_for_232dc343(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
+
+
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
     from ..characteristic_evaluation import type_parts as _type_parts
-    from .semantic_runtime_helpers_02 import shared_card_type_line_e7000627
-
-    tl = shared_card_type_line_e7000627(host_or_query, card)
+    tl = _card_type_line_e7000627(host_or_query, card)
     if not tl:
         return frozenset()
     types, _, _ = _type_parts(tl)

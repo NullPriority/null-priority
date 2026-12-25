@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_card_type_line_ordered,
 )
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -278,11 +277,27 @@ def _move_card_zone(
 
 def legal_hand_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
     """Return all cards currently in ``player_id``'s hand in deterministic order."""
-    return shared_legal_hand_cards(
-        host_or_query, player_id, resolve_state_fn=_resolve_state,
-        source="zone", return_cards=True, require_hand_zone=True,
-        scan_fallback=True, sort_unique=False,
-    )
+    state = _resolve_state(host_or_query)
+    if not player_id:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return ()
+    hand = pstate.zones.get("hand") or ()
+    result: list[Any] = []
+    seen: set[str] = set()
+    for oid in hand:
+        card = cards.get(oid)
+        if card is not None and getattr(card, "zone", None) == "hand" and oid not in seen:
+            seen.add(oid)
+            result.append(card)
+    for oid, card in cards.items():
+        if oid not in seen and getattr(card, "zone", None) == "hand" and str(getattr(card, "owner", "")) == player_id:
+            seen.add(oid)
+            result.append(card)
+    return tuple(result)
 
 
 def legal_creatures_and_planeswalkers(host_or_query: Any) -> tuple[Any, ...]:

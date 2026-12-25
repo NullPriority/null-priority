@@ -17,7 +17,7 @@ from quorune.record import _atomic_json
 from quorune.record_rewind import prepare_rewind, public_resolution_labels, rewind_boundaries
 from quorune.record_trust import VerifiedRecordRulesCache
 
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HexId32, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, utc_now
 
 
@@ -179,7 +179,7 @@ class RewindProposal(StrictModel):
 
 
 class RewindVote(StrictModel):
-    proposal_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    proposal_id: HexId32
     approve: bool
 
 

@@ -17,7 +17,6 @@ from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .event_logging import emit_log_with_annotation
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
@@ -701,12 +700,33 @@ def _card_type_line(card: Any, db: Any | None = None) -> str:
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:
-    return float(shared_card_mana_value_lookup(
-        db, card,
-        record_for_fn=lambda d, c: d.lookup(getattr(c, "printed_name", None) or getattr(c, "name", None)) if d is not None and (getattr(c, "printed_name", None) or getattr(c, "name", None)) else None,
-        sources=("card", "ann", "rec"), keys=("mana_value", "cmc"),
-        return_type="float", default=0.0, allow_str_float=True, first_non_none=True,
-    ))
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            rec_name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            obj = db.lookup(rec_name) if db is not None and rec_name else None
+            if obj is None:
+                continue
+            is_map = False
+        for key in ("mana_value", "cmc"):
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if val is None:
+                continue
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+            if isinstance(val, str):
+                try:
+                    return float(int(float(val.strip())))
+                except ValueError:
+                    return 0.0
+            return 0.0
+    return 0.0
 
 
 def _card_colors(card: Any, db: Any | None = None) -> set[str]:

@@ -19,7 +19,6 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,10 +129,20 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    return shared_ensure_stats_list(pstate, key, copy_mapping=True)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, copy_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
 
 
 def _move_cards_to_owners_hand(sink: Any, cards: list[Any]) -> list[str]:

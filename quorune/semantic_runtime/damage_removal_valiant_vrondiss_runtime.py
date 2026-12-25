@@ -103,7 +103,6 @@ P2_B4_18_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import shared_card_effective_power_with_fallback
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
@@ -155,7 +154,38 @@ def _is_indestructible(host_or_query: Any, card: Any) -> bool:
 
 def card_effective_power(host_or_query: Any, card: Any) -> int:
     """Return effective power (Layer 7c) with graceful fallback to annotations/printed."""
-    return shared_card_effective_power_with_fallback(host_or_query, card)
+    ann = getattr(card, "annotations", None)
+    temp_bonus = 0
+    if isinstance(ann, Mapping):
+        try:
+            temp_bonus = int(ann.get("temp_power_bonus", 0))
+        except (TypeError, ValueError):
+            temp_bonus = 0
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_p = getattr(row, "effective_power", None)
+            if eff_p is not None:
+                return int(eff_p) + temp_bonus
+        except Exception:
+            pass
+    if isinstance(ann, Mapping):
+        base = ann.get("power")
+        if base is not None:
+            try:
+                counters = getattr(card, "counters", {}) or {}
+                c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
+                return int(base) + temp_bonus + c_delta
+            except (TypeError, ValueError):
+                pass
+    printed_p = getattr(card, "power", None)
+    if printed_p is not None:
+        try:
+            return int(printed_p) + temp_bonus
+        except (TypeError, ValueError):
+            pass
+    return temp_bonus
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event

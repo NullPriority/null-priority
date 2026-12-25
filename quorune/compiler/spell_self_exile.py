@@ -23,8 +23,7 @@ from .qualified_zone_event_bindings import _regex_fullmatch
 from .whole_hand_discard_templates import whole_hand_discard_draw_sequence_template
 
 
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _fixed_foretell_line(line):

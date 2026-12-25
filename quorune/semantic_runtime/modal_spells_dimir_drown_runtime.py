@@ -22,7 +22,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -112,11 +111,34 @@ def _parse_int(value: Any) -> int | None:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_power_query(
-        host_or_query, card, base_sources=("ann", "rec"), record_for_fn=_card_db_entry,
-        ann_keys=("power", "base_power"), ann_counters=True,
-        ann_mod_keys=("power_mod",), default=None,
-    )
+    if card is None:
+        return None
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    ann = getattr(card, "annotations", None)
+    base: int | None = None
+    if isinstance(ann, Mapping):
+        for k in ("power", "base_power"):
+            if (v := _parse_int(ann.get(k))) is not None:
+                base = v
+                break
+    if base is None and (rec := _card_db_entry(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    if base is None:
+        return None
+    total = base
+    if isinstance(ann, Mapping):
+        cmap = ann.get("counters")
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:

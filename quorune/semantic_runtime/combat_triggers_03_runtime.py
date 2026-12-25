@@ -20,7 +20,12 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
+def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
+    """Locate the resolving stack item by ref, scanning top-down."""
+    for candidate in reversed(sink.state.stack):
+        if candidate.ref == stack_ref:
+            return candidate
+    return None
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -39,7 +44,6 @@ from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
 # === p2_b2_27_runtime ===
@@ -791,10 +795,18 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of cards currently in ``seat``'s hand."""
-    return shared_legal_hand_cards(
-        host_or_query, seat, resolve_state_fn=_resolve_state,
-        source="scan", owner_fn=_card_owner, sort_unique=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "hand":
+            continue
+        if _card_owner(card) != seat:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and ref not in refs:
+            refs.append(ref)
+    return tuple(refs)
 
 
 def owner_of_card_ref(host_or_query: Any, ref: str) -> str:

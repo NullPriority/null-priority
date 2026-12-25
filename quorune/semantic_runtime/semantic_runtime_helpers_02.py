@@ -5,16 +5,12 @@ from collections.abc import Callable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
-from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
 from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d
 from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21
@@ -50,12 +46,6 @@ def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[
 
 def shared_in_graveyard_4c762151(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "graveyard"
-
-
-def shared_remove_from_zone_list_70e942e6(zone_list: list[Any], card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    ref = str(getattr(card, "ref", "") or "")
-    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
 
 
 def shared_card_by_ref_21aea180(sink: Any, ref: str) -> Any | None:
@@ -114,15 +104,6 @@ def shared_is_targetable_by_3d89c6d0(host: Any, card: Any, actor: str) -> bool:
     return True
 
 
-def shared_is_token_a892f160(card: Any) -> bool:
-    if bool(getattr(card, "is_token", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
-        return True
-    return False
-
-
 def shared_current_turn_sequence_fc903167(state: Any) -> int:
     return int(getattr(state, "turn_sequence", 0))
 
@@ -148,14 +129,6 @@ def shared_logical_incarnation_613ac2d5(card: Any) -> str:
 
 def shared_on_battlefield_19a2d8a1(card: Any) -> bool:
     return getattr(card, "zone", None) == "battlefield"
-
-
-def shared_find_resolving_stack_item_350a8a8c(sink: Any, stack_ref: str) -> Any | None:
-    """Locate the resolving stack item by ref, scanning top-down."""
-    for candidate in reversed(sink.state.stack):
-        if candidate.ref == stack_ref:
-            return candidate
-    return None
 
 
 def shared_in_exile_1ce0ba5a(card: Any) -> bool:
@@ -555,43 +528,6 @@ def shared_move_card_to_zone_7d1a2196(
     card.tapped = False
 
 
-def shared_draw_one_card_7018ca30(sink: Any, actor: str) -> tuple[bool, str | None]:
-    """Draw a single card for ``actor`` using engine API when available."""
-    state = shared_resolve_state_87928090(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
-    if pstate is None:
-        return False, None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return False, None
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return False, None
-
-    top_id = str(library[-1])
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(actor, 1)
-            return True, top_id
-        except Exception:
-            pass
-
-    library.pop()
-    hand = zones.get("hand")
-    if not isinstance(hand, list):
-        hand = []
-        zones["hand"] = hand
-    hand.append(top_id)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(top_id)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = actor
-    return True, top_id
-
-
 def shared_card_by_ref_cbfd3851(host_or_query: Any, ref: str) -> Any | None:
     if not ref:
         return None
@@ -601,25 +537,6 @@ def shared_card_by_ref_cbfd3851(host_or_query: Any, ref: str) -> Any | None:
         if str(getattr(card, "ref", "")) == ref:
             return card
     return None
-
-
-def shared_numeric_power_3480fd76(host_or_query: Any, card: Any) -> int:
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        return int(stat_fn(card.object_id, "power"))
-    data = shared_effective_card_data_0d486ff2(host_or_query, card)
-    raw = data.get("power")
-    base = 0
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        base = int(raw)
-    elif isinstance(raw, str):
-        stripped = raw.strip()
-        if stripped.lstrip("-").isdigit():
-            base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
 
 
 def shared_is_creature_b91ed467(host_or_query: Any, card: Any) -> bool:
@@ -642,31 +559,6 @@ def shared_card_by_object_id_or_ref_8f7d3371(host_or_query: Any, identifier: str
         (c for c in cards.values() if getattr(c, "ref", None) == identifier),
         None,
     )
-
-
-def shared_card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
-    db = shared_card_db_b94565c3(host_or_query)
-    if db is None:
-        return None
-    oracle_id = getattr(card, "oracle_id", None)
-    if oracle_id:
-        lookup_oid = getattr(db, "by_oracle_id", None)
-        if callable(lookup_oid):
-            try:
-                rec = lookup_oid(oracle_id)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if name:
-        lookup_name = getattr(db, "lookup", None)
-        if callable(lookup_name):
-            try:
-                return lookup_name(name)
-            except Exception:
-                pass
-    return None
 
 
 def shared_card_type_line_a6e0f76f(host_or_query: Any, card: Any) -> str:
@@ -694,38 +586,6 @@ def shared_is_creature_card_7d799f5b(host_or_query: Any, card: Any) -> bool:
         return False
     types, _subtypes, _supertypes = type_parts(tl)
     return "creature" in types
-
-
-def shared_card_type_line_e4b918c3(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = shared_card_record_for_cd29ebf8(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
-
-
-def shared_card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = shared_card_record_for_232dc343(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
 
 
 def shared_bind_effect_player_and_source(
@@ -792,40 +652,3 @@ def shared_require_controller_and_bind_source(
     bound["controller"] = controller
     bound["source_ref"] = source_ref
     return controller, source_ref, bound
-
-
-def shared_graveyard_to_battlefield_zone_move_intent(
-    intent: Any,
-    card: Any,
-    *,
-    zone_move_cls: type[Any],
-    entry_counter_cls: type[Any],
-) -> Any:
-    return zone_move_cls(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
-    )
-
-
-def shared_validate_intent_actor_source_target(
-    intent: Any,
-    intent_name: str,
-    *,
-    error_cls: type[Exception],
-) -> None:
-    if type(intent.actor) is not str or not intent.actor:
-        raise error_cls(f"{intent_name} requires a valid actor")
-    if type(intent.source_ref) is not str or not intent.source_ref:
-        raise error_cls(f"{intent_name} requires a valid source_ref")
-    if type(intent.target_ref) is not str or not intent.target_ref:
-        raise error_cls(f"{intent_name} requires a valid target_ref")

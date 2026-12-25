@@ -110,7 +110,6 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 
 
 def _card_type_parts(
@@ -140,7 +139,11 @@ def _card_type_parts(
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card, casefold=True)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

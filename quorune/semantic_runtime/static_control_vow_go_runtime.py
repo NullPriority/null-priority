@@ -26,7 +26,6 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -143,12 +142,49 @@ def _is_equipment(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
-        base_sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        try_host_attr=True, allow_float=True, add_counters=True,
-        ann_mod_keys=("power_mod",), default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any, *, allow_float: bool = False) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int) or (allow_float and isinstance(val, float)):
+            return int(val)
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    hosts = (host_or_query, getattr(host_or_query, "host", None))
+    if oid:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "effective_power", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(str(oid)), allow_float=True)) is not None:
+                    return v
+            except Exception:
+                continue
+    if oid is not None:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "_numeric_stat", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(oid, "power"), allow_float=True)) is not None:
+                    return v
+            except Exception:
+                continue
+    base = _parse_int(getattr(card, "power", None), allow_float=True)
+    ann = getattr(card, "annotations", None)
+    if base is None and isinstance(ann, Mapping):
+        base = _parse_int(ann.get("power"), allow_float=True)
+    if base is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None), allow_float=True)
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list

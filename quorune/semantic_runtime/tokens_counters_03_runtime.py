@@ -43,7 +43,6 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
 )
-from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b1_18_runtime ===
@@ -544,12 +543,36 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     CR 202.3e / Tayam ruling 41807: X in a mana cost is 0 everywhere except
     on the stack.
     """
-    return int(shared_card_mana_value(
-        host_or_query, card,
-        sources=("ann_mv", "ann_cost", "eff_cost", "eff_mv", "card_cost"),
-        mv_from_cost_fn=_mana_value_from_cost,
-        effective_data_fn=_effective_data, clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+
+    def _coerce(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return None
+
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        val = _coerce(ann.get("mana_value"))
+        if val is not None:
+            return val
+        acost = ann.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return max(0, int(_mana_value_from_cost(acost)))
+    eff = _effective_data(host_or_query, card)
+    ecost = eff.get("mana_cost")
+    if isinstance(ecost, str) and ecost.strip():
+        return max(0, int(_mana_value_from_cost(ecost)))
+    val = _coerce(eff.get("mana_value"))
+    if val is not None:
+        return val
+    ccost = getattr(card, "mana_cost", None)
+    if isinstance(ccost, str) and ccost.strip():
+        return max(0, int(_mana_value_from_cost(ccost)))
+    return 0
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:

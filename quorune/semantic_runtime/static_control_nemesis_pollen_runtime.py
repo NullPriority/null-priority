@@ -180,7 +180,6 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 from .event_logging import emit_typed_event
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
@@ -331,7 +330,16 @@ def _build_copiable_profile(host_or_query: Any, target: Any) -> dict[str, Any]:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_resolve_mana_value(host_or_query, card, sources=("ann", "card", "rec"), keys=("mana_value",), record_for_fn=_lookup_card_record, clamp_nonneg=False)
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (ann if isinstance(ann, Mapping) else None, card, _lookup_card_record(host_or_query, card)):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    return 0
 
 
 def _library_cards_for_seat(state: Any, seat: str) -> list[Any]:

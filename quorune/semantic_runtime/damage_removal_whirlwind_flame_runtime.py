@@ -77,7 +77,6 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_09 import shared_legal_battlefield_creatures
 from ..object_query import is_battlefield_creature
 
 
@@ -86,10 +85,15 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        is_creature_fn=_is_legal_battlefield_creature, return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and _is_legal_battlefield_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:

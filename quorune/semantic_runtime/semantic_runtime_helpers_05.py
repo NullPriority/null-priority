@@ -7,49 +7,6 @@ from typing import Any
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
 
 
-def shared_cleanup_stats_riders_and_annotations(
-    host_or_query: Any,
-    *,
-    stats_key: str,
-    annotation_kind: str,
-    turn_sequence: int | None = None,
-) -> int:
-    """Remove expired player stats rider entries and matching state annotations."""
-    state = shared_resolve_state_87928090(host_or_query)
-    players = getattr(state, "players", None) or {}
-    removed = 0
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, dict):
-            continue
-        entries = stats.get(stats_key)
-        if not isinstance(entries, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for entry in entries:
-            if not isinstance(entry, Mapping):
-                removed += 1
-                continue
-            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
-                removed += 1
-            else:
-                kept.append(dict(entry))
-        stats[stats_key] = kept
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        kept_anns = []
-        for ann in anns:
-            if (
-                isinstance(ann, Mapping)
-                and ann.get("kind") == annotation_kind
-                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
-            ):
-                continue
-            kept_anns.append(ann)
-        state.annotations = kept_anns
-    return removed
-
-
 def shared_zone_seat_matching_refs(
     host_or_query: Any,
     seat: str,
@@ -239,78 +196,6 @@ def shared_top_n_library_cards(
     return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
 
 
-def shared_card_effective_power_with_fallback(host_or_query: Any, card: Any) -> int:
-    """Return effective power (Layer 7c) with fallback to annotations+counters and printed power."""
-    ann = getattr(card, "annotations", None)
-    temp_bonus = 0
-    if isinstance(ann, Mapping):
-        try:
-            temp_bonus = int(ann.get("temp_power_bonus", 0))
-        except (TypeError, ValueError):
-            temp_bonus = 0
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
-        try:
-            row = query_fn(card, _maximum_layer=None)
-            eff_p = getattr(row, "effective_power", None)
-            if eff_p is not None:
-                return int(eff_p) + temp_bonus
-        except Exception:
-            pass
-    if isinstance(ann, Mapping):
-        base = ann.get("power")
-        if base is not None:
-            try:
-                counters = getattr(card, "counters", {}) or {}
-                c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
-                return int(base) + temp_bonus + c_delta
-            except (TypeError, ValueError):
-                pass
-    printed_p = getattr(card, "power", None)
-    if printed_p is not None:
-        try:
-            return int(printed_p) + temp_bonus
-        except (TypeError, ValueError):
-            pass
-    return temp_bonus
-
-
-def shared_log_event_or_append(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-    *,
-    turn_sequence_fn: Callable[[Any], int],
-    default_phase: str = "main1",
-) -> None:
-    """Delegate logging to ``sink._log`` or append an ``Event`` to ``state.events``."""
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=turn_sequence_fn(state),
-                active_player=str(getattr(state, "active_player", actor) or actor),
-                phase=str(getattr(state, "phase", default_phase) or default_phase),
-                step=str(getattr(state, "step", "main") or "main"),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-
 def shared_card_has_type_via_parts(
     host: Any,
     card: Any,
@@ -355,32 +240,6 @@ def shared_mana_value_from_effective_data(
     return 0
 
 
-def shared_source_identity_for_item(
-    host: Any,
-    item: Any,
-    *,
-    card_by_ref_fn: Callable[[Any, str], Any],
-) -> tuple[str, str, str]:
-    """Return ``(source_oid, source_logical, source_ref)`` for a stack/trigger ``item``."""
-    source_oid = str(item.source_object_id or "")
-    source_logical = str(item.context.get("source_logical_object_id") or "")
-    source_ref = str(item.context.get("source_ref") or "")
-    if source_oid:
-        card = host.state.cards.get(source_oid)
-        if card is not None:
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-            if not source_ref:
-                source_ref = str(card.ref or "")
-    if not source_oid and source_ref:
-        card = card_by_ref_fn(host, source_ref)
-        if card is not None:
-            source_oid = str(card.object_id or "")
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-    return source_oid, source_logical, source_ref
-
-
 def shared_temporary_toughness_delta(
     card: Any,
     *,
@@ -405,27 +264,6 @@ def shared_temporary_toughness_delta(
         if parsed is not None:
             total += parsed
     return total
-
-
-def shared_legal_creature_target_refs(
-    host_or_query: Any,
-    *,
-    iter_state_cards_fn: Callable[[Any], Any],
-    is_legal_target_fn: Callable[..., bool],
-    controller: str = "",
-    source_ref: str = "",
-) -> tuple[str, ...]:
-    """Return sorted unique refs of cards matching ``is_legal_target_fn``."""
-    refs: list[str] = []
-    for card in iter_state_cards_fn(host_or_query):
-        if is_legal_target_fn(
-            host_or_query,
-            card,
-            controller=controller,
-            source_ref=source_ref,
-        ):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
 
 
 def shared_parse_int_or_none(value: Any) -> int | None:
@@ -518,35 +356,6 @@ def shared_next_state_seq(state: Any, attr: str) -> int:
     except Exception:
         pass
     return seq
-
-
-def shared_require_source_identity_for_item(
-    host: Any,
-    item: Any,
-    *,
-    label: str,
-) -> tuple[str, str, str]:
-    """Return ``(source_oid, logical_oid, ref)`` for ``item``, raising ``ValueError`` if missing."""
-    source_oid = getattr(item, "source_object_id", None)
-    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    if type(source_oid) is not str or not source_oid:
-        source_ref = ctx.get("source")
-        if isinstance(source_ref, str) and source_ref:
-            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
-            if found is not None:
-                source_oid = found.object_id
-    if type(source_oid) is not str or not source_oid:
-        raise ValueError(f"{label} trigger requires a source object identity")
-    card = host.state.cards.get(source_oid)
-    logical = (
-        getattr(item, "source_logical_object_id", None)
-        or ctx.get("source_logical_object_id")
-        or (card.logical_object_id if card is not None else None)
-    )
-    ref = card.ref if card is not None else (ctx.get("source") or source_oid)
-    if type(logical) is not str or not logical:
-        raise ValueError(f"{label} trigger requires a source logical identity")
-    return source_oid, logical, str(ref)
 
 
 def shared_resolve_target_ref_from_effect_or_item(
@@ -644,19 +453,6 @@ def shared_roll_fixed_die_result(
     return occurrence.single_result
 
 
-def shared_iter_state_cards_mapping_only(
-    host_or_query: Any,
-    *,
-    resolve_state_fn: Callable[[Any], Any],
-) -> list[Any]:
-    """Return ``list(state.cards.values())`` when ``state.cards`` is a ``Mapping``."""
-    state = resolve_state_fn(host_or_query)
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    return []
-
-
 def shared_card_types_and_subtypes_lower_frozen(
     host_or_query: Any,
     card: Any,
@@ -673,42 +469,6 @@ def shared_card_types_and_subtypes_lower_frozen(
         frozenset(t.lower() for t in types),
         frozenset(s.lower() for s in subtypes),
     )
-
-
-def shared_card_types_casefold_frozen(
-    host_or_query: Any,
-    card: Any,
-    *,
-    card_type_line_fn: Callable[[Any, Any], str],
-    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
-) -> frozenset[str]:
-    """Return casefolded card type frozenset directly from ``card_type_line_fn``."""
-    tl = card_type_line_fn(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts_fn(tl)
-    return frozenset(t.casefold() for t in types)
-
-
-def shared_card_types_with_added_lower_frozen(
-    host_or_query: Any,
-    card: Any,
-    *,
-    card_type_line_fn: Callable[[Any, Any], str],
-    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
-) -> frozenset[str]:
-    """Return lowercased card type frozenset including ``annotations.added_types``."""
-    types_found: set[str] = set()
-    tl = card_type_line_fn(host_or_query, card)
-    if tl:
-        types, _, _ = type_parts_fn(tl)
-        types_found.update(t.lower() for t in types)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        added = ann.get("added_types")
-        if isinstance(added, (list, tuple, set, frozenset)):
-            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
-    return frozenset(types_found)
 
 
 def shared_is_card_type_or_annotation_flag(

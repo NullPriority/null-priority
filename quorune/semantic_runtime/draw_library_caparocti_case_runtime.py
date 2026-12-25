@@ -23,7 +23,6 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
@@ -100,16 +99,26 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(
-        shared_card_mana_value_lookup(
-            host_or_query,
-            card,
-            record_for_fn=_card_record_for,
-            sources=("ann", "rec"),
-            check_none=True,
-            first_non_none=True,
-        )
-    )
+    if card is None:
+        return 0
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        return 0
+    return 0
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:

@@ -139,7 +139,17 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        new_anns: dict[str, Any] = {}
+        setattr(card, "annotations", new_anns)
+        return new_anns
+    new_anns = dict(anns)
+    setattr(card, "annotations", new_anns)
+    return new_anns
 from .event_logging import emit_typed_event
 
 

@@ -4,7 +4,16 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import subprocess
+import sys
 from typing import Any, Mapping, Sequence
+
+if __package__:
+    from scripts.tooling_io import read_json, run_git
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, run_git  # type: ignore[no-redef]
 
 
 ADDITIVE_SELECTION_AUTHORITY_PATHS = frozenset(
@@ -252,13 +261,14 @@ def compare_test_shards(
 
 
 def _json_at_ref(root: Path, ref: str, path: str) -> Mapping[str, Any]:
-    result = subprocess.run(
-        ["git", "show", f"{ref}:{path}"],
-        cwd=root,
+    result = run_git(
+        root,
+        "show",
+        f"{ref}:{path}",
+        check=False,
+        return_result=True,
         text=True,
         encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
     )
     if result.returncode:
         raise CiPolicyDeltaError(
@@ -285,7 +295,7 @@ def additive_selection_authority_paths(
     for path in sorted(set(changed_paths) & ADDITIVE_SELECTION_AUTHORITY_PATHS):
         try:
             base = _json_at_ref(root, base_ref, path)
-            head_value = json.loads((root / path).read_text(encoding="utf-8"))
+            head_value = read_json(root / path)
             if not isinstance(head_value, Mapping):
                 raise CiPolicyDeltaError(f"head {path} must contain an object")
             delta = (

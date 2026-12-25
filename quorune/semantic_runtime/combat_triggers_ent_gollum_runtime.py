@@ -27,7 +27,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -155,7 +154,9 @@ def _creature_power(host_or_query: Any, card: Any, turn_sequence: int) -> int:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(pstate, key)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
