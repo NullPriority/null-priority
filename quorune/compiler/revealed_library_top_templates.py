@@ -1,6 +1,6 @@
 """Adapt native public top-card composition to the existing literal compilers."""
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..replacement.immutable import FrozenMap
 from ..rules.one_revealed_card_placement import OneRevealedCardPlacement

@@ -24,7 +24,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from ..semantic_runtime.static_control_02_runtime import (
     GhostOfRamirezReturnIntent,
     RAMIREZ_DEPS,
@@ -728,9 +728,7 @@ P2_B4_16_CHOICE_HANDLERS = (
 
 # === p2_b4_59_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import (
-    shared_extract_mapping_str_tuple,
-)
+from .response_extraction import shared_extract_mapping_str_tuple
 
 
 

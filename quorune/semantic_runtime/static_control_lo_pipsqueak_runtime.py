@@ -18,9 +18,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .context import card_has_semantic_capability
+from .context import card_has_semantic_capability, shared_require_version_flag
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

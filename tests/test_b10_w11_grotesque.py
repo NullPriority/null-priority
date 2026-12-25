@@ -27,7 +27,7 @@ class Batch10Wave11GrotesqueTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b10w11_grotesque_hybrid_compiles_exact_and_binds_strictly(self):
-        assert_b10_compiles_exact_strict(self, "Grotesque Hybrid")
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Grotesque Hybrid", fuzzy=False))
 
     def test_b10w11_multi_color_protection_guards_fail_closed(self):
         # Duplicate colors must reject.

@@ -41,7 +41,7 @@ class FirstCastRevealTests(InheritedNativeFixture,unittest.TestCase):
     def test_original_source_and_native_complete_clause(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Rashmi, Eternities Crafter",
+            self.db.lookup("Rashmi, Eternities Crafter", fuzzy=False),
             "quorune.compiler.first_cast_reveal.native_first_cast_reveal",
             compile_fn=compile_oracle_card,
         )

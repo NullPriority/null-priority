@@ -23,12 +23,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .draw_replacements import draw_cards_batch
 from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
 from .semantic_runtime_helpers_11 import shared_move_card_safely
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

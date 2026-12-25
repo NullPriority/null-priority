@@ -49,7 +49,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
 from .model import (
     ScalarChoice,
 )
-from .semantic_choice_helpers_02 import shared_row_mana_value_with_cmc
+from .resolution_mana import shared_row_mana_value_with_cmc
 from ..semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_CAPABILITY,
     ANIMAL_ATTENDANT_HANDLER_ID,

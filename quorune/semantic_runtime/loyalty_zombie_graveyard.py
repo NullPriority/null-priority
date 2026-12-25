@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_resolve_state_87928090 as _resolve_state,
@@ -47,10 +47,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import (
     shared_card_by_object_id_or_ref_457fd0d8 as _card_by_oid_or_ref,
     shared_log_event_1bf4bccd as _log_event,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
 )
 
 # ---------------------------------------------------------------------------

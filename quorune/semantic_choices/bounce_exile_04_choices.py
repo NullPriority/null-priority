@@ -89,7 +89,8 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import shared_extract_bool_strict, reject_auto_continue_response
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_bool_strict
 from .model import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,

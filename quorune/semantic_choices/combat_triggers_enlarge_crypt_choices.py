@@ -42,7 +42,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
-from .semantic_choice_helpers_02 import shared_extract_int_answer
+from .response_extraction import shared_extract_int_answer
 from .model import capability_choice_context
 from .model import choice_source_binding
 

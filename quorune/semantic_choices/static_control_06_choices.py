@@ -70,10 +70,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import (
-    shared_controlled_creature_rows,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .public_selection import shared_controlled_creature_rows
 from ..semantic_runtime.static_control_12_runtime import (
     DONNIE_APRIL_CAPABILITY,
     DONNIE_APRIL_HANDLER_ID,

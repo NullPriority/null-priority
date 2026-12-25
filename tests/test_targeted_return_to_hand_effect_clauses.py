@@ -564,7 +564,7 @@ class TargetedReturnToHandCompilerTests(unittest.TestCase):
 
     def test_generated_return_program_is_capability_closed(self):
         assert_targeted_program_capability_closed(
-            self, self.db, self.capabilities, "Unsummon",
+            self, self.db, self.capabilities, self.db.lookup("Unsummon"),
             {"permanent.return.owner_hand", "target.revalidate_resolution"},
             semantic_registry_cls=SemanticRegistry, register_fn=register_generated_programs,
         )

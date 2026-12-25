@@ -34,10 +34,9 @@ from ..trigger_participation import (
     TriggerMultiplierPredicate,
     TriggerMultiplierSpec,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_item_controller
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_12 import shared_bind_item_controller
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata

@@ -7,11 +7,27 @@ from typing import Any, Iterable, Mapping
 
 from .event_player_modifier_model import DEFENDING_PLAYER_REFERENCE
 from .replacement.immutable import FrozenMap
+from .native_rules import native as _quorune_rules_native
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
-from .object_query import ObjectQueryResult, query_objects
+from .object_query import (
+    ObjectQueryResult,
+    _native_query_plan,
+    _validate_native_query_spec,
+    query_objects,
+    standard_object_matchers_active,
+)
 from .util import stable_json
-from .mana_value_filter import ManaValueFilter
+from .mana_value_filter import ManaValueComparison, ManaValueFilter
 from .rules.influence_snapshot import in_scope
+
+_STOCK_IN_SCOPE = in_scope
+_MIN_NATIVE_ROWS = 8
+_EXACT_INT_LIMIT = 1 << 53
+_MANA_VALUE_CMP_CODES = {
+    ManaValueComparison.EQUAL: 0,
+    ManaValueComparison.AT_MOST: 1,
+    ManaValueComparison.AT_LEAST: 2,
+}
 
 
 class AffectedPermanentSetError(ValueError):
@@ -23,6 +39,14 @@ class PermanentControllerRelation(str, Enum):
     ACTOR = "actor"
     OPPONENTS = "opponents"
     TARGET_PLAYER = "target_player"
+
+
+_CONTROLLER_RELATION_CODES = {
+    PermanentControllerRelation.ANY: 0,
+    PermanentControllerRelation.ACTOR: 1,
+    PermanentControllerRelation.OPPONENTS: 2,
+    PermanentControllerRelation.TARGET_PLAYER: 3,
+}
 
 
 DEFENDING_PLAYER_UNTAP_SET_FIELD = "defending_player_untap_set_version"
@@ -436,8 +460,8 @@ def select_affected_permanents(
             "Affected permanent selection requires a typed set"
         )
     _nonempty(actor, field="Affected permanent actor")
-    active = tuple(active_seats)
-    order = tuple(apnap_order)
+    active = active_seats if type(active_seats) is tuple else tuple(active_seats)
+    order = apnap_order if type(apnap_order) is tuple else tuple(apnap_order)
     if (
         actor not in active
         or len(active) != len(set(active))
@@ -449,7 +473,6 @@ def select_affected_permanents(
         )
     if spec.exclude_source:
         _nonempty(source_ref, field="Affected permanent source")
-    order_index = {seat: index for index, seat in enumerate(order)}
     if spec.mana_value_filter is not None:
         try:spec.mana_value_filter.resolved_value
         except ValueError as exc:raise AffectedPermanentSetError(str(exc)) from exc
@@ -459,16 +482,25 @@ def select_affected_permanents(
         or len(set(reached_seats)) != len(reached_seats)
     ):
         raise AffectedPermanentSetError("Invalid effect controller reach")
-    candidates = tuple(rows)
+    candidates = rows if type(rows) is tuple else tuple(rows)
+    native_selected = _try_native_select_affected(
+        candidates, spec, actor=actor, active=active, order=order,
+        source_ref=source_ref, reached_seats=reached_seats,
+    )
+    if native_selected is not None:
+        return native_selected
+    order_index = {seat: index for index, seat in enumerate(order)}
     if reached_seats is not None:
         if any(row.zone == "battlefield" and row.controller not in order_index for row in candidates):
             raise AffectedPermanentSetError("Unknown permanent controller")
         candidates = tuple(row for row in candidates if row.zone != "battlefield" or in_scope(row, reached_seats))
     selected = query_objects(candidates, spec.query)
     if spec.missing_color_version is not None:
-        from _quorune_rules_native import native_creature_missing_a_color
-
-        selected = tuple(row for row in selected if native_creature_missing_a_color(row.colors))
+        selected = tuple(
+            row
+            for row in selected
+            if _quorune_rules_native.native_creature_missing_a_color(row.colors)
+        )
     from .attachment_destruction_model import AttachmentDestructionSetSpec, select_attachment_destruction_rows
     if isinstance(spec, AttachmentDestructionSetSpec):
         selected = select_attachment_destruction_rows(selected, spec, actor=actor)
@@ -528,6 +560,73 @@ def select_affected_permanents(
             ),
         )
     )
+
+
+def _try_native_select_affected(
+    candidates: tuple[ObjectQueryResult, ...],
+    spec: AffectedPermanentSetSpec,
+    *,
+    actor: str,
+    active: tuple[str, ...],
+    order: tuple[str, ...],
+    source_ref: str | None,
+    reached_seats: tuple[str, ...] | None,
+) -> tuple[ObjectQueryResult, ...] | None:
+    if not (
+        type(spec) is AffectedPermanentSetSpec
+        and len(candidates) >= _MIN_NATIVE_ROWS
+        and type(spec.controller_relation) is PermanentControllerRelation
+        and (reached_seats is None or in_scope is _STOCK_IN_SCOPE)
+        and (source_ref is None or type(source_ref) is str)
+        and (spec.target_controller is None or type(spec.target_controller) is str)
+        and (spec.random_survivor is None or type(spec.random_survivor) is str)
+        and type(spec.exclude_source) is bool
+        and standard_object_matchers_active()
+    ):
+        return None
+    mv_filter = spec.mana_value_filter
+    mv_arg = None
+    if mv_filter is not None:
+        if not (
+            type(mv_filter) is ManaValueFilter
+            and type(mv_filter.comparison) is ManaValueComparison
+            and type(mv_filter.value) is int
+            and 0 <= mv_filter.value < _EXACT_INT_LIMIT
+        ):
+            return None
+        mv_arg = (_MANA_VALUE_CMP_CODES[mv_filter.comparison], mv_filter.value)
+    validated = _validate_native_query_spec(spec.query)
+    if validated is None or validated[0]:
+        return None
+    need_state, need_counters = validated[1], validated[2]
+    relation_code = _CONTROLLER_RELATION_CODES[spec.controller_relation]
+    try:
+        plan = _native_query_plan(spec.query)
+        indices = _quorune_rules_native.select_affected_positions(
+            candidates,
+            ObjectQueryResult,
+            plan,
+            actor,
+            active,
+            order,
+            relation_code,
+            spec.target_controller,
+            spec.exclude_source,
+            source_ref,
+            mv_arg,
+            spec.missing_color_version is not None,
+            spec.random_survivor,
+            reached_seats,
+            FrozenMap if (need_state or need_counters) else None,
+        )
+    except (TypeError, ValueError, UnicodeError, OverflowError) as exc:
+        if type(exc) is AffectedPermanentSetError or (
+            type(exc) is ValueError
+            and str(exc) == "Mana-value facts must be finite nonnegative numbers"
+        ):
+            raise
+        return None
+    return tuple(candidates[index] for index in indices) if indices is not None else None
 
 
 __all__ = [

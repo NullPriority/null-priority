@@ -70,7 +70,7 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        return make_extended_session(self.session, self.db, 'Poison the Cup', seed=seed, extended_registry=self.extended_registry)
+        return make_extended_session(self.session, self.db, self.db.lookup('Poison the Cup', fuzzy=False), seed=seed, extended_registry=self.extended_registry)
 
     def test_fam_p1_poison_the_cup_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Poison the Cup", fuzzy=False)

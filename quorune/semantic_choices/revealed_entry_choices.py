@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from typing import Any
 
 from ..replacement.immutable import FrozenMap
 from ..rules.batched_entry_choices import BatchEntryChoice
@@ -118,3 +119,37 @@ def revealed_battlefield_entry_options(host, cards, intent):
         **({"timestamp_orders": intent.timestamp_orders}
            if getattr(host.state, "entry_timestamp_version", None) is not None or intent.timestamp_orders else {}),
     }
+
+
+def shared_library_selection_identity_dict(row: Any) -> dict[str, str]:
+    from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref).to_dict()
+
+
+def shared_revealed_library_entry_intent(
+    effect: Any, actor: str, selected_refs: tuple[str, ...], reason: str,
+) -> Any:
+    from ..public_zone_moves import PublicBattlefieldController
+    from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
+
+    retained = revealed_entry_inputs(effect, selected_refs)
+    orders = retained.get("timestamp_orders", ())
+    if not isinstance(orders, (tuple, list)) or any(
+        not isinstance(row, (tuple, list)) or len(row) != 2 or not isinstance(row[1], (tuple, list))
+        for row in orders
+    ):
+        raise SemanticChoiceError("Invalid entry timestamp order")
+    return RevealedBattlefieldMoveIntent(
+        actor=actor,
+        object_refs=selected_refs,
+        expected_zones=("library",),
+        destination="battlefield",
+        reason=reason,
+        owned_only=True,
+        battlefield_controller=PublicBattlefieldController.ACTOR,
+        timestamp_orders=tuple((seat, tuple(refs)) for seat, refs in orders),
+        aura_targets=FrozenMap(retained["aura_targets"]),
+        battle_protectors=FrozenMap(retained["battle_protectors"]),
+        replacement_selections=tuple(retained["replacement_selections"]),
+    )

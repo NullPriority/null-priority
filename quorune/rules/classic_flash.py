@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from ..cast_timing import ActionWindow, CLASSIC_FLASH_HANDLER, CLASSIC_FLASH_MARK, cast_timing_is_legal
 from ..card_program_faces import program_matches_face
 from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 
 

@@ -23,7 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
     shared_resolve_state_player,

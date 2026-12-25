@@ -1026,36 +1026,3 @@ def shared_draw_cards_for_player(
             drawn_refs.append(str(getattr(card, "ref", oid) if card is not None else oid))
         drawn_count += 1
     return drawn_refs if return_refs else drawn_count
-
-
-def shared_card_mana_value_lookup(
-    host_or_query: Any,
-    card: Any,
-    *,
-    record_for_fn: Callable[[Any, Any], Any],
-    check_card_attrs: bool = False,
-    keys: Sequence[str] = ("mana_value",),
-    return_float: bool = False,
-    missing: int | float | None = 0,
-) -> int | float | None:
-    """Resolve mana value from card attrs (optional), annotations, and card record."""
-    if card is None:
-        return missing
-    if check_card_attrs:
-        for attr in keys:
-            val = getattr(card, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val) if return_float else int(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in keys:
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val) if return_float else int(val)
-    rec = record_for_fn(host_or_query, card)
-    if rec is not None:
-        for attr in keys:
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val) if return_float else int(val)
-    return missing

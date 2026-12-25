@@ -697,9 +697,7 @@ def _public_damage_spec(material_line: str) -> FixedPublicEventBindingSpec | Non
             ),
         )
     if "a player or battle" in material_line.casefold():
-        from _quorune_rules_native import native_equipped_combat_player_or_battle_body
-
-        if body := native_equipped_combat_player_or_battle_body(material_line):
+        if body := native.native_equipped_combat_player_or_battle_body(material_line):
             attached = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"}
             return _damage_spec(
                 "equipped_creature_combat_damage_a_player_or_battle", body,
@@ -838,7 +836,6 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
             condition=attached.condition(),
             capabilities=(DIRECT_PLAYER_ATTACK_CAPABILITY, "permanent.tap_state.optional_choice", "attachment.reference.current_or_lki"),
         )
-    import _quorune_rules_native as native
     from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT
     from ..rules.attack_batches import (
         ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES, ATTACKER_OFFER_DEPS, ATTACKING_OPPONENT_TOKEN_CAPABILITY,

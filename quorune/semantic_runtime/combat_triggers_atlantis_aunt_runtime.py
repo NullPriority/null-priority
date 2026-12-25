@@ -20,8 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_cards
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

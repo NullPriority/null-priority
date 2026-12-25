@@ -103,7 +103,7 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
 
 # === p2_b2_23_choices ===
 from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates
-from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
+from .response_extraction import shared_extract_flat_str_choice
 from .model import (
     shared_bind_continuation_source,
     shared_require_version_actor_source,

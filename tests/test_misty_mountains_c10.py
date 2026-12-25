@@ -29,7 +29,7 @@ class MistyMountainsC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c281_original_and_native_saga_result_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "The Misty Mountains Cold",
+            self.db.lookup("The Misty Mountains Cold", fuzzy=False),
             "quorune.rules.saga_treasure_sacrifice.native_treasure_saga_result",
             compile_fn=compile_oracle_card,
         )

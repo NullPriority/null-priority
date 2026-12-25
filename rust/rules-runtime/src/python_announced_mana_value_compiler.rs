@@ -5,7 +5,6 @@ use crate::python_scalar_bridge::{
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList};
 
 const RULES: &str = "quorune.rules.announced_mana_value_target";
 const ANIMATION: &str = "quorune.rules.announced_graveyard_animation";

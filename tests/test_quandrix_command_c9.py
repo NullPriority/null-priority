@@ -29,7 +29,7 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c266_pinned_original_and_native_shuffle_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Quandrix Command",
+            self.db.lookup("Quandrix Command", fuzzy=False),
             "quorune.rules.player_graveyard_selected_shuffle.native_player_graveyard_shuffle_text",
             compile_fn=compile_oracle_card,
         )

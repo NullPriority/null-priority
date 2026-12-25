@@ -1,6 +1,6 @@
 //! Portable validation and comparison for relative-power target values.
 use crate::python_scalar_bridge::{
-    Value, attr, call, exact_fields, exact_int, fields, get, map, truth,
+    Value, attr, exact_fields, exact_int, fields, get, map, truth,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

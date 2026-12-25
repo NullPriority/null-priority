@@ -313,7 +313,7 @@ class TargetedExileCompilerTests(unittest.TestCase):
 
     def test_generated_targeted_exile_program_is_capability_closed(self):
         assert_targeted_program_capability_closed(
-            self, self.db, self.capabilities, "Scour from Existence",
+            self, self.db, self.capabilities, self.db.lookup("Scour from Existence"),
             {"permanent.exile.effect", "target.revalidate_resolution"},
             semantic_registry_cls=SemanticRegistry, register_fn=register_generated_programs,
         )

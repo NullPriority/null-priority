@@ -21,7 +21,7 @@ from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_can_pay_generic_mana
-from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
+from .context import shared_plus_minus_counter_delta
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

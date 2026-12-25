@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import copy
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
 from ..characteristic_evaluation import effective_type_line, type_parts
@@ -19,7 +19,6 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_top_library_card
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_21_runtime ===

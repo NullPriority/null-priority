@@ -27,9 +27,8 @@ from typing import Any
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

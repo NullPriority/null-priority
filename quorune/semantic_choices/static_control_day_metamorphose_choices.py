@@ -47,7 +47,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
+from .response_extraction import shared_extract_optional_str_recursive_tm
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:

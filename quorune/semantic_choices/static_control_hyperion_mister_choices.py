@@ -52,7 +52,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_refs_target_object_selected as _extract_refs,
 )
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
+from .response_extraction import shared_extract_mapping_str_tuple
 
 
 def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:

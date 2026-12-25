@@ -13,7 +13,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import GoadDesignation
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import card_has_rules_name, SemanticNodeError
+from .context import card_has_rules_name, SemanticNodeError, shared_bind_actor_source
 from .intents import RecordChoiceIntent
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -36,7 +36,6 @@ from .semantic_runtime_helpers_10 import (
     shared_ensure_stats_list,
     shared_numeric_power,
 )
-from .semantic_runtime_helpers_12 import shared_bind_actor_source
 
 
 # === p2_b3_01_runtime ===

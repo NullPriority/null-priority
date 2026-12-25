@@ -86,7 +86,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from .model import (
     shared_require_version_actor_source_turn_seq,
     shared_unpack_continuation_actor,

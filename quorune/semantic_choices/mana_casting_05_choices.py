@@ -23,7 +23,7 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     ToymakersTrapSecretChosenIntent,
 )
 from .model import prepare_choice_request
-from .semantic_choice_helpers_02 import shared_extract_flat_mapping_str, shared_extract_int_answer
+from .response_extraction import shared_extract_flat_mapping_str, shared_extract_int_answer
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,

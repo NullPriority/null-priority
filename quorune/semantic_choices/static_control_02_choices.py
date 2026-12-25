@@ -92,7 +92,7 @@ from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_normalized_mode_for_keys,
     shared_extract_optional_single_ref_recursive,
 )

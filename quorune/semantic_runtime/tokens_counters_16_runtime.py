@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -17,15 +22,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
-from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b3_43_runtime ===
@@ -609,10 +609,12 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
         host_or_query,
         card,
         record_for_fn=_card_record_for,
-        check_card_attrs=True,
+        sources=("card", "ann", "rec"),
         keys=("mana_value", "cmc"),
-        return_float=True,
-        missing=None,
+        return_type="float",
+        default=None,
+        check_none=True,
+        first_non_none=True,
     )
 
 

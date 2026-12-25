@@ -21,16 +21,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_player_stats,
     shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
+)
+from .semantic_runtime_helpers_06 import (
+    shared_card_has_keyword,
+    shared_card_power_query,
 )
 
 if TYPE_CHECKING:

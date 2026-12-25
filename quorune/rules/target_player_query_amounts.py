@@ -1,5 +1,6 @@
 """Independent target/query/result ownership for a target-player public quantity."""
 from collections.abc import Mapping
+from ..native_rules import native
 from ..target_player_query_amount_model import (
     TargetPlayerQueryAmountSpec,TARGET_PLAYER_QUERY_AMOUNT_KIND as KIND,
     TARGET_PLAYER_QUERY_AMOUNT_CAPABILITY as CAP, SCOPED_TARGET_PLAYER_QUERY_VERSION, target_player_creature_count_amount,
@@ -195,11 +196,9 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
         if spec.schema_version != 1:
             return ()
         if op == "lose_life":
-            from _quorune_rules_native import native_turn_result_fields
-
             kind, = spec.amount.quantity.query.types_all
             _, expected, schema, _ = tapped_permanent_loss(kind)
-            if not native_turn_result_fields(effects, target_schema, expected, schema):
+            if not native.native_turn_result_fields(effects, target_schema, expected, schema):
                 return ()
         projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')

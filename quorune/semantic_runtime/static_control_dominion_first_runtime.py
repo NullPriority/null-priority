@@ -20,15 +20,15 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
-from .semantic_runtime_helpers_11 import shared_top_library_refs
-from .semantic_runtime_helpers_12 import (
+from .context import (
+    SemanticNodeError,
     shared_bind_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
+from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
+from .semantic_runtime_helpers_11 import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

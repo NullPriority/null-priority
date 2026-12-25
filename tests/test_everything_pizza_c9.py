@@ -20,7 +20,7 @@ class EverythingPizzaC9Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c271_pinned_original_and_native_result_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Everything Pizza",
+            self.db.lookup("Everything Pizza", fuzzy=False),
             "quorune.rules.mixed_target_ordered_results.native_mixed_target_pizza_result",
             compile_fn=compile_oracle_card,
         )

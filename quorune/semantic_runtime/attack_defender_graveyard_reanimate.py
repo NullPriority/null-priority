@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_01 import (
     shared_card_owner_b8fc6491 as _card_owner,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 from .semantic_runtime_helpers_11 import shared_other_seats_in_order
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

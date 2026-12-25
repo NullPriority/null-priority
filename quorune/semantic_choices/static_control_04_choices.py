@@ -37,7 +37,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     FIERY_GAMBIT_CAPABILITY,
     FIERY_GAMBIT_DECISIONS,

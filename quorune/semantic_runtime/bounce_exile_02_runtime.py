@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import mana_value_from_cost
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from .context import SemanticNodeError
@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_next_token_object_id,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_33_runtime ===

@@ -33,7 +33,7 @@ class MonarchCombatCreaturesTests(InheritedNativeFixture,unittest.TestCase):
     def test_original_source_and_native_group_grammar(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Tamiyo, Upriser Crowned",
+            self.db.lookup("Tamiyo, Upriser Crowned", fuzzy=False),
             "quorune.compiler.monarch_combat_creatures.native_monarch_combat_creatures_trigger",
             compile_fn=compile_oracle_card,
         )

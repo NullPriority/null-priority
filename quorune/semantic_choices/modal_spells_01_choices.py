@@ -82,7 +82,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
     shared_extract_single_ref_for_keys,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from .model import (
     shared_actor_source_fallback,
     shared_unpack_continuation_actor,

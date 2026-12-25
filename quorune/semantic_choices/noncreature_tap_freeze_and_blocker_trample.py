@@ -35,7 +35,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
-from .semantic_choice_helpers_02 import shared_extract_normalized_scalar_from_mapping_or_attr
+from .response_extraction import shared_extract_normalized_scalar_from_mapping_or_attr
 from .model import choice_source_binding
 
 

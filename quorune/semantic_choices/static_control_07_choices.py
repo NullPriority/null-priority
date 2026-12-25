@@ -90,10 +90,8 @@ from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
 )
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_02 import (
-    shared_extract_normalized_mode_for_keys,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_normalized_mode_for_keys
 from .model import (
     shared_actor_source_oid,
     shared_unpack_continuation_actor,

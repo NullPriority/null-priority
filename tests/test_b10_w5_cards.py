@@ -30,7 +30,7 @@ class Batch10Wave5Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_doctor_doom_unrivaled_compiles_exact_and_binds_strictly(self):
-        assert_b10_compiles_exact_strict(self, "Doctor Doom, Unrivaled")
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Doctor Doom, Unrivaled", fuzzy=False))
 
     def test_activated_draw_loss_empty_library_win_guards_fail_closed(self):
         effects = draw_loss_empty_library_win_effects(draw_count=1, life_loss=1)

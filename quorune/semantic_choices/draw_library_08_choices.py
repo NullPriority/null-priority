@@ -84,10 +84,8 @@ from ..semantic_runtime.draw_library_emergent_exponential_runtime import (
     _legal_creature_battlefield_refs,
 )
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
-from .semantic_choice_helpers_02 import (
-    shared_extract_flat_single_ref_or_empty,
-    build_auto_prepare_with_source,
-)
+from .model import build_auto_prepare_with_source
+from .response_extraction import shared_extract_flat_single_ref_or_empty
 from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_CAPABILITY,
     GRAVEN_LORE_HANDLER_ID,

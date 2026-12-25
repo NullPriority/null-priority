@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Adapt native terrain-animation validation to existing result owners."""
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..compiler.earthbend_templates import earthbend_tapped_basic_search, earthbend_target_schema, repeated_earthbend_target_schema
 from ..earthbend_model import EARTHBEND_FINISH_OPERATION, EARTHBEND_MECHANIC, EARTHBEND_RETURN_OPERATION

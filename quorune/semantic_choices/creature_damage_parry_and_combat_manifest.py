@@ -43,7 +43,7 @@ def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
     return raw
 
 
-from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
+from .model import shared_resolve_source_ref as _resolve_source_ref
 
 
 @dataclass(frozen=True)

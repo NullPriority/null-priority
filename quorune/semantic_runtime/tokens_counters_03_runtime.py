@@ -10,7 +10,13 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
@@ -32,11 +38,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_item_controller,
-    shared_require_version_flag,
-    shared_resolve_state_player,
 )
 
 

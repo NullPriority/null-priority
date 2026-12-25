@@ -1,7 +1,9 @@
-use crate::object_query::matches_numeric;
-use pyo3::intern;
+use crate::object_query::{
+    InternedRowCoreFields, all_exact_str, matches_numeric, read_opt_str_attr, read_stat_attr,
+    read_tuple_attr, validate_row_type,
+};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyInt, PyString, PyTuple, PyType};
+use pyo3::types::{PyBool, PyString, PyTuple, PyType};
 use std::collections::HashSet;
 
 #[pyfunction]
@@ -51,14 +53,12 @@ pub fn numeric_creature_positions<'py>(
     if !matches!(zone, "battlefield" | "library") {
         return None;
     }
-    let py = rows.py();
-    let power = intern!(py, "effective_power");
-    let toughness = intern!(py, "effective_toughness");
+    let fields = InternedRowCoreFields::new(rows.py());
     let mut positions = Vec::new();
-    visit_creatures(rows, row_type, controller, zone, |index, row| {
+    visit_creatures(rows, row_type, controller, zone, &fields, |index, row| {
         if matches_numeric(
-            read_stat(row, power)?,
-            read_stat(row, toughness)?,
+            read_stat_attr(row, fields.effective_power)?,
+            read_stat_attr(row, fields.effective_toughness)?,
             predicate,
         ) {
             positions.push(index);
@@ -68,25 +68,14 @@ pub fn numeric_creature_positions<'py>(
     Some(positions)
 }
 
-fn read_stat(row: &Bound<'_, PyAny>, field: &Bound<'_, PyString>) -> Option<Option<i64>> {
-    let value = row.getattr(field).ok()?;
-    if value.is_none() {
-        Some(None)
-    } else {
-        Some(Some(
-            value.cast_exact::<PyInt>().ok()?.extract::<i64>().ok()?,
-        ))
-    }
-}
-
 fn visit_creature_powers<'py>(
     rows: &Bound<'py, PyTuple>,
     row_type: &Bound<'py, PyType>,
     mut visit: impl FnMut(usize, i64) -> Option<()>,
 ) -> Option<()> {
-    let power = intern!(rows.py(), "effective_power");
-    visit_creatures(rows, row_type, None, "battlefield", |index, row| {
-        visit(index, read_stat(row, power)??)
+    let fields = InternedRowCoreFields::new(rows.py());
+    visit_creatures(rows, row_type, None, "battlefield", &fields, |index, row| {
+        visit(index, read_stat_attr(row, fields.effective_power)??)
     })
 }
 
@@ -95,47 +84,35 @@ fn visit_creatures<'py>(
     row_type: &Bound<'py, PyType>,
     selected_controller: Option<&str>,
     selected_zone: &str,
+    fields: &InternedRowCoreFields<'py>,
     mut visit: impl FnMut(usize, &Bound<'py, PyAny>) -> Option<()>,
 ) -> Option<()> {
-    let py = rows.py();
-    let zone = intern!(py, "zone");
-    let controller = intern!(py, "controller");
-    let types = intern!(py, "types");
-    let phased = intern!(py, "phased_out");
     let auxiliary = [
-        intern!(py, "subtypes"),
-        intern!(py, "supertypes"),
-        intern!(py, "colors"),
-        intern!(py, "keywords"),
+        fields.subtypes,
+        fields.supertypes,
+        fields.colors,
+        fields.keywords,
     ];
     for (index, row) in rows.iter().enumerate() {
-        if !row.get_type().is(row_type) {
-            return None;
-        }
-        let controller = row.getattr(controller).ok()?;
-        let controller = if controller.is_none() {
-            None
-        } else {
-            Some(controller.cast_exact::<PyString>().ok()?.to_str().ok()?)
+        validate_row_type(&row, row_type)?;
+        let controller_attr = read_opt_str_attr(&row, fields.controller)?;
+        let controller = match controller_attr.as_ref() {
+            Some(value) => Some(value.to_str().ok()?),
+            None => None,
         };
         for name in auxiliary {
-            let values = row.getattr(name).ok()?;
-            if !values
-                .cast_exact::<PyTuple>()
-                .ok()?
-                .iter()
-                .all(|term| term.is_exact_instance_of::<PyString>())
-            {
+            let values = read_tuple_attr(&row, name)?;
+            if !all_exact_str(&values) {
                 return None;
             }
         }
-        let observed_types = row.getattr(types).ok()?;
+        let observed_types = read_tuple_attr(&row, fields.types)?;
         let mut creature = false;
-        for term in observed_types.cast_exact::<PyTuple>().ok()?.iter() {
+        for term in observed_types.iter() {
             creature |= term.cast_exact::<PyString>().ok()?.to_str().ok()? == "creature";
         }
-        let observed_zone = row.getattr(zone).ok()?;
-        let phased_out = row.getattr(phased).ok()?;
+        let observed_zone = row.getattr(fields.zone).ok()?;
+        let phased_out = row.getattr(fields.phased_out).ok()?;
         if selected_controller.is_some_and(|selected| controller != Some(selected))
             || observed_zone.cast_exact::<PyString>().ok()?.to_str().ok()? != selected_zone
             || phased_out.cast_exact::<PyBool>().ok()?.is_true()

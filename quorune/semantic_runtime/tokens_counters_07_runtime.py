@@ -9,7 +9,14 @@ from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_item_controller,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -29,12 +36,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_12 import (
-    shared_bind_item_controller,
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_23_runtime ===

@@ -1546,7 +1546,7 @@ def compile_oracle_card(
             for face_id, face_name, type_line, oracle_text, keywords in face_values
         )
     faces=finalize_card_faces(record,faces,material_line_for=_without_parenthetical_reminder,capability_registry=capability_registry,capability_profile=capability_profile)
-    from .compiler.p2_face_registry import dispatch_face_handlers
+    from .compiler.p2_face_registry import dispatch_face_handlers, enforce_supported_effect_ops
 
     faces = dispatch_face_handlers(
         faces,
@@ -1554,6 +1554,7 @@ def compile_oracle_card(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    faces = enforce_supported_effect_ops(faces)
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
     ).hexdigest()

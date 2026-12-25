@@ -35,7 +35,7 @@ class Batch4Wave3CardTests(unittest.TestCase):
     def test_glademuse_off_turn_cast_draw_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Glademuse",
+            self.db.lookup("Glademuse", fuzzy=False),
             1,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
@@ -108,7 +108,7 @@ class Batch4Wave3CardTests(unittest.TestCase):
     def test_heroes_bane_source_power_self_counters_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Heroes' Bane",
+            self.db.lookup("Heroes' Bane", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,

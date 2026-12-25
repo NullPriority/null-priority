@@ -19,9 +19,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

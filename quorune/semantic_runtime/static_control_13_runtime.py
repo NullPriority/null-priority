@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .context import shared_resolve_state_cards
 
 
 # === p2_b5_14_runtime ===

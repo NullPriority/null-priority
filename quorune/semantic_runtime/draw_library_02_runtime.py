@@ -18,7 +18,12 @@ from ..cast_lifecycles import (
 )
 from ..mana import mana_cost_to_vector
 from ..util import stable_json
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
@@ -34,10 +39,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _source_ids
 from .semantic_runtime_helpers_05 import shared_plan_single_d20_roll
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b1_19_runtime ===

@@ -10,7 +10,7 @@ import hashlib
 from typing import Any
 from collections.abc import Mapping, Sequence
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
 from ..entity_models import StackItem
@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b3_11_runtime ===

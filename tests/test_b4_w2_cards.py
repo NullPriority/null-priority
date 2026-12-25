@@ -31,7 +31,7 @@ class Batch4Wave2CardTests(unittest.TestCase):
     def test_grove_of_the_guardian_compound_tap_and_sacrifice_cost(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Grove of the Guardian",
+            self.db.lookup("Grove of the Guardian", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
@@ -84,7 +84,7 @@ class Batch4Wave2CardTests(unittest.TestCase):
     def test_kresh_the_bloodbraided_optional_death_power_counters(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Kresh the Bloodbraided",
+            self.db.lookup("Kresh the Bloodbraided", fuzzy=False),
             1,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,

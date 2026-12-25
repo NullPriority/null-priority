@@ -108,7 +108,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .response_extraction import shared_extract_normalized_mode_for_keys
 from .model import (
     shared_actor_source_turn_seq,
     shared_bind_continuation_source,

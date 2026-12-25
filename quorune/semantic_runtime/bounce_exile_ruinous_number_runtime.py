@@ -35,10 +35,9 @@ import re
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
-from ..rules.p2_common import apnap_order
+from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, apnap_order, mana_value_from_cost
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,8 +123,10 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    return shared_mana_value_from_cost(
-        mana_cost, zero_symbols=frozenset({"X", "Y", "Z"}), hybrid_take_max=False,
+    return mana_value_from_cost(
+        mana_cost,
+        variable_symbols=VARIABLE_MANA_SYMBOLS,
+        hybrid_mode="first_numeric",
     )
 
 

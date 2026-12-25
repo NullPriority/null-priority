@@ -1,5 +1,4 @@
 from __future__ import annotations
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 """Runtime validation for static maximum-hand-size components."""
 
@@ -17,7 +16,7 @@ from ..maximum_hand_size import (
 )
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)

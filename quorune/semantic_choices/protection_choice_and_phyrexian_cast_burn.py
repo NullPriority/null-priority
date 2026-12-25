@@ -40,7 +40,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_scalar_choice_value as _extract_choice_value,
     shared_optional_int as _optional_int,
 )
-from .semantic_choice_helpers_02 import shared_extract_target_ref_from_item_and_effect
+from .response_extraction import shared_extract_target_ref_from_item_and_effect
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:

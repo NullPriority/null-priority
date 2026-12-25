@@ -35,7 +35,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
     shared_resolve_state_player,

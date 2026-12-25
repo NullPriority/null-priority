@@ -21,9 +21,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration

@@ -23,12 +23,17 @@ from ..rules.p2_sa_77 import (
 )
 from .gated_node import build_gated_activated_node
 from .ir_model import OracleFaceIR, SourceSpan
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .p2_wire_helpers import NodeWireSpec, normalize_line, rewrite_residual_nodes
 
 CAMP_NAME = "C.A.M.P."
 
 
+@register_face_handler(
+    frozenset({CAMP_NAME}),
+    source="p2_wire_sa_77",
+    required_capabilities=CAMP_MANA_TRIGGER_DEPS + CAMP_FORTIFY_DEPS,
+)
 def compile_camp_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -105,15 +110,6 @@ def compile_camp_faces(
     return tuple(final_faces)
 
 
-P2_FACE_HANDLERS = (
-    P2FaceHandler(
-        face_names=frozenset({CAMP_NAME}),
-        compile_fn=compile_camp_faces,
-        required_capabilities=CAMP_MANA_TRIGGER_DEPS + CAMP_FORTIFY_DEPS,
-    ),
-)
-
 __all__ = [
-    "P2_FACE_HANDLERS",
     "compile_camp_faces",
 ]

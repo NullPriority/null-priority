@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Literal, Mapping, Mapping as TypingMapping
+from typing import Any, Callable, Iterable, Literal, Mapping, Mapping as TypingMapping, NoReturn
 
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from ..discard_result_model import IntentResultPlayerDraws
@@ -1271,3 +1272,55 @@ def shared_choice_source_binding_and_target(
     )
     target_ref = str(effect.get("target_ref") or resolve_target_ref(effect, item))
     return controller, source_ref, source_object_id, target_ref
+
+
+def shared_resolve_source_ref(effect: TypingMapping[str, Any], item: Any) -> str:
+    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+
+
+def shared_continuation_reason(continuation: Any, default: str) -> str:
+    frame = getattr(continuation, "semantic_frame", None)
+    label = getattr(frame, "label", None)
+    return str(label) if isinstance(label, str) and label else default
+
+
+def shared_automatic_preparation(
+    effect: TypingMapping[str, Any],
+    reason: str,
+    *,
+    intents: Sequence[Any] = (),
+    prepend_effects: Sequence[Any] = (),
+    freeze_prepend: bool = False,
+) -> Any:
+    prepended = tuple(FrozenMap(step) for step in prepend_effects) if freeze_prepend else prepend_effects
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=prepended,
+    )
+
+
+def reject_auto_continue_response(message: str) -> NoReturn:
+    raise SemanticChoiceError(message)
+
+
+def build_auto_prepare_with_source(
+    effect: TypingMapping[str, Any],
+    item: Any,
+    *,
+    reason: str,
+    target_ref: str | None = None,
+) -> Any:
+    controller, source_ref = choice_source_binding(effect, item)
+    source_object_id = str(
+        effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
+    )
+    cont = dict(effect)
+    cont["controller"] = controller
+    cont["source_ref"] = source_ref
+    if source_object_id:
+        cont["source_object_id"] = source_object_id
+    if target_ref is not None:
+        cont["target_ref"] = target_ref
+    return automatic_preparation(reason=reason, continuation_effect=FrozenMap(cont))

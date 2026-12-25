@@ -23,8 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
+from .context import SemanticNodeError, shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

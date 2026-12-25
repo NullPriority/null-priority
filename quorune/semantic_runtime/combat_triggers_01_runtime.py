@@ -14,7 +14,7 @@ from ..rules.p2_b1_w06 import (
     BRIMAZ_BLOCK_OP,
     BRIMAZ_RUNTIME_DEPS,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_mo
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b1_w06_runtime ===

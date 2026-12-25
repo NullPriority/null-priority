@@ -35,7 +35,7 @@ from ..damage_values import DamageProposal
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_death_exile import commit_damage_death_exile
 from ..rules.p2_common import apnap_order
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
 from ..characteristic_evaluation import effective_type_line
@@ -44,7 +44,6 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_is_targetable_by,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

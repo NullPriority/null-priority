@@ -28,7 +28,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from ..semantic_runtime.static_control_03_runtime import (
     GRELL_PHILOSOPHER_CAPABILITY,
     GRELL_PHILOSOPHER_HANDLER_ID,
@@ -53,7 +53,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_resolve_mana_spent
+from .resolution_mana import shared_resolve_mana_spent
 from .model import (
     shared_bind_continuation_source,
     shared_require_version_actor_source,
@@ -1024,9 +1024,7 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 # === p2_b7_17_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
-from .semantic_choice_helpers_02 import (
-    shared_extract_str_pair_for_keys,
-)
+from .response_extraction import shared_extract_str_pair_for_keys
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 

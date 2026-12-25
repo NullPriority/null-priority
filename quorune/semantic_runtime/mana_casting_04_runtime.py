@@ -13,7 +13,7 @@ from ..characteristic_evaluation import type_parts
 from ..kicker import KICKER_ANNOTATION
 from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .intents import RecordChoiceIntent, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -28,7 +28,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
-from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
 
 
 # === p2_b2_45_runtime ===

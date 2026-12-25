@@ -178,17 +178,14 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80) -> None:
-    from runtime_assertion_support import pass_priority_loop
+    from runtime_assertion_support import pass_priority_until_decision
 
-    pass_priority_loop(
+    pass_priority_until_decision(
         session,
         max_steps=max_steps,
-        drain_triggers=True,
-        close_priority_before_batch=True,
         priority_method="issue",
+        close_priority_before_batch=True,
         only_issue_if_none=True,
-        check_trigger_batches_on_stop=True,
-        fail_prefix="Failed passing priority",
     )
 
 

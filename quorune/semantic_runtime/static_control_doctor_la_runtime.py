@@ -18,7 +18,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
 from .semantic_runtime_helpers_05 import (
     shared_is_targetable_by_keywords_and_protections,
@@ -27,10 +31,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
     shared_total_controlled_creature_power,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
 )
 
 # ---------------------------------------------------------------------------

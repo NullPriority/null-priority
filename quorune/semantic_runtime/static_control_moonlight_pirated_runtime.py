@@ -20,13 +20,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

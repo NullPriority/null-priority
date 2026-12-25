@@ -27,7 +27,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_target_ref_from_item_and_effect,
 )

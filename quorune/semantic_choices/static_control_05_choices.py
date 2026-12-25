@@ -91,10 +91,8 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import (
-    shared_extract_normalized_mode_for_keys,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_normalized_mode_for_keys
 from .model import (
     shared_actor_source_turn_seq,
     shared_validate_version_and_actor,

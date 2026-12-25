@@ -16,8 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_require_version_flag
+from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

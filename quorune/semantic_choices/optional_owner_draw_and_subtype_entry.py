@@ -9,7 +9,7 @@ from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_automatic_preparation
+from .model import shared_automatic_preparation
 
 OWNER_DRAW = "optional_creature_owner_draw_shuffle"
 SHUFFLE = "shuffle_draw_recipient_creature"

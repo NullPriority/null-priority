@@ -20,16 +20,16 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
 )
 
 # ---------------------------------------------------------------------------

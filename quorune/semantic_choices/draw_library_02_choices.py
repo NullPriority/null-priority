@@ -80,7 +80,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import capability_choice_context
-from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
+from .response_extraction import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_19_choices ===

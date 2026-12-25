@@ -9,7 +9,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..tap_state import STUN_COUNTER_NAME
-from .context import card_has_semantic_capability
+from .context import (
+    card_has_semantic_capability,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -29,10 +33,6 @@ from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
 )
 
 

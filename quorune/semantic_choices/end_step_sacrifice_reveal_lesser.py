@@ -15,7 +15,7 @@ from .model import (
 )
 from .model import automatic_preparation, requested_preparation
 from .semantic_choice_helpers_01 import shared_validate_frozen_instruction_optional_single_card
-from .semantic_choice_helpers_02 import shared_eligible_creature_logical_mv_map
+from .public_selection import shared_eligible_creature_logical_mv_map
 
 
 def _eligible_creatures(query, player: str, *, exclude_object_id: str | None):

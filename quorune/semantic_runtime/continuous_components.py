@@ -52,8 +52,7 @@ from .component_registry import (
     nonempty_strings,
     validate_handler_envelope,
 )
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 _FIXED_ANTHEM_HANDLER_ID = "continuous.anthem.power_toughness.v1"

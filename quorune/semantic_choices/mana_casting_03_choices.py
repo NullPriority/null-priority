@@ -94,7 +94,7 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     resolve_x_value,
 )
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 from .model import shared_require_version_actor_source
 
 

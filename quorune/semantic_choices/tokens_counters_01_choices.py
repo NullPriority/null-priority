@@ -65,7 +65,8 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 
 # === p2_b4_06_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list, shared_resolve_mana_spent
+from .resolution_mana import shared_resolve_mana_spent
+from .response_extraction import shared_normalize_ref_list
 from .model import shared_validate_version_and_actor
 
 
@@ -643,7 +644,10 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_52_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple, shared_extract_normalized_mode_for_keys
+from .response_extraction import (
+    shared_extract_mapping_str_tuple,
+    shared_extract_normalized_mode_for_keys,
+)
 
 
 def _extract_mode(response: Any) -> str:

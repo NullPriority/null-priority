@@ -12,8 +12,8 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
+from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, mana_value_from_cost
 from .semantic_runtime_helpers_09 import (
-    _MANA_SYMBOL_RE,
     _counter_net,
     _parse_int_stat,
     shared_card_by_ref,
@@ -398,35 +398,6 @@ def shared_zone_list(
     return [] if default_empty_list else None
 
 
-def shared_mana_value_from_cost(
-    mana_cost: str | None,
-    *,
-    zero_symbols: frozenset[str] = frozenset({"X"}),
-    hybrid_take_max: bool = True,
-) -> int:
-    """Compute mana value from a mana cost string (CR 202.3e: X is 0)."""
-    if not mana_cost:
-        return 0
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(str(mana_cost)):
-        sym = token.strip().upper()
-        if not sym or sym in zero_symbols:
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            if hybrid_take_max:
-                numeric = [int(p) for p in parts if p.isdigit()]
-                total += max(numeric) if numeric else 1
-            else:
-                first_num = next((int(p) for p in parts if p.isdigit()), None)
-                total += first_num if first_num is not None else 1
-        else:
-            total += 1
-    return total
-
-
 def _coerce_mana_value(
     raw: Any,
     *,
@@ -619,7 +590,13 @@ def shared_card_mana_value(
     """Resolve a card's mana value across ordered ``sources`` (CR 202.3e)."""
     if card is None:
         return missing
-    mv_fn = mv_from_cost_fn or shared_mana_value_from_cost
+    mv_fn = mv_from_cost_fn or (
+        lambda cost, *, hybrid_max=True: mana_value_from_cost(
+            cost,
+            variable_symbols=VARIABLE_MANA_SYMBOLS,
+            hybrid_mode="max" if hybrid_max else "first_numeric",
+        )
+    )
     ann = getattr(card, "annotations", None)
     ann_map = ann if isinstance(ann, Mapping) else None
     coerce_kw = dict(

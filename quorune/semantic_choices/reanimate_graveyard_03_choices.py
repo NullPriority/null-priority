@@ -88,10 +88,10 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     GruesomeMenagerieIntent,
     gruesome_menagerie_candidates,
 )
-from .semantic_choice_helpers_02 import (
+from .model import build_auto_prepare_with_source
+from .response_extraction import (
     shared_extract_optional_single_ref_recursive,
     shared_extract_strict_choice_value,
-    build_auto_prepare_with_source,
 )
 from .model import (
     shared_bind_continuation_source,

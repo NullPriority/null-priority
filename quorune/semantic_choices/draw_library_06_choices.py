@@ -100,10 +100,8 @@ from ..semantic_runtime.draw_library_doomsday_doorman_runtime import (
     legal_doomsday_pool,
 )
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import (
-    shared_extract_nonempty_str_for_keys,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_nonempty_str_for_keys
 from .model import (
     shared_actor_source_fallback,
     shared_require_version_actor_source,

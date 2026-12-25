@@ -200,6 +200,8 @@ _SpecCapabilityIndex = dict[str, frozenset[str]]
 _CacheEntry = tuple[_CacheFingerprint, tuple[P2FaceHandler, ...], _FaceIndex, _SpecCapabilityIndex]
 
 _MANUAL_HANDLERS: list[P2FaceHandler] = []
+_MODULE_DECORATOR_HANDLERS: dict[Path, list[P2FaceHandler]] = {}
+_ACTIVE_DISCOVERY_MODULE: tuple[Path, str, bool, list[P2FaceHandler]] | None = None
 _DISCOVERED_CACHE: dict[Path, _CacheEntry] = {}
 _BUILTIN_FACE_HANDLERS_CACHE: tuple[P2FaceHandler, ...] | None = None
 
@@ -229,12 +231,8 @@ def _compile_face_only(compile_fn: CompileFacesFn, target_face: str) -> CompileF
     return _wrapped
 
 
-def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
-    """Lazily load built-in rule-module face handlers in deterministic order."""
-    global _BUILTIN_FACE_HANDLERS_CACHE
-    if _BUILTIN_FACE_HANDLERS_CACHE is not None:
-        return _BUILTIN_FACE_HANDLERS_CACHE
-
+def _load_builtin_core_handlers() -> tuple[P2FaceHandler, ...]:
+    """Load the core built-in face handlers in deterministic order."""
     from ..rules.bilbo_thief_in_the_night import (
         DEPENDENCIES as BILBO_DEPS,
         compile_bilbo_faces,
@@ -271,7 +269,7 @@ def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
         compile_share_the_spoils_faces,
     )
 
-    _BUILTIN_FACE_HANDLERS_CACHE = (
+    return (
         P2FaceHandler(
             face_names=frozenset({"Bilbo, Thief in the Night"}),
             compile_fn=compile_bilbo_faces,
@@ -329,6 +327,159 @@ def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
             required_capabilities=POSSIBILITY_STORM_DEPS,
         ),
     )
+
+
+def _load_builtin_combat_and_trigger_handlers() -> tuple[P2FaceHandler, ...]:
+    """Load combat, trigger, and non-lowerable specialized built-in face handlers."""
+    from ..rules.balor import DEPENDENCIES as BALOR_DEPS
+    from ..rules.descendants_fury import DEPENDENCIES as DESCENDANTS_FURY_DEPS
+    from ..rules.floating_shield import DEPENDENCIES as FLOATING_SHIELD_DEPS
+    from ..rules.mishra_claimed_by_gix import (
+        DEPENDENCIES as MISHRA_DEPS,
+        SOURCE_NAME as MISHRA_NAME,
+    )
+    from ..rules.quakebringer import DEPENDENCIES as QUAKEBRINGER_DEPS
+    from ..rules.redoubled_stormsinger import (
+        DEPENDENCIES as REDOUBLED_STORMSINGER_DEPS,
+        SOURCE_NAME as REDOUBLED_STORMSINGER_NAME,
+    )
+    from ..rules.wand_of_wonder import DEPENDENCIES as WAND_OF_WONDER_DEPS
+    from .balor import compile_balor_faces
+    from .descendants_fury import compile_descendants_fury_faces
+    from .floating_shield import compile_floating_shield_faces
+    from .mishra_claimed_by_gix import compile_mishra_claimed_by_gix_faces
+    from .quakebringer import compile_quakebringer_faces
+    from .redoubled_stormsinger import compile_redoubled_stormsinger_faces
+    from .wand_of_wonder import compile_wand_of_wonder_faces
+
+    return (
+        P2FaceHandler(
+            face_names=frozenset({"Balor"}),
+            compile_fn=compile_balor_faces,
+            source="builtin:balor",
+            required_capabilities=BALOR_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({MISHRA_NAME}),
+            compile_fn=compile_mishra_claimed_by_gix_faces,
+            source="builtin:mishra_claimed_by_gix",
+            required_capabilities=MISHRA_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({REDOUBLED_STORMSINGER_NAME}),
+            compile_fn=compile_redoubled_stormsinger_faces,
+            source="builtin:redoubled_stormsinger",
+            required_capabilities=REDOUBLED_STORMSINGER_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Wand of Wonder"}),
+            compile_fn=compile_wand_of_wonder_faces,
+            source="builtin:wand_of_wonder",
+            required_capabilities=WAND_OF_WONDER_DEPS,
+        ),
+        # Quakebringer and Floating Shield intentionally keep lowerable=False
+        # on their specialized nodes (no registered semantic operation).
+        P2FaceHandler(
+            face_names=frozenset({"Quakebringer"}),
+            compile_fn=compile_quakebringer_faces,
+            source="builtin:quakebringer",
+            required_capabilities=QUAKEBRINGER_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Floating Shield"}),
+            compile_fn=compile_floating_shield_faces,
+            source="builtin:floating_shield",
+            required_capabilities=FLOATING_SHIELD_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Descendants' Fury"}),
+            compile_fn=compile_descendants_fury_faces,
+            source="builtin:descendants_fury",
+            required_capabilities=DESCENDANTS_FURY_DEPS,
+        ),
+    )
+
+
+def _load_builtin_transform_and_copy_handlers() -> tuple[P2FaceHandler, ...]:
+    """Load transform, clone, and copy-effect built-in face handlers."""
+    from ..rules.ashling_the_limitless import (
+        ASHLING_NAME,
+        DEPENDENCIES as ASHLING_DEPS,
+    )
+    from ..rules.kinetic_ooze import DEPENDENCIES as KINETIC_OOZE_DEPS
+    from ..rules.lazav_dimir_mastermind import (
+        DEPENDENCIES as LAZAV_DEPS,
+        LAZAV_NAME,
+    )
+    from ..rules.thousand_moons_smithy import (
+        BACK_FACE as SMITHY_BACK,
+        DEPENDENCIES as SMITHY_FRONT_DEPS,
+        DEPENDENCIES_BACK as SMITHY_BACK_DEPS,
+        FRONT_FACE as SMITHY_FRONT,
+    )
+    from ..rules.unbound_flourishing import (
+        DEPENDENCIES as UNBOUND_FLOURISHING_DEPS,
+        UNBOUND_NAME,
+    )
+    from .ashling_the_limitless import compile_ashling_the_limitless_faces
+    from .kinetic_ooze import compile_kinetic_ooze_faces
+    from .lazav_dimir_mastermind import compile_lazav_dimir_mastermind_faces
+    from .thousand_moons_smithy import compile_thousand_moons_smithy_faces
+    from .unbound_flourishing import compile_unbound_flourishing_faces
+
+    return (
+        P2FaceHandler(
+            face_names=frozenset({"Kinetic Ooze"}),
+            compile_fn=compile_kinetic_ooze_faces,
+            source="builtin:kinetic_ooze",
+            required_capabilities=KINETIC_OOZE_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({LAZAV_NAME}),
+            compile_fn=compile_lazav_dimir_mastermind_faces,
+            source="builtin:lazav_dimir_mastermind",
+            required_capabilities=LAZAV_DEPS,
+        ),
+        # Split paired DFC faces into independent entries so handler-level
+        # fail-closed capability gating never falsely blocks the other face.
+        P2FaceHandler(
+            face_names=frozenset({SMITHY_FRONT}),
+            compile_fn=_compile_face_only(compile_thousand_moons_smithy_faces, SMITHY_FRONT),
+            source="builtin:thousand_moons_smithy",
+            required_capabilities=SMITHY_FRONT_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({SMITHY_BACK}),
+            compile_fn=_compile_face_only(compile_thousand_moons_smithy_faces, SMITHY_BACK),
+            source="builtin:thousand_moons_smithy",
+            required_capabilities=SMITHY_BACK_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({ASHLING_NAME}),
+            compile_fn=compile_ashling_the_limitless_faces,
+            source="builtin:ashling_the_limitless",
+            required_capabilities=ASHLING_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({UNBOUND_NAME}),
+            compile_fn=compile_unbound_flourishing_faces,
+            source="builtin:unbound_flourishing",
+            required_capabilities=UNBOUND_FLOURISHING_DEPS,
+        ),
+    )
+
+
+def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
+    """Lazily load built-in rule-module face handlers in deterministic order."""
+    global _BUILTIN_FACE_HANDLERS_CACHE
+    if _BUILTIN_FACE_HANDLERS_CACHE is not None:
+        return _BUILTIN_FACE_HANDLERS_CACHE
+
+    _BUILTIN_FACE_HANDLERS_CACHE = (
+        *_load_builtin_core_handlers(),
+        *_load_builtin_combat_and_trigger_handlers(),
+        *_load_builtin_transform_and_copy_handlers(),
+    )
     return _BUILTIN_FACE_HANDLERS_CACHE
 
 
@@ -381,6 +532,27 @@ def _build_face_index(handlers: Sequence[P2FaceHandler]) -> _FaceIndex:
     return {face_name: tuple(items) for face_name, items in buckets.items()}
 
 
+def _default_wire_module_path(source: str) -> Path | None:
+    """Return the resolved default-dir wire module path when ``source`` matches an active module."""
+    if not source.startswith("p2_wire_") or source in _EXCLUDED_MODULE_STEMS:
+        return None
+    if "/" in source or "\\" in source or ".." in source:
+        return None
+    candidate = (_COMPILER_DIR / f"{source}.py").resolve()
+    if candidate.parent != _COMPILER_DIR or not candidate.is_file():
+        return None
+    mod = sys.modules.get(f"quorune.compiler.{source}")
+    mod_file = getattr(mod, "__file__", None)
+    if not mod_file:
+        return None
+    try:
+        if Path(mod_file).resolve() != candidate:
+            return None
+    except OSError:
+        return None
+    return candidate
+
+
 def register_p2_face_handler(
     face_names: str | Iterable[str],
     compile_fn: CompileFacesFn | None = None,
@@ -393,6 +565,51 @@ def register_p2_face_handler(
     norm_caps = _normalize_capabilities(required_capabilities)
 
     def _register(fn: CompileFacesFn) -> CompileFacesFn:
+        active = _ACTIVE_DISCOVERY_MODULE
+        if active is not None:
+            active_path, active_stem, is_default_dir, active_handlers = active
+            if is_default_dir and source is not None and source != active_stem:
+                other_path = _default_wire_module_path(source)
+                if other_path is not None and other_path != active_path:
+                    handler = P2FaceHandler(
+                        face_names=norm_faces,
+                        compile_fn=fn,
+                        source=source,
+                        required_capabilities=norm_caps,
+                    )
+                    bucket = _MODULE_DECORATOR_HANDLERS.setdefault(other_path, [])
+                    _validate_no_collisions((*bucket, handler))
+                    bucket.append(handler)
+                    return fn
+            resolved_source = (
+                source or getattr(fn, "__module__", None) or active_stem
+                if is_default_dir
+                else active_stem
+            )
+            handler = P2FaceHandler(
+                face_names=norm_faces,
+                compile_fn=fn,
+                source=resolved_source,
+                required_capabilities=norm_caps,
+            )
+            _validate_no_collisions((*active_handlers, handler))
+            active_handlers.append(handler)
+            return fn
+
+        if source is not None:
+            wire_path = _default_wire_module_path(source)
+            if wire_path is not None:
+                handler = P2FaceHandler(
+                    face_names=norm_faces,
+                    compile_fn=fn,
+                    source=source,
+                    required_capabilities=norm_caps,
+                )
+                bucket = _MODULE_DECORATOR_HANDLERS.setdefault(wire_path, [])
+                _validate_no_collisions((*bucket, handler))
+                bucket.append(handler)
+                return fn
+
         resolved_source = source or getattr(fn, "__module__", None) or "manual"
         handler = P2FaceHandler(
             face_names=norm_faces,
@@ -473,31 +690,28 @@ def _discover_with_index(
         else ()
     )
 
+    global _ACTIVE_DISCOVERY_MODULE
     collected: list[P2FaceHandler] = []
     if is_default_dir:
         collected.extend(_load_builtin_face_handlers())
-    prior_manual = len(_MANUAL_HANDLERS)
+    prev_discovery = _ACTIVE_DISCOVERY_MODULE
     for path in module_paths:
-        module_start = len(_MANUAL_HANDLERS)
-        module = _load_module_from_path(path, is_default_dir=is_default_dir)
+        resolved_path = path.resolve()
+        module_handlers: list[P2FaceHandler] = []
+        _ACTIVE_DISCOVERY_MODULE = (resolved_path, path.stem, is_default_dir, module_handlers)
+        try:
+            module = _load_module_from_path(path, is_default_dir=is_default_dir)
+        finally:
+            _ACTIVE_DISCOVERY_MODULE = prev_discovery
         explicit = _extract_module_handlers(module, source=path.stem)
         collected.extend(explicit)
-        if not explicit and len(_MANUAL_HANDLERS) > module_start:
-            # Preserve import-time decorator registrations in deterministic module order,
-            # normalizing synthetic loader module names to the canonical file stem.
-            for handler in _MANUAL_HANDLERS[module_start:]:
-                collected.append(
-                    handler
-                    if is_default_dir
-                    else P2FaceHandler(
-                        face_names=handler.face_names,
-                        compile_fn=handler.compile_fn,
-                        source=path.stem,
-                        required_capabilities=handler.required_capabilities,
-                    )
-                )
-    if not is_default_dir and len(_MANUAL_HANDLERS) > prior_manual:
-        del _MANUAL_HANDLERS[prior_manual:]
+        if is_default_dir and module_handlers:
+            _MODULE_DECORATOR_HANDLERS[resolved_path] = list(module_handlers)
+        if not explicit:
+            if is_default_dir:
+                collected.extend(_MODULE_DECORATOR_HANDLERS.get(resolved_path, ()))
+            elif module_handlers:
+                collected.extend(module_handlers)
     spec_handlers: tuple[P2FaceHandler, ...] = ()
     if spec_paths:
         from .p2_wire_specs import load_p2_wire_spec_handlers
@@ -681,6 +895,70 @@ def dispatch_p2_face_handlers(
     return current
 
 
+_OP_SUPPORT_GATE_PREFIXES = ("ashling-the-limitless-", "unbound-flourishing-")
+
+
+def enforce_supported_effect_ops(faces: tuple[OracleFaceIR, ...]) -> tuple[OracleFaceIR, ...]:
+    """Fail closed when gated handler nodes emit unregistered semantic effect ops."""
+    if not any(
+        node.lowerable
+        and node.template_id
+        and node.template_id.startswith(_OP_SUPPORT_GATE_PREFIXES)
+        for face in faces
+        for node in face.nodes
+    ):
+        return faces
+
+    from dataclasses import replace as _replace
+    from ..semantic_choices.defaults import default_semantic_choice_registry
+    from ..semantic_runtime import default_semantic_handler_registry
+    from ..semantics import VALID_EFFECT_OPERATIONS
+
+    choice_ops = frozenset(default_semantic_choice_registry().operations)
+    handler_registry = default_semantic_handler_registry()
+
+    def _op_supported(op: str) -> bool:
+        return (
+            not op
+            or op in VALID_EFFECT_OPERATIONS
+            or op in choice_ops
+            or bool(handler_registry.describe(op))
+        )
+
+    gated_faces: list[OracleFaceIR] = []
+    for face in faces:
+        changed = False
+        new_nodes = []
+        for node in face.nodes:
+            if (
+                node.lowerable
+                and node.template_id
+                and node.template_id.startswith(_OP_SUPPORT_GATE_PREFIXES)
+            ):
+                ops = [
+                    str(eff.get("op") or "")
+                    for eff in node.effects
+                    if isinstance(eff, dict)
+                ]
+                if any(not _op_supported(op) for op in ops):
+                    new_nodes.append(_replace(node, lowerable=False, exact=False))
+                    changed = True
+                    continue
+            new_nodes.append(node)
+        gated_faces.append(
+            OracleFaceIR(
+                face_id=face.face_id,
+                face_name=face.face_name,
+                oracle_text=face.oracle_text,
+                nodes=tuple(new_nodes),
+                residuals=face.residuals,
+            )
+            if changed
+            else face
+        )
+    return tuple(gated_faces)
+
+
 FaceHandler = P2FaceHandler
 register_face_handler = register_p2_face_handler
 clear_manual_face_handlers = clear_manual_p2_face_handlers
@@ -697,6 +975,7 @@ __all__ = [
     "discover_p2_face_handlers",
     "dispatch_face_handlers",
     "dispatch_p2_face_handlers",
+    "enforce_supported_effect_ops",
     "lookup_spec_capabilities",
     "register_face_handler",
     "register_p2_face_handler",

@@ -53,7 +53,7 @@ from ...convoke import (
 from ...evoke import EVOKE_PAYMENT_FIELD, evoke_payment_marker, validate_evoke_payment_marker
 from ...hand_exile_evoke_model import HandExileEvokeSpec
 from ...util import stable_json
-from ...object_query import count_characteristic_matches, object_query_result, standard_object_matchers_active
+from ...object_query import count_matching_objects, object_query_result, standard_object_matchers_active
 from ...printed_mana_cost_model import cast_snow_payment_kwargs
 from ..action_proposals import CastCostOption
 from ..next_spell_payment import with_next_spell_payments
@@ -685,7 +685,7 @@ def _apply_affinity(
     if spec.quality == "tokens" and standard_object_matchers_active():
         count = sum(bool(card.is_token) for card in controlled_permanents())
     else:
-        count = count_characteristic_matches(rows(), spec.queries_any)
+        count = count_matching_objects(tuple(rows()), spec.queries_any)
     option["requirements"]["GENERIC"] = max(
         0, int(option["requirements"]["GENERIC"]) - count
     )

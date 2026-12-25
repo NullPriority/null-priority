@@ -157,7 +157,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_for_keys,
     shared_parse_selected_triples as _parse_selected,
 )
-from .semantic_choice_helpers_02 import build_auto_prepare_with_source
+from .model import build_auto_prepare_with_source
 
 
 @dataclass(frozen=True, slots=True)

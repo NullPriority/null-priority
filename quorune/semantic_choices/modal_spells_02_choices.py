@@ -90,7 +90,7 @@ from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     legal_graveyard_creature_cards,
     tied_greatest_power_creatures,
 )
-from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
+from .response_extraction import shared_extract_coerced_single_ref
 from .model import shared_require_version_actor_source
 
 

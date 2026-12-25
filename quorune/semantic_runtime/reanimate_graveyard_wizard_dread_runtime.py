@@ -18,9 +18,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

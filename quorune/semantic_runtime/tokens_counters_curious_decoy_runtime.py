@@ -20,13 +20,12 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .semantic_runtime_helpers_10 import shared_active_seat
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

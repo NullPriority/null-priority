@@ -23,13 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

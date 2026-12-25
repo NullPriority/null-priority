@@ -11,7 +11,13 @@ from ..characteristic_evaluation import type_parts
 from ..entry_x_amount_model import ENTRY_X_AMOUNT_KIND
 from ..ravenous_model import ENTRY_X_FIELD, EntryXInformation
 from ..rules.p2_common import apnap_order, non_empty_str
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
@@ -47,11 +53,6 @@ from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_51_runtime ===

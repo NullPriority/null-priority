@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..cast_lifecycles import FixedCastLifecycleKind, compile_fixed_cast_lifecycle
 from ..rules.overload_shapes import fixed_overload_program_is_closed

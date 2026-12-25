@@ -264,7 +264,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
     """Filter public collection members and apply the selected reduction."""
     if quantity.query.controlled_by_nonowner:
         from .object_predicate import ObjectQuerySpec
-        from .object_query import ObjectQueryResult, query_objects
+        from .object_query import ObjectQueryResult, count_objects
 
         if (quantity.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
                 and quantity.reduction is CharacteristicQuantityReduction.OBJECT_COUNT
@@ -282,7 +282,7 @@ def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, 
                 for object_id in object_ids
                 if (card := host.state.cards.get(object_id)) is not None
             )
-            return len(query_objects(rows, quantity.query))
+            return count_objects(rows, quantity.query)
     description = ObjectDescription.for_effect(quantity.query)
     matched = []
     for object_id in object_ids:

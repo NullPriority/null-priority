@@ -20,7 +20,7 @@ class KellanJoinsUpC10Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c293_original_and_native_plot_grammar_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Kellan Joins Up",
+            self.db.lookup("Kellan Joins Up", fuzzy=False),
             "quorune.rules.optional_hand_plot.native_optional_plot_hand_text",
             compile_fn=compile_oracle_card,
         )

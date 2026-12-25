@@ -46,8 +46,7 @@ from ..continuous_effect_state import (
     create_resolution_continuous_effect,
 )
 from ..rules.p2_common import apnap_order, mana_value_from_cost
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

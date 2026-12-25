@@ -63,7 +63,7 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_bool_strict
+from .response_extraction import shared_extract_bool_strict
 from .model import shared_actor_source_turn_seq
 
 

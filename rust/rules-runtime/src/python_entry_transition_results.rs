@@ -1,9 +1,9 @@
 //! Current-entry identity, retained observations, and publishing existing typed intents.
 
-use crate::python_scalar_bridge::{Value, attr, call, fields, get, map, truth, tuple, values};
+use crate::python_scalar_bridge::{Value, attr, call, fields, get, map, truth, values};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 
 const OWNER: &str = "quorune.entry_results";
 const DESIGN: &str = "quorune.entry_designations";

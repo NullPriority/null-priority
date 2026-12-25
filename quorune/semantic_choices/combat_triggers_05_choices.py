@@ -56,10 +56,8 @@ from .model import (
     ScalarChoice,
 )
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
-from .semantic_choice_helpers_02 import (
-    shared_extract_flat_mapping_str,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_flat_mapping_str
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_CAPABILITY,
     ATLANTIS_ATTACKS_HANDLER_ID,

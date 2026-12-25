@@ -142,7 +142,7 @@ def run_one(database, manifest, semantics, fixture, checkpoint: Path):
 
 
 def run(database, source: Path, fixture: Path, output: Path, rounds: int, reference: Path | None):
-    import _quorune_rules_native
+    from quorune.native_rules import native
     from quorune.record import ENGINE_VERSION, RECORD_SCHEMA_VERSION, semantics_fingerprint
     from quorune.record_trust import verified_replay_inputs
 
@@ -187,7 +187,7 @@ def run(database, source: Path, fixture: Path, output: Path, rounds: int, refere
              for metric in ("wall_ms", "cpu_ms")}
     report = {"fixture": signature, "catalog_sha256": catalog, "rounds": rounds, "cases": cases, "total_medians": total,
               "source": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip(),
-              "native_sha256": sha256(Path(_quorune_rules_native.__file__)),
+              "native_sha256": sha256(Path(native.__file__)),
               "source_changes_sha256": source_fingerprint(source),
               "driver_sha256": sha256(Path(__file__))}
     if baseline is not None:

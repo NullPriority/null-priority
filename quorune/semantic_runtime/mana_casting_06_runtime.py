@@ -8,7 +8,13 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -29,11 +35,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_15_runtime ===

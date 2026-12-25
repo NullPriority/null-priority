@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )

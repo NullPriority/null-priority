@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from random import Random
 
 from ..replacement.immutable import thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
 from ..characteristic_evaluation import effective_type_line, type_parts
@@ -28,7 +33,6 @@ from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .semantic_runtime_helpers_09 import (
     shared_card_mana_value_query,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_28_runtime ===

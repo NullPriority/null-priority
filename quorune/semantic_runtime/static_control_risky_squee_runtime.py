@@ -21,12 +21,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.random_selection import resolve_coin
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_09 import (
     shared_is_creature_predicate,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

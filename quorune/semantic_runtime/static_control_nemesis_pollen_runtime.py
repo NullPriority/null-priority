@@ -19,12 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards
 from .semantic_runtime_helpers_04 import shared_card_colors
 from .semantic_runtime_helpers_05 import shared_next_state_seq
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

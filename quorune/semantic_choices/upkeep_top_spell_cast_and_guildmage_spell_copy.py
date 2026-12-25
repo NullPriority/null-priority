@@ -40,7 +40,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_int_answer,
     shared_extract_normalized_scalar_from_mapping_or_attr,
     shared_extract_validated_ref_list,

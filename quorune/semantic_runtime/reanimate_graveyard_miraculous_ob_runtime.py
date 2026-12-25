@@ -20,7 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_plus_minus_counter_delta,
     shared_resolve_state_player,
 )

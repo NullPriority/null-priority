@@ -58,10 +58,8 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import (
-    shared_row_mana_value_with_cmc,
-    build_auto_prepare_with_source,
-)
+from .model import build_auto_prepare_with_source
+from .resolution_mana import shared_row_mana_value_with_cmc
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     SARKHANS_UNSEALING_4_6_CAPABILITY,
     SARKHANS_UNSEALING_4_6_HANDLER_ID,

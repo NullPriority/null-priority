@@ -24,7 +24,7 @@ from ..continuous_effect_model import (
     ContinuousOperation,
     Layer,
 )
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_05 import (
@@ -33,7 +33,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

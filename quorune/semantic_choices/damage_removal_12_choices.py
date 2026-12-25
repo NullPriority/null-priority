@@ -85,7 +85,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_mapping_optional_ref,
     shared_extract_optional_single_ref_from_field,
     shared_extract_validated_ref_list,

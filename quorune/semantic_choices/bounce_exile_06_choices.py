@@ -58,7 +58,7 @@ from .model import (
     ScalarChoice,
 )
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
-from .semantic_choice_helpers_02 import shared_extract_mapping_scalar
+from .response_extraction import shared_extract_mapping_scalar
 from ..semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_OF_THE_LUXA_CAPABILITY,
     BOUNTY_OF_THE_LUXA_HANDLER_ID,

@@ -20,11 +20,7 @@ import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import (
-    shared_require_version_flag,
-    shared_resolve_state_player,
-)
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

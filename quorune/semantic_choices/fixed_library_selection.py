@@ -21,7 +21,7 @@ from ..private_opponent_library_cast_model import (
     uses_private_opponent_top_two_play,
 )
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
-from ..object_query import object_matches_query
+from ..object_query import count_objects, object_matches_query
 from ..rules.library_selection_capability_shapes import (
     REVEALED_PERMANENT_COUNTER_VERSION, REVEALED_PERMANENT_QUERY, valid_revealed_permanent_counter,
     CHOSEN_TYPE_LIBRARY_SELECTION_VERSION, CHOSEN_TYPE_TOP_SELECTION_VERSION, DOUBLE_FACED_LIBRARY_CARD,
@@ -990,9 +990,9 @@ class FixedLibrarySelectionChoiceHandler:
         land_count = None
         if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
             lands = LAND_COUNT_METRIC.predicate()
-            land_count = sum(object_matches_query(row, lands) for row in context.query.objects(
+            land_count = count_objects(context.query.objects(
                 zones=("battlefield",), controller=context.actor,
-            ))
+            ), lands)
         creature_and_land_entry = uses_revealed_creature_and_land_entry(effect)
         prohibited = context.query.prohibited_library_entry_refs if creature_and_land_entry else frozenset()
         eligible = _eligible_groups(tuple(

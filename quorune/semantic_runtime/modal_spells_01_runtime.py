@@ -10,7 +10,7 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..util import normalize_card_name
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
@@ -28,7 +28,6 @@ from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_11_runtime ===

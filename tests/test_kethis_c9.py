@@ -20,7 +20,7 @@ class KethisC9Tests(InheritedNativeFixture,unittest.TestCase):
     def test_c276_pinned_original_and_native_cost_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Kethis, the Hidden Hand",
+            self.db.lookup("Kethis, the Hidden Hand", fuzzy=False),
             "quorune.rules.legendary_graveyard_turn_play.native_legendary_graveyard_play_text",
             compile_fn=compile_oracle_card,
         )

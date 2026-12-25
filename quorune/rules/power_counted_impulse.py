@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 from ..damage_source import DamageSourceSnapshot
 from ..impulse_access_model import ImpulseAccessDuration, POWER_COUNTED_IMPULSE_VERSION
-from ..object_query import ObjectQuerySpec, query_objects
+from ..object_query import ObjectQuerySpec, count_objects
 from ..replacement.immutable import FrozenMap
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
@@ -99,7 +99,7 @@ def bind_resolution(host, item, raw):
         query = ObjectQuerySpec(zones=("battlefield",), controller=item.controller, types_all=("creature",),
             numeric_characteristic=TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER,
                 TargetNumericComparison.AT_LEAST, raw["count"]["power_at_least"]))
-        count = len(query_objects(host.affected_permanent_object_rows(item.controller), query))
+        count = count_objects(host.affected_permanent_object_rows(item.controller), query)
         return {**raw, "count": count}
     if RECEIPT not in raw:
         return raw

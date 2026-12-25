@@ -5,7 +5,7 @@ from .qualified_zone_event_bindings import _regex_fullmatch
 from dataclasses import dataclass, replace
 from enum import Enum
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 from typing import Any, Mapping
 
 from ..query_effect_amount_model import CastXAmountSpec

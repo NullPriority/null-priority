@@ -12,7 +12,12 @@ from ..convoke import ConvokePaymentPlan
 from ..rules.convoked_connive import RECEIPT as CONVOKE_RECEIPT
 from ..rules.p2_common import normalize_tokens
 from ..zone_object_state import turn_card_face_down
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .zone_move_intent import ZoneMoveIntent
 from ..rules.p2_common import apnap_order
@@ -38,7 +43,6 @@ from .semantic_runtime_helpers_11 import (
     shared_find_resolving_item,
     shared_parse_int,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_47_runtime ===

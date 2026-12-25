@@ -23,7 +23,7 @@ from .revealed_entry_choices import (
     PENDING_ENTRY_CHOICE,
     complete_revealed_entry_choice,
 )
-from .semantic_choice_helpers_02 import (
+from .revealed_entry_choices import (
     shared_library_selection_identity_dict as _identity_dict,
     shared_revealed_library_entry_intent as _entry_intent,
 )

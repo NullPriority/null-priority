@@ -16,7 +16,7 @@ from .model import (
     SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
-from .semantic_choice_helpers_02 import shared_controlled_creature_rows
+from .public_selection import shared_controlled_creature_rows
 
 
 def _eligible_creatures(query, actor: str):

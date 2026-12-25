@@ -86,7 +86,8 @@ from .model import choice_source_binding
 
 
 # === p2_b4_31_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list, reject_auto_continue_response
+from .model import reject_auto_continue_response
+from .response_extraction import shared_normalize_ref_list
 from .model import shared_bind_continuation_source
 
 

@@ -472,7 +472,7 @@ def _run_owner_unlocked(
                     cache_reason = "validated_ci_shared_census"
             else:
                 try:
-                    _run(f"check:{owner}", check_command(selected))
+                    _run(f"check:{owner}", _fast_check_command(selected) if selected.storage == "tracked" else check_command(selected))
                 except CloudGeneratedArtifactError:
                     print(
                         f"[{owner}] inherited outputs are stale; generating "

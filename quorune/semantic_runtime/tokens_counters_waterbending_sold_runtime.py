@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_12 import (
+from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )

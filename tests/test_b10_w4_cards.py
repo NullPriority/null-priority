@@ -30,7 +30,7 @@ class Batch10Wave4Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_choking_sands_compiles_exact_and_binds_strictly(self):
-        assert_b10_compiles_exact_strict(self, "Choking Sands")
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Choking Sands", fuzzy=False))
 
     def test_non_basic_land_direct_target_and_guards_fail_closed(self):
         spec = direct_permanent_target_spec("target non-Swamp land")

@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..replacement import ReplacementClass, ReplacementEffect, SetField
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_36_runtime ===

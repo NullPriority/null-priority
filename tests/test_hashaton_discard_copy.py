@@ -31,7 +31,7 @@ class HashatonDiscardCopyTests(InheritedNativeFixture,unittest.TestCase):
     def test_discard_zombie_original_and_native_grammar_mutation(self):
         assert_original_and_native_mutation_blocks(
             self,
-            "Hashaton, Scarab's Fist",
+            self.db.lookup("Hashaton, Scarab's Fist", fuzzy=False),
             "quorune.compiler.discarded_creature_zombie_copy.native_discard_creature_paid_zombie",
             compile_fn=compile_oracle_card,
         )

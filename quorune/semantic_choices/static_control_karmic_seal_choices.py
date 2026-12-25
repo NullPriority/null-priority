@@ -71,7 +71,7 @@ LEGAL_TWO_COLOR_PAIRS: tuple[str, ...] = (
 
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .model import reject_auto_continue_response
 
 
 def _extract_two_colors(response: Any) -> tuple[str, str]:

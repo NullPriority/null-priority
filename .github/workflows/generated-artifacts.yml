@@ -729,7 +729,7 @@ jobs:
           path: ${{ steps.arch-key.outputs.cache_path }}
           key: generated-owner-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
       - id: arch-restore
-        uses: $/.github/actions/restore-generated-owner
+        uses: ./.github/actions/restore-generated-owner
         with:
           artifact-name: generated-owner-cache-v2-architecture-audit-${{ steps.arch-key.outputs.owner_fingerprint }}
           cache-path: ${{ steps.arch-key.outputs.cache_path }}
@@ -759,7 +759,7 @@ jobs:
           path: ${{ steps.compact-key.outputs.cache_path }}
           key: generated-owner-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
       - id: compact-restore
-        uses: $/.github/actions/restore-generated-owner
+        uses: ./.github/actions/restore-generated-owner
         with:
           artifact-name: generated-owner-cache-v2-compact-ci-card-dependencies-${{ steps.compact-key.outputs.owner_fingerprint }}
           cache-path: ${{ steps.compact-key.outputs.cache_path }}

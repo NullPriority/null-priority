@@ -11,7 +11,7 @@ import random
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_player_state_direct as _player_state,
@@ -40,7 +40,6 @@ from .semantic_runtime_helpers_09 import (
     shared_iter_state_cards,
 )
 from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

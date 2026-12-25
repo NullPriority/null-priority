@@ -83,10 +83,10 @@ from ..semantic_runtime.static_control_06_runtime import (
     legal_target_spells_on_stack,
     we_say_thee_nay_tax,
 )
-from .semantic_choice_helpers_02 import (
+from .model import reject_auto_continue_response
+from .response_extraction import (
     shared_extract_optional_str_recursive_tm,
     shared_extract_strict_choice_value,
-    reject_auto_continue_response,
 )
 from .model import shared_actor_source_turn_seq
 

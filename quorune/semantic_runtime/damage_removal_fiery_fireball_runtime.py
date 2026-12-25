@@ -18,10 +18,9 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_09 import shared_card_type_line_query
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

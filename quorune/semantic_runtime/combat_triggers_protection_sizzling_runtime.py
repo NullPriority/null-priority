@@ -29,13 +29,12 @@ from ..declaration_fragments import DeclarationRequirementTemplate
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
 from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_resolve_mana_value,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

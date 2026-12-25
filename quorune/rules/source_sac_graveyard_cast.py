@@ -1,8 +1,9 @@
 """Original sacrifice-price activation of the shared targeted graveyard-cast rider."""
-from _quorune_rules_native import (
-    native_fixed_activation_profile, native_nonzero_mana_profile, native_source_sac_graveyard_cast_text,
-    native_turn_result_fields,
-)
+from ..native_rules import native
+native_fixed_activation_profile = native.native_fixed_activation_profile
+native_nonzero_mana_profile = native.native_nonzero_mana_profile
+native_source_sac_graveyard_cast_text = native.native_source_sac_graveyard_cast_text
+native_turn_result_fields = native.native_turn_result_fields
 from ..replacement.immutable import thaw_value
 from .dependency_validators import require_original_battlefield_activation
 from .loyalty_graveyard_cast import (

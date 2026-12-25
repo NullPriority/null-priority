@@ -94,7 +94,7 @@ def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> Fro
     return FrozenMap(rows)
 
 
-from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
+from .model import shared_continuation_reason as _reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -505,7 +505,7 @@ class DayOfTheDoctorCh4ChoiceHandler:
 
 # === p2_b4_57_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import shared_extract_int_answer
+from .response_extraction import shared_extract_int_answer
 
 
 

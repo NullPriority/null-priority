@@ -18,7 +18,7 @@ from ..rules.p2_b1_w02 import (
     FATHOM_CAPTAIN_TOKEN_HANDLER_ID,
     FATHOM_CAPTAIN_TOKEN_OP,
 )
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from ..continuous_effect_model import (
@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b1_w02_runtime ===

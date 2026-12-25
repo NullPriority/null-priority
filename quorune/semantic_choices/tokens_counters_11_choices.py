@@ -99,7 +99,7 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
     legal_light_up_the_night_targets,
     legal_searing_blood_targets,
 )
-from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
+from .response_extraction import shared_extract_optional_single_ref_recursive
 
 
 # === p2_b2_32_choices ===

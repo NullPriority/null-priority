@@ -119,7 +119,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_scalar_for_keys,
     shared_extract_single_for_keys,
 )
-from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
+from .response_extraction import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_17_choices ===

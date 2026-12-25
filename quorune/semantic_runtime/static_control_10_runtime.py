@@ -17,7 +17,7 @@ from ..mana_provenance import (
 )
 from ..entity_models import Event, StackItem
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from ..entity_models import StackItem
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
@@ -28,10 +28,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b3_34_runtime ===

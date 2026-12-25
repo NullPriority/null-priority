@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
-from .object_query import object_matches_query
+from .object_query import count_objects, object_matches_query
 from .creature_subtypes import canonical_creature_subtype
 from .mana_value_filter import ManaValueComparison, ManaValueFilter
 
@@ -67,8 +67,7 @@ def bind_land_count_permanent_hand_query(descriptor, query, actor):
     from .player_maximum_model import LAND_COUNT_METRIC
 
     lands = LAND_COUNT_METRIC.predicate()
-    count = sum(object_matches_query(row, lands)
-                for row in query.objects(zones=("battlefield",), controller=actor))
+    count = count_objects(query.objects(zones=("battlefield",), controller=actor), lands)
     return {**descriptor, "limit": count}
 
 
@@ -94,8 +93,7 @@ def bind_attacking_creature_count_hand_query(descriptor, query, actor):
     attackers = ObjectQuerySpec(
         zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
     )
-    count = sum(object_matches_query(row, attackers)
-                for row in query.objects(zones=("battlefield",), controller=actor))
+    count = count_objects(query.objects(zones=("battlefield",), controller=actor), attackers)
     return {**descriptor, "limit": count}
 
 

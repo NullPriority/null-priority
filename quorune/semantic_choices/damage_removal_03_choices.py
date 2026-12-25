@@ -58,7 +58,7 @@ from .semantic_choice_helpers_01 import (
 
 
 # === p2_b3_48_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list as _normalize_ref_list
+from .response_extraction import shared_normalize_ref_list as _normalize_ref_list
 
 
 # ---------------------------------------------------------------------------
@@ -516,7 +516,7 @@ P2_B3_48_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_55_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .response_extraction import shared_extract_normalized_mode_for_keys
 
 
 def _extract_color(response: Any) -> str:

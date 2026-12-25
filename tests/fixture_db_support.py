@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from scripts.build_test_database import build_fixture_database
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +131,7 @@ def setup_inline_cards_fixture_cls(
 
 def assert_b10_compiles_exact_strict(
     tc: Any,
-    card_name: str,
+    record: CardRecord,
     *,
     profile: str = "commander_review",
 ) -> None:
@@ -141,7 +141,6 @@ def assert_b10_compiles_exact_strict(
     from quorune.oracle_ir import compile_oracle_card
     from quorune.semantics import SemanticRegistry
 
-    record = tc.pinned_db.lookup(card_name, fuzzy=False)
     ir = compile_oracle_card(
         record, capability_registry=tc.registry, capability_profile=profile,
     )
@@ -190,14 +189,13 @@ def setup_bound_fixture_class(
 
 def assert_original_and_native_mutation_blocks(
     test_case: Any,
-    card_name: str,
+    record: CardRecord,
     patch_target: str,
     *,
     compile_fn: Callable[..., Any],
     return_value: Any = False,
 ) -> None:
     """Assert exact commander_review compile and fail-closed native patch mutation."""
-    record = test_case.db.lookup(card_name, fuzzy=False)
     opts = {
         "capability_registry": test_case.registry,
         "capability_profile": "commander_review",
@@ -210,14 +208,13 @@ def assert_original_and_native_mutation_blocks(
 
 def compile_commander_review_programs(
     test_case: Any,
-    card_name: str,
+    record: CardRecord,
     expected_count: int,
     *,
     compile_fn: Callable[..., Any],
     generated_programs_fn: Callable[..., Any],
-) -> tuple[Any, Any, list[Any]]:
+) -> tuple[CardRecord, Any, list[Any]]:
     """Lookup card, assert exact commander_review IR, and assert program count."""
-    record = test_case.db.lookup(card_name, fuzzy=False)
     ir = compile_fn(
         record,
         capability_registry=test_case.registry,

@@ -82,7 +82,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     legal_hand_cards_for_actor,
 )
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .response_extraction import shared_extract_validated_ref_list
 from .model import shared_actor_source_turn_seq
 from .model import shared_selected_max_one
 

@@ -20,14 +20,13 @@ import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,7 +100,16 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for))
+    return int(
+        shared_card_mana_value_lookup(
+            host_or_query,
+            card,
+            record_for_fn=_card_record_for,
+            sources=("ann", "rec"),
+            check_none=True,
+            first_non_none=True,
+        )
+    )
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:

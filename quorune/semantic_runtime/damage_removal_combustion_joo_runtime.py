@@ -18,7 +18,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_10 import shared_numeric_power
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

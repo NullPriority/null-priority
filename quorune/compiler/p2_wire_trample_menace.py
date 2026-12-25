@@ -23,7 +23,7 @@ from ..rules.p2_trample_menace import (
 )
 from .gated_node import build_gated_triggered_node
 from .ir_model import OracleFaceIR, SourceSpan
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import FaceHandler
 from .p2_wire_helpers import normalize_line
 
 SOURCE = "p2_wire_trample_menace"
@@ -145,8 +145,8 @@ def compile_umaro_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS: tuple[P2FaceHandler, ...] = (
-    P2FaceHandler(
+P2_FACE_HANDLERS: tuple[FaceHandler, ...] = (
+    FaceHandler(
         face_names=frozenset({UMARO_NAME}),
         compile_fn=compile_umaro_faces,
         source=SOURCE,

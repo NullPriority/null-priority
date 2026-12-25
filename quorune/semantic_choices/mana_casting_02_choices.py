@@ -48,7 +48,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
-from .semantic_choice_helpers_02 import shared_extract_flat_single_ref_or_empty
+from .response_extraction import shared_extract_flat_single_ref_or_empty
 from ..semantic_runtime.mana_casting_05_runtime import (
     DEMILICH_ATTACK_CAPABILITY,
     DEMILICH_ATTACK_HANDLER_ID,

@@ -23,12 +23,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
 from ..rules.activation_costs import FixedTapCostCandidate
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_versioned_actor_source, shared_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_active_seat
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source, shared_player_stats
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration

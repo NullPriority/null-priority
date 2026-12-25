@@ -17,7 +17,7 @@ from .model import (
     SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_automatic_preparation
+from .model import shared_automatic_preparation
 
 _COPY = "copy_committed_hand_spell"
 _CHECK_DRAW = "check_artifact_reveal_draw"

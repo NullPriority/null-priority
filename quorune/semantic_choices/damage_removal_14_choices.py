@@ -403,7 +403,7 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 # === p2_b4_49_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
-from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs, shared_extract_mapping_scalar
+from .response_extraction import shared_extract_dedup_coerced_refs, shared_extract_mapping_scalar
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:

@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
 from ..errors import GameRuleError
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
 from ..characteristic_evaluation import effective_type_line, type_parts
@@ -35,7 +35,6 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b1_24_runtime ===

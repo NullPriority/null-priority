@@ -89,7 +89,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_strict_choice_value
+from .response_extraction import shared_extract_strict_choice_value
 from .model import (
     shared_bind_continuation_source,
     shared_validate_version_and_actor,

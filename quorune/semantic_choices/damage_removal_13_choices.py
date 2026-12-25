@@ -88,7 +88,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_normalized_mode_for_keys,
 )

@@ -71,7 +71,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import (
+from .response_extraction import (
     shared_extract_bool_strict,
     shared_extract_nonempty_str_for_keys,
     shared_extract_validated_ref_list,

@@ -10,7 +10,12 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
@@ -35,11 +40,6 @@ from .semantic_runtime_helpers_08 import (
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_opponent_seats_query,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_require_version_flag,
-    shared_resolve_state_cards,
 )
 
 

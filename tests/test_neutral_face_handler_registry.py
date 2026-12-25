@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from capability_registry_support import registry_without_caps
 
@@ -392,6 +393,80 @@ class NeutralFaceHandlerRegistryTests(unittest.TestCase):
         )
         self.assertEqual((), partial_face.nodes)
         self.assertEqual((), partial_face.residuals)
+
+    def test_clear_manual_and_reset_cache_preserves_decorator_modules_and_fast_path(self) -> None:
+        expected_decorator_sources = frozenset({
+            "p2_wire_b25_burn_dmg",
+            "p2_wire_b27_morph_disguise",
+            "p2_wire_b44",
+            "p2_wire_kw_beam_partner",
+            "p2_wire_sa_24",
+            "p2_wire_sa_29",
+            "p2_wire_sa_39",
+            "p2_wire_sa_77",
+        })
+
+        initial = reg.discover_face_handlers(refresh=True)
+        self.assertEqual(1639, len(initial))
+        self.assertFalse(reg._MANUAL_HANDLERS)
+        initial_sources = {h.source for h in initial}
+        self.assertTrue(
+            expected_decorator_sources.issubset(initial_sources),
+            f"Missing decorator sources: {sorted(expected_decorator_sources - initial_sources)}",
+        )
+
+        # Registering and clearing a manual handler must never wipe decorator modules.
+        @reg.register_face_handler("Synthetic Temp Manual Handler", source="manual_temp_check")
+        def _temp_manual(faces: tuple[OracleFaceIR, ...], **kwargs: object) -> tuple[OracleFaceIR, ...]:
+            return faces
+
+        self.assertTrue(reg._MANUAL_HANDLERS)
+        reg.clear_manual_p2_face_handlers()
+        reg.reset_p2_face_registry_cache()
+        self.assertFalse(reg._MANUAL_HANDLERS)
+
+        after = reg.discover_face_handlers(refresh=True)
+        self.assertEqual(1639, len(after))
+        self.assertFalse(reg._MANUAL_HANDLERS)
+        after_sources = {h.source for h in after}
+        self.assertTrue(
+            expected_decorator_sources.issubset(after_sources),
+            f"Lost decorator sources after clear+reset: {sorted(expected_decorator_sources - after_sources)}",
+        )
+
+        # Verify the face_index fast path remains active (skips discover_p2_face_handlers).
+        unrelated = (_make_face("Unregistered Fast Path Check Card", ""),)
+        with patch.object(
+            reg,
+            "discover_p2_face_handlers",
+            side_effect=AssertionError("dispatch_face_handlers bypassed face_index fast path"),
+        ):
+            self.assertIs(
+                unrelated,
+                reg.dispatch_face_handlers(
+                    unrelated,
+                    material_line_for=lambda s: s,
+                    capability_registry=self.registry,
+                    capability_profile=PROFILE,
+                ),
+            )
+
+        # Synthetic temp-dir decorator modules must not leak into global registries.
+        module_keys_before = set(reg._MODULE_DECORATOR_HANDLERS)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "p2_wire_sa_39.py").write_text(
+                "from quorune.compiler.p2_face_registry import register_face_handler\n"
+                "@register_face_handler('Synthetic Temp Decorator Face', source='p2_wire_sa_39')\n"
+                "def _compile(faces, **kwargs):\n"
+                "    return faces\n",
+                encoding="utf-8",
+            )
+            tmp_handlers = reg.discover_face_handlers(tmp_path, refresh=True, include_manual=False)
+            self.assertEqual(["p2_wire_sa_39"], [h.source for h in tmp_handlers])
+            self.assertEqual(frozenset({"Synthetic Temp Decorator Face"}), tmp_handlers[0].face_names)
+        self.assertFalse(reg._MANUAL_HANDLERS)
+        self.assertEqual(module_keys_before, set(reg._MODULE_DECORATOR_HANDLERS))
 
 
 if __name__ == "__main__":

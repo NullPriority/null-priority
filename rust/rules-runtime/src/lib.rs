@@ -1,5 +1,6 @@
 #[cfg(feature = "python")]
 mod activated_companion;
+pub mod affected_permanents;
 #[cfg(feature = "python")]
 mod attacker_cadet;
 pub mod battlefield;
@@ -21,7 +22,6 @@ mod cast_origin_conditions;
 pub mod chosen_name_land_grant;
 #[cfg(feature = "python")]
 mod chosen_type_result_grammar;
-#[cfg(feature = "python")]
 mod color_deficiency_destruction;
 #[cfg(feature = "python")]
 mod combat_enchantment_copy;
@@ -1349,6 +1349,11 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python::object_query_positions,
         module
     )?)?;
+    module.add("AFFECTED_PERMANENTS_ABI", 1)?;
+    module.add_function(wrap_pyfunction!(
+        python::select_affected_positions,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         python::object_query_count,
         module
@@ -1606,6 +1611,63 @@ mod python {
         frozen_map_type: Option<&Bound<'py, PyType>>,
     ) -> Option<Vec<usize>> {
         object_query::query_positions_from_rows(rows, row_type, &query.0, frozen_map_type)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (
+        rows,
+        row_type,
+        plan,
+        actor,
+        active_seats,
+        apnap_order,
+        controller_relation,
+        target_controller,
+        exclude_source,
+        source_ref,
+        mana_value_filter,
+        missing_color,
+        random_survivor,
+        reached_seats,
+        frozen_map_type=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn select_affected_positions<'py>(
+        py: Python<'py>,
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        actor: &str,
+        active_seats: &Bound<'py, PyTuple>,
+        apnap_order: &Bound<'py, PyTuple>,
+        controller_relation: u8,
+        target_controller: Option<&str>,
+        exclude_source: bool,
+        source_ref: Option<&str>,
+        mana_value_filter: Option<(u8, u64)>,
+        missing_color: bool,
+        random_survivor: Option<&str>,
+        reached_seats: Option<&Bound<'py, PyTuple>>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> PyResult<Option<Vec<usize>>> {
+        crate::affected_permanents::select_affected_positions_from_rows(
+            py,
+            rows,
+            row_type,
+            &plan.0,
+            actor,
+            active_seats,
+            apnap_order,
+            controller_relation,
+            target_controller,
+            exclude_source,
+            source_ref,
+            mana_value_filter,
+            missing_color,
+            random_survivor,
+            reached_seats,
+            frozen_map_type,
+        )
     }
 
     #[pyfunction]

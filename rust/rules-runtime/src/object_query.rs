@@ -3,6 +3,7 @@
 use crate::battlefield::{Plan, Row, matches};
 use std::collections::BTreeSet;
 
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct StaticQuery {
     pub plan: Plan,
@@ -25,6 +26,7 @@ pub struct StaticQuery {
     pub receiver_union: Vec<(Plan, Option<String>)>,
 }
 
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct ObjectFacts {
     pub row: Row,
@@ -165,23 +167,119 @@ mod direct_python {
     use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString, PyTuple, PyType};
     use std::cmp::Ordering;
 
-    struct InternedQueryFields<'py> {
-        zone: &'py Bound<'py, PyString>,
-        types: &'py Bound<'py, PyString>,
-        subtypes: &'py Bound<'py, PyString>,
-        supertypes: &'py Bound<'py, PyString>,
-        colors: &'py Bound<'py, PyString>,
-        phased_out: &'py Bound<'py, PyString>,
+    pub(crate) struct InternedRowCoreFields<'py> {
+        pub(crate) zone: &'py Bound<'py, PyString>,
+        pub(crate) controller: &'py Bound<'py, PyString>,
+        pub(crate) types: &'py Bound<'py, PyString>,
+        pub(crate) subtypes: &'py Bound<'py, PyString>,
+        pub(crate) supertypes: &'py Bound<'py, PyString>,
+        pub(crate) colors: &'py Bound<'py, PyString>,
+        pub(crate) phased_out: &'py Bound<'py, PyString>,
+        pub(crate) effective_power: &'py Bound<'py, PyString>,
+        pub(crate) effective_toughness: &'py Bound<'py, PyString>,
+        pub(crate) keywords: &'py Bound<'py, PyString>,
+    }
+
+    impl<'py> InternedRowCoreFields<'py> {
+        pub(crate) fn new(py: Python<'py>) -> Self {
+            Self {
+                zone: intern!(py, "zone"),
+                controller: intern!(py, "controller"),
+                types: intern!(py, "types"),
+                subtypes: intern!(py, "subtypes"),
+                supertypes: intern!(py, "supertypes"),
+                colors: intern!(py, "colors"),
+                phased_out: intern!(py, "phased_out"),
+                effective_power: intern!(py, "effective_power"),
+                effective_toughness: intern!(py, "effective_toughness"),
+                keywords: intern!(py, "keywords"),
+            }
+        }
+    }
+
+    pub(crate) fn validate_row_type(
+        row: &Bound<'_, PyAny>,
+        row_type: &Bound<'_, PyType>,
+    ) -> Option<()> {
+        row.get_type().is(row_type).then_some(())
+    }
+
+    pub(crate) fn read_str_attr<'py>(
+        row: &Bound<'py, PyAny>,
+        field: &Bound<'py, PyString>,
+    ) -> Option<Bound<'py, PyString>> {
+        row.getattr(field)
+            .ok()?
+            .cast_exact::<PyString>()
+            .ok()
+            .cloned()
+    }
+
+    pub(crate) fn read_opt_str_attr<'py>(
+        row: &Bound<'py, PyAny>,
+        field: &Bound<'py, PyString>,
+    ) -> Option<Option<Bound<'py, PyString>>> {
+        let value = row.getattr(field).ok()?;
+        if value.is_none() {
+            Some(None)
+        } else {
+            Some(Some(value.cast_exact::<PyString>().ok()?.clone()))
+        }
+    }
+
+    pub(crate) fn read_tuple_attr<'py>(
+        row: &Bound<'py, PyAny>,
+        field: &Bound<'py, PyString>,
+    ) -> Option<Bound<'py, PyTuple>> {
+        row.getattr(field)
+            .ok()?
+            .cast_exact::<PyTuple>()
+            .ok()
+            .cloned()
+    }
+
+    pub(crate) fn read_bool_attr<'py>(
+        row: &Bound<'py, PyAny>,
+        field: &Bound<'py, PyString>,
+    ) -> Option<bool> {
+        Some(
+            row.getattr(field)
+                .ok()?
+                .cast_exact::<PyBool>()
+                .ok()?
+                .is_true(),
+        )
+    }
+
+    pub(crate) fn read_stat_attr<'py>(
+        row: &Bound<'py, PyAny>,
+        field: &Bound<'py, PyString>,
+    ) -> Option<Option<i64>> {
+        let value = row.getattr(field).ok()?;
+        if value.is_none() {
+            Some(None)
+        } else {
+            Some(Some(
+                value.cast_exact::<PyInt>().ok()?.extract::<i64>().ok()?,
+            ))
+        }
+    }
+
+    pub(crate) fn all_exact_str(tuple: &Bound<'_, PyTuple>) -> bool {
+        tuple
+            .iter()
+            .all(|term| term.is_exact_instance_of::<PyString>())
+    }
+
+    pub(crate) struct InternedQueryFields<'py> {
+        pub(crate) core: InternedRowCoreFields<'py>,
         owner: &'py Bound<'py, PyString>,
-        controller: &'py Bound<'py, PyString>,
-        reference: &'py Bound<'py, PyString>,
+        pub(crate) reference: &'py Bound<'py, PyString>,
         commander: &'py Bound<'py, PyString>,
         token: &'py Bound<'py, PyString>,
         tapped: &'py Bound<'py, PyString>,
         known_to_actor: &'py Bound<'py, PyString>,
-        mana_value: &'py Bound<'py, PyString>,
-        effective_power: &'py Bound<'py, PyString>,
-        effective_toughness: &'py Bound<'py, PyString>,
+        pub(crate) mana_value: &'py Bound<'py, PyString>,
         counters: &'py Bound<'py, PyString>,
         lookup: &'py Bound<'py, PyString>,
         entered_this_turn: &'py Bound<'py, PyString>,
@@ -195,24 +293,16 @@ mod direct_python {
     }
 
     impl<'py> InternedQueryFields<'py> {
-        fn new(py: Python<'py>) -> Self {
+        pub(crate) fn new(py: Python<'py>) -> Self {
             Self {
-                zone: intern!(py, "zone"),
-                types: intern!(py, "types"),
-                subtypes: intern!(py, "subtypes"),
-                supertypes: intern!(py, "supertypes"),
-                colors: intern!(py, "colors"),
-                phased_out: intern!(py, "phased_out"),
+                core: InternedRowCoreFields::new(py),
                 owner: intern!(py, "owner"),
-                controller: intern!(py, "controller"),
                 reference: intern!(py, "ref"),
                 commander: intern!(py, "commander"),
                 token: intern!(py, "token"),
                 tapped: intern!(py, "tapped"),
                 known_to_actor: intern!(py, "known_to_actor"),
                 mana_value: intern!(py, "mana_value"),
-                effective_power: intern!(py, "effective_power"),
-                effective_toughness: intern!(py, "effective_toughness"),
                 counters: intern!(py, "counters"),
                 lookup: intern!(py, "_lookup"),
                 entered_this_turn: intern!(py, "entered_this_turn"),
@@ -227,7 +317,22 @@ mod direct_python {
         }
     }
 
-    struct RowCache<'py, 'a> {
+    pub(crate) fn frozen_map_lookup<'py>(
+        obj: &Bound<'py, PyAny>,
+        frozen_map_type: &Bound<'py, PyType>,
+        lookup_field: &Bound<'py, PyString>,
+    ) -> Option<Bound<'py, PyDict>> {
+        if !obj.get_type().is(frozen_map_type) {
+            return None;
+        }
+        obj.getattr(lookup_field)
+            .ok()?
+            .cast_exact::<PyDict>()
+            .ok()
+            .cloned()
+    }
+
+    pub(crate) struct RowCache<'py, 'a> {
         row: &'a Bound<'py, PyAny>,
         fields: &'a InternedQueryFields<'py>,
         frozen_map_type: Option<&'a Bound<'py, PyType>>,
@@ -253,7 +358,7 @@ mod direct_python {
     }
 
     impl<'py, 'a> RowCache<'py, 'a> {
-        fn new(
+        pub(crate) fn new(
             row: &'a Bound<'py, PyAny>,
             fields: &'a InternedQueryFields<'py>,
             frozen_map_type: Option<&'a Bound<'py, PyType>>,
@@ -284,153 +389,108 @@ mod direct_python {
             }
         }
 
-        fn read_str_attr(
-            &self,
-            field: &Bound<'py, PyString>,
-        ) -> Option<Bound<'py, PyString>> {
-            self.row
-                .getattr(field)
-                .ok()?
-                .cast_exact::<PyString>()
-                .ok()
-                .cloned()
-        }
-
-        fn read_tuple_attr(
-            &self,
-            field: &Bound<'py, PyString>,
-        ) -> Option<Bound<'py, PyTuple>> {
-            self.row
-                .getattr(field)
-                .ok()?
-                .cast_exact::<PyTuple>()
-                .ok()
-                .cloned()
-        }
-
-        fn read_bool_attr(&self, field: &Bound<'py, PyString>) -> Option<bool> {
-            Some(
-                self.row
-                    .getattr(field)
-                    .ok()?
-                    .cast_exact::<PyBool>()
-                    .ok()?
-                    .is_true(),
-            )
-        }
-
-        fn read_stat_attr(&self, field: &Bound<'py, PyString>) -> Option<Option<i64>> {
-            let value = self.row.getattr(field).ok()?;
-            if value.is_none() {
-                Some(None)
-            } else {
-                Some(Some(
-                    value.cast_exact::<PyInt>().ok()?.extract::<i64>().ok()?,
-                ))
-            }
-        }
-
-        fn zone(&mut self) -> Option<&str> {
+        pub(crate) fn zone(&mut self) -> Option<&str> {
             if self.zone.is_none() {
-                self.zone = Some(self.read_str_attr(self.fields.zone)?);
+                self.zone = Some(read_str_attr(self.row, self.fields.core.zone)?);
             }
             self.zone.as_ref()?.to_str().ok()
         }
 
-        fn types(&mut self) -> Option<Bound<'py, PyTuple>> {
+        pub(crate) fn types(&mut self) -> Option<Bound<'py, PyTuple>> {
             if self.types.is_none() {
-                self.types = Some(self.read_tuple_attr(self.fields.types)?);
+                self.types = Some(read_tuple_attr(self.row, self.fields.core.types)?);
             }
             self.types.clone()
         }
 
         fn subtypes(&mut self) -> Option<Bound<'py, PyTuple>> {
             if self.subtypes.is_none() {
-                self.subtypes = Some(self.read_tuple_attr(self.fields.subtypes)?);
+                self.subtypes = Some(read_tuple_attr(self.row, self.fields.core.subtypes)?);
             }
             self.subtypes.clone()
         }
 
         fn supertypes(&mut self) -> Option<Bound<'py, PyTuple>> {
             if self.supertypes.is_none() {
-                self.supertypes = Some(self.read_tuple_attr(self.fields.supertypes)?);
+                self.supertypes = Some(read_tuple_attr(self.row, self.fields.core.supertypes)?);
             }
             self.supertypes.clone()
         }
 
-        fn colors(&mut self) -> Option<Bound<'py, PyTuple>> {
+        pub(crate) fn colors(&mut self) -> Option<Bound<'py, PyTuple>> {
             if self.colors.is_none() {
-                self.colors = Some(self.read_tuple_attr(self.fields.colors)?);
+                self.colors = Some(read_tuple_attr(self.row, self.fields.core.colors)?);
             }
             self.colors.clone()
         }
 
         fn phased_out(&mut self) -> Option<bool> {
             if self.phased_out.is_none() {
-                self.phased_out = Some(self.read_bool_attr(self.fields.phased_out)?);
+                self.phased_out = Some(read_bool_attr(self.row, self.fields.core.phased_out)?);
             }
             self.phased_out
         }
 
         fn owner(&mut self) -> Option<&str> {
             if self.owner.is_none() {
-                self.owner = Some(self.read_str_attr(self.fields.owner)?);
+                self.owner = Some(read_str_attr(self.row, self.fields.owner)?);
             }
             self.owner.as_ref()?.to_str().ok()
         }
 
-        fn controller(&mut self) -> Option<&str> {
+        pub(crate) fn controller_opt(&mut self) -> Option<Option<&str>> {
             if self.controller.is_none() {
-                let value = self.row.getattr(self.fields.controller).ok()?;
-                let slot = if value.is_none() {
-                    None
-                } else {
-                    Some(value.cast_exact::<PyString>().ok()?.clone())
-                };
-                self.controller = Some(slot);
+                self.controller = Some(read_opt_str_attr(self.row, self.fields.core.controller)?);
             }
             match self.controller.as_ref()? {
-                Some(s) => s.to_str().ok(),
+                Some(s) => Some(Some(s.to_str().ok()?)),
+                None => Some(None),
+            }
+        }
+
+        pub(crate) fn controller(&mut self) -> Option<&str> {
+            match self.controller_opt()? {
+                Some(s) => Some(s),
                 None => Some(""),
             }
         }
 
-        fn reference(&mut self) -> Option<&str> {
+        pub(crate) fn reference(&mut self) -> Option<&str> {
             if self.reference.is_none() {
-                self.reference = Some(self.read_str_attr(self.fields.reference)?);
+                self.reference = Some(read_str_attr(self.row, self.fields.reference)?);
             }
             self.reference.as_ref()?.to_str().ok()
         }
 
         fn commander(&mut self) -> Option<bool> {
             if self.commander.is_none() {
-                self.commander = Some(self.read_bool_attr(self.fields.commander)?);
+                self.commander = Some(read_bool_attr(self.row, self.fields.commander)?);
             }
             self.commander
         }
 
         fn token(&mut self) -> Option<bool> {
             if self.token.is_none() {
-                self.token = Some(self.read_bool_attr(self.fields.token)?);
+                self.token = Some(read_bool_attr(self.row, self.fields.token)?);
             }
             self.token
         }
 
         fn tapped(&mut self) -> Option<bool> {
             if self.tapped.is_none() {
-                self.tapped = Some(self.read_bool_attr(self.fields.tapped)?);
+                self.tapped = Some(read_bool_attr(self.row, self.fields.tapped)?);
             }
             self.tapped
         }
 
         fn known_to_actor(&mut self) -> Option<bool> {
             if self.known_to_actor.is_none() {
-                self.known_to_actor = Some(self.read_bool_attr(self.fields.known_to_actor)?);
+                self.known_to_actor = Some(read_bool_attr(self.row, self.fields.known_to_actor)?);
             }
             self.known_to_actor
         }
 
-        fn mana_value(&mut self) -> Option<f64> {
+        pub(crate) fn mana_value_raw(&mut self) -> Option<f64> {
             if self.mana_value.is_none() {
                 let value = self.row.getattr(self.fields.mana_value).ok()?;
                 let mv = if let Ok(int_val) = value.cast_exact::<PyInt>() {
@@ -440,11 +500,7 @@ mod direct_python {
                     }
                     raw as f64
                 } else if let Ok(float_val) = value.cast_exact::<PyFloat>() {
-                    let raw = float_val.value();
-                    if raw < 0.0 {
-                        return None;
-                    }
-                    raw
+                    float_val.value()
                 } else {
                     return None;
                 };
@@ -453,16 +509,24 @@ mod direct_python {
             self.mana_value
         }
 
+        fn mana_value(&mut self) -> Option<f64> {
+            self.mana_value_raw()
+                .filter(|&raw| raw >= 0.0 || raw.is_nan())
+        }
+
         fn power(&mut self) -> Option<Option<i64>> {
             if self.power.is_none() {
-                self.power = Some(self.read_stat_attr(self.fields.effective_power)?);
+                self.power = Some(read_stat_attr(self.row, self.fields.core.effective_power)?);
             }
             self.power
         }
 
         fn toughness(&mut self) -> Option<Option<i64>> {
             if self.toughness.is_none() {
-                self.toughness = Some(self.read_stat_attr(self.fields.effective_toughness)?);
+                self.toughness = Some(read_stat_attr(
+                    self.row,
+                    self.fields.core.effective_toughness,
+                )?);
             }
             self.toughness
         }
@@ -471,15 +535,7 @@ mod direct_python {
             if self.counters_dict.is_none() {
                 let fm_type = self.frozen_map_type?;
                 let counters = self.row.getattr(self.fields.counters).ok()?;
-                if !counters.get_type().is(fm_type) {
-                    return None;
-                }
-                let lookup = counters
-                    .getattr(self.fields.lookup)
-                    .ok()?
-                    .cast_exact::<PyDict>()
-                    .ok()?
-                    .clone();
+                let lookup = frozen_map_lookup(&counters, fm_type, self.fields.lookup)?;
                 self.counters_dict = Some(lookup);
             }
             self.counters_dict.clone()
@@ -506,15 +562,15 @@ mod direct_python {
             if self.state_flags.is_none() {
                 // Verify row.counters is an exact FrozenMap, matching _native_state_facts.
                 let _ = self.counters_dict()?;
-                let entered = self.read_bool_attr(self.fields.entered_this_turn)?;
+                let entered = read_bool_attr(self.row, self.fields.entered_this_turn)?;
                 let tapped = self.tapped()?;
-                let attacking = self.read_bool_attr(self.fields.attacking)?;
-                let blocking = self.read_bool_attr(self.fields.blocking)?;
-                let enchanted = self.read_bool_attr(self.fields.enchanted)?;
-                let equipped = self.read_bool_attr(self.fields.equipped)?;
-                let modified = self.read_bool_attr(self.fields.modified)?;
+                let attacking = read_bool_attr(self.row, self.fields.attacking)?;
+                let blocking = read_bool_attr(self.row, self.fields.blocking)?;
+                let enchanted = read_bool_attr(self.row, self.fields.enchanted)?;
+                let equipped = read_bool_attr(self.row, self.fields.equipped)?;
+                let modified = read_bool_attr(self.row, self.fields.modified)?;
                 let monstrous = !self.row.getattr(self.fields.monstrous_value).ok()?.is_none();
-                let face_down = self.read_bool_attr(self.fields.face_down)?;
+                let face_down = read_bool_attr(self.row, self.fields.face_down)?;
                 let mut flags = 0u16;
                 flags |= u16::from(entered);
                 flags |= u16::from(tapped) << 1;
@@ -531,7 +587,7 @@ mod direct_python {
         }
     }
 
-    fn is_normalized_ascii_counter_name(name: &str) -> bool {
+    pub(crate) fn is_normalized_ascii_counter_name(name: &str) -> bool {
         if name.is_empty() || !name.is_ascii() {
             return false;
         }
@@ -637,7 +693,7 @@ mod direct_python {
         Some(false)
     }
 
-    fn matches_plan(cache: &mut RowCache<'_, '_>, plan: &Plan) -> Option<bool> {
+    pub(crate) fn matches_plan(cache: &mut RowCache<'_, '_>, plan: &Plan) -> Option<bool> {
         let (
             zones,
             (types_all, types_any, excluded_types),
@@ -692,7 +748,7 @@ mod direct_python {
         Some(true)
     }
 
-    fn accepts_row(cache: &mut RowCache<'_, '_>, query: &StaticQuery) -> Option<bool> {
+    pub(crate) fn accepts_row(cache: &mut RowCache<'_, '_>, query: &StaticQuery) -> Option<bool> {
         if !matches_plan(cache, &query.plan)? {
             return Some(false);
         }
@@ -812,7 +868,7 @@ mod direct_python {
         Some(true)
     }
 
-    fn query_supported_direct(
+    pub(crate) fn query_supported_direct(
         query: &StaticQuery,
         frozen_map_type: Option<&Bound<'_, PyType>>,
     ) -> bool {
@@ -835,9 +891,7 @@ mod direct_python {
         let fields = InternedQueryFields::new(rows.py());
         let mut positions = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !row.get_type().is(row_type) {
-                return None;
-            }
+            validate_row_type(&row, row_type)?;
             let mut cache = RowCache::new(&row, &fields, frozen_map_type);
             if accepts_row(&mut cache, query)? {
                 positions.push(index);
@@ -864,9 +918,7 @@ mod direct_python {
         let fields = InternedQueryFields::new(rows.py());
         let mut matched = 0usize;
         for row in rows.iter() {
-            if !row.get_type().is(row_type) {
-                return None;
-            }
+            validate_row_type(&row, row_type)?;
             let mut cache = RowCache::new(&row, &fields, frozen_map_type);
             for query in queries {
                 if accepts_row(&mut cache, query)? {
@@ -881,3 +933,10 @@ mod direct_python {
 
 #[cfg(feature = "python")]
 pub use direct_python::{query_count_from_rows, query_positions_from_rows};
+#[cfg(feature = "python")]
+pub(crate) use direct_python::{
+    InternedQueryFields, InternedRowCoreFields, RowCache, accepts_row, all_exact_str,
+    frozen_map_lookup, is_normalized_ascii_counter_name, matches_plan, query_supported_direct,
+    read_bool_attr, read_opt_str_attr, read_stat_attr, read_str_attr, read_tuple_attr,
+    validate_row_type,
+};

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_is_permanent_card,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_31_runtime ===

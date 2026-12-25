@@ -27,7 +27,7 @@ class Batch4Wave6CardTests(unittest.TestCase):
     def test_kothophed_other_owner_permanent_graveyard_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Kothophed, Soul Hoarder",
+            self.db.lookup("Kothophed, Soul Hoarder", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,

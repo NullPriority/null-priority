@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-import _quorune_rules_native as _native
+from ..native_rules import native as _native
 
 from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT, QUALIFIED_ATTACK_BATCH_VARIANT
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS

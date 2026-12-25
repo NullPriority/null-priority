@@ -9,7 +9,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -17,12 +23,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d337
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_require_version_flag,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b4_01_runtime ===

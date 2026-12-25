@@ -21,13 +21,9 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_cards,
 )
 
 # ---------------------------------------------------------------------------

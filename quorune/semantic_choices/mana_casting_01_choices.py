@@ -82,7 +82,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .response_extraction import shared_extract_validated_ref_list
 
 
 # === p2_b5_54_choices ===

@@ -23,9 +23,8 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from ..characteristic_evaluation import effective_type_line
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

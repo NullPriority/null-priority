@@ -110,10 +110,8 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
-from .semantic_choice_helpers_02 import (
-    shared_extract_optional_single_ref_recursive,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_optional_single_ref_recursive
 from .model import (
     shared_actor_source_turn_seq,
     shared_validate_version_and_actor,

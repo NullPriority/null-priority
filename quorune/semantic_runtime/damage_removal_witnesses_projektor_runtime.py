@@ -21,7 +21,7 @@ from ..face_up_effect_model import TURN_FACE_UP_EVENT
 from ..fixed_token_production import CLUE_TOKEN_CHARACTERISTICS
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_10 import shared_active_seat
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

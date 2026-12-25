@@ -22,11 +22,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order, mana_value_from_cost
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_versioned_actor_source
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_10 import shared_top_library_card
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

@@ -22,15 +22,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
 from ..rules.p2_common import mana_value_from_cost
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_resolve_mana_value,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_resolve_state_cards,
 )
 
 if TYPE_CHECKING:
@@ -152,7 +152,7 @@ def card_mana_value(host_or_query: Any, card: Any) -> int:
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat", "char_eval_power"),
+        host_or_query, card, host_sources=("numeric_stat",),
         base_sources=("ann", "rec"), record_for_fn=_lookup_card_record, default=0,
     ))
 

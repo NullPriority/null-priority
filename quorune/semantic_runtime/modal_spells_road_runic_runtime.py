@@ -18,10 +18,9 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from ..characteristic_evaluation import effective_type_line
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

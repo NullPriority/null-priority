@@ -30,7 +30,7 @@ class Batch10Wave7Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_ashenmoor_liege_compiles_exact_and_binds_strictly(self):
-        assert_b10_compiles_exact_strict(self, "Ashenmoor Liege")
+        assert_b10_compiles_exact_strict(self, self.pinned_db.lookup("Ashenmoor Liege", fuzzy=False))
 
     def test_stack_controller_life_loss_guards_fail_closed(self):
         eff = stack_controller_life_loss_effect(4)

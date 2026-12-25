@@ -144,18 +144,33 @@ def _add_card(
 
 
 def _pass_all_priority(session: CommanderSession, max_steps: int = 32) -> None:
-    from runtime_assertion_support import pass_priority_loop
+    from quorune.trigger_processing import begin_pending_trigger_batch
 
-    pass_priority_loop(
-        session,
-        max_steps=max_steps,
-        drain_triggers=True,
-        priority_method="grant",
-        stop_on_non_priority_only=True,
-        check_trigger_batches_on_stop=True,
-        recover_principals=True,
-        raise_on_fail=False,
-    )
+    engine = session.engine
+    for _ in range(max_steps):
+        if engine.state.pending_trigger_batches and (
+            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
+        ):
+            begin_pending_trigger_batch(engine)
+            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
+                return
+            engine._grant_priority(engine.state.active_player)
+        dec = session.state.pending_decision
+        if dec is not None and dec.kind != "priority":
+            return
+        if not engine.state.stack:
+            if not engine.state.pending_trigger_batches:
+                return
+            continue
+        principals = session.pending_principals()
+        if not principals:
+            engine._grant_priority(engine.state.active_player)
+            principals = session.pending_principals()
+            if not principals:
+                return
+        res = session.act(principals[0], {"action_id": "pass"})
+        if not res.ok:
+            return
 
 
 def _resolve_med_kit_via_stack(

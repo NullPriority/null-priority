@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import (
     shared_roll_fixed_die_result,
@@ -25,11 +30,6 @@ from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_tar
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
-)
-from .semantic_runtime_helpers_12 import (
-    shared_bind_versioned_actor_source,
-    shared_player_stats,
-    shared_resolve_state_player,
 )
 
 

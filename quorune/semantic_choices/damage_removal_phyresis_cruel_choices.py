@@ -26,7 +26,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import describe_choice_passthrough
+from .registry import describe_choice_passthrough
 
 
 def _legal_zombie_refs(context: Any, controller: str) -> tuple[str, ...]:

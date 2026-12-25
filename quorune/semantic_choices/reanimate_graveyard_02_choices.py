@@ -82,10 +82,8 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_noncreature_art_or_ench,
 )
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
-from .semantic_choice_helpers_02 import (
-    shared_extract_optional_str_recursive_tm,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_optional_str_recursive_tm
 from .model import (
     shared_require_version_actor_source,
     shared_unpack_continuation_actor,

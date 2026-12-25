@@ -940,7 +940,7 @@ def _try_unified_rust_solver(
     max_life_loss: int | None = None,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
     solve = getattr(_quorune_rules_native, "solve_mana_plan", None)
-    if solve is None or getattr(_quorune_rules_native, "MANA_SOLVER_ABI", None) != 1:
+    if solve is None:
         return None
     if any(src.snow or src.treasure for src in sources):
         return None

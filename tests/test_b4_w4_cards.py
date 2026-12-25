@@ -92,7 +92,7 @@ class Batch4Wave4CardTests(unittest.TestCase):
     def test_keening_stone_selected_graveyard_mill_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Keening Stone",
+            self.db.lookup("Keening Stone", fuzzy=False),
             1,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
@@ -176,7 +176,7 @@ class Batch4Wave4CardTests(unittest.TestCase):
     def test_kurbis_mana_spent_entry_counters_exact_strict_and_behavioral(self) -> None:
         record, ir, programs = compile_commander_review_programs(
             self,
-            "Kurbis, Harvest Celebrant",
+            self.db.lookup("Kurbis, Harvest Celebrant", fuzzy=False),
             2,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,

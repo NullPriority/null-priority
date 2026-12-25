@@ -34,17 +34,13 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_player_stats, shared_resolve_state_player
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
 from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
-from .semantic_runtime_helpers_12 import (
-    shared_player_stats,
-    shared_resolve_state_player,
-)
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:

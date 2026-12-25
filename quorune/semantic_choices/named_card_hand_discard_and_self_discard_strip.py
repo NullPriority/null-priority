@@ -47,7 +47,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .response_extraction import shared_extract_validated_ref_list
 from .model import shared_continuation_phase_controller_source
 
 

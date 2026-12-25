@@ -11,7 +11,14 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import (
+    SemanticNodeError,
+    shared_bind_actor_source,
+    shared_bind_versioned_actor_source,
+    shared_require_version_flag,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -30,13 +37,6 @@ from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_08 import shared_append_state_event
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_bind_versioned_actor_source,
-    shared_require_version_flag,
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b4_60_runtime ===

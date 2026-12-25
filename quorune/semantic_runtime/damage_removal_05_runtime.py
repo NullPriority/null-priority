@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b4_14_runtime ===

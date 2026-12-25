@@ -12,8 +12,7 @@ from ..station import (
     StationAbilityError,
 )
 from .component_registry import RuntimeComponentRegistry, exact_fields
-from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
+from .context import SemanticNodeError, shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)

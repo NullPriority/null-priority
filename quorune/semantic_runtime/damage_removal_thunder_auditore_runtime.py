@@ -22,17 +22,18 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_rules_name, SemanticNodeError
+from .context import (
+    card_has_rules_name,
+    SemanticNodeError,
+    shared_bind_controller_source,
+    shared_resolve_state_player,
+)
 from .semantic_runtime_helpers_04 import (
     shared_battlefield_creature_refs_from_cards,
     shared_card_type_line_ann_rec,
     shared_card_types_via_type_line,
 )
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_12 import (
-    shared_bind_controller_source,
-    shared_resolve_state_player,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

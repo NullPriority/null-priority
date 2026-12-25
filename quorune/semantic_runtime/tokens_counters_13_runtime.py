@@ -13,7 +13,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..copiable_program_source import COPIABLE_ORACLE_FIELD
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import freeze_value, thaw_value
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_bind_actor_source, shared_resolve_state_player
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
@@ -22,10 +22,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
-from .semantic_runtime_helpers_12 import (
-    shared_bind_actor_source,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_30_runtime ===

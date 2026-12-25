@@ -21,11 +21,10 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping, Sequence
 
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .semantic_runtime_helpers_11 import shared_top_library_cards
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

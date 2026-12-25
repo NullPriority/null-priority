@@ -78,7 +78,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
-from .semantic_choice_helpers_02 import build_auto_prepare_with_source
+from .model import build_auto_prepare_with_source
 from .model import (
     shared_bind_continuation_source,
     shared_choice_source_binding_and_target,

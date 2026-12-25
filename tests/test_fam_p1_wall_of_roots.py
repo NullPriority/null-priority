@@ -64,7 +64,7 @@ class FamP1WallOfRootsTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        return make_extended_session(self.session, self.db, 'Wall of Roots', seed=seed, extended_registry=self.extended_registry)
+        return make_extended_session(self.session, self.db, self.db.lookup('Wall of Roots', fuzzy=False), seed=seed, extended_registry=self.extended_registry)
 
     def test_fam_p1_wall_of_roots_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Wall of Roots", fuzzy=False)

@@ -63,10 +63,8 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import (
-    shared_extract_enum_from_mapping_or_attr,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_enum_from_mapping_or_attr
 
 
 # === p2_b3_13_choices ===

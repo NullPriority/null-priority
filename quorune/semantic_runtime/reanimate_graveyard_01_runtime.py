@@ -8,13 +8,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_power_query,
 )
-from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
 
 
 # === p2_b3_18_runtime ===

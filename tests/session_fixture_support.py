@@ -261,36 +261,40 @@ def open_recovery_db(
     return db
 
 
-def install_pinned_db_lookup(engine, db: CardDatabase) -> None:
+class _FallbackCardDatabase:
+    def __init__(self, primary: CardDatabase, fallback: CardDatabase) -> None:
+        self._primary = primary
+        self._fallback = fallback
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._primary, name)
+
+    def by_oracle_id(self, oracle_id: str) -> CardRecord:
+        try:
+            return self._primary.by_oracle_id(oracle_id)
+        except KeyError:
+            return self._fallback.by_oracle_id(oracle_id)
+
+    def require_oracle_id(self, oracle_id: str) -> None:
+        try:
+            self._primary.require_oracle_id(oracle_id)
+        except KeyError:
+            self._fallback.require_oracle_id(oracle_id)
+
+
+def install_pinned_db_lookup(engine: CommanderEngine, db: CardDatabase) -> None:
     orig_db = engine.card_db
+    if orig_db is db:
+        return
     orig_record = engine.card_record
 
-    def _by_oracle_id(oracle_id: str):
-        try:
-            return orig_db.by_oracle_id(oracle_id)
-        except KeyError:
-            return db.by_oracle_id(oracle_id)
-
-    def _require_oracle_id(oracle_id: str):
-        try:
-            return orig_db.require_oracle_id(oracle_id)
-        except KeyError:
-            return db.require_oracle_id(oracle_id)
-
-    def _record(card):
+    def _record(card: CardInstance) -> CardRecord:
         try:
             return orig_record(card)
         except KeyError:
             return db.by_oracle_id(card.oracle_id)
 
-    class _CompositeCardDb:
-        def __getattr__(self, name: str):
-            return getattr(orig_db, name)
-
-        by_oracle_id = staticmethod(_by_oracle_id)
-        require_oracle_id = staticmethod(_require_oracle_id)
-
-    engine.card_db = _CompositeCardDb()
+    engine.card_db = _FallbackCardDatabase(orig_db, db)
     engine.card_record = _record
 
 
@@ -954,7 +958,7 @@ def register_exact_card_programs(
 def make_extended_session(
     session_factory: Callable[[int], Any],
     db: CardDatabase,
-    card_name: str,
+    record: CardRecord,
     *,
     seed: int,
     extended_registry: object,
@@ -966,10 +970,9 @@ def make_extended_session(
     game = session_factory(seed)
     game.engine.capabilities = extended_registry
     game.state.config.semantic_policy = "trusted_only"
-    rec = db.lookup(card_name, fuzzy=False)
     for program in generated_programs(
         db,
-        rec,
+        record,
         capability_registry=extended_registry,
         capability_profile=capability_profile,
         trust_level=trust_level,

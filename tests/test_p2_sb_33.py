@@ -149,15 +149,13 @@ def _pass_all_priority(
     *,
     stop_stack_len: int = 0,
 ) -> None:
-    from runtime_assertion_support import pass_priority_loop
+    from runtime_assertion_support import pass_all_priority
 
-    pass_priority_loop(
+    pass_all_priority(
         session,
         max_steps=max_steps,
         stop_stack_len=stop_stack_len,
         check_trigger_batches_on_stop=True,
-        fail_mode="repr",
-        fail_prefix="pass failed for {principal}",
     )
 
 

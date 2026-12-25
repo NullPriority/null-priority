@@ -44,7 +44,7 @@ from ..rules.partner_references import (
 from .dependency_gate import explicit_capabilities_gate
 from .gated_node import build_gated_keyword_node, build_gated_static_node, build_gated_triggered_node
 from .ir_model import OracleFaceIR, OracleNode
-from .p2_face_registry import P2FaceHandler
+from .p2_face_registry import register_face_handler
 from .untap_step_templates import static_untap_step_handler
 from .descriptor_template_common import descriptor_envelope
 
@@ -64,6 +64,11 @@ BEAM_ME_UP_CARDS = (
 PARTNER_CAP = "format.commander.pairing.partner"
 
 
+@register_face_handler(
+    frozenset(BEAM_ME_UP_CARDS),
+    source="p2_wire_kw_beam_partner",
+    required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
+)
 def _compile_beam_me_up_keyword_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -140,6 +145,11 @@ def _compile_beam_me_up_keyword_faces(
     return tuple(updated)
 
 
+@register_face_handler(
+    frozenset({MAROONED_NAME}),
+    source="p2_wire_kw_beam_partner",
+    required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
+)
 def _compile_marooned_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -266,6 +276,11 @@ def _compile_marooned_faces(
     return tuple(updated)
 
 
+@register_face_handler(
+    frozenset({SCOTTY_NAME}),
+    source="p2_wire_kw_beam_partner",
+    required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
+)
 def _compile_scotty_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -343,6 +358,11 @@ def _compile_scotty_faces(
     return tuple(updated)
 
 
+@register_face_handler(
+    frozenset({AKROMA_IXIDOR_NAME}),
+    source="p2_wire_kw_beam_partner",
+    required_capabilities=(PARTNER_CAP, AKROMA_COMBAT_PUMP_CAPABILITY_ID),
+)
 def _compile_akroma_faces(
     faces: Sequence[OracleFaceIR],
     *,
@@ -423,27 +443,4 @@ def _compile_akroma_faces(
     return tuple(updated)
 
 
-P2_FACE_HANDLERS = (
-    P2FaceHandler(
-        face_names=frozenset(BEAM_ME_UP_CARDS),
-        compile_fn=_compile_beam_me_up_keyword_faces,
-        required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
-    ),
-    P2FaceHandler(
-        face_names=frozenset({MAROONED_NAME}),
-        compile_fn=_compile_marooned_faces,
-        required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
-    ),
-    P2FaceHandler(
-        face_names=frozenset({SCOTTY_NAME}),
-        compile_fn=_compile_scotty_faces,
-        required_capabilities=(BEAM_ME_UP_CAPABILITY_ID,),
-    ),
-    P2FaceHandler(
-        face_names=frozenset({AKROMA_IXIDOR_NAME}),
-        compile_fn=_compile_akroma_faces,
-        required_capabilities=(PARTNER_CAP, AKROMA_COMBAT_PUMP_CAPABILITY_ID),
-    ),
-)
-
-__all__ = ["BEAM_ME_UP_CARDS", "P2_FACE_HANDLERS"]
+__all__ = ["BEAM_ME_UP_CARDS"]

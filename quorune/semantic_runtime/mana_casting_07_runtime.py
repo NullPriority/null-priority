@@ -10,7 +10,12 @@ from typing import Any, Mapping, Sequence
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import (
+    ReadOnlyHandlerContext,
+    SemanticNodeError,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
 from ..characteristic_evaluation import type_parts
@@ -28,10 +33,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top, shared_log_event_custom_id
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
-from .semantic_runtime_helpers_12 import (
-    shared_resolve_state_cards,
-    shared_resolve_state_player,
-)
 
 
 # === p2_b2_20_runtime ===

@@ -46,7 +46,7 @@ from .model import capability_choice_context
 from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or_item as _resolve_controller
 
 
-from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
+from .model import shared_resolve_source_ref as _resolve_source_ref
 from .model import shared_bind_continuation_source
 
 

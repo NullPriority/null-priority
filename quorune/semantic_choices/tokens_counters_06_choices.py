@@ -83,11 +83,11 @@ from ..semantic_runtime.tokens_counters_03_runtime import (
     legal_zenith_flare_targets,
     normalize_counter_removals,
 )
-from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
+from .response_extraction import shared_extract_coerced_single_ref
 
 
 # === p2_b2_30_choices ===
-from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
+from .model import shared_continuation_reason as _reason
 from .model import shared_require_version_actor_source
 
 

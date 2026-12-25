@@ -11,7 +11,7 @@ from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError, StateInvariantError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
-from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_resolve_state_cards
 from .intents import IntentPlan, ShuffleLibraryIntent, ZoneMoveIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_11 import shared_gain_life
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b2_03_runtime ===

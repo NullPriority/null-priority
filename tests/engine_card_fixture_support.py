@@ -23,7 +23,6 @@ ZoneStorageMode = Literal[
     "zones_strict",
     "zones_get_list",
     "attr_if_present",
-    "both_if_present",
     "non_stack_strict",
     "none",
 ]
@@ -82,15 +81,6 @@ def _append_to_zone_bucket(
             _put(bucket)
         return
 
-    if zone_storage == "both_if_present":
-        player = state.players[zone_seat]
-        if hasattr(player, "zones") and isinstance(player.zones, dict) and zone in player.zones:
-            _put(player.zones[zone])
-        bucket = getattr(state.players[owner if zone != "battlefield" else zone_seat], zone, None)
-        if isinstance(bucket, list) and entry_key not in bucket:
-            bucket.append(entry_key)
-        return
-
     raise ValueError(f"Unsupported zone_storage mode: {zone_storage!r}")
 
 
@@ -133,7 +123,6 @@ def place_state_card(
     acquired_control_turn_count: int | None = None,
     known_to: Sequence[str] | None = None,
     revealed_to: Sequence[str] | None = None,
-    attached_to: str | None = None,
     face_down: bool = False,
     attacking: bool | str | None = False,
     key_by: KeyByMode = "object_id",
@@ -183,8 +172,6 @@ def place_state_card(
         card_kwargs["known_to"] = list(known_to)
     if revealed_to is not None:
         card_kwargs["revealed_to"] = list(revealed_to)
-    if attached_to is not None:
-        card_kwargs["attached_to"] = attached_to
     if face_down:
         card_kwargs["face_down"] = face_down
     if isinstance(attacking, str) or attacking is None:
@@ -566,8 +553,7 @@ def make_namespace_card_sink(
         "turn_sequence": turn_sequence,
         "turn_history": SimpleNamespace(schema_version=1, turn_sequence=turn_sequence),
     }
-    if stack is not None or not with_log:
-        state_kwargs["stack"] = list(stack or ())
+    state_kwargs["stack"] = list(stack or ())
     if include_active_seat:
         state_kwargs["active_seat"] = active_player
     if include_turn_number:
@@ -586,11 +572,11 @@ def make_namespace_card_sink(
             state.events.append(
                 Event(
                     event_id=len(state.events) + 1,
-                    revision=state.revision,
+                    revision=getattr(state, "revision", 1),
                     turn_sequence=state.turn_sequence,
                     active_player=state.active_player,
-                    phase=state.phase,
-                    step=state.step,
+                    phase=getattr(state, "phase", "main1"),
+                    step=getattr(state, "step", "main1"),
                     actor=actor,
                     code=code,
                     summary=summary,

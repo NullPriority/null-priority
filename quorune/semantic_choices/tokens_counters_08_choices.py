@@ -78,10 +78,8 @@ from .semantic_choice_helpers_01 import (
     shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import (
-    shared_extract_optional_single_ref_recursive,
-    reject_auto_continue_response,
-)
+from .model import reject_auto_continue_response
+from .response_extraction import shared_extract_optional_single_ref_recursive
 from .model import shared_validate_version_and_actor
 from .model import shared_selected_max_one, shared_unpack_continuation_actor
 
