@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_is_on_battlefield_in_state,
 )
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -122,15 +123,7 @@ def _find_card_by_object_id(state: Any, object_id: str | None) -> Any | None:
 
 
 def _find_card_by_ref(state: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    card = state.cards.get(ref)
-    if card is not None and getattr(card, "ref", None) == ref:
-        return card
-    for c in state.cards.values():
-        if getattr(c, "ref", None) == ref:
-            return c
-    return None
+    return shared_find_card_by_ref(state, ref, direct_lookup=True, verify_direct_ref=True)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:

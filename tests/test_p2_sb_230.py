@@ -58,6 +58,7 @@ from quorune.semantic_runtime.combat_triggers_05_runtime import (
 )
 from runtime_assertion_support import make_history_state as _make_history_state
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_50.json"
@@ -93,22 +94,12 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl,
         annotations=dict(annotations) if annotations is not None else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
-        counters={},
+        marked_damage=marked_damage, tapped=tapped, counters={}, zone_owner_mode='controller',
     )
-    state.cards[object_id] = card
-    state.players[ctrl].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

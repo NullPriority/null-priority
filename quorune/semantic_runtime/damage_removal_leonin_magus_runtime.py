@@ -36,6 +36,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -117,12 +118,7 @@ def _resolve_state(host_or_state: Any) -> Any:
 
 
 def _current_turn_sequence(host_or_state: Any) -> int:
-    state = _resolve_state(host_or_state)
-    for attr in ("turn_number", "turn_sequence", "turn"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    return 0
+    return int(shared_current_turn_sequence(host_or_state, resolve_state_fn=_resolve_state, attrs=("turn_number", "turn_sequence", "turn"), default=0) or 0)
 
 
 def _card_by_ref_or_id(state: Any, ref_or_id: str) -> Any | None:

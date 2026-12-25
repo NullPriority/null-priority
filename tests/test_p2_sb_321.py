@@ -13,14 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, Event, GameConfig, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     ObjectChoice,
@@ -46,6 +39,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 PESTILENT_HAZE_OID = "b24d1540-ed8b-4df3-abfe-1b8492a58388"
 REDCAP_MELEE_OID = "1b78aa71-b554-45dc-a737-52cd74c3e7f1"
@@ -81,26 +75,13 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-321",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-321",
+        active_player=None,
+        turn_sequence=None,
+        zones=("battlefield", "graveyard", "hand", "library", "stack"),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        config=GameConfig(),
     )
 
 

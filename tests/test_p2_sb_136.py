@@ -66,6 +66,7 @@ from quorune.semantic_runtime.static_control_14_runtime import (
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -94,20 +95,11 @@ def _add_card(
     controller: str | None = None,
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        marked_damage=0,
-        annotations={"type_line": rec.type_line},
+    return place_state_card(
+        engine.state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=rec.oracle_id,
+        printed_name=rec.name, zone=zone, owner=owner, controller=controller or owner,
+        annotations={'type_line': rec.type_line},
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _record_died_this_turn(

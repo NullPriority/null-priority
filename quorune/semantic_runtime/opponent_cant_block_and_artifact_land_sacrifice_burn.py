@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_07 import shared_move_card_state_only
+from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -157,16 +158,7 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> int | None:
-    if isinstance(fallback, int) and not isinstance(fallback, bool):
-        return fallback
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return None
-    for attr in ("turn_sequence", "turn_number", "turn"):
-        raw = getattr(state, attr, None)
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-    return None
+    return shared_current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:

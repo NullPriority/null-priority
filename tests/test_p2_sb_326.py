@@ -27,6 +27,7 @@ from quorune.semantic_runtime.mana_casting_sarkhan_settle_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 SARKHANS_UNSEALING_OID = "c27c9514-7b5a-461a-a109-f8abafd83523"
 SETTLE_THE_SCORE_OID = "2f18bb2d-249f-4d7a-a0f7-8a285d365777"
@@ -75,22 +76,11 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref-{object_id}",
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref-{object_id}', oracle_id=oracle_id, printed_name=name,
+        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
+        counters=counters, zone_owner_mode='bf_controller', copy_counters_direct=True,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[controller if zone == "battlefield" else owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

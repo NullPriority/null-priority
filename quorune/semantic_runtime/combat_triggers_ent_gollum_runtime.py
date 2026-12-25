@@ -25,6 +25,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -150,15 +151,7 @@ def _creature_power(host_or_query: Any, card: Any, turn_sequence: int) -> int:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    return shared_ensure_stats_list(pstate, key)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event

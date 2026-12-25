@@ -83,6 +83,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -109,33 +110,16 @@ def _is_sb41_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    ensure_caves_of_androzani_chapter_programs(sem)
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb41_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB41 Test",
         seed=seed,
-        semantics=sem,
+        capability_registry=default_reg,
+        pre_promote=ensure_caves_of_androzani_chapter_programs,
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb41_program(prog),
+        pass_trust_keys=False,
         opening_mode="keep_and_advance_a_main",
     )
     return session, trusted_reg

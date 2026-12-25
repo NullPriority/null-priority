@@ -12,7 +12,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState
+from quorune.model import CardInstance, Event, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import CapabilityRegistry
@@ -57,6 +57,7 @@ import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -93,21 +94,13 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), active_player: str = "p1") -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-escalate-stat-modifiers",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-escalate-stat-modifiers",
+        seats=seats,
+        active_player=active_player,
+        seed=42,
+        turn_sequence=1,
     )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
 
 
 def _make_frame(controller: str = "p1", stack_object: str = "stack:1") -> SemanticChoiceFrame:

@@ -48,6 +48,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_10 import shared_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -138,17 +139,7 @@ def _cards_map(state: Any) -> Mapping[str, Any]:
 
 
 def _active_seats(host_or_query: Any, state: Any) -> tuple[str, ...]:
-    direct = getattr(host_or_query, "active_seats", None)
-    if direct is not None:
-        return tuple(str(seat) for seat in direct)
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return tuple(
-            str(seat)
-            for seat, pstate in players.items()
-            if bool(getattr(pstate, "in_game", True))
-        )
-    return ()
+    return shared_active_seats(host_or_query, state, filter_in_game=True)
 
 
 def _mana_pool(pstate: Any) -> dict[str, int]:

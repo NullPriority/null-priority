@@ -46,6 +46,7 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_39.json"
@@ -114,23 +115,13 @@ def _add_card(
     if type_line and "type_line" not in ann:
         ann["type_line"] = type_line
     ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        is_token=is_token,
+    card = place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations=ann, is_token=is_token,
+        zone_owner_mode='bf_controller',
     )
     if counters:
         card.counters.update(counters)
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
     return card
 
 

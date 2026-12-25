@@ -23,6 +23,7 @@ from typing import Any, Mapping, Sequence
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -114,15 +115,7 @@ def _card_by_object_id_or_ref(host_or_query: Any, identifier: str) -> Any | None
 
 
 def _ensure_stats_list(player: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(player, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    return shared_ensure_stats_list(player, key, check_is_dict=False)
 
 
 def _ensure_stats_dict(player: Any, key: str) -> dict[str, Any]:

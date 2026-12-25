@@ -48,6 +48,7 @@ from quorune.semantic_runtime.static_control_04_runtime import (
     legal_ray_of_command_targets,
 )
 from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_engine(seed: int = 180) -> CommanderEngine:
@@ -75,23 +76,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        tapped=tapped,
+    return place_state_card(
+        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}), tapped=tapped,
+        zone_storage='zones_get_list', dedup_zone=True,
     )
-    engine.state.cards[object_id] = card
-    zone_list = engine.state.players[owner].zones.get(zone)
-    if isinstance(zone_list, list) and object_id not in zone_list:
-        zone_list.append(object_id)
-    return card
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

@@ -70,6 +70,7 @@ from quorune.semantic_runtime.tokens_counters_16_runtime import (
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from tests.engine_card_fixture_support import place_state_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -107,21 +108,10 @@ def _add_card(
     rec = engine.card_db.lookup(card_name)
     oid = f"obj_{owner}_{ref_suffix}"
     ref = f"ref_{owner}_{ref_suffix}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        counters=dict(counters or {}),
-        face_down=face_down,
+    return place_state_card(
+        engine.state, object_id=oid, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        zone=zone, owner=owner, controller=owner, counters=dict(counters or {}), face_down=face_down,
     )
-    engine.state.cards[oid] = card
-    zone_list = engine.state.players[owner].zones.setdefault(zone, [])
-    zone_list.append(oid)
-    return card
 
 
 def _make_query(engine: CommanderEngine):

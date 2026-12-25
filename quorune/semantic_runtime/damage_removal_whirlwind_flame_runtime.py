@@ -80,12 +80,11 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card
 
 
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:

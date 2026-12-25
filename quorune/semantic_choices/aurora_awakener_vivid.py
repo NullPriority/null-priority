@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..object_predicate import ObjectQuerySpec
-from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
 from ..reveal_until_library_selection_model import read_reveal_until_prefix
 from ..rules.aurora_awakener_vivid import CAPABILITY, OPERATION, PERMANENT_TYPES
@@ -23,7 +22,10 @@ from .revealed_entry_choices import (
     ENTRY_INPUTS,
     PENDING_ENTRY_CHOICE,
     complete_revealed_entry_choice,
-    revealed_entry_inputs,
+)
+from .semantic_choice_helpers_02 import (
+    shared_library_selection_identity_dict as _identity_dict,
+    shared_revealed_library_entry_intent as _entry_intent,
 )
 
 _PERMANENT_QUERY = ObjectQuerySpec(zones=("library",), types_any=PERMANENT_TYPES)
@@ -35,33 +37,6 @@ def _vivid_color_count(query, actor: str) -> int:
     for row in query.objects(zones=("battlefield",), controller=actor):
         colors.update(c for c in row.colors if c in _WUBRG)
     return len(colors)
-
-
-def _identity_dict(row) -> dict[str, str]:
-    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref).to_dict()
-
-
-def _entry_intent(effect, actor: str, selected_refs: tuple[str, ...], reason: str) -> RevealedBattlefieldMoveIntent:
-    retained = revealed_entry_inputs(effect, selected_refs)
-    orders = retained.get("timestamp_orders", ())
-    if not isinstance(orders, (tuple, list)) or any(
-        not isinstance(row, (tuple, list)) or len(row) != 2 or not isinstance(row[1], (tuple, list))
-        for row in orders
-    ):
-        raise SemanticChoiceError("Invalid entry timestamp order")
-    return RevealedBattlefieldMoveIntent(
-        actor=actor,
-        object_refs=selected_refs,
-        expected_zones=("library",),
-        destination="battlefield",
-        reason=reason,
-        owned_only=True,
-        battlefield_controller=PublicBattlefieldController.ACTOR,
-        timestamp_orders=tuple((seat, tuple(refs)) for seat, refs in orders),
-        aura_targets=FrozenMap(retained["aura_targets"]),
-        battle_protectors=FrozenMap(retained["battle_protectors"]),
-        replacement_selections=tuple(retained["replacement_selections"]),
-    )
 
 
 def _bottom_remainder_intent(query, actor: str, looked: tuple[Mapping, ...], context) -> LibrarySelectionIntent | None:

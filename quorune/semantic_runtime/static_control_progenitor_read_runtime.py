@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -257,14 +258,6 @@ def _append_granted_upkeep_text(oracle_text: str) -> str:
     return f"{text}\n{PROGENITOR_MIMIC_GRANTED_TEXT}"
 
 
-def _next_token_object_id(state: Any, prefix: str = "mimic_tok") -> str:
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
-
-
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
     return bool(shared_move_card_zone_dispatch(
@@ -419,7 +412,7 @@ def _create_mimic_token_copy(
     copied_profile["oracle_text"] = _append_granted_upkeep_text(
         copied_profile.get("oracle_text", "")
     )
-    token_oid = _next_token_object_id(state)
+    token_oid = shared_next_token_object_id_from_len(state, "mimic_tok")
     token_ref = f"token:{token_oid}"
     source_oid = str(getattr(source, "object_id", "") or "")
     source_ref = str(getattr(source, "ref", "") or "")

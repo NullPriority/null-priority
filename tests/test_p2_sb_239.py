@@ -40,6 +40,7 @@ from quorune.semantic_runtime.static_control_joraga_fiery_runtime import (
     should_exile_instead_of_dying,
 )
 from quorune.semantic_runtime.static_control_joraga_fiery_runtime import bind_p2_b5_59_effect
+from tests.engine_card_fixture_support import place_state_card
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_59.json"
 
@@ -103,20 +104,11 @@ def _add_card(
     annotations: dict = {"type_line": type_line}
     if attached_to is not None:
         annotations["attached_to"] = attached_to
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=annotations,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=annotations,
+        zone_owner_mode='controller',
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_continuation(handler_id: str, effect: dict, stack_ref: str = "s-1", controller: str = "p1") -> SemanticChoiceContinuation:

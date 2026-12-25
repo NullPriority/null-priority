@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
 )
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 
 # === p2_b2_19_runtime ===
@@ -590,15 +591,7 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(player_state, "stats", stats)
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:

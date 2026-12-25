@@ -41,6 +41,7 @@ from quorune.semantic_runtime.static_control_bruenor_choose_runtime import (
     bind_p2_b7_07_effect,
 )
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_07.json"
@@ -106,23 +107,12 @@ def _add_card(
         ann["keywords"] = list(keywords)
     if attached_to is not None:
         ann["attached_to"] = attached_to
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=owner, controller=ctrl, annotations=ann,
+        counters=counters, zone_owner_mode='bf_controller', zone_storage='zones_strict',
+        copy_counters_direct=True,
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_stack_item(op: str, controller: str, source_oid: str) -> StackItem:

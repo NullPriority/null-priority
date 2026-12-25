@@ -19,6 +19,7 @@ from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -316,18 +317,7 @@ def legal_creature_target_refs(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def _ensure_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        return []
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = []
-        stats[key] = bucket
-    return bucket
+    return shared_ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
 
 
 def _append_pt_modifier(

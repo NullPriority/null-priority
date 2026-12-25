@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -493,14 +494,6 @@ def _exile_card_safe(
     return True
 
 
-def _next_token_object_id(state: Any, prefix: str = "gyrus_tok") -> str:
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
-
-
 def resolve_gyrus_end_of_combat_exile(
     sink: Any,
     *,
@@ -925,7 +918,7 @@ def _execute_gyrus_attack_reanimate(
         return controller, details
 
     # Create a token that's a copy of that card, tapped and attacking.
-    token_oid = _next_token_object_id(state)
+    token_oid = shared_next_token_object_id_from_len(state, "gyrus_tok")
     token_ref = f"token:{token_oid}"
     defending_player = intent.defending_player
     if not defending_player:

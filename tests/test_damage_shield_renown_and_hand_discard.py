@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.damage_shield_renown_and_hand_discard import (
@@ -42,6 +42,7 @@ from quorune.semantic_runtime.damage_shield_renown_and_hand_discard import (
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
 from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,21 +78,13 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("P1", "P2", "P3")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-damage-shield-renown-hand-discard",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-damage-shield-renown-hand-discard",
+        seats=seats,
+        active_player=seats[0],
+        seed=42,
+        turn_sequence=1,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
 
 
 def _make_host(state: GameState) -> SimpleNamespace:

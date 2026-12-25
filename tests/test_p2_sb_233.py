@@ -12,7 +12,7 @@ from pathlib import Path
 import unittest
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -44,6 +44,7 @@ from quorune.semantic_runtime.combat_triggers_08_runtime import (
     legal_chong_and_lily_sagas,
     total_lore_counters_among_sagas,
 )
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_53.json"
@@ -82,32 +83,24 @@ def _make_state(
     *,
     p1_library: list[str] | None = None,
 ) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    card_map: dict[str, CardInstance] = {}
+    state = _make_basic_state(
+        "test_p2_sb_233",
+        active_player="p1",
+        seed=233,
+        turn_sequence=None,
+        phase="main1",
+        step="main1",
+        deck_names={"p1": "deck1", "p2": "deck2"},
+        commander_oracle_ids={"p1": (), "p2": ()},
+    )
     for card in cards:
-        card_map[card.object_id] = card
-        zone_list = players[card.controller].zones.setdefault(card.zone, [])
+        state.cards[card.object_id] = card
+        zone_list = state.players[card.controller].zones.setdefault(card.zone, [])
         if card.zone != "library" and card.object_id not in zone_list:
             zone_list.append(card.object_id)
     if p1_library is not None:
-        players["p1"].zones["library"] = list(p1_library)
-    return GameState(
-        game_id="test_p2_sb_233",
-        config=GameConfig(seed=233),
-        cards=card_map,
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        players=players,
-        turn_order=["p1", "p2"],
-        active_player="p1",
-        phase="main1",
-        step="main1",
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+        state.players["p1"].zones["library"] = list(p1_library)
+    return state
 
 
 class _Sink:

@@ -41,6 +41,7 @@ from quorune.semantic_runtime.damage_removal_lay_volcanic_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_34.json"
@@ -118,22 +119,11 @@ def _add_card(
         ann["type_line"] = type_line
     if mana_value is not None:
         ann["mana_value"] = mana_value
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann, marked_damage=marked_damage,
+        counters=counters, zone_owner_mode='private_owner', copy_counters_direct=True,
     )
-    if counters:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[owner if zone in ("hand", "library", "graveyard", "exile") else controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, controller: str, op: str, label: str) -> StackItem:

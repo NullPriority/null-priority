@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -38,6 +38,7 @@ from quorune.semantic_runtime.draw_library_07_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_51.json"
@@ -49,35 +50,19 @@ def _make_state(
     turn_sequence: int = 1,
     seed: int = 231,
 ) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        p.stats = {}
-    state = GameState(
-        game_id="test-p2-sb-231",
-        config=GameConfig(seed=seed),
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        players=players,
-        turn_order=["p1", "p2"],
+    state = _make_basic_state(
+        "test-p2-sb-231",
         active_player=active_player,
+        seed=seed,
         turn_sequence=turn_sequence,
         phase="main1",
         step="main1",
-        current_turn=None,
-        last_normal_turn_player=None,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "command"),
+        deck_names={"p1": "D1", "p2": "D2"},
+        commander_oracle_ids={"p1": (), "p2": ()},
     )
+    for p in state.players.values():
+        p.stats = {}
     return state
 
 

@@ -32,6 +32,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_is_on_battlefield,
 )
+from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -163,16 +164,7 @@ def _iter_player_seats(host_or_query: Any) -> list[str]:
 
 
 def _current_turn_sequence(host_or_query: Any, override: int | None = None) -> int:
-    if isinstance(override, int) and not isinstance(override, bool):
-        return override
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return 0
-    for attr in ("turn_sequence", "turn_number"):
-        val = getattr(state, attr, None)
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    return 0
+    return int(shared_current_turn_sequence(host_or_query, override, resolve_state_fn=_resolve_state, default=0) or 0)
 
 
 def _is_end_step(host_or_query: Any) -> bool:

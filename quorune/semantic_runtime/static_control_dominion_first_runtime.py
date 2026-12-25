@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,25 +117,11 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        return anns
-    new_anns: list[dict[str, Any]] = []
-    state.annotations = new_anns
-    return new_anns
+    return shared_ensure_annotations_list(state)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    existing = stats.get(key)
-    if isinstance(existing, list):
-        return existing
-    new_list: list[dict[str, Any]] = []
-    stats[key] = new_list
-    return new_list
+    return shared_ensure_stats_list(pstate, key)
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
@@ -192,19 +179,7 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        types, _subtypes, _supertypes = type_parts(tl)
-        if set(types) & PERMANENT_CARD_TYPES:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("is_permanent") is True:
-            return True
-        for key in ("is_artifact", "is_battle", "is_creature", "is_enchantment", "is_land", "is_planeswalker"):
-            if ann.get(key) is True:
-                return True
-    return False
+    return shared_is_permanent_card(host_or_query, card, PERMANENT_CARD_TYPES, type_line_fn=_card_type_line, check_annotations=True)
 
 
 def _snapshot_counters(card: Any) -> dict[str, int]:

@@ -17,24 +17,57 @@ def make_basic_state(
     game_id: str,
     *,
     seats: tuple[str, ...] = ("p1", "p2"),
-    active_player: str = "p1",
+    active_player: str | None = "p1",
     seed: int = 42,
-    turn_sequence: int = 1,
+    turn_sequence: int | None = 1,
+    life: int | None = None,
+    phase: str | None = None,
+    step: str | None = None,
+    priority_player: str | None = None,
+    zones: tuple[str, ...] = (),
+    cards: dict[str, Any] | None = None,
+    deck_names: Mapping[str, str] | None = None,
+    commander_oracle_ids: Mapping[str, Any] | None = None,
+    turn_order: tuple[str, ...] | list[str] | None = None,
+    config: GameConfig | None = None,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
+    player_kwargs: dict[str, Any] = {"in_game": True}
+    if life is not None:
+        player_kwargs["life"] = life
+    players = {seat: PlayerState(seat=seat, name=seat, **player_kwargs) for seat in seats}
+    if zones:
+        for player in players.values():
+            for zone in zones:
+                player.zones.setdefault(zone, [])
     state = GameState(
         game_id=game_id,
-        config=GameConfig(seed=seed),
+        config=config if config is not None else GameConfig(seed=seed),
         players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
+        turn_order=list(seats) if turn_order is None else turn_order,
+        cards={} if cards is None else cards,
+        deck_names=(
+            {seat: f"deck-{seat}" for seat in seats}
+            if deck_names is None
+            else dict(deck_names)
+        ),
+        commander_oracle_ids=(
+            {seat: [] for seat in seats}
+            if commander_oracle_ids is None
+            else dict(commander_oracle_ids)
+        ),
         current_turn=None,
         last_normal_turn_player=None,
     )
-    state.active_player = active_player
-    state.turn_sequence = turn_sequence
+    if active_player is not None:
+        state.active_player = active_player
+    if turn_sequence is not None:
+        state.turn_sequence = turn_sequence
+    if phase is not None:
+        state.phase = phase
+    if step is not None:
+        state.step = step
+    if priority_player is not None:
+        state.priority_player = priority_player
     return state
 
 
@@ -44,12 +77,18 @@ def make_history_state(
     seats: tuple[str, ...] = ("p1", "p2"),
     seed: int = 1,
     turn_seq: int = 1,
+    life: int | None = None,
+    active_player: str | None = None,
+    priority_player: str | None = None,
     phase: str | None = None,
     step: str | None = None,
 ) -> GameState:
+    player_kwargs: dict[str, Any] = {"in_game": True}
+    if life is not None:
+        player_kwargs["life"] = life
     players = {}
     for seat in seats:
-        player = PlayerState(seat=seat, name=seat, in_game=True)
+        player = PlayerState(seat=seat, name=seat, **player_kwargs)
         player.zones = {
             "library": [],
             "hand": [],
@@ -60,6 +99,8 @@ def make_history_state(
         }
         players[seat] = player
     extra: dict[str, Any] = {}
+    if priority_player is not None:
+        extra["priority_player"] = priority_player
     if phase is not None:
         extra["phase"] = phase
     if step is not None:
@@ -74,7 +115,7 @@ def make_history_state(
         turn_order=list(seats),
         current_turn=None,
         last_normal_turn_player=None,
-        active_player=seats[0],
+        active_player=seats[0] if active_player is None else active_player,
         turn_sequence=turn_seq,
         stack=[],
         events=[],

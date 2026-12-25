@@ -78,6 +78,7 @@ from quorune.semantic_runtime.draw_library_04_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -104,44 +105,25 @@ def _build_session(
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = _integrated_registry()
     default_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
-
     target_records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        target_records,
-        trust_level="provisional",
-        capability_registry=cap_reg,
-        capability_profile="commander_review",
-    )
     helper_records = [db.lookup(name) for name in _HELPER_CARD_NAMES]
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
-        helper_records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for rec in (*target_records, *helper_records):
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-            target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
+        target_records,
         deck_name="P2 SB20 Test",
         fillers=(("Island", 40),),
         seats=seats,
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=cap_reg,
+        pre_promote=lambda sem: register_generated_programs(
+            db,
+            sem,
+            helper_records,
+            trust_level="provisional",
+            capability_registry=default_reg,
+            capability_profile="commander_review",
+        ),
+        promote_predicate=lambda _prog: True,
         max_opening_steps=20,
     )
     return session, cap_reg

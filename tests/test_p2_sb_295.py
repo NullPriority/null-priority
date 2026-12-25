@@ -33,6 +33,7 @@ from quorune.semantic_runtime.draw_library_04_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 CRY_OID = "1b9a5170-39c0-4cbf-a041-f3c15f1359ae"
 TEST_OID = "d808262d-43ca-46f8-ab8b-b584773f9c58"
@@ -96,23 +97,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
+        zone_owner_mode='bf_controller', zone_storage='zones_if_present',
     )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones and zone != "battlefield":
-        state.players[owner].zones[zone].append(object_id)
-    elif zone == "battlefield":
-        state.players[ctrl].zones["battlefield"].append(object_id)
-    return card
 
 
 class TestP2Sb295(unittest.TestCase):

@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.damage_removal_faerie_ill_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 FAERIE_SLUMBER_PARTY_ORACLE_ID = "48ee9007-2d1c-446f-aee3-795d23028e06"
 ILL_TIMED_EXPLOSION_ORACLE_ID = "6e3b3a3f-e32f-4c72-a9fb-dd1e877876b6"
@@ -61,23 +62,18 @@ def _make_state(
     seats: tuple[str, ...] = ("p1", "p2", "p3"),
     turn_sequence: int = 4,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    card_map: dict[str, CardInstance] = {}
-    for c in cards:
-        card_map[c.object_id] = c
-        players[c.controller].zones.setdefault(c.zone, []).append(c.object_id)
-    return GameState(
-        game_id="test_p2_sb_258",
-        config=GameConfig(seed=258),
-        players=players,
-        turn_order=list(seats),
-        cards=card_map,
-        deck_names={seat: f"d_{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_basic_state(
+        "test_p2_sb_258",
+        seats=seats,
+        active_player=None,
+        seed=258,
         turn_sequence=turn_sequence,
+        deck_names={seat: f"d_{seat}" for seat in seats},
     )
+    for c in cards:
+        state.cards[c.object_id] = c
+        state.players[c.controller].zones.setdefault(c.zone, []).append(c.object_id)
+    return state
 
 
 def _make_card(

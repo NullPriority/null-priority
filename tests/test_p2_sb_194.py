@@ -53,6 +53,7 @@ from quorune.semantic_runtime.static_control_13_runtime import (
     validate_teamwork_payment,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_14.json"
@@ -85,21 +86,11 @@ def _add_card(
     controller: str | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        marked_damage=0,
-        annotations={},
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller or owner, tapped=tapped, zone_owner_mode='bf_controller',
+        zone_storage='zones_strict',
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
 
 
 class TestP2Sb194(unittest.TestCase):

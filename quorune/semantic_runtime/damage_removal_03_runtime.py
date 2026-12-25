@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 
 # === p2_b4_44_runtime ===
@@ -116,14 +117,6 @@ def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 
-
-
-def _next_token_object_id(state: Any, prefix: str = "sky_tyrant_dragon") -> str:
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
 
 
 def _sacrifice_card_safe(sink: Any, card: Any, *, controller: str) -> bool:
@@ -431,7 +424,7 @@ def _execute_awaken_sky_tyrant(
         return controller, details
 
     # "If you do, create a 5/5 red Dragon creature token with flying."
-    token_oid = _next_token_object_id(state)
+    token_oid = shared_next_token_object_id_from_len(state, "sky_tyrant_dragon")
     token_ref = f"token:{token_oid}"
     token = CardInstance(
         object_id=token_oid,

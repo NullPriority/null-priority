@@ -22,6 +22,7 @@ from ..entity_models import CardInstance
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .semantic_runtime_helpers_10 import shared_active_seat
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -71,13 +72,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
-    active = getattr(state, "active_player", None)
-    if isinstance(active, str) and active:
-        return active
-    turn_order = tuple(getattr(state, "turn_order", ()) or ())
-    if turn_order:
-        return str(turn_order[0])
-    return fallback
+    return shared_active_seat(state, attrs=("active_player",), require_str=True, fallback=fallback)
 
 
 def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:

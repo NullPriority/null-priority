@@ -908,7 +908,10 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
-from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
+from .semantic_runtime_helpers_09 import (
+    shared_effective_int_stat_with_riders,
+    shared_is_battlefield_creature,
+)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -916,9 +919,7 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    return "creature" in _card_types(host_or_query, card)
+    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:

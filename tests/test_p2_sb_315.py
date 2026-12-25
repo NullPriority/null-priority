@@ -24,6 +24,7 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
     STONEBINDERS_FAMILIAR_STATS_KEY,
     bind_p2_b7_15_effect,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 STARNHEIM_OID = "495ebe60-f0e5-4f0f-9d99-b2c64c95dbf4"
 STONEBINDER_OID = "87266dec-ac03-4f21-b235-67c14c3024db"
@@ -79,24 +80,11 @@ def _add_card(
     is_token: bool = False,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-        is_token=is_token,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=owner, controller=ctrl, is_token=is_token,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    )
-    zone_list.append(object_id)
-    return card
 
 
 class TestP2Sb315(unittest.TestCase):

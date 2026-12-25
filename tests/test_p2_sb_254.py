@@ -12,7 +12,7 @@ import json
 import unittest
 from pathlib import Path
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -40,6 +40,7 @@ from quorune.semantic_runtime.mana_casting_tenacious_brazen_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 TENACIOUS_UNDERDOG_ORACLE_ID = "598e3ed2-659f-4400-b41d-3aee8068fba6"
 BRAZEN_BLADEMASTER_ORACLE_ID = "43c92618-0aae-41f8-aa39-393e5d6b5ff7"
@@ -59,30 +60,18 @@ class _FakeSink:
 
 
 def _make_state(cards: list[CardInstance], *, turn_sequence: int = 3) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    card_map: dict[str, CardInstance] = {}
-    for c in cards:
-        card_map[c.object_id] = c
-        players[c.owner].zones.setdefault(
-            c.zone, []
-        ).append(c.object_id) if c.zone in ("hand", "graveyard", "library", "exile") else players[
-            c.controller
-        ].zones.setdefault(c.zone, []).append(c.object_id)
-    return GameState(
-        game_id="test_p2_sb_254",
-        config=GameConfig(seed=254),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards=card_map,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = _make_basic_state(
+        "test_p2_sb_254",
+        active_player=None,
+        seed=254,
         turn_sequence=turn_sequence,
+        deck_names={"p1": "d1", "p2": "d2"},
     )
+    for c in cards:
+        state.cards[c.object_id] = c
+        seat = c.owner if c.zone in ("hand", "graveyard", "library", "exile") else c.controller
+        state.players[seat].zones.setdefault(c.zone, []).append(c.object_id)
+    return state
 
 
 def _make_card(

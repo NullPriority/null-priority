@@ -24,6 +24,7 @@ from quorune.rules.object_continuation import (
     StaticGrantedAbility,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _vanilla_creature_record(engine):
@@ -64,22 +65,12 @@ def _enchantment_record(engine):
 def _add_card(engine, record, *, owner="A", controller=None, zone="battlefield", ref=None, counter=1):
     ctrl = owner if controller is None else controller
     oid = f"b2w5-{record.oracle_id[:8]}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref or f"B2W5-{len(engine.state.cards) + 1}",
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        zone_change_counter=counter,
+    return place_state_card(
+        engine.state, object_id=oid, ref=ref or f'B2W5-{len(engine.state.cards) + 1}',
+        oracle_id=record.oracle_id, printed_name=record.name, zone=zone, owner=owner,
+        controller=ctrl, zone_change_counter=counter, zone_owner_mode='bf_controller',
+        zone_storage='zones_if_present',
     )
-    engine.state.cards[oid] = card
-    if zone in engine.state.players[owner].zones and zone != "battlefield":
-        engine.state.players[owner].zones[zone].append(oid)
-    elif zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    return card
 
 
 def _put_stack_spell(engine, card, *, item_ref="S-B2W5"):

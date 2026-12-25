@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError:
     from common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -49,6 +49,7 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from native_database_fixture import native_database_teardown
 from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 
@@ -118,26 +119,16 @@ def _make_state(
     *,
     turn_number: int = 3,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=40)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-rakshasa-debaser",
+    return _make_basic_state(
+        "test-rakshasa-debaser",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_number,
+        life=40,
+        phase="combat",
+        step="declare_attackers",
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    state.phase = "combat"
-    state.step = "declare_attackers"
-    return state
 
 
 def _add_card(

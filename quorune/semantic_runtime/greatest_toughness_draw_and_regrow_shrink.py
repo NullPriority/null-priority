@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_05 import (
     shared_iter_card_refs_for_seat_sorted,
     shared_temporary_toughness_delta,
 )
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -120,9 +121,7 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
-        return False
-    return is_creature_card(host_or_query, card)
+    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_graveyard_creature_owned_by(

@@ -38,6 +38,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import shared_card_by_ref
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,19 +109,7 @@ def is_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _zone_list(pstate: Any, zone_name: str, *, create: bool = False) -> list[Any] | None:
-    zones = getattr(pstate, "zones", None)
-    if isinstance(zones, dict):
-        lst = zones.get(zone_name)
-        if isinstance(lst, list):
-            return lst
-        if create:
-            new_lst: list[Any] = []
-            zones[zone_name] = new_lst
-            return new_lst
-    direct = getattr(pstate, zone_name, None)
-    if isinstance(direct, list):
-        return direct
-    return None
+    return shared_zone_list(pstate, zone_name, create=create, fallback_attr=True)
 
 
 def _player_library_cards(host_or_query: Any, seat: str) -> list[Any]:

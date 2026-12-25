@@ -12,7 +12,7 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_whirlwind_flame_runtime import (
@@ -29,6 +29,7 @@ from quorune.semantic_runtime.damage_removal_whirlwind_flame_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -44,24 +45,14 @@ class _MiniSink:
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-        "p3": PlayerState(seat="p3", name="p3", in_game=True),
-    }
-    players["p1"].life = 40
-    players["p2"].life = 40
-    players["p3"].life = 40
-    return GameState(
-        game_id="test-p2-sb-251",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=["p1", "p2", "p3"],
-        cards={},
+    return _make_basic_state(
+        "test-p2-sb-251",
+        seats=("p1", "p2", "p3"),
+        active_player=None,
+        seed=42,
+        turn_sequence=None,
+        life=40,
         deck_names={"p1": "d1", "p2": "d2", "p3": "d3"},
-        commander_oracle_ids={"p1": [], "p2": [], "p3": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState
+from quorune.model import CardInstance, Event, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.record import authoritative_state_hash
@@ -47,6 +47,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -81,21 +82,14 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), seed: int = 7) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=40) for seat in seats}
-    state = GameState(
-        game_id="test-block-burn-escalate",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return _make_basic_state(
+        "test-block-burn-escalate",
+        seats=seats,
+        active_player=seats[0],
+        seed=seed,
+        turn_sequence=1,
+        life=40,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = 1
-    return state
 
 
 def _add_card(

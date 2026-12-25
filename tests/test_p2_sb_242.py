@@ -30,6 +30,7 @@ from quorune.semantic_runtime.bounce_exile_03_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_02.json"
@@ -98,20 +99,11 @@ def _add_card(
         ann["type_line"] = type_line
     if mana_value is not None:
         ann["mana_value"] = mana_value
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller or owner, annotations=ann,
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    state.players[card.controller if zone == "battlefield" else owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, controller: str, op: str) -> StackItem:

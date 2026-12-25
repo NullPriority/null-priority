@@ -34,6 +34,7 @@ from quorune.semantic_runtime.draw_library_graven_karfell_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 GRAVEN_LORE_OID = "0d9df234-520c-40aa-a37d-070181cf695c"
 KARFELL_HARBINGER_OID = "0507a9d2-cbad-4a7b-b888-fbd5ac1ed02f"
@@ -92,20 +93,11 @@ def _add_card(
     entered_turn: int = 1,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=oid,
-        ref=f"ref-{oid}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    card = place_state_card(
+        state, object_id=oid, ref=f'ref-{oid}', oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
     )
     card.entered_battlefield_turn_sequence = entered_turn
-    state.cards[oid] = card
-    state.players[owner].zones.setdefault(zone, []).append(oid)
     return card
 
 

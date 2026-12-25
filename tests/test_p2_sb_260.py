@@ -43,6 +43,7 @@ from quorune.semantic_runtime.damage_removal_witnesses_projektor_runtime import 
     does_projektor_inspector_trigger,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_20.json"
@@ -209,21 +210,11 @@ def _add_card(
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=oracle_id,
+        printed_name=printed_name, zone=zone, owner=owner, controller=ctrl,
+        annotations=dict(annotations) if annotations else {}, zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    zone_owner = ctrl if zone == "battlefield" else owner
-    state.players[zone_owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _strip_reminder_text(text: str) -> str:

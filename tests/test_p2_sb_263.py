@@ -38,6 +38,7 @@ from quorune.semantic_runtime.static_control_battlefield_misthios_runtime import
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_23.json"
@@ -102,20 +103,10 @@ def _add_card(
     ann: dict = {"type_line": type_line}
     if attacking:
         ann["attacking"] = True
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller, annotations=ann, zone_owner_mode='controller',
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, label: str, controller: str, op: str) -> StackItem:

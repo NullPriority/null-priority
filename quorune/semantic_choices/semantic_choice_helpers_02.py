@@ -799,3 +799,84 @@ def shared_extract_bool_tokens(
         return False
     tmpl = raw_fallback_error if raw_fallback_error is not None else error_template
     raise SemanticChoiceError(tmpl.format(field=field_name, response=response, raw=text))
+
+
+def shared_resolve_source_ref(effect: TypingMapping[str, Any], item: Any) -> str:
+    return str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+
+
+def shared_continuation_reason(continuation: Any, default: str) -> str:
+    frame = getattr(continuation, "semantic_frame", None)
+    label = getattr(frame, "label", None)
+    return str(label) if isinstance(label, str) and label else default
+
+
+def shared_library_selection_identity_dict(row: Any) -> dict[str, str]:
+    from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+    return LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref).to_dict()
+
+
+def shared_revealed_library_entry_intent(
+    effect: Any, actor: str, selected_refs: tuple[str, ...], reason: str,
+) -> Any:
+    from ..public_zone_moves import PublicBattlefieldController
+    from ..replacement.immutable import FrozenMap
+    from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
+    from .revealed_entry_choices import revealed_entry_inputs
+
+    retained = revealed_entry_inputs(effect, selected_refs)
+    orders = retained.get("timestamp_orders", ())
+    if not isinstance(orders, (tuple, list)) or any(
+        not isinstance(row, (tuple, list)) or len(row) != 2 or not isinstance(row[1], (tuple, list))
+        for row in orders
+    ):
+        raise SemanticChoiceError("Invalid entry timestamp order")
+    return RevealedBattlefieldMoveIntent(
+        actor=actor,
+        object_refs=selected_refs,
+        expected_zones=("library",),
+        destination="battlefield",
+        reason=reason,
+        owned_only=True,
+        battlefield_controller=PublicBattlefieldController.ACTOR,
+        timestamp_orders=tuple((seat, tuple(refs)) for seat, refs in orders),
+        aura_targets=FrozenMap(retained["aura_targets"]),
+        battle_protectors=FrozenMap(retained["battle_protectors"]),
+        replacement_selections=tuple(retained["replacement_selections"]),
+    )
+
+
+def shared_normalize_ref_list(
+    raw: Any,
+    legal_set: set[str] | frozenset[str] | None = None,
+    *,
+    field_name: str,
+    dedupe: bool = True,
+    reject_duplicates: bool = False,
+    allow_empty_str: bool = False,
+    bad_seq_error: str = "{field_name} must be a list or tuple of object refs",
+) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        if allow_empty_str and not raw:
+            return ()
+        items = [raw]
+    elif isinstance(raw, (list, tuple)):
+        items = list(raw)
+    else:
+        raise SemanticChoiceError(bad_seq_error.format(field_name=field_name))
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in items:
+        if type(item) is not str or not item:
+            raise SemanticChoiceError(f"{field_name} entries must be non-empty strings")
+        if legal_set is not None and item not in legal_set:
+            raise SemanticChoiceError(f"Illegal ref {item!r} in {field_name}")
+        if reject_duplicates and item in seen:
+            raise SemanticChoiceError(f"Duplicate ref {item!r} in {field_name}")
+        if not dedupe or item not in seen:
+            seen.add(item)
+            result.append(item)
+    return tuple(result)

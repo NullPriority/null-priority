@@ -79,6 +79,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -108,47 +109,24 @@ def _build_session(
     extra_card_names: tuple[str, ...] = (),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     for name in extra_card_names:
         rec = db.lookup(name)
         if all(r.oracle_id != rec.oracle_id for r in records):
             records.append(rec)
-    register_generated_programs(
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for rec in records:
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb38_program(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB38 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=trusted_reg,
+        promote_predicate=lambda prog: (
+            _is_sb38_program(prog)
+            or (
+                bool(prog.capability_dependencies)
+                and trusted_reg.closure(tuple(prog.capability_dependencies), profile="commander_review").trusted
+            )
+        ),
     )
     return session, trusted_reg
 

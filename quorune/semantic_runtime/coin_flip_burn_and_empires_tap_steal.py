@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_is_on_battlefield,
 )
+from .semantic_runtime_helpers_10 import shared_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -175,14 +176,7 @@ def _battlefield_cards(state: Any) -> list[Any]:
 
 
 def _active_seats(host: Any, state: Any) -> tuple[str, ...]:
-    seats = getattr(host, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats)
-    players = getattr(state, "players", None)
-    eliminated = set(getattr(state, "eliminated_players", ()) or ())
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys() if s not in eliminated)
-    return ()
+    return shared_active_seats(host, state, direct_if_not_none=False, filter_eliminated=True)
 
 
 def _seed_for_sink(sink: Any, state: Any) -> Any:

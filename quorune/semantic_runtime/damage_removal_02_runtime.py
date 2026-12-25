@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _e
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
+from .semantic_runtime_helpers_10 import shared_active_seats
 
 
 # === p2_b3_55_runtime ===
@@ -118,14 +119,7 @@ def _seed_for_sink(sink: Any) -> Any:
 
 
 def _active_seats(sink: Any) -> tuple[str, ...]:
-    state = sink.state
-    seats = getattr(sink, "active_seats", None)
-    if seats:
-        return tuple(str(s) for s in seats)
-    players = getattr(state, "players", {})
-    if isinstance(players, Mapping):
-        return tuple(str(s) for s in players.keys())
-    return tuple(str(s) for s in players)
+    return shared_active_seats(sink, resolve_state_fn=lambda s: s.state, direct_if_not_none=False, allow_non_mapping_players=True)
 
 
 def _turn_sequence(sink: Any) -> int:

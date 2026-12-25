@@ -687,3 +687,12 @@ def shared_draw_one_card_top_via_move(
         return None
     move_fn(sink, card)
     return str(card.ref)
+
+
+def shared_next_token_object_id_from_len(state: Any, prefix: str) -> str:
+    """Return the next unused ``{prefix}_{seq}`` id starting at ``len(state.cards) + 1``."""
+    cards = getattr(state, "cards", None) or {}
+    seq = len(cards) + 1
+    while f"{prefix}_{seq}" in cards:
+        seq += 1
+    return f"{prefix}_{seq}"

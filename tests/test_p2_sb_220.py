@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.modal_spells_01_choices import (
@@ -47,6 +47,7 @@ from quorune.semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MikeyMonaRegrowIntent,
     bind_p2_b5_40_effect,
 )
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_40.json"
@@ -116,20 +117,14 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test_p2_sb_220",
-        config=GameConfig(seed=220),
-        players=players,
-        cards={},
-        deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
+    return _make_basic_state(
+        "test_p2_sb_220",
+        seats=seats,
         active_player=seats[0],
-        current_turn=None,
-        last_normal_turn_player=None,
+        seed=220,
+        turn_sequence=None,
+        deck_names={seat: f"deck_{seat}" for seat in seats},
     )
-    return state
 
 
 def _make_card_db() -> _FakeCardDb:

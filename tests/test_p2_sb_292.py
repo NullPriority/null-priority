@@ -36,6 +36,7 @@ from quorune.semantic_runtime.static_control_moonlight_pirated_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 MOONLIGHT_HUNT_OID = "f38a6cb4-79dd-4c12-9896-8c6655e275f8"
 PIRATED_COPY_OID = "09ea5508-78fd-4bbc-8395-38ec13202d9a"
@@ -99,20 +100,10 @@ def _add_card(
     controller: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
     )
-    state.cards[object_id] = card
-    state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2Sb292(unittest.TestCase):

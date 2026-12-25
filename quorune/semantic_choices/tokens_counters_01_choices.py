@@ -65,19 +65,14 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 
 # === p2_b4_06_choices ===
+from .semantic_choice_helpers_02 import shared_normalize_ref_list
+
+
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        out: list[str] = []
-        for item in raw:
-            if type(item) is not str or not item:
-                raise SemanticChoiceError(f"{field_label} entries must be non-empty strings")
-            out.append(item)
-        return tuple(out)
-    raise SemanticChoiceError(f"{field_label} must be a list/tuple of refs")
+    return shared_normalize_ref_list(
+        raw, field_name=field_label, dedupe=False, allow_empty_str=True,
+        bad_seq_error="{field_name} must be a list/tuple of refs",
+    )
 
 
 def _parse_distribution_input(

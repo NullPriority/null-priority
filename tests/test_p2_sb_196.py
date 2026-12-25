@@ -58,6 +58,7 @@ from quorune.semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
     pay_teamwork_cost,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_16.json"
@@ -159,23 +160,12 @@ def _add_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=ctrl, annotations=dict(annotations or {}), tapped=tapped,
+        counters=counters, zone_owner_mode='bf_controller', zone_storage='zones_strict',
+        copy_counters_direct=True, set_tapped_after=True,
     )
-    card.tapped = tapped
-    if counters:
-        card.counters = dict(counters)
-    state.cards[object_id] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(object_id)
-    return card
 
 
 class TestP2Sb196(unittest.TestCase):

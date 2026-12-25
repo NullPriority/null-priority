@@ -951,6 +951,7 @@ def shared_is_battlefield_creature(
     card_data_fn: Callable[[Any, Any], Mapping[str, Any]] | None = None,
     check_ann_is_creature: bool = False,
     ann_card_types_fallback: bool = False,
+    ann_added_types_fallback: bool = False,
 ) -> bool:
     """Return True iff ``card`` is a creature currently on the battlefield."""
     if card is None:
@@ -982,6 +983,11 @@ def shared_is_battlefield_creature(
             extra = ann.get("card_types") or ()
             if any(str(t).casefold() == "creature" for t in extra):
                 return True
+        if ann_added_types_fallback:
+            extra = ann.get("added_types")
+            if isinstance(extra, (list, tuple, set, frozenset)):
+                if any(str(t).casefold() == "creature" for t in extra):
+                    return True
     return False
 
 

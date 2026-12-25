@@ -37,6 +37,7 @@ from quorune.semantic_runtime.damage_removal_08_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_44.json"
@@ -101,23 +102,12 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = controller or owner
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=dict(annotations) if annotations else {},
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl,
+        annotations=dict(annotations) if annotations else {}, marked_damage=marked_damage,
+        zone_owner_mode='bf_controller', str_object_id=True,
     )
-    state.cards[str(object_id)] = card
-    zone_list = state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    )
-    zone_list.append(str(object_id))
-    return card
 
 
 class TestP2Sb224(unittest.TestCase):

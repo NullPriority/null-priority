@@ -46,6 +46,7 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 NIMBLE_HOBBIT_OID = "547da0ef-f1e1-4b04-ba83-4845552b0dc4"
 PIPPINS_BRAVERY_OID = "c7ec52b1-295a-4daa-86fd-dcbe6fb412d7"
@@ -126,21 +127,11 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
+        zone_owner_mode='controller', set_tapped_after=True,
     )
-    card.tapped = tapped
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, controller: str, source_oid: str, op: str) -> StackItem:

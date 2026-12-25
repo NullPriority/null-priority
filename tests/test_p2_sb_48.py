@@ -87,6 +87,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
 from session_fixture_support import (
+    build_promoted_uniform_session,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -127,56 +128,23 @@ def _is_sb48_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 4801) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
-
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     for art_name in _HELPER_ARTIFACT_NAMES:
         records.append(db.lookup(art_name))
 
-    register_generated_programs(
+    def _should_promote(prog) -> bool:
+        closure = prog.capability_closure or {}
+        return _is_sb48_program(prog) or (
+            closure.get("trusted") is True and closure.get("blockers") == []
+        )
+
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for rec in records:
-        for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-            closure = dict(prog.capability_closure or {})
-            if _is_sb48_program(prog):
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-            elif (
-                closure.get("trusted") is True
-                and closure.get("blockers") == []
-            ):
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB48 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        promote_predicate=_should_promote,
         opening_mode="keep_and_advance_a_main",
     )
     return session, trusted_reg

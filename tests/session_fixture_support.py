@@ -290,6 +290,8 @@ def build_registered_semantics(
     promote_predicate: Callable[[object], bool] | None = None,
     promote_provenance_updater: Callable[[object, dict[str, object]], dict[str, object]] | None = None,
     promote_default_tests: list[str] | None = None,
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
+    preserve_none_closure: bool = False,
 ) -> tuple[SemanticRegistry, set[str]]:
     from dataclasses import replace
 
@@ -315,6 +317,9 @@ def build_registered_semantics(
             reg_kwargs["promote_exact_capability_declarations"] = True
         register_generated_programs(db, sem, record_list, **reg_kwargs)  # type: ignore[arg-type]
 
+    if pre_promote is not None:
+        pre_promote(sem)
+
     promoted_keys: set[str] = set()
     if record_list and (promote_all_provisional or promote_predicate is not None):
         for rec in record_list:
@@ -325,14 +330,17 @@ def build_registered_semantics(
                         continue
                 elif prog.trust_level == "trusted":
                     continue
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
                 upd: dict[str, object] = {
                     "trust_level": "trusted",
                     "requires_arbiter": False,
-                    "capability_closure": closure,
                 }
+                if not preserve_none_closure or prog.capability_closure is not None:
+                    closure = dict(prog.capability_closure or {})
+                    closure["trusted"] = True
+                    closure["blockers"] = []
+                    upd["capability_closure"] = closure
+                else:
+                    closure = {}
                 if promote_provenance_updater is not None:
                     upd["provenance"] = promote_provenance_updater(prog, closure)
                 if promote_default_tests is not None:
@@ -586,3 +594,67 @@ def create_uniform_commander_session(
     elif opening_mode != "none":
         raise ValueError(f"Unsupported opening_mode: {opening_mode!r}")
     return session
+
+
+def build_promoted_uniform_session(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    deck_name: str,
+    seed: int = 1,
+    commander: str = "Isamaru, Hound of Konda",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    seats: Sequence[str] = ("A", "B", "C", "D"),
+    first_player: str | None = None,
+    capability_registry: object | None = None,
+    capability_profile: str = "commander_review",
+    trust_level: str | None = "provisional",
+    promote_exact_trigger_programs: bool = False,
+    promote_exact_effect_programs: bool = False,
+    promote_exact_runtime_handlers: bool = False,
+    promote_exact_capability_declarations: bool = False,
+    promote_all_provisional: bool = False,
+    promote_predicate: Callable[[object], bool] | None = None,
+    promote_provenance_updater: Callable[[object, dict[str, object]], dict[str, object]] | None = None,
+    promote_default_tests: list[str] | None = None,
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
+    preserve_none_closure: bool = False,
+    pass_trust_keys: bool = True,
+    extra_trust_keys: Sequence[str] = (),
+    opening_mode: str = "keep_mulligans",
+    max_opening_steps: int = 16,
+) -> CommanderSession:
+    sem, target_keys = build_registered_semantics(
+        db,
+        records,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        trust_level=trust_level,
+        promote_exact_trigger_programs=promote_exact_trigger_programs,
+        promote_exact_effect_programs=promote_exact_effect_programs,
+        promote_exact_runtime_handlers=promote_exact_runtime_handlers,
+        promote_exact_capability_declarations=promote_exact_capability_declarations,
+        promote_all_provisional=promote_all_provisional,
+        promote_predicate=promote_predicate,
+        promote_provenance_updater=promote_provenance_updater,
+        promote_default_tests=promote_default_tests,
+        pre_promote=pre_promote,
+        preserve_none_closure=preserve_none_closure,
+    )
+    trust_keys: set[str] | None = None
+    if pass_trust_keys:
+        trust_keys = set(target_keys)
+        trust_keys.update(extra_trust_keys)
+    return create_uniform_commander_session(
+        db,
+        deck_name=deck_name,
+        commander=commander,
+        fillers=fillers,
+        seats=seats,
+        seed=seed,
+        first_player=first_player,
+        semantics=sem,
+        trust_keys=trust_keys,
+        opening_mode=opening_mode,
+        max_opening_steps=max_opening_steps,
+    )

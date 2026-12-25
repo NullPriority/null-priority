@@ -21,6 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,11 +110,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return bool(set(types) & _PERMANENT_TYPES)
+    return shared_is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_face_down(card: Any) -> bool:

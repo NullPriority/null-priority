@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -53,6 +53,7 @@ from quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem impo
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 class _FakeHost:
@@ -83,24 +84,14 @@ def _make_state(
     life: int = 20,
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-burn-discard-mass-reanimate",
+    return _make_basic_state(
+        "test-burn-discard-mass-reanimate",
+        seats=seats,
+        active_player=seats[0],
+        turn_sequence=turn_sequence,
+        life=life,
         config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_sequence
-    return state
 
 
 def _add_card(

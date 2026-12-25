@@ -29,6 +29,7 @@ from quorune.semantic_runtime.combat_triggers_mass_cavalcade_runtime import (
     bind_p2_b7_28_effect,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 MASS_MANIPULATION_OID = "68e87559-7cae-4dcf-b7cd-a61f19bcd840"
 CAVALCADE_OF_CALAMITY_OID = "e29be33c-e5b0-428d-a057-b1cd61127557"
@@ -89,20 +90,11 @@ def _add_card(
     zone: str = "battlefield",
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
+        zone_owner_mode='controller',
     )
-    state.cards[object_id] = card
-    state.players[controller].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 class TestP2Sb328(unittest.TestCase):

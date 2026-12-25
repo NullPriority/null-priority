@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
 from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 
 # === p2_b3_26_runtime ===
@@ -88,15 +89,7 @@ def _extract_target_ref(raw: Any) -> str:
 
 
 def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    if not ref:
-        return None
-    cards = host.state.cards
-    if ref in cards:
-        return cards[ref]
-    for card in cards.values():
-        if card.ref == ref or card.object_id == ref:
-            return card
-    return None
+    return shared_find_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True, match_object_id=True)
 
 
 def legal_cruel_revival_zombie_refs(host: Any, controller: str) -> tuple[str, ...]:

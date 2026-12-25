@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_line_query,
     shared_is_creature_predicate,
 )
+from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b3_59_runtime ===
@@ -571,13 +572,7 @@ def _count_creatures_in_graveyard(host_or_query: Any, seat: str) -> int:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        card.counters = counters
-    new_total = int(counters.get("+1/+1", 0)) + amount
-    counters["+1/+1"] = new_total
-    return new_total
+    return shared_add_plus_one_counter(card, amount)
 
 
 def _transform_to_back_face(card: Any, back_face_name: str) -> bool:

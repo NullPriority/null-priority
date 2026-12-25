@@ -43,6 +43,7 @@ from quorune.semantic_runtime.scaled_counters_and_multi_bounce import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = (
@@ -109,23 +110,11 @@ def _add_card(
     ann = {"type_line": type_line}
     if annotations:
         ann.update(annotations)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=marked_damage,
-        tapped=tapped,
-        counters=dict(counters or {}),
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=ann, marked_damage=marked_damage,
+        tapped=tapped, counters=dict(counters or {}), zone_storage='zones_if_present',
     )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_stack_item(

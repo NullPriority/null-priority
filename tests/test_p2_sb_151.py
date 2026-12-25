@@ -50,6 +50,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 
 from common import resolve_pinned_card_db
 from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import place_state_card
 
 PINNED_DB_PATH = resolve_pinned_card_db()
 
@@ -82,21 +83,12 @@ def _add_card(
     type_line: str = "Creature — Zombie",
     face_down: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={"type_line": type_line},
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    card = place_state_card(
+        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=controller, annotations={'type_line': type_line},
+        zone_storage='zones_if_present',
     )
     card.face_down = face_down
-    engine.state.cards[object_id] = card
-    if zone in engine.state.players[owner].zones:
-        engine.state.players[owner].zones[zone].append(object_id)
     return card
 
 

@@ -13,7 +13,7 @@ from quorune.draft import DraftPreparation
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.hidden_agenda import SecretNameCommitment
-from quorune.model import CardInstance, GameConfig, GameState, OwnerControlledCommandCard, PlayerState
+from quorune.model import CardInstance, GameConfig, GameState, OwnerControlledCommandCard
 from quorune.planar import PlanarSetup
 from quorune.rules.planes import (
     Ability as PlanarAbilityKind,
@@ -31,21 +31,21 @@ from quorune.variant_setup import Card, Kind, Profile, Seat, VariantSetup
 from quorune.vanguard import Avatar, VanguardEngine, VanguardTable
 from tests.test_schemes import BLANK, main as scheme_main, table as scheme_table
 from tests.test_vanguard_avatar import EmptyCatalog, fixture as vanguard_fixture
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 def _make_state(game_id: str, seats: tuple[str, ...], *, format_name: str = "planechase", seed: int = 7, clock: int = 0) -> GameState:
-    return GameState(
-        game_id=game_id,
-        config=GameConfig(format_name=format_name, seed=seed),
-        players={seat: PlayerState(seat, seat, life=20) for seat in seats},
-        cards={},
+    state = _make_basic_state(
+        game_id,
+        seats=seats,
+        active_player=None,
+        turn_sequence=None,
+        life=20,
         deck_names={},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        timestamp_sequence=clock,
+        config=GameConfig(format_name=format_name, seed=seed),
     )
+    state.timestamp_sequence = clock
+    return state
 
 
 def _conspiracy_setup(seats: tuple[str, ...] = ("A", "B", "C", "D"), seed: int = 91):

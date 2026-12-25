@@ -154,12 +154,12 @@ def transformed_ward_grant_applies(source: Any, candidate: Any) -> bool:
 def permanent_was_cast(host: Any, permanent: Any) -> bool:
     """Return True if ``permanent`` entered the battlefield from a cast spell (The Tarrasque)."""
 
-    from .entry_cast_information import ENTRY_CAST_INFORMATION_FIELD, EntryCastInformation
+    from ..source_entry_cast_information import SOURCE_ENTRY_CAST_INFORMATION_FIELD, EntryCastInformation
 
     if getattr(permanent, "zone", None) != "battlefield":
         return False
     annotations = getattr(permanent, "annotations", None) or {}
-    raw = annotations.get(ENTRY_CAST_INFORMATION_FIELD)
+    raw = annotations.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD)
     if raw is None:
         return False
     try:

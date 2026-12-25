@@ -15,7 +15,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.reanimate_graveyard_wizard_dread_choices import (
     DreadSlaverChoiceHandler,
@@ -37,6 +37,7 @@ from quorune.semantic_runtime.reanimate_graveyard_wizard_dread_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 WIZARD_MENTOR_OID = "a1fb1b77-a49f-4447-bbe0-156407f192e2"
 DREAD_SLAVER_OID = "8110f092-41b0-4e53-a7d7-f7e3cbc4a52a"
@@ -65,25 +66,14 @@ class _FakeSink:
 
 
 def _make_state(card_db: CardDatabase, turn_sequence: int = 1) -> tuple[GameState, _FakeSink]:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for ps in players.values():
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"):
-            ps.zones.setdefault(zone, [])
-    state = GameState(
-        game_id="test_p2_sb_290",
-        config=GameConfig(seed=290),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
+    state = _make_basic_state(
+        "test_p2_sb_290",
+        active_player=None,
+        seed=290,
+        turn_sequence=turn_sequence,
+        zones=("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"),
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    state.turn_sequence = turn_sequence
     return state, _FakeSink(state, card_db)
 
 

@@ -23,6 +23,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
+from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,15 +102,7 @@ def _ordered_active_seats(state: Any, active_seat: str) -> tuple[str, ...]:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats) if isinstance(stats, Mapping) else {}
-        pstate.stats = stats
-    bucket = stats.get(key)
-    if not isinstance(bucket, list):
-        bucket = list(bucket) if isinstance(bucket, (tuple, list)) else []
-        stats[key] = bucket
-    return bucket
+    return shared_ensure_stats_list(pstate, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

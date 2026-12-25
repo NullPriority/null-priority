@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -150,15 +151,7 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_zone_list(player_state: Any, zone: str) -> list[str]:
-    zones = getattr(player_state, "zones", None)
-    if isinstance(zones, dict):
-        bucket = zones.setdefault(zone, [])
-        if isinstance(bucket, list):
-            return bucket
-    bucket = getattr(player_state, zone, None)
-    if isinstance(bucket, list):
-        return bucket
-    return []
+    return shared_ensure_zone_list(player_state, zone, fallback_attr=True)
 
 
 def _ensure_battlefield_placement(state: Any, controller: str, ref: str) -> None:

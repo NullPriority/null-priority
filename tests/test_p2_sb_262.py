@@ -40,6 +40,7 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
     compute_thunder_salvo_damage,
 )
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 EZIO_ORACLE_ID = "2127a245-d664-45cb-8ed1-0024de1a10df"
 BEARS_ORACLE_ID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
@@ -107,20 +108,10 @@ def _add_card(
 ) -> CardInstance:
     ctrl = controller or owner
     ann = {"type_line": type_line} if type_line else {}
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=oid, ref=ref, oracle_id=oracle_id, printed_name=printed_name, zone=zone,
+        owner=owner, controller=ctrl, annotations=ann, zone_owner_mode='bf_controller',
     )
-    state.cards[oid] = card
-    state.players[ctrl if zone == "battlefield" else owner].zones.setdefault(zone, []).append(oid)
-    return card
 
 
 def _add_cast_event(

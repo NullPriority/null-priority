@@ -30,6 +30,7 @@ from quorune.semantic_runtime.tokens_counters_adventure_defend_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_08.json"
@@ -106,23 +107,10 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
+        owner=owner, controller=controller, annotations=ann, zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    zone_list = state.players[controller if zone == "battlefield" else owner].zones.setdefault(
-        zone, []
-    )
-    zone_list.append(object_id)
-    return card
 
 
 def _make_stack_item(ref: str, op: str, controller: str = "p1") -> StackItem:

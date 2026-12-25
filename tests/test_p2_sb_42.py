@@ -94,6 +94,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
+    build_registered_semantics,
     add_engine_card,
     create_uniform_commander_session,
 )
@@ -118,43 +119,25 @@ def _is_sb42_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    # Register exact Saga fixture card chapter programs as trusted so CR 714.4 SBA checks pass.
     saga_rec = db.lookup("The Birth of Meletis")
-    register_generated_programs(
+    # Register exact Saga fixture card chapter programs as trusted so CR 714.4 SBA checks pass.
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
-        [saga_rec],
-        trust_level="trusted",
+        records,
         capability_registry=default_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        pre_promote=lambda s: register_generated_programs(
+            db,
+            s,
+            [saga_rec],
+            trust_level="trusted",
+            capability_registry=default_reg,
+            capability_profile="commander_review",
+        ),
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb42_program(prog),
     )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb42_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
 
     # Ensure both Stage B programs exist in sem when default_reg gates them out.
     for oid, key, ability_id, zone, event, op, cap, deps in (

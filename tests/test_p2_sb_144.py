@@ -67,6 +67,7 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     select_zaffai_random_opponent,
 )
 from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import place_state_card
 
 
 def _make_engine(seed: int = 24) -> CommanderEngine:
@@ -95,19 +96,10 @@ def _add_card(
     oracle_id: str,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        annotations=dict(annotations or {}),
+    return place_state_card(
+        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=owner, annotations=dict(annotations or {}),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

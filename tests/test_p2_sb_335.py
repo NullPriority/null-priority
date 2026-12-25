@@ -34,6 +34,7 @@ from quorune.semantic_runtime.combat_triggers_18_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import place_state_card
 
 DEMONFIRE_OID = "314a5c76-1a68-433b-a383-1834400254a8"
 RUBBLEBELT_RAIDERS_OID = "7904dd02-f231-4538-b1bb-81bce69309b1"
@@ -84,22 +85,11 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return place_state_card(
+        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
+        zone_owner_mode='bf_controller',
     )
-    state.cards[object_id] = card
-    state.players[owner if zone != "battlefield" else ctrl].zones.setdefault(
-        zone, []
-    ).append(object_id)
-    return card
 
 
 def _make_stack_item(

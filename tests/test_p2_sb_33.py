@@ -91,7 +91,7 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import create_uniform_commander_session
+from session_fixture_support import build_promoted_uniform_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -113,41 +113,27 @@ def _is_sb33_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _pre_promote(sem: SemanticRegistry) -> None:
+        ensure_girl_noble_vanishing_programs(sem)
+        ensure_girl_horse_static_program(sem)
+        ensure_master_formed_anew_copy_program(sem)
+
+    session = build_promoted_uniform_session(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    ensure_girl_noble_vanishing_programs(sem)
-    ensure_girl_horse_static_program(sem)
-    ensure_master_formed_anew_copy_program(sem)
-
-    target_keys: set[str] = {
-        GIRL_NOBLE_UPKEEP_KEY,
-        GIRL_NOBLE_SACRIFICE_KEY,
-        GIRL_HORSE_STATIC_KEY,
-        MASTER_FORMED_COPY_KEY,
-    }
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb33_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB33 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        pre_promote=_pre_promote,
+        promote_predicate=lambda prog: prog.oracle_id in _TARGET_ORACLE_IDS and _is_sb33_program(prog),
+        extra_trust_keys=(
+            GIRL_NOBLE_UPKEEP_KEY,
+            GIRL_NOBLE_SACRIFICE_KEY,
+            GIRL_HORSE_STATIC_KEY,
+            MASTER_FORMED_COPY_KEY,
+        ),
     )
     return session, trusted_reg
 
