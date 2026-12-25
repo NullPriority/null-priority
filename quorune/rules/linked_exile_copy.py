@@ -12,6 +12,7 @@ from ..linked_ability_exile_model import LINKED_EXILE_COPY_TARGET_PREDICATE, Lin
 from ..linked_ability_exile_state import current_linked_ability_exile
 from ..linked_exile_return_model import ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 
 def linked_exile_copy_candidates(
@@ -308,8 +309,4 @@ def is_announced_linked_copy_price(cost) -> bool:
 
 
 def is_closed_linked_exile_copy_program(program) -> bool:
-    try:
-        required = linked_exile_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(linked_exile_copy_runtime_dependencies, program)

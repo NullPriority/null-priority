@@ -9,6 +9,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .event_optional_draw_shapes import controller_end_step_condition
+from .rdup_4_common import is_closed_redirection_program
 
 
 SHARED_TYPE_SACRIFICE = "shared_type_sacrifice"
@@ -110,8 +111,4 @@ def shared_type_sacrifice_runtime_dependencies(program):
 
 
 def is_closed_shared_type_sacrifice_program(program):
-    try:
-        required = shared_type_sacrifice_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, shared_type_sacrifice_runtime_dependencies)

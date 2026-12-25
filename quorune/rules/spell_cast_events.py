@@ -13,6 +13,7 @@ from ..paired_kicker import (
 )
 from ..spell_mana_counts import TREASURE_MANA_SPENT_FIELD
 from ..util import stable_json
+from .rdup_5_common import is_closed_native_program
 
 
 NO_COLORED_MANA_SPENT_FIELD = "no_colored_mana_spent"
@@ -800,11 +801,7 @@ def off_turn_cast_damage_program_dependencies(program):
 
 
 def is_closed_off_turn_cast_damage_program(program):
-    try:
-        required = off_turn_cast_damage_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(off_turn_cast_damage_program_dependencies, program)
 
 
 def recheck_off_turn_cast_damage(state, context):

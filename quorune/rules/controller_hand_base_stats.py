@@ -4,9 +4,10 @@ from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousOperation, Layer
 from ..continuous_effect_state import (
-    ContinuousEffectStateError, ResolutionContinuousComponent, ResolutionEffectSource, create_resolution_continuous_effect_components,
+    ContinuousEffectStateError, ResolutionContinuousComponent, create_resolution_continuous_effect_components,
     matching_battlefield_objects,
 )
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
@@ -72,8 +73,7 @@ def hand_base_component(amount):
 def apply_controller_hand_base_stats(host, effect, *, actor, reason):
     try:
         validate_instruction(effect, resolved=True)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"} or item.controller != actor
                 or item.targets or item.context.get("currently_resolving") is not True or program is None

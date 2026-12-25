@@ -14,6 +14,7 @@ from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
 from .effect_shape_walkers import nested_effects
 from .finality_counters import FINALITY_COUNTER_CAPABILITY
+from .rdup_4_common import validate_bound_trigger_program
 from .reanimation_followup import (
     BattlefieldEntryFollowup,
     REANIMATION_FOLLOWUP_CAPABILITY,
@@ -123,20 +124,22 @@ def program_dependencies(program) -> tuple[str, ...]:
 def bind_linked_combat_graveyard_exile(host, item, effects) -> list[dict] | None:
     if not any(EXILE_FIELD in eff for eff in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Linked combat graveyard exile lost its original ability or combat-step event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(exile_instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.context.get("event") != EXILE_EVENT
+            item.context.get("event") != EXILE_EVENT
             or item.context.get("step") != "beginning_combat"
             or len(item.targets) > 1
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (exile_instruction(),)
         ):
-            raise ValueError("Linked combat graveyard exile lost its original ability or combat-step event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 
@@ -179,24 +182,26 @@ def bind_linked_combat_graveyard_exile(host, item, effects) -> list[dict] | None
 def bind_counter_put_linked_exile_reanimate(host, item, effects) -> list[dict] | None:
     if not any(REANIMATE_FIELD in eff for eff in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Linked counter-put reanimation lost its original ability or committed counter.put event"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(reanimate_instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         amount = item.context.get("amount")
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != REANIMATE_EVENT
             or item.context.get("counter") != "+1/+1"
             or type(amount) is not int
             or amount < 1
             or item.controller not in host.state.players
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (reanimate_instruction(),)
         ):
-            raise ValueError("Linked counter-put reanimation lost its original ability or committed counter.put event")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

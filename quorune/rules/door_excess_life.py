@@ -55,12 +55,11 @@ def committed_life(result):
 
 
 def require_authority(host, effect, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..errors import GameRuleError
     from .owned_graveyard_turn_play import _is_bound_room_unlock
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((candidate for candidate in host.state.stack if candidate.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     required = runtime_dependencies(program) if program is not None else ()
     if (not required or not _is_bound_room_unlock(item, program) or item.controller != actor

@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from _quorune_rules_native import native_fixed_activation_profile, native_legendary_graveyard_play_text, native_turn_result_fields
 from ..activation_cost_choice import CostChoice
 from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap,thaw_value
@@ -86,8 +87,7 @@ def runtime_dependencies(program):
 
 
 def grant(host,value,*,actor,reason):
-    source=ResolutionEffectSource.from_effect(value)
-    item=next((entry for entry in host.state.stack if entry.ref==source.stack_ref),None)
+    source, item = resolving_stack_item(host, value)
     program=host.semantics.get(item.semantic_key) if item is not None else None
     expected={**effect(),'player':actor}
     if (item is None or item.kind not in {'activated_ability','activated_ability_copy'} or item.controller!=actor

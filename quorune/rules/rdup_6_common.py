@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..creature_subtypes import canonical_creature_subtype
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
@@ -365,8 +365,7 @@ def grant_targeted_graveyard_cast_permission(
     require_int_field: str | None = None,
 ) -> str:
     """Validate and record a turn-scoped graveyard cast permission annotation on the target card."""
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (
         item is None
         or item.kind not in allowed_kinds

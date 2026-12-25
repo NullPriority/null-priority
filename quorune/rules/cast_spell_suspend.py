@@ -10,6 +10,7 @@ from ..event_spell_copy_model import (
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 import _quorune_rules_native as _native_codecs
+from .rdup_5_common import is_closed_native_program
 
 
 
@@ -172,11 +173,7 @@ def cast_spell_suspend_runtime_dependencies(program):
 
 
 def is_closed_cast_spell_suspend_program(program):
-    try:
-        required = cast_spell_suspend_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(cast_spell_suspend_runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

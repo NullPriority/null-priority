@@ -1,6 +1,7 @@
 """Native authority for one controlled-creature combat recipient's goad set."""
 
 from _quorune_rules_native import CombatRecipientGoad
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "combat.goad.combat_damage_recipient_creatures"
 MECHANIC = "combat-recipient-creature-goad"
@@ -38,8 +39,4 @@ def bind_combat_recipient_goad(host, item, effect):
 
 
 def is_closed_combat_recipient_goad_program(program):
-    try:
-        required = combat_recipient_goad_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(combat_recipient_goad_runtime_dependencies, program)

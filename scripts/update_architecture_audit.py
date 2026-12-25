@@ -22,6 +22,7 @@ try:
         build_subsystem_capsules,
         classify_state_writes,
         interaction_assurance_summary,
+        load_json_object as _load_json,
         runtime_text_accesses,
     )
     from scripts.architecture_identity_flow import (
@@ -38,6 +39,7 @@ except ModuleNotFoundError:  # Direct `python scripts/...` execution.
         build_subsystem_capsules,
         classify_state_writes,
         interaction_assurance_summary,
+        load_json_object as _load_json,
         runtime_text_accesses,
     )
     from architecture_identity_flow import (
@@ -138,13 +140,6 @@ class SourceAnalysis:
     semantic_branches: tuple[dict[str, Any], ...]
     oracle_id_literals: tuple[dict[str, Any], ...]
     syntax: SyntaxSnapshot | None = None
-
-
-def _load_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _serialize_json(value: Mapping[str, Any]) -> str:

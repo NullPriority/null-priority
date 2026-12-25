@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement.model import ReplacementClass, ReplacementEffect
@@ -235,8 +236,7 @@ def apply_owned_graveyard_turn_play(host, effect, *, actor, operation, reason):
             from .legendary_graveyard_turn_play import grant
 
             return grant(host, effect, actor=actor, reason=reason)
-        source = ResolutionEffectSource.from_effect(effect)
-        item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+        source, item = resolving_stack_item(host, effect)
         if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True or item.targets):
             raise ValueError("Graveyard play requires its original untargeted stack object")
         program = host.semantics.get(item.semantic_key)

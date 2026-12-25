@@ -2,6 +2,7 @@
 
 from ..creature_power_damage_model import CREATURE_POWER_DAMAGE_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 FIGHT_EXCESS_MANA_FIELD = "fight_opposing_creature_excess_red_version"
@@ -71,8 +72,4 @@ def fight_excess_mana_dependencies(program):
 
 
 def is_closed_fight_excess_mana(program):
-    try:
-        required = fight_excess_mana_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(fight_excess_mana_dependencies, program)

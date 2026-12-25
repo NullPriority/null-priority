@@ -6,6 +6,7 @@ from _quorune_rules_native import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap,thaw_value
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='activation.resolution.mixed_target_life_discard_damage_counters'
 MECHANIC='mixed-target-life-discard-damage-counters'
@@ -101,6 +102,4 @@ def opposing_discard(actor):return {'op':'choose_cards_apnap','actor':actor,'pla
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

@@ -8,6 +8,7 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..replacement.immutable import thaw_value
 from .committed_quantity_followups import fixed_followup_capabilities, fixed_quantity_effect, quantity_followup_from_count
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
 
 
 MILLED_CREATURE_TOKEN_CAPABILITY = "zone.mill.committed_creature_graveyard_tokens"
@@ -105,8 +106,4 @@ def milled_creature_token_program_dependencies(program):
 
 
 def is_closed_milled_creature_token_program(program):
-    try:
-        required = milled_creature_token_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_redirection_program(program, milled_creature_token_program_dependencies)

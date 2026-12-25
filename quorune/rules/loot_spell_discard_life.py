@@ -5,6 +5,7 @@ from _quorune_rules_native import native_loot_discard_spell_life_text,native_dis
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='activation.resolution.loot_spell_discard_life'
 MECHANIC='loot-spell-discard-opponent-life'
@@ -96,6 +97,4 @@ def execute(host,intent):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

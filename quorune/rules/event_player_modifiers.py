@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import replace
 from .qualified_attacks import qualified_attack_defender_condition_is_closed
+from .rdup_5_common import is_closed_native_program
 from ..event_player_modifier_model import EventPlayerModifierSpec,EVENT_PLAYER_SET_VERSION_FIELD,EVENT_PLAYER_SET_CAPABILITY,EVENT_PLAYER_SET_MECHANIC
 from ..object_predicate import ObjectQuerySpec
 
@@ -59,9 +60,7 @@ def prepare_event_player_modifier_runtime(host,effect):
 
 
 def is_closed_event_player_modifier_program(program):
-    try:required=event_player_modifier_program_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(event_player_modifier_program_dependencies, program)
 
 
 def event_player_modifier_covered_mechanics(supplied):

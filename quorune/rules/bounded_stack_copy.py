@@ -1,6 +1,7 @@
 """Copy one revalidated low-mana-value instant or sorcery spell."""
 from _quorune_rules_native import native_bounded_stack_copy, native_closed_turn_result, native_turn_result_fields
 from ..stack_spell_copy_model import FixedStackSpellCopySpec,STACK_SPELL_COPY_MECHANIC,STACK_SPELL_COPY_CAPABILITY
+from .rdup_5_common import is_closed_native_program
 CAPABILITY='stack.copy.instant_sorcery_mana_value_four'
 MECHANIC='bounded-instant-sorcery-stack-copy'
 TEMPLATE='copy-instant-sorcery-mana-value-four-v1'
@@ -27,6 +28,4 @@ def runtime_dependencies(program):
     return DEPENDENCIES
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

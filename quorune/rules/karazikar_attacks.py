@@ -3,6 +3,7 @@ from _quorune_rules_native import native_attack_pair_choice, native_closed_turn_
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT,DIRECT_PLAYER_ATTACK_CAPABILITY,direct_player_attack_condition
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 FIRST='trigger.direct_attack.attacked_player_tap_goad'
 SECOND='trigger.opponent_attack.opponents_draw_lose_life'
 OPERATION='attacker_controller_draw_lose_life'
@@ -54,6 +55,4 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

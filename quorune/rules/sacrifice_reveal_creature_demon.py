@@ -81,7 +81,7 @@ def program_dependencies(program) -> tuple[str, ...]:
 
 
 def apply_sacrifice_reveal_creature_demon(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
@@ -89,8 +89,7 @@ def apply_sacrifice_reveal_creature_demon(host, effect: Mapping, *, actor: str, 
     try:
         if type(clean.get(FIELD)) is not int or thaw_value(FrozenMap(clean)) != instruction():
             raise ValueError("Sacrifice reveal creature Demon instruction is malformed")
-        source_meta = ResolutionEffectSource.from_effect(effect)
-        item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+        source_meta, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (
             item is None

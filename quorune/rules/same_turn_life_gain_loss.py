@@ -54,15 +54,14 @@ def is_closed(program):
 
 
 def schedule_life_gain_loss(host, resolved, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..trigger_processing import schedule_delayed_trigger
 
     if (type(resolved.get(FIELD)) is not int
             or FrozenMap({key: value for key, value in resolved.items() if key != "_runtime_source"})
             != FrozenMap(effect(actor))):
         raise ValueError("Life-gain watch lost its exact resolved duration")
-    source = ResolutionEffectSource.from_effect(resolved)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, resolved)
     if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
             or item.controller != actor or item.context.get("currently_resolving") is not True):
         raise ValueError("Life-gain watch requires the current resolving activation")

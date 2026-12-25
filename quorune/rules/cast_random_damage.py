@@ -6,6 +6,7 @@ from ..fixed_damage_set_model import FixedDamageSetSpec, PermanentControllerRela
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .random_selection import sample_identity_rows
+from .rdup_5_common import is_closed_native_program
 
 TEMPLATE = "first-cast-random-opponent-or-walker-v1"
 OPERATION = "first_cast_random_opponent_damage"
@@ -38,11 +39,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def bind(host, item, raw):

@@ -16,6 +16,7 @@ from .reveal_additional_cost import (
     COLORLESS_CREATURE_REVEAL_VERSION, CREATURE_TYPE_REVEAL_VERSION, REVEAL_ADDITIONAL_COST_CAPABILITY,
     REVEAL_ADDITIONAL_COST_KIND, FixedRevealAdditionalCost,
 )
+from .rdup_4_common import is_closed_redirection_program
 
 
 PAID_REVEALED_CREATURE_MECHANIC = "spell-result-from-paid-creature-reveal"
@@ -117,11 +118,7 @@ def paid_revealed_creature_runtime_dependencies(program):
 
 
 def is_closed_paid_revealed_creature_result(program):
-    try:
-        required = paid_revealed_creature_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, paid_revealed_creature_runtime_dependencies)
 
 
 def apply_paid_exile(host, effect, actor, reason):

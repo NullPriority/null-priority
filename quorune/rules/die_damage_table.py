@@ -10,6 +10,7 @@ from ..fixed_damage_set_model import FixedDamageSetSpec, PermanentControllerRela
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "random.die.fixed_creature_damage_table"
@@ -80,11 +81,7 @@ def die_damage_table_runtime_dependencies(program):
 
 
 def is_closed_die_damage_table_program(program):
-    try:
-        required = die_damage_table_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(die_damage_table_runtime_dependencies, program)
 
 
 def _require_resolving_table(host, item):

@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.intents import ExilePermanentIntent
 from ..semantic_runtime.token_creation_intent import DistributedTokenCreationIntent
+from .rdup_5_common import is_closed_native_program
 
 MARKER = 'exile_distributed_copy_version'
 COPY_OPERATION = 'create_distributed_exile_copies'
@@ -50,11 +51,7 @@ def runtime_dependencies(program):
 
 
 def is_closed_distributed_exile_copy_program(program):
-    try:
-        required = runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 @dataclass(frozen=True, slots=True)

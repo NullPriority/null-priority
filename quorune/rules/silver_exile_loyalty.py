@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..public_library_piles_model import PILE_CAPABILITY, PILE_OPERATION, PILE_SILVER_CAPABILITY, PILE_SILVER_VERSION
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 SILVER_EXILE_RETURN_FIELD = "owned_silver_exile_return"
@@ -104,8 +105,4 @@ def silver_loyalty_runtime_dependencies(program):
 
 
 def is_closed_silver_loyalty_program(program):
-    try:
-        required = silver_loyalty_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(silver_loyalty_runtime_dependencies, program)

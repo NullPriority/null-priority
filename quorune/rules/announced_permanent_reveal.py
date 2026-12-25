@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import single_effect_node_capabilities
 
 OPERATION = "announced_revealed_permanents"
 MECHANIC = "announced-revealed-permanent-set"
@@ -34,13 +35,11 @@ def validate_announced_permanent_reveal(effect, *, actor=None):
 
 
 def announced_permanent_reveal_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or len(effects) != 1 or MECHANIC not in mechanic_ids:
-        return ()
-    try:
-        validate_announced_permanent_reveal(effects[0])
-    except (TypeError, ValueError):
-        return ()
-    return DEPENDENCIES
+    return single_effect_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        mechanic=MECHANIC, payload_dependencies_fn=validate_announced_permanent_reveal,
+        capabilities=DEPENDENCIES,
+    )
 
 
 def announced_permanent_reveal_payload_dependencies(effect):

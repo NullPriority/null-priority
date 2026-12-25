@@ -16,6 +16,7 @@ from ..public_characteristic_aggregate_model import PublicCharacteristicAggregat
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 CONDITION_KIND = "controller_creatures_total_toughness_at_least"
@@ -133,21 +134,23 @@ def program_dependencies(program) -> tuple[str, ...]:
 def bind_end_step_total_toughness(host, item, effects):
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "End-step total toughness lost its original end-step trigger"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
         if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
+            item.targets
             or item.context.get("event") != EVENT
             or item.context.get("step") != "end_step"
             or item.controller not in host.active_seats
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (instruction(),)
         ):
-            raise ValueError("End-step total toughness lost its original end-step trigger")
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     return branch_effects_for_total(total_toughness_for(host, item.controller))

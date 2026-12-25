@@ -18,8 +18,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
-from .p2_common import mana_value_from_cost
+from .p2_common import (
+    mana_value_from_cost,
+    non_empty_str as _non_empty_str,
+    normalize_tokens_ordered as _normalize_tokens,
+    state_replay_hash,
+)
 
 FAMILY_ID = "sa-01"
 
@@ -36,22 +40,6 @@ ALREADY_EXACT_CARDS: tuple[str, ...] = (
 )
 
 FAMILY_CARDS: tuple[str, ...] = tuple(sorted((*RESIDUAL_CARDS, *ALREADY_EXACT_CARDS)))
-
-
-def _normalize_tokens(raw: Iterable[str]) -> tuple[str, ...]:
-    seen: list[str] = []
-    lower_seen: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str):
-            continue
-        cleaned = item.strip()
-        if not cleaned:
-            continue
-        key = cleaned.casefold()
-        if key not in lower_seen:
-            lower_seen.add(key)
-            seen.append(cleaned)
-    return tuple(seen)
 
 
 # ---------------------------------------------------------------------------

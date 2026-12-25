@@ -1,6 +1,6 @@
 """A source attack with an optional, resolution-locked power bonus."""
 from _quorune_rules_native import native_other_attacker_power_body, native_other_attacker_power_snapshot
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 from .attack_food_bonus import ATTACK_FOOD_SOURCE_CONDITION
@@ -85,8 +85,7 @@ def resolve(host, effect, actor):
         validate_child(raw)
     elif FrozenMap(raw) != FrozenMap(direct()) or type(raw[DIRECT]) is not int:
         raise ValueError("Malformed other attacker opponent bonus")
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if item is None or item.controller != actor or actor not in host.active_seats:
         raise ValueError("Missing resolving attack controller")
     program = host.semantics.get(item.semantic_key)

@@ -208,10 +208,9 @@ def validate_window_partition(host, *, actor, player, arrangement, cards, source
 
 
 def validate_grant_resolution(host, effect, instruction, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True

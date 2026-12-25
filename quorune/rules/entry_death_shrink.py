@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..continuous_effect_state import ResolutionEffectSource, matching_battlefield_objects
+from .scope_store_common import resolving_stack_item
 from ..object_query import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
@@ -100,8 +101,7 @@ def _validate_death_resolution(host, item, shrink):
 
 
 def _bind_shrink_resolution(host, effect, actor):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     if (item is None or item.kind != "triggered_ability" or item.controller != actor
             or item.targets or item.context.get("currently_resolving") is not True
             or not item.source_object_id or not item.context.get("source_logical_object_id")):

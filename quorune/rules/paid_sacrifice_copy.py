@@ -8,6 +8,7 @@ from ..model import StackItem
 from ..replacement.immutable import thaw_value
 from ..zone_trigger_events import ZoneTransitionKind
 from .casting.optional_creature_payments import controlled_creature_payment, expand_counted_creature_payment_options
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "stack.copy.cast_paid_creature_count"
@@ -73,11 +74,7 @@ def paid_sacrifice_copy_runtime_dependencies(program):
 
 
 def is_closed_paid_sacrifice_copy_program(program):
-    try:
-        required = paid_sacrifice_copy_runtime_dependencies(program)
-    except (ValueError, TypeError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(paid_sacrifice_copy_runtime_dependencies, program)
 
 
 def fixed_creature_copy_price(count):

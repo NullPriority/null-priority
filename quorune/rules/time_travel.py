@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ..errors import GameRuleError
 from ..native_rules import native
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "counter.producer.time_travel"
 DEPENDENCIES = (
@@ -96,11 +97,7 @@ def time_travel_program_dependencies(program):
 
 
 def is_closed_time_travel_program(program):
-    try:
-        required = time_travel_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(time_travel_program_dependencies, program)
 
 
 def time_subjects(host, actor):

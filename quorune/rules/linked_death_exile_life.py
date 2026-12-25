@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from hashlib import sha256
 
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..linked_exile_return_model import ExiledObjectIdentity, LinkedExileReturnSpec
 from ..replacement.immutable import thaw_value
@@ -163,8 +163,7 @@ def apply_death_exile_return(host, effect, *, actor, reason):
     from ..linked_exile_return import return_linked_exiled_objects
     from .linked_exile_copy import linked_exile_copy_target_matches
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     ref = effect.get("target")
     pair = effect.get("ability_pair")

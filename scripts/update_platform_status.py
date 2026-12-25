@@ -11,11 +11,17 @@ import sys
 import tomllib
 
 try:
+    from scripts.architecture_observability import (
+        load_json_object as _load_json,
+    )
     from scripts.certification_receipt import RECEIPT_SCHEMA_VERSION
     from scripts.source_tree_fingerprint import (
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
     )
 except ModuleNotFoundError:  # Direct execution from scripts/.
+    from architecture_observability import (  # type: ignore[no-redef]
+        load_json_object as _load_json,
+    )
     from certification_receipt import RECEIPT_SCHEMA_VERSION  # type: ignore[no-redef]
     from source_tree_fingerprint import (  # type: ignore[no-redef]
         SOURCE_TREE_FINGERPRINT_ALGORITHM,
@@ -31,13 +37,6 @@ TEST_SHARDS = ROOT / "platform" / "test-shards.json"
 PLATFORM_INPUT_FINGERPRINT_ALGORITHM = (
     "platform-readiness-derived-inputs-sha256-v1"
 )
-
-
-def _load_json(path: Path) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a JSON object")
-    return value
 
 
 def _validate_provenance(source: dict) -> None:

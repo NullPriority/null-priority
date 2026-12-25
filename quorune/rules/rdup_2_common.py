@@ -75,10 +75,9 @@ def validate_resolving_trigger(
     reflexive_error: str | None = None,
 ) -> Any:
     """Validate that ``effect`` comes from a trusted, currently resolving trigger on the stack."""
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source_meta = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+    source_meta, item = resolving_stack_item(host, effect)
     if item is None:
         raise ValueError(missing_item_error or error)
     if reflexive_error is not None and item.context.get("event") == "trigger.reflexive":

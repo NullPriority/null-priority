@@ -8,6 +8,7 @@ from ..errors import GameRuleError
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import thaw_value
 from .committed_quantity_followups import fixed_followup_capabilities, fixed_quantity_effect, quantity_followup_from_count
+from .rdup_5_common import is_closed_native_program
 
 
 EXCESS_TREASURE_FIELD = "excess_damage_treasure"
@@ -72,11 +73,7 @@ def excess_treasure_runtime_dependencies(program):
 
 
 def is_closed_excess_treasure_program(program):
-    try:
-        required = excess_treasure_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(excess_treasure_runtime_dependencies, program)
 
 
 def require_excess_creature(host, proposal):

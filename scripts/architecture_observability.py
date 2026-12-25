@@ -415,10 +415,10 @@ def runtime_text_growth(
     ]
 
 
-def _load_json(path: Path) -> dict[str, Any]:
+def load_json_object(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain an object")
+        raise ValueError(f"{path} must contain a JSON object")
     return value
 
 
@@ -808,6 +808,7 @@ __all__ = [
     "build_subsystem_capsules",
     "classify_state_writes",
     "interaction_assurance_summary",
+    "load_json_object",
     "runtime_text_access_identity",
     "runtime_text_accesses",
     "runtime_text_growth",

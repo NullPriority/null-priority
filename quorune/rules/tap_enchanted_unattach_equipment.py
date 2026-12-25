@@ -13,6 +13,7 @@ from ..attachments import attached_object_identity
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import validate_bound_trigger_program
 
 
 FIELD = "tap_enchanted_unattach_equipment"
@@ -82,19 +83,18 @@ def _resolve_target(host, source, context: Mapping, *, source_object_id: str | N
 def bind_tap_enchanted_unattach_equipment(host, item, effects):
     if not any(FIELD in effect for effect in nested_effects(effects)):
         return None
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    error_message = "Tap enchanted permanent lost its original Aura entry trigger"
+    validate_bound_trigger_program(
+        host,
+        item,
+        effects,
+        program_dependencies_fn=program_dependencies,
+        expected_effects=(instruction(),),
+        error_message=error_message,
+    )
     try:
-        required = program_dependencies(program) if program is not None else ()
-        if (
-            not required
-            or not set(required).issubset(program.capability_dependencies)
-            or not host.semantic_program_is_current_trusted(program)
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.targets
-            or item.context.get("event") not in {"permanent.enter", EVENT}
-            or tuple(thaw_value(FrozenMap(eff)) for eff in effects) != (instruction(),)
-        ):
-            raise ValueError("Tap enchanted permanent lost its original Aura entry trigger")
+        if item.targets or item.context.get("event") not in {"permanent.enter", EVENT}:
+            raise ValueError(error_message)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     source = host.state.cards.get(item.source_object_id) if item.source_object_id else None

@@ -7,6 +7,7 @@ from ..keyword_counters import keyword_counter_abilities
 from ..counter_names import _SIGNED_COUNTER, power_toughness_counter_modifier
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 DEPARTURE_COUNTER_TRANSFER_CAPABILITY = "counter.producer.departure_snapshot_transfer"
@@ -159,11 +160,7 @@ def departure_counter_transfer_program_dependencies(program):
 
 
 def is_closed_departure_counter_transfer_program(program):
-    try:
-        required = departure_counter_transfer_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(departure_counter_transfer_program_dependencies, program)
 
 
 def departure_counter_condition_holds(context, controller):

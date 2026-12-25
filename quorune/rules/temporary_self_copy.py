@@ -12,6 +12,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
 from ..targets import target_plan
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_native_program
 
 
 TEMPORARY_SELF_COPY_OPERATION = "copy_until_end_of_turn"
@@ -200,11 +201,7 @@ def temporary_self_copy_runtime_dependencies(program):
 
 
 def is_closed_temporary_self_copy_program(program):
-    try:
-        required = temporary_self_copy_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(temporary_self_copy_runtime_dependencies, program)
 
 
 def validate_bound_self_copy(effect):

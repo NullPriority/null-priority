@@ -94,7 +94,7 @@ def program_dependencies(program) -> tuple[str, ...]:
 
 
 def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..counter_placement import CounterPlacementRequest, place_counters
     from ..life_state import LifeStateError, commit_life_payments, prepare_life_payment
 
@@ -102,8 +102,7 @@ def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operatio
     clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
     try:
         validate_child(clean)
-        source_meta = ResolutionEffectSource.from_effect(effect)
-        item = next((entry for entry in host.state.stack if entry.ref == source_meta.stack_ref), None)
+        source_meta, item = resolving_stack_item(host, effect)
         program = host.semantics.get(item.semantic_key) if item is not None else None
         if (
             item is None

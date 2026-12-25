@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap
 from .activation_costs import prepare_selected_zone_change_cost
 from .effect_shape_walkers import contains_nested_key
 from .stack_counter_followup import captured_stack_target_mana_value
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "activation.cost.discard_matching_target_spell_mana_value"
@@ -83,11 +84,7 @@ def program_dependencies(program):
 
 
 def is_closed_matching_counter_program(program):
-    try:
-        required = program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(program_dependencies, program)
 
 
 def is_matching_counter(program):

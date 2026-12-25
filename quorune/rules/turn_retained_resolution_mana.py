@@ -122,10 +122,9 @@ def program_dependencies(program):
 
 
 def validate_resolution(host, instruction, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
 
-    source = ResolutionEffectSource.from_effect(instruction)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, instruction)
     if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True):
         raise ValueError("Turn-retained mana lost its original resolving cast trigger")
@@ -280,11 +279,10 @@ def fight_excess_red_program_dependencies(program):
 
 
 def apply_turn_pool_red(host, effect, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..mana_provenance import TURN_POOL_COLOR_STAT
 
-    marker = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == marker.stack_ref), None)
+    marker, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True or program is None

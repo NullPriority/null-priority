@@ -8,6 +8,7 @@ from ..rules.event_subscriptions import FixedEventSubscription,fixed_event_subsc
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX,validate_linked_ability_binding
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
+from .rdup_5_common import is_closed_native_program
 
 
 class AssimilationSubject(Enum):
@@ -144,9 +145,7 @@ def bind(host,item,raw):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 def commit_assimilation_return(host, card, intent, replacement_selections):
     from ..errors import GameRuleError

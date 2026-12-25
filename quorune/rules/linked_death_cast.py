@@ -1,7 +1,7 @@
 """Link a controlled subtype death to a paid, one-use creature spell permission."""
 
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .linked_death_token_copy import LinkedDeathCopy
@@ -104,8 +104,7 @@ def resolve(host, effect, *, actor, reason):
     from .owned_graveyard_turn_play import GraveyardTurnPlay
     from .resolved_graveyard_creature_cast import current_creature_cast_receipts
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     phase = effect.get(FIELD)
     kind = "activated_ability" if phase == "grant" else "triggered_ability"

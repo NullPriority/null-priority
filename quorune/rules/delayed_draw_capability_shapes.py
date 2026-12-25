@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_4_common import is_closed_redirection_program
 
 """Capability shape for one fixed next-turn upkeep draw payload."""
 
@@ -70,11 +71,7 @@ def turn_creature_cast_draw_runtime_dependencies(program):
 
 
 def is_closed_turn_creature_cast_draw_program(program):
-    try:
-        required = turn_creature_cast_draw_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, turn_creature_cast_draw_runtime_dependencies)
 
 
 def delayed_draw_node_capabilities(**values):

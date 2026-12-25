@@ -55,11 +55,10 @@ def paid_graveyard_copy_program_dependencies(program):
 
 
 def create_paid_graveyard_artifact_copies(host, effect, *, actor, reason):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..errors import GameRuleError
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     if (item is None or item.controller != actor or not item.context.get("currently_resolving")
             or item.kind not in {"activated_ability", "activated_ability_copy"} or program is None

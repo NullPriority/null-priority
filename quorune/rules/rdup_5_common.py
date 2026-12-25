@@ -24,6 +24,28 @@ def is_closed_native_program(runtime_dependencies_fn: Callable[[Any], Any], prog
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
+def single_effect_node_capabilities(
+    *,
+    effects: Sequence[Mapping[str, Any]],
+    target_schema: Mapping[str, Any] | None,
+    mechanic_ids: Iterable[str],
+    mechanic: str,
+    payload_dependencies_fn: Callable[[Mapping[str, Any]], Any],
+    capabilities: tuple[str, ...] | None = None,
+    exceptions: tuple[type[BaseException], ...] = (TypeError, ValueError),
+    casefold: bool = False,
+) -> tuple[str, ...]:
+    mechanics = {str(v).casefold() for v in mechanic_ids} if casefold else mechanic_ids
+    key = mechanic.casefold() if casefold else mechanic
+    if target_schema is not None or len(effects) != 1 or key not in mechanics:
+        return ()
+    try:
+        result = payload_dependencies_fn(effects[0])
+    except exceptions:
+        return ()
+    return result if capabilities is None else capabilities
+
+
 def match_single_upkeep_effect(
     effects: Sequence[Mapping[str, Any]], event_condition: Mapping[str, Any] | None,
     target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str],

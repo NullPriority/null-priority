@@ -17,10 +17,10 @@ from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-import hashlib
-import json
 import random
 from typing import Any
+
+from .p2_common import state_replay_hash as _state_replay_hash
 
 from .p2_manifest import (
     ManifestedPermanent,
@@ -50,8 +50,7 @@ CAZUR_NAME = "Cazur, Ruthless Stalker"
 
 def state_replay_hash(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest for replay verification."""
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return _state_replay_hash(payload, ensure_ascii=True)
 
 
 # ---------------------------------------------------------------------------

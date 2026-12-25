@@ -5,6 +5,7 @@ from ..declaration_rule_effects import OPPONENT_BLOCKING_PROHIBITION_KIND
 from ..event_counter_reference import EVENT_COUNTER_OBJECT
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_native_program
 
 
 COUNTER_PLACEMENT_BLOCKING_CAPABILITY = "combat.declaration.counter_recipient_opponent_blockers"
@@ -63,8 +64,4 @@ def counter_placement_blocking_program_dependencies(program):
 
 
 def is_closed_counter_placement_blocking_program(program):
-    try:
-        required = counter_placement_blocking_program_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(counter_placement_blocking_program_dependencies, program)

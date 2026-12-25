@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from ..activation_usage import ActivationLimit
 from ..activation_cost_choice import CostChoice
-from ..continuous_effect_state import ResolutionEffectSource
+from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
@@ -80,8 +80,7 @@ def is_closed_graveyard_creature_grant_program(program):
 
 
 def grant_one_graveyard_creature_cast(host, effect, *, actor, reason):
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     try:
         validate_cast_grant_effect(
             {key: value for key, value in effect.items() if key not in {"reason", "_runtime_source"}}, actor=actor,

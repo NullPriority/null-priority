@@ -241,12 +241,11 @@ def goad_chapter_program_dependencies(program):
 
 
 def resolving_goad_chapter_source(host, effect, *, actor):
-    from ..continuous_effect_state import ResolutionEffectSource
+    from .scope_store_common import resolving_stack_item
     from ..goad_instruction import HAND_COUNT_UNBLOCKABLE_FIELD, WATCHED_COMBAT_DRAW_FIELD
     from ..replacement.immutable import thaw_value
 
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    source, item = resolving_stack_item(host, effect)
     program = host.semantics.get(item.semantic_key) if item is not None else None
     required = goad_chapter_program_dependencies(program) if program is not None else ()
     if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True

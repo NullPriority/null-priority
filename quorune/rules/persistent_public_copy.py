@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..replacement.immutable import immutable_fingerprint, thaw_value
+from .rdup_5_common import is_closed_native_program
 
 
 PERSISTENT_PUBLIC_COPY_VERSION = "persistent_public_copy_version"
@@ -78,11 +79,7 @@ def persistent_public_copy_runtime_dependencies(program):
 
 
 def is_closed_persistent_public_copy_program(program) -> bool:
-    try:
-        required = persistent_public_copy_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(persistent_public_copy_runtime_dependencies, program)
 
 
 def controlled_artifact_copy_target_schema(version=1) -> dict:
@@ -183,11 +180,7 @@ def controlled_artifact_copy_runtime_dependencies(program):
 
 
 def is_closed_controlled_artifact_copy_program(program) -> bool:
-    try:
-        required = controlled_artifact_copy_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(controlled_artifact_copy_runtime_dependencies, program)
 
 
 def reviewed_controlled_artifact_copy_matches(current, old):

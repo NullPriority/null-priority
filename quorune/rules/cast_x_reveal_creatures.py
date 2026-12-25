@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from .discover_capability_shapes import original_source_cast_condition
 from .casting_additional_costs import announced_cost_x
 from . import cast_x_nonland as single
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = 'library.reveal_until.cast_x_creature_graveyard'
 OPERATION = 'cast_x_creature_reveal_partition'
@@ -81,11 +82,7 @@ def bind(host, item, raw):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
 
 
 def node_capabilities(effects, target_schema, mechanics):

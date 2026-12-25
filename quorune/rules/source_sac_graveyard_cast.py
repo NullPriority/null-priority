@@ -8,6 +8,7 @@ from .loyalty_graveyard_cast import (
     LOYALTY_GRAVEYARD_CAST_FIELD,loyalty_graveyard_cast_effect,loyalty_graveyard_targets,
 )
 from .rdup_6_common import grant_targeted_graveyard_cast_permission
+from .rdup_5_common import is_closed_native_program
 
 CAPABILITY='casting.permission.targeted_graveyard_source_sacrifice'
 MECHANIC='targeted-graveyard-source-sacrifice-cast-permission'
@@ -92,6 +93,4 @@ def grant(host,value,*,actor,reason):
 
 
 def is_closed(program):
-    try:required=runtime_dependencies(program)
-    except (TypeError,ValueError,KeyError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)
