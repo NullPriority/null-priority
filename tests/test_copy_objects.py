@@ -35,7 +35,7 @@ from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
 )
 from tests.engine_card_fixture_support import bind_witness_methods
-from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
+import test_bound_effect_programs as _witness_mod
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -176,7 +176,7 @@ class EntryCopyContractTests(unittest.TestCase):
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Shapeshifter'), capability_registry=registry).status)
 
 
-@bind_witness_methods(_witnesses, "session", "add", "ready", "checkpoint", "resolve", "replay")
+@bind_witness_methods(_witness_mod.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EntryCopyRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

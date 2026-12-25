@@ -68,7 +68,7 @@ from engine_advance_support import (
     start_precombat_main,
 )
 from tests.engine_card_fixture_support import bind_witness_methods
-from test_linked_exile_return import LinkedExileReturnActionTests as _helpers
+import test_linked_exile_return as _helpers_mod
 
 
 class _NoRulingsDatabase:
@@ -1602,7 +1602,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertNotIn("vigilance", engine._combat_keywords(target))
 
 
-@bind_witness_methods(_helpers, "session", "add", "seal", "cast", "finish", "replay")
+@bind_witness_methods(_helpers_mod.LinkedExileReturnActionTests, "session", "add", "seal", "cast", "finish", "replay")
 class PublicCollectionQuantityActionTests(unittest.TestCase):
     """Real offered commands with canonical exact promotion, never trust mocks."""
 
