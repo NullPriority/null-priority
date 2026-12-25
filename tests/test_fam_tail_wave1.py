@@ -15,6 +15,7 @@ from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
+from card_setup_support import compile_exact_card_and_programs
 
 
 class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
@@ -50,18 +51,10 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         for name, expected_count, required_cap in cases:
             with self.subTest(card=name):
                 record = self.db.lookup(name, fuzzy=False)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual("exact", ir.status, ir.material_residuals)
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.registry,
-                    capability_profile="commander_review",
-                    trust_level="trusted",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.registry,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
+                    trust_level="trusted", include_residuals_msg=True,
                 )
                 self.assertEqual(expected_count, len(programs))
                 self.assertTrue(all(p.trust_level == "trusted" for p in programs))

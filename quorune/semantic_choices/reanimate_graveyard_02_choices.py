@@ -81,12 +81,12 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_graveyard_creatures,
     legal_noncreature_art_or_ench,
 )
-from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
 from .semantic_choice_helpers_02 import (
     shared_extract_optional_str_recursive_tm,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 # === p2_b3_35_choices ===
@@ -523,10 +523,7 @@ class PyromancersGogglesManaChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles")
         if not actor:
             raise SemanticChoiceError("Pyromancer's Goggles requires an actor")
         return automatic_preparation(
@@ -579,10 +576,7 @@ class PyromancersGogglesCopyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         spell_ref = str(effect.get("spell_ref") or "")
         original_targets = tuple(str(t) for t in (effect.get("original_targets") or ()) if t)
         if not actor or not spell_ref:
@@ -624,10 +618,7 @@ class PyromancersGogglesCopyChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         spell_ref = str(effect.get("spell_ref") or "")
         new_targets = _extract_selected_refs(response, "new_targets")
         return intent_completion(
@@ -724,10 +715,7 @@ class ReconstructHistoryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               'Unsupported p2_b4_21_version for Reconstruct History')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', 'Unsupported p2_b4_21_version for Reconstruct History')
         if not actor:
             raise SemanticChoiceError("Reconstruct History requires an actor")
 
@@ -785,10 +773,7 @@ class ReconstructHistoryChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_21_version',
-                               'Unsupported p2_b4_21_version for Reconstruct History')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_21_version', 'Unsupported p2_b4_21_version for Reconstruct History')
 
         raw_slots = effect.get("_slot_candidates")
         if isinstance(raw_slots, Mapping):

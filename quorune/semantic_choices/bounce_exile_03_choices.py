@@ -68,6 +68,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b2_09_choices ===
@@ -870,9 +871,7 @@ class WhirlpoolWhelmChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_02_version for {WHIRLPOOL_WHELM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_for_whirlpool_whelm(context)
         opponents = legal_opponents_for_clash(context, actor)
 

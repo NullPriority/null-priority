@@ -46,6 +46,10 @@ from .semantic_runtime_helpers_10 import (
     shared_is_permanent_card,
     shared_legal_hand_cards,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 
 # === p2_b2_27_runtime ===
@@ -726,8 +730,7 @@ def last_milled_refs_for_scout(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_flying_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield with flying."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -868,10 +871,7 @@ def bind_p2_b5_17_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_17_OPS:
         return None
-    if raw_effect.get("p2_b5_17_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_17_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_17_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

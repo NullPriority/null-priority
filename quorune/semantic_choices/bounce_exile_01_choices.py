@@ -68,6 +68,7 @@ from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
 from .semantic_choice_helpers_01 import (
     shared_extract_coerced_ref_tuple_for_keys, shared_extract_optional_ref_for_keys,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b2_14_choices ===
@@ -444,9 +445,7 @@ class CruelAllianceTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME} (additional cost)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_teamwork_creatures(context, actor, source_ref=source_ref)
 
         if "declared" in effect:
@@ -553,9 +552,7 @@ class CruelAllianceTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME} (additional cost)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if isinstance(response, Mapping) and "declared" in response:
             declared = bool(response.get("declared"))
@@ -626,9 +623,7 @@ class CruelAllianceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_15_version for {CRUEL_ALLIANCE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         upgraded = bool(effect.get("teamwork_used", False)) or _stack_item_teamwork_used(
             context, source_ref
         )
@@ -791,9 +786,7 @@ class DoomfallChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_15_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_15_version for {DOOMFALL_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opponents = legal_doomfall_opponents(context, actor)
 
         if "mode" in effect:
@@ -880,9 +873,7 @@ class DoomfallChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_15_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_15_version for {DOOMFALL_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opponents = legal_doomfall_opponents(context, actor)
 
         if isinstance(response, str):

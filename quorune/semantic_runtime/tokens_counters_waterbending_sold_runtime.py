@@ -23,6 +23,10 @@ from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
     shared_legal_zone_card_refs,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -218,8 +222,7 @@ def _create_clue_token(sink: Any, controller: str) -> str:
 
 def legal_waterbend_candidates(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of untapped, non-phased-out artifacts/creatures controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -337,10 +340,7 @@ def bind_p2_b5_43_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_43_OPS:
         return None
-    if raw_effect.get("p2_b5_43_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_43_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_43_version", op=op, bind_fn=shared_bind_actor_source_fields)
     bound["turn_sequence"] = _current_turn_sequence(host)
 
     item_ctx = getattr(item, "context", None)

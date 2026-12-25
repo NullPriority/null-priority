@@ -22,6 +22,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_type_parts_query
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -196,8 +197,7 @@ def _roll_d20(sink: Any, *, source_ref: str, controller: str) -> int:
 
 def legal_faridehs_fireball_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -211,8 +211,7 @@ def legal_faridehs_fireball_target_refs(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_flunk_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":

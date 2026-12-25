@@ -93,6 +93,11 @@ from .semantic_choice_helpers_02 import (
     shared_extract_strict_choice_value,
     build_auto_prepare_with_source,
 )
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_18_choices ===
@@ -355,11 +360,7 @@ class SinisterWaltzChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_125",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_05_version") != 1:
-            raise SemanticChoiceError("Sinister Waltz effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Sinister Waltz requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_05_version", "Sinister Waltz effect version is invalid", "Sinister Waltz requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Sinister Waltz requires a valid source_ref")
@@ -459,11 +460,7 @@ class SuddenSalvationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_125",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_05_version") != 1:
-            raise SemanticChoiceError("Sudden Salvation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Sudden Salvation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_05_version", "Sudden Salvation effect version is invalid", "Sudden Salvation requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Sudden Salvation requires a valid source_ref")
@@ -1111,11 +1108,7 @@ class GrowthCycleChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         intent = GrowthCyclePumpIntent(
             controller=controller,
             source_ref=source_ref,
@@ -1187,9 +1180,7 @@ class GruesomeMenagerieChoiceHandler:
                 excluded_refs=chosen_refs,
             )
             if legal_refs:
-                continuation = dict(effect)
-                continuation["controller"] = controller
-                continuation["source_ref"] = source_ref
+                continuation = shared_bind_continuation_source(effect, controller, source_ref)
                 continuation["mv_step"] = mv_step
                 continuation["chosen_refs"] = chosen_refs
                 continuation["legal_refs"] = legal_refs

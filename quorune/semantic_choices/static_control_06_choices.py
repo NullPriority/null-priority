@@ -100,6 +100,10 @@ from ..semantic_runtime.static_control_12_runtime import (
     validate_leos_guidance_targets,
 )
 from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_26_choices ===
@@ -502,11 +506,7 @@ class MoggAssassinChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_117",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_57_version") != 1:
-            raise SemanticChoiceError("Mogg Assassin effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Mogg Assassin requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_57_version", "Mogg Assassin effect version is invalid", "Mogg Assassin requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         stack_ref = effect.get("_stack_ref") or ""
         ctrl_target_ref = effect.get("controller_target_ref") or ""
@@ -1223,9 +1223,7 @@ class LeosGuidanceChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_39_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_39_version for {LEOS_GUIDANCE_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creature_refs(context)
 
         if "target_refs" in effect:
@@ -1311,9 +1309,7 @@ class LeosGuidanceChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_39_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_39_version for {LEOS_GUIDANCE_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         target_refs = _extract_str_tuple(
             response, "target_refs", "selected_refs", "refs"
         )

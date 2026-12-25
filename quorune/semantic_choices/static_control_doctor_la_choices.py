@@ -47,7 +47,7 @@ from .model import automatic_preparation, intent_completion
 
 from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
 from .model import legal_refs_choice_context
-from .model import require_choice_version
+from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------
@@ -102,11 +102,7 @@ class ImADoctorNotAChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_08_version',
-                               "Unsupported p2_b5_08_version for I'm a Doctor, Not a . . .")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_08_version', "Unsupported p2_b5_08_version for I'm a Doctor, Not a . . .", _current_turn_sequence)
         legal_refs = legal_im_a_doctor_targets(context, actor)
 
         if "target_ref" in effect and effect.get("target_ref"):
@@ -186,11 +182,7 @@ class ImADoctorNotAChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_08_version',
-                               "Unsupported p2_b5_08_version for I'm a Doctor, Not a . . .")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_08_version', "Unsupported p2_b5_08_version for I'm a Doctor, Not a . . .", _current_turn_sequence)
         legal_refs = legal_im_a_doctor_targets(context, actor)
 
         target_ref = ""
@@ -264,11 +256,7 @@ class LaAnNoonienSinghChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_08_version',
-                               "Unsupported p2_b5_08_version for La'An Noonien-Singh, Security")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_08_version', "Unsupported p2_b5_08_version for La'An Noonien-Singh, Security", _current_turn_sequence)
 
         if "trigger_condition_met" in effect and effect.get("trigger_condition_met") is not None:
             cond_met = bool(effect["trigger_condition_met"])
@@ -382,11 +370,7 @@ class LaAnNoonienSinghChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_08_version',
-                               "Unsupported p2_b5_08_version for La'An Noonien-Singh, Security")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_08_version', "Unsupported p2_b5_08_version for La'An Noonien-Singh, Security", _current_turn_sequence)
         cond_met = bool(effect.get("trigger_condition_met", True))
 
         if not cond_met:

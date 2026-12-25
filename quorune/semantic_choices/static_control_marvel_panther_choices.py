@@ -41,6 +41,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 def _extract_optional_str(response: Any, *keys: str) -> str | None:
@@ -199,9 +200,7 @@ class PantherPounceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_22_version for {PANTHER_POUNCE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_panther_pounce(context)
         legal_creatures = legal_creatures_for_panther_pounce(context)
 
@@ -325,9 +324,7 @@ class PantherPounceChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_panther_pounce(context)
         legal_creatures = legal_creatures_for_panther_pounce(context)
 

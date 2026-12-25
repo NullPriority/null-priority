@@ -42,6 +42,10 @@ from .semantic_runtime_helpers_03 import (
     shared_card_by_object_id_or_ref_457fd0d8 as _card_by_oid_or_ref,
     shared_log_event_1bf4bccd as _log_event,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -106,8 +110,7 @@ def controller_controls_zombie(host_or_query: Any, seat: str) -> bool:
     """Return True iff `seat` currently controls at least one Zombie permanent."""
     if not seat:
         return False
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if str(getattr(card, "zone", "") or "").lower() != "battlefield":
             continue
@@ -122,8 +125,7 @@ def controller_controls_zombie(host_or_query: Any, seat: str) -> bool:
 
 def legal_nonland_permanent_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all nonland permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         ref = getattr(card, "ref", None)
@@ -134,9 +136,7 @@ def legal_nonland_permanent_refs(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_owner_hand_refs(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in `owner_seat`'s hand."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner_seat)
+    state, pstate = shared_resolve_state_player(host_or_query, owner_seat, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None)

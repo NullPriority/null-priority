@@ -39,6 +39,10 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _source_ids
 from .semantic_runtime_helpers_05 import shared_plan_single_d20_roll
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b1_19_runtime ===
@@ -954,10 +958,8 @@ def has_qualifying_damage_this_turn(
     state = _resolve_state(host_or_query)
     tseq = _current_turn_sequence(state) if turn_sequence is None else int(turn_sequence)
     pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     history = stats.get(AEGAR_DAMAGE_HISTORY_KEY)
     if not isinstance(history, list):
@@ -1056,8 +1058,7 @@ def arcane_investigator_top_refs(
     count: int = 3,
 ) -> tuple[str, ...]:
     """Return up to ``count`` top library card refs in top-to-bottom order."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None or count <= 0:
         return ()
     library = pstate.zones.get("library") or ()

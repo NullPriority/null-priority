@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_set_query,
     shared_lookup_card_record,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b3_12_runtime ===
@@ -480,8 +481,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _is_creature_card(host_or_query, card):

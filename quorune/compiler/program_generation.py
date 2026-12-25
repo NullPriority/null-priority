@@ -879,14 +879,6 @@ def _is_closed_targeted_return_to_hand_program(
     )
 
 
-def _is_closed_targeted_graveyard_return_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize only the reviewed own-graveyard card return family."""
-
-    return is_closed_graveyard_return_program(program)
-
-
 def _is_closed_public_graveyard_card_exile_program(
     program: SemanticProgram,
 ) -> bool:
@@ -1063,7 +1055,7 @@ def _closed_effect_recognizers():
         _is_closed_targeted_return_to_hand_program,
         is_closed_chosen_attack_turn_program,
         is_closed_upkeep_game_win_program,
-        _is_closed_targeted_graveyard_return_program,
+        is_closed_graveyard_return_program,
         _is_closed_public_graveyard_card_exile_program,
         _is_closed_fixed_public_zone_move_set_program,
         is_closed_death_exile_return_program,

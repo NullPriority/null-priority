@@ -75,6 +75,7 @@ from .semantic_choice_helpers_01 import (
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------
@@ -121,9 +122,7 @@ class ReincarnationChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_54_version for {REINCARNATION_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_for_reincarnation(context)
 
         if "target_ref" in effect:
@@ -443,9 +442,7 @@ class SereneMasterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_54_version for {SERENE_MASTER_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         raw_blocking = effect.get("blocking_refs")
         blocking_refs = (
             tuple(str(x) for x in raw_blocking)

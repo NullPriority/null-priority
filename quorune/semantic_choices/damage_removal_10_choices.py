@@ -106,6 +106,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b5_45_choices ===
@@ -1162,9 +1163,7 @@ class BackForMoreChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{BACK_FOR_MORE_NAME}: Choose target creature card in your graveyard "
@@ -1248,9 +1247,7 @@ class BackForMoreFightChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["reanimated_ref"] = reanimated_ref
         request = SemanticChoiceRequest(
             prompt=(

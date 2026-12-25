@@ -28,6 +28,10 @@ from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_11 import shared_extract_x_value
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_01_runtime ===
@@ -137,8 +141,7 @@ def distinct_graveyard_mana_values(
     host_or_query: Any,
     controller: str,
 ) -> tuple[int | float, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     mvs: set[int | float] = set()
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -154,8 +157,7 @@ def controlled_battlefield_creatures(
     host_or_query: Any,
     controller: str,
 ) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     found = [
         card
         for card in cards.values()
@@ -210,9 +212,7 @@ def _execute_tainted_indulgence_draw(
     sink: Any,
     intent: TaintedIndulgenceDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     cards = getattr(state, "cards", None) or {}
 
     drawn_refs: list[str] = []
@@ -258,9 +258,7 @@ def _execute_tainted_indulgence_discard(
     sink: Any,
     intent: TaintedIndulgenceDiscardIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     card = _card_by_ref(sink, intent.discard_ref)
     distinct_mvs = distinct_graveyard_mana_values(sink, intent.controller)
 
@@ -299,9 +297,7 @@ def _execute_take_to_the_streets(
     sink: Any,
     intent: TakeToTheStreetsIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     turn_seq = int(intent.turn_sequence or _current_turn_sequence(state))
 
     creatures = controlled_battlefield_creatures(sink, intent.controller)
@@ -557,8 +553,7 @@ def is_demonfire_hellbent(host_or_query: Any, controller: str) -> bool:
     """Return True iff ``controller`` has no cards in hand (hellbent, CR 207.2c)."""
     if not controller:
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     zones = getattr(pstate, "zones", None) or {}
@@ -726,8 +721,7 @@ def count_attacking_creatures_controlled_by(
         return max(0, int(explicit_count))
     if not controller:
         return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     attacking_ids: set[str] = set()
     for card in cards.values():
         if str(getattr(card, "controller", "") or "") != controller:

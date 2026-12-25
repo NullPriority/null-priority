@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_11 import (
     shared_apply_eot_pt_mod,
     shared_resolve_target_ref,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b1_13_runtime ===
@@ -702,8 +706,7 @@ def is_blue_creature_spell(host_or_query: Any, card: Any) -> bool:
 
 
 def _library_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     library = (getattr(pstate, "zones", None) or {}).get("library") or []
@@ -717,8 +720,7 @@ def _library_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ..
 
 
 def _battlefield_creature_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if str(getattr(card, "zone", "") or "") != "battlefield":
@@ -827,8 +829,7 @@ def _apply_eot_pt_mod(
 
 def get_haunted_creature_ref(host_or_query: Any, controller: str, pontiff_ref: str) -> str | None:
     """Return the creature ref currently haunted by ``pontiff_ref``, if any."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None) or {}
@@ -896,8 +897,7 @@ def _execute_momir_vig_green_tutor(
     sink: Any,
     intent: MomirVigGreenTutorIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -966,8 +966,7 @@ def _execute_momir_vig_blue_reveal(
     sink: Any,
     intent: MomirVigBlueRevealIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -1041,8 +1040,7 @@ def _execute_orzhov_pontiff_haunt(
     sink: Any,
     intent: OrzhovPontiffHauntIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -1126,8 +1124,7 @@ def _execute_orzhov_pontiff_modal(
     sink: Any,
     intent: OrzhovPontiffModalIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

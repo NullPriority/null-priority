@@ -76,6 +76,10 @@ from .semantic_choice_helpers_02 import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_validated_ref_list,
 )
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_47_choices ===
@@ -109,11 +113,7 @@ class JailbreakChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_107",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_47_version") != 1:
-            raise SemanticChoiceError("Jailbreak effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Jailbreak requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_47_version", "Jailbreak effect version is invalid", "Jailbreak requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         query = getattr(context, "query", None) or context
         legal_refs = legal_opponent_graveyard_permanent_refs(query, actor)
@@ -413,11 +413,7 @@ class KamizAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_107",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_47_version") != 1:
-            raise SemanticChoiceError("Kamiz attack trigger effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Kamiz attack trigger requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_47_version", "Kamiz attack trigger effect version is invalid", "Kamiz attack trigger requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         explicit_attackers = effect.get("_attacking_refs")
         if "_announced_attacker" in effect:
@@ -899,9 +895,7 @@ class PredictChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b4_37_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b4_37_version for {PREDICT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_predict(context)
         target_player = str(effect.get("target_player") or "")
         if not target_player:
@@ -1041,9 +1035,7 @@ class ArahboEminenceChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_37_version for {ARAHBO_NAME} (Eminence)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if not arahbo_eminence_condition_met(context, source_ref):
             intent = ArahboEminenceIntent(

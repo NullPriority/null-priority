@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_
 from .semantic_runtime_helpers_09 import (
     shared_total_controlled_creature_power,
 )
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -478,10 +479,7 @@ def bind_p2_b5_05_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_05_OPS:
         return None
-    if raw_effect.get("p2_b5_05_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_05_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_05_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

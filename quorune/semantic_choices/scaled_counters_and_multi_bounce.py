@@ -47,6 +47,7 @@ from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or
 
 
 from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 @dataclass(frozen=True)
@@ -110,9 +111,7 @@ class IncrementalGrowthChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -268,9 +267,7 @@ class RoilingWatersChoiceHandler:
                 },
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_bounce
         if explicit_draw:
             continuation["draw_target_player"] = explicit_draw
@@ -397,9 +394,7 @@ class RoilingWatersDrawTargetChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["bounce_target_refs"] = bounce_refs
         continuation["legal_players"] = seats
 

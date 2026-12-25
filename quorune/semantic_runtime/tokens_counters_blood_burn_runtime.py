@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -254,8 +255,7 @@ def legal_blood_on_the_snow_return_refs(
     max_mana_value: int,
 ) -> tuple[str, ...]:
     """Return refs of creature or planeswalker cards in controller's graveyard with MV <= max_mana_value."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -388,8 +388,7 @@ def bind_p2_b6_13_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
 def _execute_blood_on_the_snow_destroy(sink: Any, intent: BloodOnTheSnowDestroyIntent) -> tuple[str, dict[str, Any]]:
     if intent.mode not in BOTS_MODES:
         raise SemanticNodeError(f"Invalid Blood on the Snow mode: {intent.mode}")
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     matcher = _is_creature if intent.mode == BOTS_MODE_CREATURES else _is_planeswalker
 
     to_destroy = [

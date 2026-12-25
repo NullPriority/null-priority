@@ -31,6 +31,11 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_set_query,
     shared_lookup_card_record,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_25_runtime ===
@@ -725,9 +730,7 @@ def _move_card_safe(sink: Any, card: Any, destination: str) -> bool:
 
 def _draw_cards_safe(sink: Any, seat: str, count: int) -> list[str]:
     """Draw ``count`` cards from ``seat``'s library to hand."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None or count <= 0:
         return []
     zones = getattr(pstate, "zones", None) or {}
@@ -870,9 +873,7 @@ def cleanup_arahbo_eot_effects(
 
 def can_pay_1gw(host_or_query: Any, seat: str) -> bool:
     """Return True if ``seat``'s mana pool can pay ``{1}{G}{W}``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -927,8 +928,7 @@ def legal_cats_for_arahbo_eminence(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of other Cat creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -1004,10 +1004,7 @@ def bind_p2_b4_37_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_37_OPS:
         return None
-    if raw_effect.get("p2_b4_37_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_37_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_37_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

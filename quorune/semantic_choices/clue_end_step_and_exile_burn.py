@@ -45,6 +45,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 def _infer_target_kind(host_or_query: Any, target_ref: str, target_seat: str) -> str:
@@ -162,9 +163,7 @@ class BriarbridgeEndStepChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
         continuation["clues_sacrificed_count"] = clues_count
 
@@ -280,9 +279,7 @@ class BurnFromWithinChoiceHandler:
         if not combined:
             raise SemanticChoiceError(f"{BURN_FROM_WITHIN_NAME}: no legal targets available")
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["amount"] = amount
         continuation["prevented_amount"] = prevented
         continuation["legal_refs"] = combined

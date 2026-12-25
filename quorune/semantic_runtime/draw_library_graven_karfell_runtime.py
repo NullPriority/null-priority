@@ -19,6 +19,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -67,8 +71,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by
 
 
 def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return cards.get(oid)
 
 
@@ -171,9 +174,7 @@ def _execute_graven_lore_resolve(
     sink: Any,
     intent: GravenLoreResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller for {GRAVEN_LORE_NAME}: {intent.controller!r}")
     zones = getattr(pstate, "zones", None)
@@ -246,9 +247,7 @@ def _execute_karfell_harbinger_mana(
     sink: Any,
     intent: KarfellHarbingerManaIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {KARFELL_HARBINGER_NAME}: {intent.controller!r}"

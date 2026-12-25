@@ -96,6 +96,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
     shared_extract_optional_single_ref_recursive,
 )
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b4_53_choices ===
@@ -1237,9 +1238,7 @@ class WakerootElementalChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=(
                 f"{WAKEROOT_ELEMENTAL_NAME}: Choose target land you control to untap "

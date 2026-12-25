@@ -8,6 +8,7 @@ from ..rules.capabilities import load_default_capability_registry
 from ..replacement.immutable import FrozenMap
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 _SELF_COUNTER_HANDLER_ID = "combat.block.self-counter-prohibition.v1"
@@ -97,12 +98,15 @@ class SelfCounterBlockRestrictionHandler:
             },
             field="self-counter block restriction",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Block-restriction handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported block-restriction schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Self-counter restriction must handle blocking")
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Block-restriction handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported block-restriction schema version",
+            event=self.event,
+            event_msg="Self-counter restriction must handle blocking",
+        )
         return SelfCounterBlockRestrictionNode(
             counter_name=descriptor["counter_name"],
             minimum=descriptor["minimum"],

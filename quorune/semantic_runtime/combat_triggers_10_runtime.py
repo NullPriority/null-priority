@@ -17,6 +17,10 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d337
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b4_01_runtime ===
@@ -767,8 +771,7 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 def count_warriors_controlled(host_or_query: Any, controller: str) -> int:
     """Return the number of Warrior permanents on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -786,8 +789,7 @@ def legal_goma_fada_vanguard_targets(
 ) -> tuple[tuple[str, ...], int]:
     """Return ``(legal_target_refs, warrior_count)`` for Goma Fada Vanguard."""
     warrior_count = count_warriors_controlled(host_or_query, controller)
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in sorted(cards.values(), key=lambda c: str(getattr(c, "object_id", ""))):
         if getattr(card, "zone", None) != "battlefield":
@@ -806,8 +808,7 @@ def legal_goma_fada_vanguard_targets(
 
 def legal_grave_strength_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return all creature refs on the battlefield (legal targets for Grave Strength)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in sorted(cards.values(), key=lambda c: str(getattr(c, "object_id", ""))):
         if getattr(card, "zone", None) != "battlefield":
@@ -822,8 +823,7 @@ def legal_grave_strength_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def count_creature_cards_in_graveyard(host_or_query: Any, seat: str) -> int:
     """Count creature cards currently in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return 0
     gy_ids = list((getattr(player, "zones", None) or {}).get("graveyard") or ())
@@ -842,8 +842,7 @@ def cant_block_refs_this_turn(
     turn_sequence: int | None = None,
 ) -> frozenset[str]:
     """Return card refs controlled by ``seat`` barred from blocking this turn by Goma Fada Vanguard."""
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return frozenset()
     turn_key = str(_current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence)

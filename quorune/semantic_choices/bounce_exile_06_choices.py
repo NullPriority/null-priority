@@ -84,7 +84,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_require_version_actor_source,
+)
 
 
 # === p2_b1_14_choices ===
@@ -1068,10 +1071,7 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_32_version',
-                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_32_version', 'Unsupported p2_b4_32_version for Bounty of the Luxa')
         return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
@@ -1094,10 +1094,7 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_32_version',
-                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_32_version', 'Unsupported p2_b4_32_version for Bounty of the Luxa')
         return intent_completion(
             intent=BountyOfTheLuxaTriggerIntent(
                 actor=actor,
@@ -1149,9 +1146,7 @@ class FromUnderTheFloorboardsMadnessChoiceHandler:
             raise SemanticChoiceError(
                 "Unsupported p2_b4_32_version for From Under the Floorboards (madness)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         preset_decision = effect.get("decision")
         if preset_decision in {"cast_madness", "decline"}:

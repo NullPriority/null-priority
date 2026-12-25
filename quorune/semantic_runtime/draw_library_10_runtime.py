@@ -28,6 +28,10 @@ from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
 )
 from .semantic_runtime_helpers_10 import shared_ensure_zone_list
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_05_runtime ===
@@ -217,8 +221,7 @@ def legal_aether_gust_targets(
     host_or_query: Any,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -232,8 +235,7 @@ def legal_masterminds_library_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -248,8 +250,7 @@ def legal_masterminds_outside_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -623,8 +624,7 @@ def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         ref = getattr(card, "ref", None)
@@ -688,8 +688,7 @@ def is_sorcery_card(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_invent_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of instant and/or sorcery cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -890,8 +889,7 @@ def _execute_invent(
     sink: Any,
     intent: InventIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     moved_refs: list[str] = []
     revealed_refs: list[str] = []
     skipped_refs: list[str] = []

@@ -78,6 +78,11 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     _resolve_x_value,
 )
 from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .semantic_choice_helpers_03 import (
+    shared_choice_source_binding_and_target,
+    shared_require_version_actor_source,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b4_07_choices ===
@@ -119,11 +124,7 @@ class CelebrateTheHarvestChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_07_version") != 1:
-            raise SemanticChoiceError("Celebrate the Harvest effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Celebrate the Harvest requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_07_version", "Celebrate the Harvest effect version is invalid", "Celebrate the Harvest requires a valid actor")
         source_ref = str(effect.get("_source_ref") or getattr(context, "source_ref", "") or "")
         stack_ref = str(effect.get("_stack_ref") or getattr(context, "stack_ref", "") or source_ref)
 
@@ -279,11 +280,7 @@ class CelestialJudgmentChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_07_version") != 1:
-            raise SemanticChoiceError("Celestial Judgment effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Celestial Judgment requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_07_version", "Celestial Judgment effect version is invalid", "Celestial Judgment requires a valid actor")
         source_ref = str(effect.get("_source_ref") or getattr(context, "source_ref", "") or "")
         stack_ref = str(effect.get("_stack_ref") or getattr(context, "stack_ref", "") or source_ref)
 
@@ -503,10 +500,7 @@ class HulkSmashChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for HULK SMASH!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for HULK SMASH!')
         teamwork_used = bool(effect.get("teamwork_used", False))
         turn_seq = _current_turn_sequence(context)
 
@@ -710,10 +704,7 @@ class HulkSmashChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for HULK SMASH!')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for HULK SMASH!')
         teamwork_used = bool(effect.get("teamwork_used", False))
         turn_seq = _current_turn_sequence(context)
 
@@ -827,10 +818,7 @@ class JessicaJonesImpulseChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         source_oid = str(effect.get("_source_object_id") or "")
         lki_power = effect.get("lki_power")
         cost_already_paid = bool(effect.get("cost_already_paid", False))
@@ -869,10 +857,7 @@ class JessicaJonesImpulseChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_21_version',
-                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_21_version', 'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         source_oid = str(effect.get("_source_object_id") or "")
         lki_power = effect.get("lki_power")
         cost_already_paid = bool(effect.get("cost_already_paid", False))
@@ -902,8 +887,6 @@ _SEARCH_MODES = ("decline", "graveyard", "library", "both")
 
 
 from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
-from .model import choice_source_binding
-from .model import require_choice_version
 
 
 def _extract_search_mode(response: Any) -> str:
@@ -950,11 +933,7 @@ class RakdossReturnChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
         cont = dict(effect)
@@ -1032,11 +1011,7 @@ class RakdossReturnChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
         target_kind, discarding_seat, _card = _resolve_rakdos_target(
@@ -1108,11 +1083,7 @@ class DovinsDismissalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         stage = str(effect.get("stage") or "choose_search_zones")
 
         cont = dict(effect)
@@ -1214,11 +1185,7 @@ class DovinsDismissalChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         stage = str(effect.get("stage") or "choose_search_zones")
 
         if target_ref and _is_legal_tapped_creature_target(host_or_query, target_ref) is None:

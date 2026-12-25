@@ -21,6 +21,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_10 import shared_card_power
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,8 +119,7 @@ def _legal_mass_manipulation_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_creature_or_planeswalker(host_or_query, card):

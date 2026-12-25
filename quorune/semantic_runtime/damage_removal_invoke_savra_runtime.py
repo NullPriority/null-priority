@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_lookup_card_record,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,9 +211,7 @@ def _legal_any_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None or not getattr(pstate, "in_game", True):
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -273,9 +272,7 @@ def _draw_x_cards(sink: Any, seat: str, count: int) -> tuple[list[str], int]:
     """Draw ``count`` cards for ``seat``. Returns (drawn_refs, empty_draw_attempts)."""
     if count <= 0:
         return [], 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{seat}'")
 
@@ -416,9 +413,7 @@ def _execute_invoke_the_firemind_draw(
     sink: Any,
     intent: InvokeTheFiremindDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -540,9 +535,7 @@ def _execute_savra_black_sacrifice(
     sink: Any,
     intent: SavraBlackSacrificeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -599,9 +592,7 @@ def _execute_savra_green_sacrifice(
     sink: Any,
     intent: SavraGreenSacrificeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

@@ -84,6 +84,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b5_36_choices ===
@@ -537,9 +538,7 @@ class MagicalHackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_36_version for {MAGICAL_HACK_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_magical_hack_targets(context)
 
         if "target_ref" in effect:
@@ -657,9 +656,7 @@ class MagicalHackChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_36_version for {MAGICAL_HACK_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_magical_hack_targets(context)
 
         target_ref = _extract_str(response, "target_ref", "selected_refs", "refs")

@@ -20,6 +20,10 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -71,8 +75,7 @@ from .semantic_runtime_helpers_06 import shared_mana_value_from_cost, shared_res
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return cards.get(object_id)
 
 
@@ -93,8 +96,7 @@ def _library_top_refs(host_or_query: Any, controller: str, count: int) -> tuple[
     """Return up to ``count`` top library card refs in top-to-bottom order."""
     if count <= 0:
         return ()
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -268,9 +270,7 @@ def _execute_interpret_the_signs_scry(
     sink: Any,
     intent: InterpretTheSignsScryIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         return intent.controller, {
             "source_ref": intent.source_ref,
@@ -328,9 +328,7 @@ def _execute_interpret_the_signs_reveal_draw(
     sink: Any,
     intent: InterpretTheSignsRevealDrawIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,

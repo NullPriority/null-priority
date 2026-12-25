@@ -91,6 +91,7 @@ from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     tied_greatest_power_creatures,
 )
 from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
+from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 # === p2_b4_34_choices ===
@@ -142,10 +143,7 @@ class RoadOfReturnChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_34_version',
-                               'Unsupported p2_b4_34_version for Road of Return')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Road of Return')
         entwined = bool(effect.get("entwined", False))
         raw_mode = str(effect.get("mode") or "")
         if entwined and not raw_mode:
@@ -325,10 +323,7 @@ class RoadOfReturnChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_34_version',
-                               'Unsupported p2_b4_34_version for Road of Return')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Road of Return')
         entwined = bool(effect.get("entwined", False))
         raw_mode = str(effect.get("mode") or "")
         commander_ref = str(effect.get("commander_ref") or "")
@@ -428,10 +423,7 @@ class RunicRepetitionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_34_version',
-                               'Unsupported p2_b4_34_version for Runic Repetition')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Runic Repetition')
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
@@ -509,10 +501,7 @@ class RunicRepetitionChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_34_version',
-                               'Unsupported p2_b4_34_version for Runic Repetition')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_34_version', 'Unsupported p2_b4_34_version for Runic Repetition')
         target_ref = _extract_selected_ref(response, "target_ref")
         legal_refs = {str(c.ref) for c in legal_exiled_flashback_cards(context, actor)}
         valid_target = target_ref if target_ref in legal_refs else ""
@@ -540,7 +529,6 @@ def _extract_scalar(response: Any, field_name: str) -> str:
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 
 
 def _extract_gix_modes(response: Any) -> tuple[str, str]:

@@ -88,6 +88,7 @@ from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first
 
 
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .semantic_choice_helpers_03 import shared_choice_source_binding_and_target
 
 
 
@@ -924,11 +925,7 @@ class BrightflameChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
         intent = BrightflameIntent(

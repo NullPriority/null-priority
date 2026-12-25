@@ -24,6 +24,11 @@ from ..characteristic_evaluation import type_parts
 from ..landwalk_vocabulary import BASIC_LAND_TYPES
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -209,8 +214,7 @@ def legal_requiting_hex_targets(
     max_mana_value: int = REQUITING_HEX_MAX_MV,
 ) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield with MV <= ``max_mana_value``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -232,9 +236,7 @@ def requiting_hex_additional_cost_was_paid(
     """Read whether Requiting Hex's optional blight 1 additional cost was paid."""
     if not source_ref:
         return False
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)
@@ -314,10 +316,7 @@ def bind_p2_b5_36_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_36_OPS:
         return None
-    if raw_effect.get("p2_b5_36_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_36_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_36_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

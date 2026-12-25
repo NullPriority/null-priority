@@ -104,6 +104,10 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
 # === p2_b2_23_choices ===
 from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates
 from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,10 +264,7 @@ class CuriousHerdChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Curious Herd')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Curious Herd')
         opponents = legal_opponents(context, actor)
 
         preset = str(effect.get("target_opponent") or "")
@@ -340,10 +341,7 @@ class CuriousHerdChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Curious Herd')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Curious Herd')
         selected = _extract_selected_player(response, "target_opponent")
         opponents = set(legal_opponents(context, actor))
         valid_target = selected if selected in opponents else ""
@@ -403,10 +401,7 @@ class DecoyGambitChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Decoy Gambit')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Decoy Gambit')
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
 
         if "target_refs" in effect and effect.get("target_refs") is not None:
@@ -495,10 +490,7 @@ class DecoyGambitChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_27_version',
-                               'Unsupported p2_b4_27_version for Decoy Gambit')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_27_version', 'Unsupported p2_b4_27_version for Decoy Gambit')
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
         if isinstance(response, Mapping) and "controller_draw_choices" in response:
             draw_choices = _normalize_draw_choices(response.get("controller_draw_choices"))
@@ -542,7 +534,6 @@ def _extract_scalar(response: Any, field_name: str) -> str:
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 
 
 # ---------------------------------------------------------------------------
@@ -906,9 +897,7 @@ class BloodForBonesCostChoiceHandler:
                 reason="blood_for_bones_no_creature_to_sacrifice",
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         request = SemanticChoiceRequest(
             prompt=f"{BLOOD_FOR_BONES_NAME}: Sacrifice a creature you control as an additional cost.",
             choice=ObjectChoice(
@@ -990,9 +979,7 @@ class BloodForBonesChoiceHandler:
                 return automatic_preparation(
                     reason="blood_for_bones_no_other_creature_in_graveyard",
                 )
-            continuation = dict(effect)
-            continuation["controller"] = controller
-            continuation["source_ref"] = source_ref
+            continuation = shared_bind_continuation_source(effect, controller, source_ref)
             continuation["phase"] = BLOOD_FOR_BONES_PHASE_RAISE_DEAD
             continuation["excluded_ref"] = excluded_ref
             request = SemanticChoiceRequest(
@@ -1027,9 +1014,7 @@ class BloodForBonesChoiceHandler:
             return automatic_preparation(
                 reason="blood_for_bones_no_creatures_in_graveyard",
             )
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["phase"] = BLOOD_FOR_BONES_PHASE_REANIMATE
         request = SemanticChoiceRequest(
             prompt=(

@@ -8,6 +8,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from card_setup_support import compile_exact_card_and_programs
 
 ADARKAR_DELAYED_RETURN_CAPABILITY = "activation.vigilance.adarkar_delayed_dies_return"
 AMBASSADOR_PARLEY_CAPABILITY = "trigger.vigilance.parley_beginning_combat_counters"
@@ -153,18 +154,9 @@ class P2WireVigilanceUtilCompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for program in programs:

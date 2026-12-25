@@ -331,13 +331,6 @@ def _condition_v2(value: Any) -> DamageReplacementCondition:
     )
 
 
-def _relation_predicate(
-    relation: str,
-    source_controller: str,
-) -> Mapping[str, Any] | None:
-    return shared_relation_predicate(relation, source_controller)
-
-
 def _event_conditions(
     condition: DamageReplacementCondition,
     context: DamageReplacementSourceContext,
@@ -347,13 +340,13 @@ def _event_conditions(
     # Unpreventable damage remains positive, so CR 615.12 still applies every
     # applicable prevention effect once without reducing the amount.
     result: dict[str, Any] = {"amount": {"not_in": [0]}}
-    source = _relation_predicate(
+    source = shared_relation_predicate(
         condition.source_controller_relation,
         context.source_controller,
     )
     if source is not None:
         result["source_controller"] = source
-    target = _relation_predicate(
+    target = shared_relation_predicate(
         condition.target_controller_relation,
         context.source_controller,
     )

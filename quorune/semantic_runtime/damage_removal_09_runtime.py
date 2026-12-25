@@ -23,6 +23,10 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b6_59_runtime ===
@@ -119,8 +123,7 @@ def _is_creature_modified(host_or_query: Any, card: Any, controller: str) -> boo
     """
     if _card_has_counters(card):
         return True
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     target_oid = str(getattr(card, "object_id", "") or "")
     target_ref = str(getattr(card, "ref", "") or "")
     for other in cards.values():
@@ -147,8 +150,7 @@ def _is_creature_modified(host_or_query: Any, card: Any, controller: str) -> boo
 
 def controller_controls_modified_creature(host_or_query: Any, controller: str) -> bool:
     """Return True if ``controller`` controls at least one modified creature (CR 700.9)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -169,8 +171,7 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 def _legal_kamis_flare_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return refs for all creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -199,9 +200,7 @@ def _next_token_seq(pstate: Any) -> int:
 
 def _create_rutstein_token(sink: Any, controller: str, token_kind: str) -> str:
     spec = _TOKEN_SPECS[token_kind]
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return ""
     seq = _next_token_seq(pstate)
@@ -339,9 +338,7 @@ def _execute_old_rutstein_mill(
     sink: Any,
     intent: OldRutsteinMillIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "source_object_id": intent.source_object_id,
@@ -622,8 +619,7 @@ def _legal_closing_statement_destroy_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -640,8 +636,7 @@ def _legal_closing_statement_counter_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -704,9 +699,7 @@ def _library_top_refs(
     """Return up to ``count`` refs from the top of ``controller``'s library (top-first order)."""
     if count <= 0:
         return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     library = pstate.zones.get("library")
@@ -762,9 +755,7 @@ def _execute_closing_statement_resolve(
     sink: Any,
     intent: ClosingStatementResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown player seat for {CLOSING_STATEMENT_NAME}: {intent.controller!r}")
 
@@ -828,9 +819,7 @@ def _execute_contact_other_plane_resolve(
     sink: Any,
     intent: ContactOtherPlaneResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown player seat for {CONTACT_OTHER_PLANE_NAME}: {intent.controller!r}")
 

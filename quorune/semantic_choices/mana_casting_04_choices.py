@@ -85,7 +85,7 @@ from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
 )
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
+from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
 
 
 # === p2_b3_08_choices ===
@@ -717,11 +717,7 @@ class ShadowOfTheEnemyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', 'Unsupported p2_b5_11_version for Shadow of the Enemy', _current_turn_sequence)
         legal_players = legal_shadow_of_the_enemy_targets(context, actor)
 
         if "target_player" in effect and effect.get("target_player"):
@@ -807,11 +803,7 @@ class ShadowOfTheEnemyChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', 'Unsupported p2_b5_11_version for Shadow of the Enemy', _current_turn_sequence)
         legal_players = legal_shadow_of_the_enemy_targets(context, actor)
 
         target_player = ""
@@ -884,11 +876,7 @@ class GalionElvenkingsButlerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', "Unsupported p2_b5_11_version for Galion, Elvenking's Butler", _current_turn_sequence)
         legal_refs = legal_galion_targets(context, actor, source_ref)
 
         if "target_ref" in effect and effect.get("target_ref") is not None:
@@ -969,11 +957,7 @@ class GalionElvenkingsButlerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_11_version',
-                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_11_version', "Unsupported p2_b5_11_version for Galion, Elvenking's Butler", _current_turn_sequence)
         legal_refs = legal_galion_targets(context, actor, source_ref)
 
         target_ref = ""

@@ -85,11 +85,16 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
 from .model import choice_source_binding
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import (
     shared_extract_mapping_optional_ref,
     shared_extract_optional_single_ref_from_field,
     shared_extract_validated_ref_list,
+)
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 
 
@@ -177,11 +182,7 @@ class GraveEndeavorChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_134",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_14_version") != 1:
-            raise SemanticChoiceError("Grave Endeavor effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Grave Endeavor requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_14_version", "Grave Endeavor effect version is invalid", "Grave Endeavor requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -443,11 +444,7 @@ class HellishRebukeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_134",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_14_version") != 1:
-            raise SemanticChoiceError("Hellish Rebuke effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Hellish Rebuke requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_14_version", "Hellish Rebuke effect version is invalid", "Hellish Rebuke requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -672,11 +669,7 @@ class ReverseTheSandsChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Reverse the Sands')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Reverse the Sands', _current_turn_sequence)
 
         for key in ("assignments", "redistribution", "life_distribution"):
             if key in effect:
@@ -771,11 +764,7 @@ class ReverseTheSandsChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Reverse the Sands')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Reverse the Sands', _current_turn_sequence)
         raw_map = _extract_assignments_map(response)
         try:
             normalized = normalize_life_redistribution(context, raw_map)
@@ -830,10 +819,7 @@ class WhimsOfTheFatesChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Whims of the Fates')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Whims of the Fates')
         seed_hint = str(effect.get("_stack_id") or source_ref)
         turn_seq = _current_turn_sequence(context)
 
@@ -935,10 +921,7 @@ class WhimsOfTheFatesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_43_version',
-                               'Unsupported p2_b4_43_version for Whims of the Fates')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_43_version', 'Unsupported p2_b4_43_version for Whims of the Fates')
         seed_hint = str(effect.get("_stack_id") or source_ref)
         turn_seq = _current_turn_sequence(context)
 
@@ -1242,9 +1225,7 @@ class ContactOtherPlaneChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["roll_result"] = roll_result
         continuation["scry_count"] = scry_count
         continuation["draw_count"] = draw_count

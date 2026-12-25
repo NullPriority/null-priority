@@ -31,6 +31,7 @@ from .zone_replacement_model import (
     ZoneChangeSubjectSnapshot,
     ZoneDestinationIntent,
 )
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,14 +55,17 @@ class FixedManaKickerHandler:
             },
             field="fixed-mana Kicker handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Kicker handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported Kicker handler schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Kicker handler event changed")
-        if descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True:
-            raise SemanticNodeError("Kicker requires complete-card admission")
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Kicker handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Kicker handler schema version",
+            event=self.event,
+            event_msg="Kicker handler event changed",
+            complete_card_field=REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+            complete_card_msg="Kicker requires complete-card admission",
+        )
         value = descriptor["kicker"]
         if not isinstance(value, Mapping):
             raise SemanticNodeError("Kicker descriptor must be an object")
@@ -131,12 +135,15 @@ class FixedKickedEntryHandler:
             {"handler_id", "schema_version", "event", "entry"},
             field="fixed kicked-entry handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Kicked-entry handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported kicked-entry schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Kicked entry must handle zone changes")
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Kicked-entry handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported kicked-entry schema version",
+            event=self.event,
+            event_msg="Kicked entry must handle zone changes",
+        )
         value = descriptor["entry"]
         if not isinstance(value, Mapping):
             raise SemanticNodeError("Kicked-entry descriptor must be an object")

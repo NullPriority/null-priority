@@ -78,6 +78,10 @@ from ..semantic_runtime.static_control_02_runtime import (
     legal_team_up_defender_targets,
 )
 from .model import require_choice_version
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_02_choices ===
@@ -391,11 +395,7 @@ class KrarksThumbFlipReplacementChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_116",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_56_version") != 1:
-            raise SemanticChoiceError("Krark's Thumb effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Krark's Thumb requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_56_version", "Krark's Thumb effect version is invalid", "Krark's Thumb requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Krark's Thumb requires a valid source_ref")
@@ -833,11 +833,7 @@ class RestorativeTechniqueChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Restorative Technique')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Restorative Technique', _current_turn_sequence)
 
         target_player = str(effect.get("target_player") or "")
         target_creature_ref = str(effect.get("target_creature_ref") or "")
@@ -1013,11 +1009,7 @@ class RestorativeTechniqueChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Restorative Technique')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Restorative Technique', _current_turn_sequence)
 
         target_player = str(effect.get("target_player") or "")
         target_creature_ref = str(effect.get("target_creature_ref") or "")
@@ -1133,11 +1125,7 @@ class TerrificTeamUpChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Terrific Team-Up')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Terrific Team-Up', _current_turn_sequence)
 
         legal_attackers = legal_team_up_attacker_targets(context, actor)
         legal_defenders = legal_team_up_defender_targets(context, actor)
@@ -1271,11 +1259,7 @@ class TerrificTeamUpChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_23_version',
-                               'Unsupported p2_b5_23_version for Terrific Team-Up')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_23_version', 'Unsupported p2_b5_23_version for Terrific Team-Up', _current_turn_sequence)
 
         legal_attackers = legal_team_up_attacker_targets(context, actor)
         legal_defenders = legal_team_up_defender_targets(context, actor)

@@ -141,6 +141,7 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
 )
 from .model import capability_choice_context
 from .model import require_choice_version
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b1_18_choices ===
@@ -818,11 +819,7 @@ class PromiseOfBunreiChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_124",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_04_version") != 1:
-            raise SemanticChoiceError("Promise of Bunrei effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Promise of Bunrei requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_04_version", "Promise of Bunrei effect version is invalid", "Promise of Bunrei requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""

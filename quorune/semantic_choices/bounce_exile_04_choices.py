@@ -90,6 +90,11 @@ from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 from .semantic_choice_helpers_02 import shared_extract_bool_strict, reject_auto_continue_response
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_37_choices ===
@@ -115,11 +120,7 @@ class TheRuinousPowersUpkeepChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_97",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_37_version") != 1:
-            raise SemanticChoiceError("The Ruinous Powers effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("The Ruinous Powers requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_37_version", "The Ruinous Powers effect version is invalid", "The Ruinous Powers requires a valid actor")
         intent = TheRuinousPowersUpkeepIntent(
             actor=actor,
             source_object_id=effect.get("_source_object_id"),
@@ -213,11 +214,7 @@ class TheirNumberIsLegionResolveChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_97",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_37_version") != 1:
-            raise SemanticChoiceError("Their Number Is Legion effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Their Number Is Legion requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_37_version", "Their Number Is Legion effect version is invalid", "Their Number Is Legion requires a valid actor")
         x_val = int(effect.get("x_value", 0))
         if x_val < 0:
             raise SemanticChoiceError("Their Number Is Legion requires non-negative x_value")
@@ -324,10 +321,7 @@ class LivingLoreEtbExileChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Living Lore (ETB exile)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Living Lore (ETB exile)')
         if not actor:
             raise SemanticChoiceError("Living Lore (ETB exile) requires an actor")
 
@@ -369,10 +363,7 @@ class LivingLoreEtbExileChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Living Lore (ETB exile)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Living Lore (ETB exile)')
         candidates = set(living_lore_graveyard_candidates(context, actor))
 
         selected = _extract_selected_refs(response, "exiled_card_ref")
@@ -423,10 +414,7 @@ class LivingLoreCdaChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Living Lore (CDA)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Living Lore (CDA)')
         if not actor:
             raise SemanticChoiceError("Living Lore (CDA) requires an actor")
         return automatic_preparation(
@@ -481,10 +469,7 @@ class LivingLoreCombatDamageChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Living Lore (combat damage)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Living Lore (combat damage)')
         if not actor:
             raise SemanticChoiceError("Living Lore (combat damage) requires an actor")
 
@@ -521,10 +506,7 @@ class LivingLoreCombatDamageChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Living Lore (combat damage)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Living Lore (combat damage)')
 
         if isinstance(response, Mapping) and "sacrifice" in response:
             sacrifice = _extract_bool(response, "sacrifice", default=False)
@@ -590,10 +572,7 @@ class MuseVortexChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Muse Vortex')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Muse Vortex')
         if not actor:
             raise SemanticChoiceError("Muse Vortex requires an actor")
 
@@ -673,10 +652,7 @@ class MuseVortexChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_20_version',
-                               'Unsupported p2_b4_20_version for Muse Vortex')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_20_version', 'Unsupported p2_b4_20_version for Muse Vortex')
         x_value = effect.get("x_value")
         if isinstance(x_value, bool) or not isinstance(x_value, int) or x_value < 0:
             raise SemanticChoiceError(
@@ -780,11 +756,7 @@ class GnashingOfTheTeethChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_12_version',
-                               'Unsupported p2_b5_12_version for Gnashing of Teeth')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_12_version', 'Unsupported p2_b5_12_version for Gnashing of Teeth', _current_turn_sequence)
         mode = _normalize_gnashing_mode(effect.get("mode"))
         legal_creatures = legal_gnashing_creature_targets(context, actor)
         legal_players = legal_gnashing_player_targets(context, actor)
@@ -989,11 +961,7 @@ class GnashingOfTheTeethChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_12_version',
-                               'Unsupported p2_b5_12_version for Gnashing of Teeth')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b5_12_version', 'Unsupported p2_b5_12_version for Gnashing of Teeth', _current_turn_sequence)
         legal_creatures = legal_gnashing_creature_targets(context, actor)
         legal_players = legal_gnashing_player_targets(context, actor)
 
@@ -1095,10 +1063,7 @@ class ThranduilsDecreeChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b5_12_version',
-                               "Unsupported p2_b5_12_version for Thranduil's Decree")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_12_version', "Unsupported p2_b5_12_version for Thranduil's Decree")
         source_stack_id = str(effect.get("_source_stack_id") or "")
         turn_seq = _current_turn_sequence(context)
         legal_refs = legal_thranduils_decree_targets(
@@ -1190,10 +1155,7 @@ class ThranduilsDecreeChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b5_12_version',
-                               "Unsupported p2_b5_12_version for Thranduil's Decree")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b5_12_version', "Unsupported p2_b5_12_version for Thranduil's Decree")
         source_stack_id = str(effect.get("_source_stack_id") or "")
         turn_seq = _current_turn_sequence(context)
         legal_refs = legal_thranduils_decree_targets(

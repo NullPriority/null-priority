@@ -66,6 +66,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
 )
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_01 import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b2_13_choices ===
@@ -823,9 +824,7 @@ class ScatteringStrokeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_01_version for {SCATTERING_STROKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         opps = legal_opponents(context, actor)
         opponent_seat = str(effect.get("opponent_seat") or (opps[0] if opps else "") or "") or None
         actor_placement = str(effect.get("actor_placement") or "top")
@@ -1151,9 +1150,7 @@ class VengefulRebirthChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_01_version for {VENGEFUL_REBIRTH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_gy = legal_graveyard_cards_for_controller(context, actor)
         damage_target_ref = (
             str(effect["damage_target_ref"])

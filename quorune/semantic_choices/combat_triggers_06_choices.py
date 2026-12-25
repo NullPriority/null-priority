@@ -104,6 +104,7 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
 )
 from .model import capability_choice_context
 from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b2_27_choices ===
@@ -319,11 +320,7 @@ class BerserkersFrenzyChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_12_version") != 1:
-            raise SemanticChoiceError("Berserker's Frenzy effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Berserker's Frenzy requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_12_version", "Berserker's Frenzy effect version is invalid", "Berserker's Frenzy requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Berserker's Frenzy requires a valid source_ref")
@@ -532,11 +529,7 @@ class ChaosChannelerAttackChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_12_version") != 1:
-            raise SemanticChoiceError("Chaos Channeler effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Chaos Channeler requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_12_version", "Chaos Channeler effect version is invalid", "Chaos Channeler requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Chaos Channeler requires a valid source_ref")

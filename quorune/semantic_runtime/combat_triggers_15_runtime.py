@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 
 # === p2_b3_38_runtime ===
@@ -755,10 +756,7 @@ def bind_p2_b5_33_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_33_OPS:
         return None
-    if raw_effect.get("p2_b5_33_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_33_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_33_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if op in (STUNNING_SHOT_OP, STUNNING_SHOT_TAP_STUN_OP):

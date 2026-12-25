@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules import declared_attacks_damage
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -40,18 +41,13 @@ class FamTriggerEffectWave3ScorchSpitterTests(InheritedNativeFixture, unittest.T
         self.assertEqual(declared_attacks_damage.condition(3), node.event_condition)
         self.assertIn("damage.result.planeswalker_loyalty", node.capability_dependencies)
 
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_fam_te3_scorch_spitter_program_dependencies_fail_closed(self):
         good = SimpleNamespace(

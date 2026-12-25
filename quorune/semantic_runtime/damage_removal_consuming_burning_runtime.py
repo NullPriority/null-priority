@@ -24,6 +24,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,8 +117,7 @@ def _bounce_permanents_to_owners_hands(
     """Simultaneously return nonland permanents to their owners' hands."""
     if not object_ids:
         return []
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
 
     if callable(getattr(sink, "active_seats", None)):
@@ -183,8 +183,7 @@ def legal_consuming_tide_choices(
     seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -215,8 +214,7 @@ def legal_burning_hands_targets(
     host_or_query: Any,
 ) -> tuple[str, ...]:
     """Return sorted refs of creatures and planeswalkers on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -261,8 +259,7 @@ def _execute_consuming_tide(
     sink: Any,
     intent: ConsumingTideIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
     chosen_set = set(intent.chosen_refs)
 

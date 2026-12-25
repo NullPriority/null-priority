@@ -13,6 +13,7 @@ from ..station import (
 )
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,16 +39,15 @@ class OrdinaryStationAbilityHandler:
             {"handler_id", "schema_version", "event", "ability"},
             field="ordinary Station handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Station handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported ordinary Station handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Ordinary Station handler must use the activate event"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Station handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported ordinary Station handler schema version",
+            event=self.event,
+            event_msg="Ordinary Station handler must use the activate event",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError("Station ability must be an object")

@@ -47,6 +47,11 @@ from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_51_runtime ===
@@ -698,9 +703,7 @@ def _creature_effective_power(host_or_query: Any, card: Any) -> int:
 def _gain_life(sink: Any, seat: str, amount: int) -> int:
     if amount <= 0:
         return 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None or not bool(getattr(pstate, "in_game", True)):
         return 0
     stats = getattr(pstate, "stats", None) or {}
@@ -733,8 +736,7 @@ def legal_restorative_creature_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures targetable by Restorative Technique."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -759,8 +761,7 @@ def legal_restorative_basic_lands_in_library(
     """Return refs of basic land cards in ``target_player``'s library."""
     if not target_player:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -788,8 +789,7 @@ def compute_terrific_team_up_cast_cost(
     Costs {2} less if ``actor`` controls a permanent on the battlefield with
     mana value 4 or greater. Never reduces colored mana or changes mana value 4.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     qualifying_refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -823,8 +823,7 @@ def legal_team_up_attacker_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures ``actor`` controls targetable by Terrific Team-Up."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -849,8 +848,7 @@ def legal_team_up_defender_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures opponents control targetable by Terrific Team-Up."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -912,10 +910,7 @@ def bind_p2_b5_23_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_23_OPS:
         return None
-    if raw_effect.get("p2_b5_23_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_23_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_23_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if op == RESTORATIVE_OP and isinstance(item_ctx, Mapping):

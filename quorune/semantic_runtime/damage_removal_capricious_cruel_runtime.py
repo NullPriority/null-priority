@@ -26,6 +26,11 @@ from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -220,8 +225,7 @@ def legal_own_nonland_targets(
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents controlled by ``controller``
     that can be targeted by ``controller`` (respects shroud)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -244,8 +248,7 @@ def legal_opponent_nonland_targets(
 ) -> tuple[str, ...]:
     """Return sorted refs of nonland permanents not controlled by ``controller``
     that can be targeted by ``controller`` (respects hexproof and shroud)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -276,8 +279,7 @@ def _player_creatures_on_battlefield(
     host_or_query: Any,
     player_id: str,
 ) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -319,8 +321,7 @@ def _player_hand_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
 
 
 def _player_graveyard_creatures(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -334,9 +335,7 @@ def _player_graveyard_creatures(host_or_query: Any, player_id: str) -> tuple[Any
 
 
 def _player_library_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_id)
+    state, pstate = shared_resolve_state_player(host_or_query, player_id, _resolve_state)
     ordered: list[Any] = []
     if pstate is not None:
         zones = getattr(pstate, "zones", None)
@@ -393,10 +392,7 @@ def bind_p2_b4_49_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_49_OPS:
         return None
-    if raw_effect.get("p2_b4_49_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_49_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_49_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

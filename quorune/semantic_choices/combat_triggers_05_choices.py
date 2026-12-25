@@ -92,6 +92,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import require_choice_version
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b3_24_choices ===
@@ -144,11 +145,7 @@ class VulpineHarvesterReanimateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_84",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_24_version") != 1:
-            raise SemanticChoiceError("Vulpine Harvester effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Vulpine Harvester requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_24_version", "Vulpine Harvester effect version is invalid", "Vulpine Harvester requires a valid actor")
         target_ref = effect.get("_target_ref")
         expected_logical_id = effect.get("_target_logical_id")
         if (
@@ -205,11 +202,7 @@ class ExpandTheSphereChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_84",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_24_version") != 1:
-            raise SemanticChoiceError("Expand the Sphere effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Expand the Sphere requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_24_version", "Expand the Sphere effect version is invalid", "Expand the Sphere requires a valid actor")
 
         lib_rows = list(context.query.objects(zones=("library",), owner=actor))
         # In Quorune, query.objects returns library bottom-to-top; top cards are at the end.

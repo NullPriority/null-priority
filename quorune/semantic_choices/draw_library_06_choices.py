@@ -104,6 +104,10 @@ from .semantic_choice_helpers_02 import (
     shared_extract_nonempty_str_for_keys,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b4_11_choices ===
@@ -133,11 +137,7 @@ class ArcaneEndeavorRollChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Arcane Endeavor effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Arcane Endeavor requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Arcane Endeavor effect version is invalid", "Arcane Endeavor requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Arcane Endeavor requires a valid source_ref")
@@ -248,11 +248,7 @@ class ArcaneEndeavorCastChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Arcane Endeavor cast effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Arcane Endeavor cast requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Arcane Endeavor cast effect version is invalid", "Arcane Endeavor cast requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Arcane Endeavor cast requires a valid source_ref")
@@ -379,11 +375,7 @@ class BagOfTricksChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_131",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_11_version") != 1:
-            raise SemanticChoiceError("Bag of Tricks effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Bag of Tricks requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_11_version", "Bag of Tricks effect version is invalid", "Bag of Tricks requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Bag of Tricks requires a valid source_ref")
@@ -924,10 +916,7 @@ class WillowduskChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_23_version',
-                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_23_version', 'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         if not actor:
             raise SemanticChoiceError("Willowdusk, Essence Seer requires an actor")
 
@@ -961,10 +950,7 @@ class WillowduskChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_23_version',
-                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_23_version', 'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         candidates = set(legal_other_battlefield_creatures(context, source_ref))
 
         selected = _extract_selected_refs(response, "target_ref")

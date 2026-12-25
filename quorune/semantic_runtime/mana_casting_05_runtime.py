@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_10 import shared_card_power
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_24_runtime ===
@@ -724,9 +728,7 @@ def count_instant_sorcery_spells_cast_this_turn(
     controller: str,
 ) -> int:
     """Count instant and sorcery spells cast this turn by ``controller``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     count = 0
     if pstate is not None:
         stats = getattr(pstate, "stats", None)
@@ -783,9 +785,7 @@ def _legal_graveyard_instant_sorcery_refs(
     exclude_object_id: str = "",
 ) -> tuple[str, ...]:
     """Return refs for instant or sorcery cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -822,8 +822,7 @@ def _next_demilich_copy_seq(pstate: Any) -> int:
 
 def _legal_tendrils_source_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs for creatures controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -837,8 +836,7 @@ def _legal_tendrils_source_refs(host_or_query: Any, controller: str) -> tuple[st
 
 def _legal_tendrils_victim_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs for creatures or planeswalkers NOT controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -966,9 +964,7 @@ def _execute_demilich_cost_reduction(
     sink: Any,
     intent: DemilichCostReductionIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,
@@ -994,9 +990,7 @@ def _execute_demilich_attack(
     sink: Any,
     intent: DemilichAttackIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
         "controller": intent.controller,
@@ -1095,9 +1089,7 @@ def _execute_demilich_graveyard_cast(
     sink: Any,
     intent: DemilichGraveyardCastIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     exiled_refs: list[str] = []
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -1184,9 +1176,7 @@ def _execute_devouring_tendrils_resolve(
     sink: Any,
     intent: DevouringTendrilsResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     turn_seq = _current_turn_sequence(sink)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,

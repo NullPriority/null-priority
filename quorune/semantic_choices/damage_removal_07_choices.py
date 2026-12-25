@@ -86,8 +86,11 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_27_choices ===
@@ -131,11 +134,7 @@ class EnterTheGodEternalsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_87",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_27_version") != 1:
-            raise SemanticChoiceError("Enter the God-Eternals effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Enter the God-Eternals requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_27_version", "Enter the God-Eternals effect version is invalid", "Enter the God-Eternals requires a valid actor")
 
         target_creature_ref = effect.get("_target_creature_ref")
         target_creature_logical_id = effect.get("_target_creature_logical_id")
@@ -640,11 +639,7 @@ class ChanneledForceAdditionalCostChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Channeled Force (additional cost)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Channeled Force (additional cost)', _current_turn_sequence)
 
         hand_cards = legal_hand_cards(context, actor)
         hand_refs = tuple(str(c.ref) for c in hand_cards)
@@ -768,11 +763,7 @@ class ChanneledForceAdditionalCostChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Channeled Force (additional cost)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Channeled Force (additional cost)', _current_turn_sequence)
 
         selected = _extract_selected_refs(response, "discard_refs")
         legal_refs = {str(c.ref) for c in legal_hand_cards(context, actor)}
@@ -861,11 +852,7 @@ class ChanneledForceResolveChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Channeled Force (resolve)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Channeled Force (resolve)', _current_turn_sequence)
         x_val = self._resolve_x_value(
             effect,
             context,
@@ -953,11 +940,7 @@ class ChanneledForceResolveChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Channeled Force (resolve)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Channeled Force (resolve)', _current_turn_sequence)
         x_val = self._resolve_x_value(
             effect,
             context,
@@ -1030,11 +1013,7 @@ class CrystallineResonanceCycleCopyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Crystalline Resonance')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Crystalline Resonance', _current_turn_sequence)
 
         declined = bool(effect.get("decline", False)) or effect.get("should_copy") is False
         if declined:
@@ -1147,11 +1126,7 @@ class CrystallineResonanceCycleCopyChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_26_version',
-                               'Unsupported p2_b4_26_version for Crystalline Resonance')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_26_version', 'Unsupported p2_b4_26_version for Crystalline Resonance', _current_turn_sequence)
 
         if isinstance(response, Mapping) and (
             response.get("decline") is True or response.get("should_copy") is False

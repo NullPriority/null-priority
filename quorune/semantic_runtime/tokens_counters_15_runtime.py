@@ -24,6 +24,11 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_04_runtime ===
@@ -202,8 +207,7 @@ def legal_controlled_planeswalkers_with_loyalty(
     """Return ``(ref, loyalty_count)`` pairs for battlefield planeswalkers
     controlled by ``controller`` that have at least 1 loyalty counter.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     pairs: list[tuple[str, int]] = []
     for card in cards.values():
         ref = getattr(card, "ref", None)
@@ -234,8 +238,7 @@ def total_available_loyalty_counters(
 
 def legal_searing_blood_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return legal targets for Searing Blood: battlefield creatures."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = {
         str(card.ref)
         for card in cards.values()
@@ -386,9 +389,7 @@ def _execute_light_up_the_night_flashback(
     sink: Any,
     intent: LightUpTheNightFlashbackIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     x_val = int(intent.x_value)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,
@@ -801,8 +802,7 @@ def _extract_target_ref(item: Any, effect: Mapping[str, Any], *keys: str) -> str
 
 def legal_sacrifice_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -839,12 +839,9 @@ def combine_guildmage_etb_counter_bonus(
     """Return how many additional +1/+1 counters creatures entering under
     ``controller``'s control receive this turn from Combine Guildmage.
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return 0
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return 0
     rider = stats.get(COMBINE_GUILDMAGE_ETB_STATS_KEY)
     if not isinstance(rider, Mapping):

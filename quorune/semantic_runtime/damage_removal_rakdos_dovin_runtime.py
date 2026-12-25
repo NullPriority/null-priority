@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_resolve_target_ref_from_effect_or_item,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -106,9 +107,7 @@ def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -179,9 +178,7 @@ def _matching_dovin_refs(
     search_library: bool,
     search_graveyard: bool,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}

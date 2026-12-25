@@ -90,15 +90,15 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_extract_strict_choice_value
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_51_choices ===
 def _require_version_and_actor(effect: Mapping[str, Any], context: Any, label: str) -> str:
-    if effect.get("p2_b3_51_version") != 1:
-        raise SemanticChoiceError(f"{label} effect version is invalid")
-    actor = effect.get("_actor") or getattr(context, "actor", None)
-    if type(actor) is not str or not actor:
-        raise SemanticChoiceError(f"{label} requires a valid actor")
+    actor = shared_validate_version_and_actor(effect, context, "p2_b3_51_version", f"{label} effect version is invalid", f"{label} requires a valid actor")
     return actor
 
 
@@ -1088,9 +1088,7 @@ class AgonizingRemorseChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["_revealed_hand_refs"] = revealed_hand_refs
         continuation["_hand_nonland_refs"] = hand_nonland_refs

@@ -20,6 +20,10 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -374,10 +378,7 @@ def bind_p2_b5_12_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_12_OPS:
         return None
-    if raw_effect.get("p2_b5_12_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_12_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_12_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if op == GNASHING_OP:
@@ -922,9 +923,7 @@ def can_cast_via_thranduils_decree(
 ) -> bool:
     """Return True iff ``actor`` holds an active Thranduil's Decree free-cast
     permission for the exact card object and it remains in exile (CR 400.7)."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)
@@ -958,9 +957,7 @@ def consume_thranduils_decree_permission(
     card_ref_or_oid: str,
 ) -> bool:
     """Consume an active Thranduil's Decree free-cast permission when cast."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(sink, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)

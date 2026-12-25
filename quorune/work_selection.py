@@ -178,11 +178,6 @@ def _validated_candidate_bundles(
         raise WorkSelectionError(str(exc)) from exc
 
 
-def _validated_harvest_history(
-    value: Mapping[str, Any], *, minimum_gain: int
-) -> dict[str, Any]:
-    return validate_harvest_history(value, minimum_gain=minimum_gain)
-
 def _validated_reviewed_history(
     policy: Mapping[str, Any]
 ) -> list[Mapping[str, Any]]:
@@ -225,7 +220,7 @@ def _validated_policy(
         ),
     )
     candidate_bundles, value_weights = _validated_candidate_bundles(coverage)
-    harvest = _validated_harvest_history(
+    harvest = validate_harvest_history(
         harvest_history,
         minimum_gain=int(validated_coverage["minimum_complete_card_gain"]),
     )

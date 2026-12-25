@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_02_runtime ===
@@ -536,8 +540,7 @@ def can_activate_tavern_swindler(
         return False
     if bool(getattr(card, "tapped", False)):
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     return int(getattr(pstate, "life", 0) or 0) >= TAVERN_SWINDLER_LIFE_COST
@@ -572,8 +575,7 @@ def legal_back_for_more_graveyard_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of creature cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -594,8 +596,7 @@ def legal_back_for_more_fight_refs(
     exclude_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield not controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -657,8 +658,7 @@ def _execute_tavern_swindler(
     sink: Any,
     intent: TavernSwindlerIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     life_gained = 0
     if intent.won_flip and pstate is not None:
         pstate.life = int(getattr(pstate, "life", 0) or 0) + TAVERN_SWINDLER_LIFE_GAIN
@@ -718,8 +718,7 @@ def _execute_back_for_more(
     sink: Any,
     intent: BackForMoreIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     reanimated = False
     fight_result: dict[str, Any] = {"fought": False, "a_damage": 0, "b_damage": 0}
     reason = "no_legal_target"
@@ -785,8 +784,7 @@ def _execute_back_for_more_fight(
     sink: Any,
     intent: BackForMoreFightIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     fight_result: dict[str, Any] = {"fought": False, "a_damage": 0, "b_damage": 0}
     reason = "declined_fight"
 
@@ -938,8 +936,7 @@ def player_hand_cards(host_or_query: Any, seat: str) -> list[Any]:
     """Return card instances currently in ``seat``'s hand in zone order."""
     if not seat:
         return []
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return []
     cards = getattr(state, "cards", None) or {}
@@ -1000,8 +997,7 @@ def _discard_cards(
     discard_refs: tuple[str, ...],
 ) -> list[str]:
     """Move ``discard_refs`` from ``seat``'s hand to graveyard (CR 701.8a)."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return []
     discarded: list[str] = []

@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_11 import shared_gain_life
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b2_03_runtime ===
@@ -971,8 +972,7 @@ def legal_slagwurm_combat_creatures(
     source_ref: str = "",
 ) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures (excluding ``source_ref``)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -992,8 +992,7 @@ def qualifying_ferocious_creatures(
     """Return sorted refs of battlefield creatures ``controller`` controls with
     effective power 4 or greater (excluding ``exclude_ref`` per CR 614.12).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "controller", None) != controller:

@@ -31,6 +31,11 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b7_16_runtime ===
@@ -199,12 +204,9 @@ def wizards_spellbook_exiled_refs(
     source_ref: str,
 ) -> tuple[str, ...]:
     """Return refs of cards linked as exiled with ``source_ref`` (CR 607.2a)."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     mapping = stats.get(WIZARDS_SPELLBOOK_EXILED_KEY)
     if not isinstance(mapping, Mapping):
@@ -222,8 +224,7 @@ def wizards_spellbook_record_exiled(
     card_ref: str,
 ) -> tuple[str, ...]:
     """Record ``card_ref`` as exiled with ``source_ref`` on ``PlayerState.stats``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None or not card_ref:
         return ()
     mapping = _ensure_stats_dict(pstate, WIZARDS_SPELLBOOK_EXILED_KEY)
@@ -238,8 +239,7 @@ def wizards_spellbook_record_exiled(
 
 def wizards_spellbook_legal_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all instant/sorcery cards currently in any graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return tuple(
         str(card.ref)
         for card in cards.values()
@@ -323,8 +323,7 @@ def _execute_wizards_spellbook(
     sink: Any,
     intent: WizardsSpellbookIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
 
     if not intent.target_legal or not intent.target_ref:
         details: dict[str, Any] = {
@@ -461,8 +460,7 @@ def _execute_oblivions_hunger(
     sink: Any,
     intent: OblivionsHungerIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     target_card = _card_by_ref(sink, intent.target_ref) if intent.target_ref else None
 
     if not oblivions_hunger_is_legal_target(sink, intent.controller, target_card):
@@ -676,8 +674,7 @@ def gruesome_menagerie_candidates(
     excluded_refs: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Return legal creature card refs in ``controller``'s graveyard with ``mana_value``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     graveyard = (getattr(pstate, "zones", None) or {}).get("graveyard") or ()
@@ -706,8 +703,7 @@ def gruesome_menagerie_candidates(
 
 def count_controlled_islands(host_or_query: Any, controller: str) -> int:
     """Return the number of Islands on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -726,8 +722,7 @@ def engulf_the_shore_targets(
 ) -> tuple[int, tuple[str, ...]]:
     """Return ``(island_count, creature_refs_to_bounce)`` for Engulf the Shore."""
     island_count = count_controlled_islands(host_or_query, controller)
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -776,8 +771,7 @@ def _execute_gruesome_menagerie(
     sink: Any,
     intent: GruesomeMenagerieIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     returned_refs: list[str] = []
     returned_oids: list[str] = []
     skipped_refs: list[str] = []

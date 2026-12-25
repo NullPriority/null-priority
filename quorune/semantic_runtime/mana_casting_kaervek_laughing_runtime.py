@@ -25,6 +25,11 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_legal_opponent_seats_sorted
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -150,8 +155,7 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
 def _lose_life(sink: Any, seat: str, amount: int) -> None:
     if amount <= 0:
         return
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return
     current_life = getattr(pstate, "life", 40)
@@ -199,8 +203,7 @@ def legal_graveyard_black_cards(
     host_or_query: Any, controller: str
 ) -> tuple[str, ...]:
     """Return sorted refs of black cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -226,8 +229,7 @@ def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def controller_has_jasper_flint(host_or_query: Any, controller: str) -> bool:
     """Return True if ``controller`` controls Laughing Jasper Flint on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -259,8 +261,7 @@ def count_controlled_outlaws(host_or_query: Any, controller: str) -> int:
     """CR 700.12: Count permanents controlled by ``controller`` that are
     Assassins, Mercenaries, Pirates, Rogues, or Warlocks (including stolen
     creatures made Mercenaries by Laughing Jasper Flint)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -282,12 +283,9 @@ def jasper_exiled_card_castable(
 ) -> bool:
     """Return True if ``controller`` currently has permission from Laughing
     Jasper Flint to cast ``card_ref`` from exile."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     entries = stats.get(JASPER_PERMISSIONS_STATS_KEY)
     if not isinstance(entries, list):
@@ -313,12 +311,9 @@ def jasper_any_type_mana_allowed(
 ) -> bool:
     """Return True if mana of any type may be spent to cast ``card_ref`` under
     Laughing Jasper Flint's permission."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     entries = stats.get(JASPER_PERMISSIONS_STATS_KEY)
     if not isinstance(entries, list):

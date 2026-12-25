@@ -128,6 +128,10 @@ from .semantic_choice_helpers_01 import (
     shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys,
     shared_extract_strict_ref_tuple_for_keys,
 )
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b4_03_choices ===
@@ -159,11 +163,7 @@ class HauntingImitationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_123",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_03_version") != 1:
-            raise SemanticChoiceError("Haunting Imitation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Haunting Imitation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_03_version", "Haunting Imitation effect version is invalid", "Haunting Imitation requires a valid actor")
         stack_ref = effect.get("_stack_ref")
         if type(stack_ref) is not str or not stack_ref:
             raise SemanticChoiceError("Haunting Imitation requires a valid stack_ref")
@@ -222,11 +222,7 @@ class ImposingGrandeurChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_123",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_03_version") != 1:
-            raise SemanticChoiceError("Imposing Grandeur effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Imposing Grandeur requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_03_version", "Imposing Grandeur effect version is invalid", "Imposing Grandeur requires a valid actor")
         stack_ref = effect.get("_stack_ref")
         if type(stack_ref) is not str or not stack_ref:
             raise SemanticChoiceError("Imposing Grandeur requires a valid stack_ref")
@@ -943,9 +939,7 @@ class ArcaneInvestigatorChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["_d20_roll"] = roll
         continuation["_looked_refs"] = top_refs
 
@@ -1068,9 +1062,7 @@ class InvertChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -1151,9 +1143,7 @@ class InventChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(

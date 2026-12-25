@@ -37,6 +37,10 @@ from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_mo
 from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_keywords_query, shared_log_event_with_defaults
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 
 # === p2_b1_w05_runtime ===
@@ -794,8 +798,7 @@ def legal_shields_up_targets(
 ) -> tuple[str, ...]:
     """Return refs of artifacts or creatures controlled by ``actor`` on the
     battlefield that are legal targets for Shields Up!."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -825,8 +828,7 @@ def support_mission_triggers_for_entry(
     controller = _card_controller(entering_card)
     if not controller:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -880,10 +882,7 @@ def bind_p2_b5_09_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_09_OPS:
         return None
-    if raw_effect.get("p2_b5_09_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_09_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_09_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

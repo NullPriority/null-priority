@@ -82,6 +82,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b2_18_choices ===
@@ -645,11 +646,7 @@ class ChangeOfPlansChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_102",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_42_version") != 1:
-            raise SemanticChoiceError("Change of Plans effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Change of Plans requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_42_version", "Change of Plans effect version is invalid", "Change of Plans requires a valid actor")
 
         phase = str(effect.get("_phase") or "connive")
         target_refs = tuple(str(r) for r in (effect.get("_target_refs") or ()))

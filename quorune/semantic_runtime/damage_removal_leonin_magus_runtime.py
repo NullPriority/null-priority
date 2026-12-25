@@ -41,6 +41,10 @@ from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
 from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -253,13 +257,9 @@ def has_paid_to_ignore_arbiter(
     """Return True if ``player`` has paid {2} to ignore ``arbiter`` (exact
     CR 400.7 ``object_id``) during the given turn.
     """
-    state = _resolve_state(host_or_state)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_state, player, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(LEONIN_ARBITER_IGNORE_STATS_KEY)
     if not isinstance(riders, list):
@@ -349,9 +349,7 @@ def _execute_leonin_arbiter_ignore(
     sink: Any,
     intent: LeoninArbiterIgnoreIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.payer)
+    state, pstate = shared_resolve_state_player(sink, intent.payer, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown payer for {LEONIN_ARBITER_NAME}: {intent.payer}")
 

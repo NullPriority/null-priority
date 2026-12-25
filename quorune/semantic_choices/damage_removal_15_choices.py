@@ -114,6 +114,10 @@ from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_54_choices ===
@@ -144,11 +148,7 @@ class GoblinArchaeologistChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_114",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_54_version") != 1:
-            raise SemanticChoiceError("Goblin Archaeologist effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Goblin Archaeologist requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_54_version", "Goblin Archaeologist effect version is invalid", "Goblin Archaeologist requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Goblin Archaeologist requires a valid source_ref")
@@ -277,11 +277,7 @@ class GoblinKaboomistUpkeepChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_114",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_54_version") != 1:
-            raise SemanticChoiceError("Goblin Kaboomist upkeep effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_54_version", "Goblin Kaboomist upkeep effect version is invalid", "Goblin Kaboomist upkeep requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Goblin Kaboomist upkeep requires a valid source_ref")
@@ -392,9 +388,7 @@ class FieryJusticeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_50_version for {FIERY_JUSTICE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "damage_division" in effect and "life_gain_opponent" in effect:
             try:
@@ -475,9 +469,7 @@ class FieryJusticeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b4_50_version for {FIERY_JUSTICE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if not isinstance(response, Mapping):
             raise SemanticChoiceError(

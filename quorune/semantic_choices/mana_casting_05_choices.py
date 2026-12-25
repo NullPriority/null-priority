@@ -82,6 +82,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
     EXPERIMENTAL_OVERLOAD_HANDLER_ID,
@@ -1060,9 +1061,7 @@ class ExperimentalOverloadChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["source_object_id"] = source_oid
         request = SemanticChoiceRequest(
             prompt=(
@@ -1236,9 +1235,7 @@ class PollywogSymbioteLootChoiceHandler:
                 reason="pollywog_intervening_if_not_met",
                 intent=intent,
             )
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["spell_ref"] = spell_ref
         request = SemanticChoiceRequest(
             prompt=f"{POLLYWOG_SYMBIOTE_NAME}: Draw a card, then discard a card.",

@@ -66,6 +66,7 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 # === p2_b4_06_choices ===
 from .semantic_choice_helpers_02 import shared_normalize_ref_list, shared_resolve_mana_spent
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:
@@ -126,11 +127,7 @@ class UrgeToFeedChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Urge to Feed effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Urge to Feed requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Urge to Feed effect version is invalid", "Urge to Feed requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Urge to Feed requires a valid source_ref")
@@ -259,11 +256,7 @@ class UrgeToFeedTapVampiresChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Urge to Feed tap-vampires effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Urge to Feed tap-vampires requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Urge to Feed tap-vampires effect version is invalid", "Urge to Feed tap-vampires requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Urge to Feed tap-vampires requires a valid source_ref")
@@ -378,11 +371,7 @@ class BiogenicUpgradeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Biogenic Upgrade effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Biogenic Upgrade requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Biogenic Upgrade effect version is invalid", "Biogenic Upgrade requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Biogenic Upgrade requires a valid source_ref")
@@ -577,11 +566,7 @@ class BiogenicUpgradeDistributionChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_126",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_06_version") != 1:
-            raise SemanticChoiceError("Biogenic Upgrade distribution effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Biogenic Upgrade distribution requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_06_version", "Biogenic Upgrade distribution effect version is invalid", "Biogenic Upgrade distribution requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Biogenic Upgrade distribution requires a valid source_ref")

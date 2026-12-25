@@ -77,6 +77,7 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     legal_players_in_game,
 )
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b2_11_choices ===
@@ -221,11 +222,7 @@ class ObscuraCharmChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Obscura Charm effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Obscura Charm requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Obscura Charm effect version is invalid", "Obscura Charm requires a valid actor")
         source_ref = effect.get("_source_ref")
         qobj = _query_obj(context)
 
@@ -426,11 +423,7 @@ class ParnesseTaxTriggerChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Parnesse tax effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Parnesse tax requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Parnesse tax effect version is invalid", "Parnesse tax requires a valid actor")
         opponent_id = effect.get("_opponent_id")
         if type(opponent_id) is not str or not opponent_id:
             raise SemanticChoiceError("Parnesse tax requires a valid opponent_id")
@@ -557,11 +550,7 @@ class ParnesseCopyTriggerChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_109",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_49_version") != 1:
-            raise SemanticChoiceError("Parnesse copy effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Parnesse copy requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_49_version", "Parnesse copy effect version is invalid", "Parnesse copy requires a valid actor")
         copied_ref = effect.get("_copied_spell_ref")
         if type(copied_ref) is not str or not copied_ref:
             raise SemanticChoiceError("Parnesse copy requires a valid copied_spell_ref")

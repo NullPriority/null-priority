@@ -21,6 +21,11 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b6_38_runtime ===
@@ -202,8 +207,7 @@ def legal_angelic_intervention_targets(host_or_query: Any, controller: str) -> t
     by ``controller``."""
     if not controller:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -621,8 +625,7 @@ def _next_token_seq(pstate: Any) -> int:
 
 def _create_angel_warrior_token(sink: Any, controller: str) -> str:
     """Create a 4/4 white Angel Warrior creature token with flying and vigilance."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return ""
     seq = _next_token_seq(pstate)
@@ -750,12 +753,9 @@ def stonebinders_familiar_has_triggered_this_turn(
     turn_sequence: int | None = None,
 ) -> bool:
     """Return True if ``source_ref`` has already triggered during ``turn_sequence``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     history = stats.get(STONEBINDERS_FAMILIAR_TRIGGER_HISTORY_KEY)
     if not isinstance(history, Mapping):
@@ -872,8 +872,7 @@ def _execute_starnheim_unleashed(
     sink: Any,
     intent: StarnheimUnleashedIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     count = starnheim_token_count(
         was_foretold=intent.was_foretold,
         x_value=intent.x_value,
@@ -911,8 +910,7 @@ def _execute_stonebinders_familiar(
     sink: Any,
     intent: StonebindersFamiliarIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     tseq = int(intent.turn_sequence)
 
     counter_added = False

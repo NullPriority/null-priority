@@ -94,8 +94,8 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     resolve_x_value,
 )
 from .model import choice_source_binding
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 # === p2_b2_45_choices ===
@@ -609,10 +609,7 @@ class ZaffaiMagecraftChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
         if not actor:
             raise SemanticChoiceError("Zaffai, Thunder Conductor requires an actor")
 
@@ -685,10 +682,7 @@ class ZaffaiMagecraftChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
         raw_mv = effect.get("_spell_mana_value", effect.get("spell_mana_value", 0))
         spell_mv = max(0, int(raw_mv)) if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool) else 0
         spell_ref = str(effect.get("_spell_ref") or effect.get("spell_ref") or "")
@@ -756,10 +750,7 @@ class NikoChapter1ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter I)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter I)')
         if not actor:
             raise SemanticChoiceError("Niko Defies Destiny (Chapter I) requires an actor")
         return automatic_preparation(
@@ -801,10 +792,7 @@ class NikoChapter2ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter II)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter II)')
         if not actor:
             raise SemanticChoiceError("Niko Defies Destiny (Chapter II) requires an actor")
         return automatic_preparation(
@@ -851,10 +839,7 @@ class NikoChapter3ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
         if not actor:
             raise SemanticChoiceError("Niko Defies Destiny (Chapter III) requires an actor")
 
@@ -891,10 +876,7 @@ class NikoChapter3ChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_24_version',
-                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_24_version', 'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
         candidates = set(legal_graveyard_foretell_cards(context, actor))
 
         selected = _extract_selected_refs(response, "target_ref")

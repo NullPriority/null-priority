@@ -30,6 +30,10 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top, shared_log_event_custom_id
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_20_runtime ===
@@ -834,8 +838,7 @@ def legal_waterbend_tap_candidates(
     actor: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of untapped artifacts and creatures ``actor`` controls."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -860,9 +863,7 @@ def ruinous_waterbending_additional_cost_was_paid(
     """Read whether Ruinous Waterbending's optional waterbend {4} cost was paid."""
     if not source_ref:
         return False
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None)

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -197,8 +198,7 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
 
 def legal_street_justice_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures with toughness >= 4."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for player in getattr(state, "players", {}).values():
         for oid in player.zones.get("battlefield", ()):
@@ -214,8 +214,7 @@ def legal_street_justice_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_legal_justice_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield enchantments with mana value >= 4."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for player in getattr(state, "players", {}).values():
         for oid in player.zones.get("battlefield", ()):

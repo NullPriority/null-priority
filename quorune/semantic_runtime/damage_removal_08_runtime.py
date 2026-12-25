@@ -32,6 +32,10 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_11 import shared_parse_int
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 
 # === p2_b5_42_runtime ===
@@ -240,8 +244,7 @@ def legal_basic_lands_in_library(
 
 
 def legal_creatures_no_counters(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -256,8 +259,7 @@ def legal_creatures_no_counters(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_creatures_any(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -367,10 +369,7 @@ def bind_p2_b5_42_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_42_OPS:
         return None
-    if raw_effect.get("p2_b5_42_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_42_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_42_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -802,8 +801,7 @@ def _creature_toughness(host_or_query: Any, card: Any) -> int:
 
 def legal_razor_rings_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of attacking or blocking creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _is_attacking_or_blocking(host_or_query, card):
@@ -815,8 +813,7 @@ def legal_razor_rings_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def count_controlled_lands(host_or_query: Any, seat: str) -> int:
     """Count lands on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     total = 0
     for card in cards.values():
         if _on_battlefield(card) and _card_controller(card) == seat and _is_land(host_or_query, card):
@@ -826,8 +823,7 @@ def count_controlled_lands(host_or_query: Any, seat: str) -> int:
 
 def legal_bumi_bash_targets(host_or_query: Any, mode: str) -> tuple[str, ...]:
     """Return sorted legal target refs for the given ``Bumi Bash`` mode."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -893,10 +889,7 @@ def bind_p2_b5_44_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_44_OPS:
         return None
-    if raw_effect.get("p2_b5_44_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_44_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_44_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

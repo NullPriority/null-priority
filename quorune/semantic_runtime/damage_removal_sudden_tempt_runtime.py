@@ -21,6 +21,7 @@ from typing import Any, Mapping
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,8 +211,7 @@ def _move_cards_simultaneously_to_battlefield(
     """Return ``[(object_id, controller), ...]`` from graveyard to battlefield simultaneously."""
     if not entries:
         return []
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     valid: list[tuple[str, str]] = []
     for oid, controller in entries:
         card = cards.get(oid)
@@ -251,8 +251,7 @@ def _move_cards_simultaneously_to_battlefield(
 
 def legal_graveyard_creatures(host_or_query: Any, player: str) -> tuple[str, ...]:
     """Return refs of creature cards in ``player``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):

@@ -18,6 +18,10 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -227,8 +231,7 @@ def _move_card_to_owner_library(sink: Any, card: Any, position: str) -> tuple[bo
 
 def legal_lost_days_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures and enchantments on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -317,10 +320,7 @@ def bind_p2_b5_49_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_49_OPS:
         return None
-    if raw_effect.get("p2_b5_49_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_49_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_49_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping) and op == LOST_DAYS_OP:

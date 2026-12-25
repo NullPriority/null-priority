@@ -132,6 +132,7 @@ from .model import choice_source_binding
 from .semantic_choice_helpers_01 import (
     shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
 )
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b2_41_choices ===
@@ -411,11 +412,7 @@ class TriarchStalkerRelayChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_98",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_38_version") != 1:
-            raise SemanticChoiceError("Triarch Stalker Targeting Relay effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Triarch Stalker Targeting Relay requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_38_version", "Triarch Stalker Targeting Relay effect version is invalid", "Triarch Stalker Targeting Relay requires a valid actor")
 
         raw_candidates = effect.get("_opponent_candidates")
         if raw_candidates is None:
@@ -517,11 +514,7 @@ class AshlingThePilgrimChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_98",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_38_version") != 1:
-            raise SemanticChoiceError("Ashling the Pilgrim effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Ashling the Pilgrim requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_38_version", "Ashling the Pilgrim effect version is invalid", "Ashling the Pilgrim requires a valid actor")
         return automatic_preparation(
             continuation_effect=FrozenMap(dict(effect)),
             intent=AshlingThePilgrimIntent(

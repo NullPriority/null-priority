@@ -29,6 +29,10 @@ from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
     shared_total_controlled_creature_power,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -308,8 +312,7 @@ def legal_im_a_doctor_targets(
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by ``actor`` that are legal targets
     for I'm a Doctor, Not a . . . (tapped or untapped)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -422,10 +425,7 @@ def bind_p2_b5_08_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_08_OPS:
         return None
-    if raw_effect.get("p2_b5_08_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_08_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_08_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
