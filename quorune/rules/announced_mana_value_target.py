@@ -5,11 +5,20 @@ from __future__ import annotations
 from _quorune_rules_native import AnnouncedManaValueTargets
 
 from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
-from .announced_energy_reanimation import (
-    ENERGY_REANIMATION_X_EQUAL,
+from ..activation_x import (
+    ANNOUNCED_ACTIVATION_X_CAPABILITY, CONTROLLED_LAND_RETURN_X_COST, controlled_land_return_x_choice,
 )
+from .announced_energy_reanimation import (
+    CAPABILITY as ENERGY_REANIMATION_CAPABILITY, ENERGY_REANIMATION_X_EQUAL,
+    energy_reanimation_target_scope, exact_energy_reanimation_price,
+)
+from ..replacement.immutable import thaw_value
+from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, selected_target_count_descriptor, validate_selected_target_count
+from ..targets import target_plan
 
 
 ANNOUNCED_MANA_VALUE_LIMIT = "announced_mana_value_limit"
@@ -46,6 +55,7 @@ _ACTIVATION_SAGA_X_EQUAL = {"schema_version": 5, "parameter": "x", "comparison":
                             "scope": "own_graveyard_saga"}
 _NAMED_COUNTER_CREATURE_LIMIT = {"schema_version": 6, "parameter": "x", "comparison": "at_most",
                                 "scope": "battlefield_creature_paid_named_counters"}
+_FIXED_LIMIT_FIELDS = {"mana_value", "mana_value_min", "mana_value_max", "mana_value_equal"}
 _ARTIFACT_DESTROY_PRICE = {
     "text": "{X}{X}{1}", "mana": {"GENERIC": 1, **dict.fromkeys("WUBRGC", 0)},
     "complex_symbols": [], "tap_source": False, "untap_source": False,

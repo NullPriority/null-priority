@@ -2,6 +2,8 @@
 
 from _quorune_rules_native import LegendaryDeathCopy, LinkedDeathCopy
 
+from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
+from .destroyed_creature_copy import COMMITTED_DEATH_COPY_FIELD
 
 
 CAPABILITY = "zone.exile.committed_death_linked_token"

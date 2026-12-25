@@ -7,6 +7,7 @@ from typing import Any, Protocol
 
 from .native_rules import native
 from .query_effect_amount_model import PublicQueryAmountError
+from .scalar_effect_amount_model import ScalarEffectAmountSpec
 
 
 class ScalarAmountHost(Protocol):
@@ -56,6 +57,10 @@ def resolve_paid_sacrifice_condition(value: Mapping, item) -> bool:
 
 def _paid_sacrifice_mana_value(item):
     return _runtime.paid_sacrifice_mana_value(item)
+
+
+def _reflexive_paid_creature_power(item, spec: ScalarEffectAmountSpec) -> int:
+    return _runtime.reflexive_paid_creature_power(item, spec)
 
 
 def _current_target_hand_count(host, seat):

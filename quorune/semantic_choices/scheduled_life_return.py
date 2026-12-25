@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from ..replacement.immutable import FrozenMap
 from ..rules.scheduled_life_return import scheduled_life_return_parts
-from .model import SemanticChoiceCompletion, SemanticChoiceError
+from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
 from .model import automatic_preparation
 
 _LOCAL = {"_choice_actor", "_stack_label", "_legal_objects"}

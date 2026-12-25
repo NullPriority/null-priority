@@ -67,6 +67,7 @@ from ..next_player_untap_model import ProhibitNextPlayerUntapIntent
 from ..library_search_model import ProhibitLibrarySearchIntent
 from .control_intents import ControlIntent
 from .domain_intent import DomainEffectIntent
+from .entry_enchantment_return_intent import EntryEnchantmentReturnIntent
 from .zone_move_intent import (
     MillCardsIntent, ZoneMoveIntent, ExilePublicGraveyardCardIntent, MovePublicZoneSetIntent,
     MoveObjectsSimultaneouslyIntent, _freeze_replacement_selections,
@@ -83,7 +84,7 @@ from ..reflexive_trigger_model import QueueReflexiveTriggerIntent, QueueRevealUn
 from ..source_untap_rule_model import PendingSourceUntapRestraint
 
 from dataclasses import dataclass, field
-from typing import Literal, Mapping, TYPE_CHECKING, TypeAlias
+from typing import Any, Literal, Mapping, TYPE_CHECKING, TypeAlias
 
 from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion
 from ..affected_permanents import AffectedPermanentSetSpec
@@ -99,6 +100,7 @@ from ..rules.target_controller_library_reveal import TargetControllerLibraryReve
 from ..rules.announced_destruction_controller_tokens import AnnouncedDestructionControllerTokens
 from ..rules.controlled_destruction_source_counters import ControlledDestructionSourceCounters
 from ..rules.revealed_library_top import RevealedLibraryTopSpec
+from ..public_zone_moves import PublicZoneMoveSetSpec
 from ..drawing.model import DrawCardsIntent
 from ..native_rules import native
 from ..announced_damage import AllocatedDamageRecipient
@@ -117,7 +119,8 @@ from ..rules.ripple_resolution_model import ResolveRippleCastIntent,RippleBottom
 from ..rules.library_surveillance import SurveilArrangement
 from ..rules.hand_inspection import InspectHandIntent
 from .colored_hand_reveal import RevealColoredHandCardsIntent
-from .composition_intent import CompositionIntent
+from ..zone_trigger_events import ZoneTransitionKind
+from .composition_intent import CompositionIntent,ResumeCompositionOrderIntent
 from .context import SemanticSourceContext
 
 if TYPE_CHECKING:
