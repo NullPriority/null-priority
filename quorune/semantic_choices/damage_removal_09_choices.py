@@ -86,7 +86,7 @@ from .model import choice_source_binding
 
 
 # === p2_b4_31_choices ===
-from .semantic_choice_helpers_02 import shared_normalize_ref_list
+from .semantic_choice_helpers_02 import shared_normalize_ref_list, reject_auto_continue_response
 
 
 def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:
@@ -142,13 +142,8 @@ class BaneOfTheLivingMorphXChoiceHandler:
             intent=intent,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Bane of the Living morph handler does not expect a choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bane of the Living morph handler does not expect a choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -202,13 +197,8 @@ class BaneOfTheLivingTriggerChoiceHandler:
             intent=intent,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Bane of the Living trigger handler does not expect a choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bane of the Living trigger handler does not expect a choice response")
 
 
 # ---------------------------------------------------------------------------

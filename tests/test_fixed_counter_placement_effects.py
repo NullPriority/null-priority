@@ -49,6 +49,7 @@ from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import pass_session_until
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -680,16 +681,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def choose_replacements(self, session) -> None:
         for _ in range(12):

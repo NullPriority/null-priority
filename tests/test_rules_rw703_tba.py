@@ -19,8 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import add_fixture_permanent, keep_all, load_assets, make_session
+from common import add_fixture_permanent, load_assets
 from quorune import CommanderEngine, GameConfig
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.delayed_object_model import (
@@ -49,6 +48,7 @@ from quorune.trigger_processing import (
     expire_target_death_return_triggers,
     expire_watched_combat_draw_triggers,
 )
+from stack_item_support import make_rules_fixture_session
 
 
 class RulesRw703TurnBasedActionTests(unittest.TestCase):
@@ -58,16 +58,9 @@ class RulesRw703TurnBasedActionTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def _session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _card(self, session, owner: str, name: str):
         return next(

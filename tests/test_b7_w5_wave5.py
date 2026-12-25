@@ -40,7 +40,7 @@ from quorune.rules.departure_counter_transfer import (
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
-from capability_registry_support import registry_downgrading
+from capability_registry_support import registry_downgrading, setup_pinned_commander_fixture, strict_bind_status
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -49,17 +49,10 @@ PINNED_DB = resolve_pinned_card_db()
 class Batch7Wave5Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(PINNED_DB)
-        cls.deck = DeckDefinition(
-            "Batch 7 Wave 5 Deck",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 39),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_pinned_commander_fixture(
+            cls, PINNED_DB, "Batch 7 Wave 5 Deck",
+            card_db_cls=CardDatabase, deck_cls=DeckDefinition, entry_cls=DeckEntry,
         )
-        cls.caps = load_default_capability_registry()
-        cls.prepared = {}
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -74,16 +67,11 @@ class Batch7Wave5Tests(unittest.TestCase):
         )
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
-        caps = registry if registry is not None else self.caps
-        record = self.db.lookup(name)
-        program = compile_best_available_card_program(
-            self.db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=caps,
-            capability_profile="commander_review",
+        return strict_bind_status(
+            self.db, registry if registry is not None else self.caps, name,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        bound = bind_card_program_runtime(program, capability_registry=caps, profile="commander_review")
-        return bool(bound["strict_capability_ready"]), tuple(bound.get("blockers") or ())
 
     def _flush_pending_triggers(self, session) -> None:
         engine = session.engine

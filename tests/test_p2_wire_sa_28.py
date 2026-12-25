@@ -39,6 +39,7 @@ from p2_wire_compiler_assertions import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fragment_manifest_well_formed, assert_p2_wire_handlers_discovered
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -107,16 +108,9 @@ class P2WireSA28CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_28_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_28"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
-            self.assertNotIn(exact_card, claimed)
+        assert_p2_wire_handlers_discovered(
+            self, "p2_wire_sa_28", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+        )
 
     def test_p2_wire_sa_28_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -207,16 +201,7 @@ class P2WireSA28CompilerTests(unittest.TestCase):
                 )
 
     def test_p2_wire_sa_28_fragment_manifest_well_formed(self) -> None:
-        fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(fragment["wave"], "sa-28")
-        self.assertEqual(fragment["status"], "ready-to-wire")
-        cap_ids = {cap["id"] for cap in fragment["capabilities"]}
-        expected_ids = {spec[1] for spec in _WIRED_CAP_SPECS}
-        self.assertEqual(cap_ids, expected_ids)
-        for cap in fragment["capabilities"]:
-            self.assertEqual(cap["status"], "ready-to-wire")
-            self.assertEqual(cap["blockers"], [])
-            self.assertTrue(cap["tests"])
+        assert_p2_wire_fragment_manifest_well_formed(self, _FRAGMENT_PATH, "sa-28", _WIRED_CAP_SPECS)
 
 
 class P2WireSA28RulesTests(unittest.TestCase):

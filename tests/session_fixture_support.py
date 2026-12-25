@@ -883,3 +883,260 @@ def build_registered_uniform_engine(
         seed=seed,
         semantics=sem,
     )
+
+
+def make_kept_session_engine(
+    make_session_fn: Callable[..., Any],
+    keep_all_fn: Callable[[Any], Any],
+    db: CardDatabase,
+    deck_a: Any,
+    deck_b: Any,
+    *,
+    seed: int,
+    players: int = 2,
+    auto_pass_empty: bool = False,
+) -> CommanderEngine:
+    session = make_session_fn(
+        db,
+        deck_a,
+        deck_b,
+        players=players,
+        seed=seed,
+        auto_pass_empty=auto_pass_empty,
+    )
+    keep_all_fn(session)
+    return session.engine
+
+
+def advance_session_to(
+    game: Any,
+    *,
+    target_player: str,
+    target_step: str,
+    max_steps: int = 400,
+) -> None:
+    for _ in range(max_steps):
+        if game.state.active_player == target_player and game.state.step == target_step:
+            return
+        decision = game.state.pending_decision
+        seat = decision.actors[0]
+        if decision.kind == "priority":
+            result = game.act(f"pilot:{seat}", {"action_id": "pass"})
+        elif decision.kind == "combat.attackers":
+            result = game.act(f"pilot:{seat}", {"action_id": "attack", "attacks": {}})
+        elif decision.kind == "combat.blockers":
+            result = game.act(f"pilot:{seat}", {"action_id": "block", "blocks": {}})
+        else:
+            raise AssertionError(f"Unexpected decision: {decision.kind}")
+        if not result.ok:
+            raise AssertionError(result.summary)
+    raise AssertionError(f"Did not reach {target_player}/{target_step}")
+
+
+def pass_priority_stack(test_case: Any, game: Any, *, max_steps: int = 40) -> None:
+    import scenario_protocol_fixture as scenario
+
+    for _ in range(max_steps):
+        if not game.state.stack:
+            return
+        decision = game.state.pending_decision
+        if decision is None or decision.kind != "priority":
+            return
+        seat = decision.actors[0]
+        scenario.accepted_action(test_case, game.act, f"pilot:{seat}", {"action_id": "pass"})
+    raise AssertionError(f"Stack did not empty within {max_steps} passes")
+
+
+def register_exact_card_programs(
+    db: CardDatabase,
+    semantics: SemanticRegistry,
+    name: str,
+    *,
+    capability_registry: object,
+    capability_profile: str = "commander_review",
+):
+    from quorune.card_program_compiler import register_generated_programs
+
+    record = db.lookup(name, fuzzy=False)
+    register_generated_programs(
+        db,
+        semantics,
+        (record,),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_exact_capability_declarations=True,
+    )
+    return record
+
+
+def make_extended_session(
+    session_factory: Callable[[int], Any],
+    db: CardDatabase,
+    card_name: str,
+    *,
+    seed: int,
+    extended_registry: object,
+    capability_profile: str = "commander_duel",
+    trust_level: str = "trusted",
+):
+    from quorune.card_program_compiler import generated_programs
+
+    game = session_factory(seed)
+    game.engine.capabilities = extended_registry
+    game.state.config.semantic_policy = "trusted_only"
+    rec = db.lookup(card_name, fuzzy=False)
+    for program in generated_programs(
+        db,
+        rec,
+        capability_registry=extended_registry,
+        capability_profile=capability_profile,
+        trust_level=trust_level,
+    ):
+        game.engine.semantics.put(program)
+    return game
+
+
+def setup_pinned_card_overlay_cls(
+    cls: type,
+    *,
+    pinned_db_path: Path | str,
+    card_name: str,
+    extra_filename: str,
+    db_filename: str,
+    base_fixture: Path,
+    deck_name: str = "Bound",
+    commander: str = "Generic Bound Commander",
+    fillers: Sequence[tuple[str, int]] = (
+        ("Generic Bound Body", 29),
+        ("Generic Bound Plains", 30),
+    ),
+) -> None:
+    from tempfile import TemporaryDirectory
+
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+    from scripts.build_test_database import build_fixture_database
+
+    cls.temporary = TemporaryDirectory()
+    card = load_card_fixture(pinned_db_path, card_name)
+    extra = Path(cls.temporary.name) / extra_filename
+    extra.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "fixture_kind": "public_exact_list_card_data",
+                "source": "candidate287/catalog/cards.sqlite3",
+                "cards": [card],
+            }
+        ),
+        encoding="utf-8",
+    )
+    path = Path(cls.temporary.name) / db_filename
+    build_fixture_database([base_fixture, extra], path)
+    cls.db = CardDatabase(path)
+    cls.pinned_db = cls.db
+    cls.registry = load_default_capability_registry()
+    entries = [DeckEntry(commander, 1), *(DeckEntry(name, qty) for name, qty in fillers)]
+    cls.deck = DeckDefinition(deck_name, entries, [commander])
+
+
+def setup_fixture_db_cls(
+    cls: type,
+    *,
+    fixture_paths: Sequence[Path],
+    db_filename: str,
+    deck_name: str,
+    fillers: Sequence[tuple[str, int]],
+    commander: str = "Isamaru, Hound of Konda",
+    extended_registry_fn: Callable[[object], object] | None = None,
+    include_semantics: bool = False,
+    register_cleanup: bool = False,
+    set_base_registry: bool = False,
+) -> None:
+    from tempfile import TemporaryDirectory
+
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+    from quorune.semantics import SemanticRegistry
+    from scripts.build_test_database import build_fixture_database
+
+    cls.temporary = TemporaryDirectory()
+    if register_cleanup:
+        cls.addClassCleanup(cls.temporary.cleanup)
+    path = Path(cls.temporary.name) / db_filename
+    build_fixture_database(list(fixture_paths), path)
+    cls.db = CardDatabase(path)
+    if register_cleanup:
+        cls.addClassCleanup(cls.db.close)
+    default_registry = load_default_capability_registry()
+    if extended_registry_fn is not None:
+        extended_registry = extended_registry_fn(default_registry)
+        if set_base_registry:
+            cls.base_registry = default_registry
+        else:
+            cls.default_registry = default_registry
+            cls.extended_registry = extended_registry
+        cls.registry = extended_registry
+    else:
+        cls.registry = default_registry
+    if include_semantics:
+        cls.semantics = SemanticRegistry()
+    entries = [DeckEntry(commander, 1, "commander"), *(DeckEntry(name, qty) for name, qty in fillers)]
+    cls.deck = DeckDefinition(deck_name, entries, [commander])
+
+
+def setup_pinned_db_cls(
+    cls: type,
+    *,
+    db_path: Path | str,
+    deck_name: str,
+    commander: str = "Isamaru, Hound of Konda",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 30),),
+) -> None:
+    from tempfile import TemporaryDirectory
+
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+
+    cls.temporary = TemporaryDirectory()
+    cls.db = CardDatabase(db_path)
+    cls.registry = load_default_capability_registry()
+    entries = [DeckEntry(commander, 1, "commander"), *(DeckEntry(name, qty) for name, qty in fillers)]
+    cls.deck = DeckDefinition(deck_name, entries, [commander])
+
+
+def setup_extra_cards_replay_cls(
+    cls: type,
+    *,
+    base_fixture: Path,
+    db_filename: str,
+    extra_filename: str,
+    card_names: Sequence[str],
+    load_card_fixture_fn: Callable[[str], dict],
+    extended_registry_fn: Callable[[], object],
+    deck_name: str,
+    commander: str = "Generic Bound Commander",
+    fillers: Sequence[tuple[str, int]] = (("Generic Bound Plains", 30),),
+) -> None:
+    from tempfile import TemporaryDirectory
+
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition, DeckEntry
+    from scripts.build_test_database import build_fixture_database
+
+    cls.temporary = TemporaryDirectory()
+    path = Path(cls.temporary.name) / db_filename
+    extra = Path(cls.temporary.name) / extra_filename
+    cards = [load_card_fixture_fn(name) for name in card_names]
+    extra.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
+    build_fixture_database([base_fixture, extra], path)
+    cls.db = CardDatabase(path)
+    cls.registry = extended_registry_fn()
+    entries = [DeckEntry(commander, 1, "commander"), *(DeckEntry(name, qty) for name, qty in fillers)]
+    cls.deck = DeckDefinition(deck_name, entries, [commander])

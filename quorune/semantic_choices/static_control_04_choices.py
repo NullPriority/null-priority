@@ -290,14 +290,8 @@ class GilraenDelayedReturnChoiceHandler:
             reason="Gilraen delayed trigger returns exiled card with vigilance and lifelink counters.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Gilraen delayed return auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Gilraen delayed return auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -464,14 +458,8 @@ class HithlainRopeDrawChoiceHandler:
             reason="Draw a card and pass control of Hithlain Rope to the player to your right.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Hithlain Rope draw auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Hithlain Rope draw auto-continues and takes no selection")
 
 
 P2_B3_15_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -712,14 +700,8 @@ class FreneticSliverGrantChoiceHandler:
             reason=f"{FRENETIC_SLIVER_NAME}: grant {{0}} coin-flip ability to all Slivers.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Frenetic Sliver grant does not accept a manual choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Frenetic Sliver grant does not accept a manual choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -776,16 +758,8 @@ class FreneticSliverActivateChoiceHandler:
             reason=f"{FRENETIC_SLIVER_NAME}: resolve {{0}} coin-flip ability on {source_ref}.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError(
-            "Frenetic Sliver activation does not accept a manual choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Frenetic Sliver activation does not accept a manual choice response")
 
 
 P2_B3_53_CHOICE_HANDLERS = (
@@ -802,6 +776,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import legal_refs_choice_context
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:

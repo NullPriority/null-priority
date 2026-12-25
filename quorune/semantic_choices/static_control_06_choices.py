@@ -70,7 +70,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_controlled_creature_rows
+from .semantic_choice_helpers_02 import (
+    shared_controlled_creature_rows,
+    reject_auto_continue_response,
+)
 from ..semantic_runtime.static_control_12_runtime import (
     DONNIE_APRIL_CAPABILITY,
     DONNIE_APRIL_HANDLER_ID,
@@ -740,14 +743,8 @@ class PlanarChaosUpkeepChoiceHandler:
             reason=f"{PLANAR_CHAOS_NAME} upkeep trigger flips a coin",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Planar Chaos upkeep trigger does not accept choices")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Planar Chaos upkeep trigger does not accept choices")
 
 
 # ---------------------------------------------------------------------------
@@ -805,14 +802,8 @@ class PlanarChaosCastChoiceHandler:
             reason=f"{PLANAR_CHAOS_NAME} cast trigger flips a coin for {caster}",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Planar Chaos cast trigger does not accept choices")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Planar Chaos cast trigger does not accept choices")
 
 
 P2_B3_57_CHOICE_HANDLERS: tuple[Any, ...] = (

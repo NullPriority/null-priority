@@ -17,21 +17,18 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
 
 
 class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-p1-fire-lord-ozai-attack.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-p1-fire-lord-ozai-attack.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-p1-fire-lord-ozai-attack fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 10), DeckEntry("Swamp", 10), DeckEntry("Mountain", 10)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-p1-fire-lord-ozai-attack.json'],
+            db_filename='fam-tail-p1-fire-lord-ozai-attack.sqlite3',
+            deck_name='fam-tail-p1-fire-lord-ozai-attack fixture',
+            fillers=(('Plains', 10), ('Swamp', 10), ('Mountain', 10)),
         )
 
     tearDownClass = native_database_teardown()

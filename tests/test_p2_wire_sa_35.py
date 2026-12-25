@@ -74,6 +74,7 @@ from quorune.rules.p2_sa_35 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_handlers_discovered
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -162,16 +163,9 @@ class P2WireSA35CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_35_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_35"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
-            self.assertNotIn(exact_card, claimed)
+        assert_p2_wire_handlers_discovered(
+            self, "p2_wire_sa_35", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+        )
 
     def test_p2_wire_sa_35_all_cards_exact_with_caps(self) -> None:
         for card_name in (*_WIRED_CARD_NAMES, *ALREADY_EXACT_CARDS):

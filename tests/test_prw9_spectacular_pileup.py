@@ -1,20 +1,13 @@
 """PRW9: Spectacular Pileup (creatures and Vehicles union query) and python_power_aggregate library controller=None."""
 
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_inline_cards_fixture_cls
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -108,27 +101,8 @@ class _FakeRow:
 class SpectacularPileupAndPowerAggregateTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        tmp = Path(cls.temporary.name)
-        fixture_path = tmp / "prw9-cards.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "source": "PRW9 Spectacular Pileup", "cards": CARDS}),
-            encoding="utf-8",
-        )
-        db_path = tmp / "prw9.sqlite3"
-        build_fixture_database(
-            [fixture_path, ROOT / "tests/fixtures/bound-effect-program-cards.json"],
-            db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW9 Spectacular Pileup",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
+        setup_inline_cards_fixture_cls(
+            cls, "prw9.sqlite3", "prw9-cards.json", "PRW9 Spectacular Pileup", CARDS,
         )
 
     def test_prw9_spectacular_pileup_destroys_creatures_and_uncrewed_vehicles_only(self):

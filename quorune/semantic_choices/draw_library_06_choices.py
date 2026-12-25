@@ -101,7 +101,10 @@ from ..semantic_runtime.draw_library_doomsday_doorman_runtime import (
     legal_doomsday_pool,
 )
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import shared_extract_nonempty_str_for_keys
+from .semantic_choice_helpers_02 import (
+    shared_extract_nonempty_str_for_keys,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b4_11_choices ===
@@ -396,15 +399,8 @@ class BagOfTricksChoiceHandler:
             reason="bag_of_tricks_roll_and_reveal",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Bag of Tricks handler auto-continues and does not accept responses"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bag of Tricks handler auto-continues and does not accept responses")
 
 
 P2_B4_11_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -717,15 +713,8 @@ class NetheresePerfectIlluminationChoiceHandler:
             reason="perfect_illumination_auto_draw",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Netherese Puzzle-Ward (Perfect Illumination) has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Netherese Puzzle-Ward (Perfect Illumination) has no interactive choice step")
 
 
 P2_B4_15_CHOICE_HANDLERS = (

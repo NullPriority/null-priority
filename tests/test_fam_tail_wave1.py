@@ -19,21 +19,18 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
 
 
 class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-wave1.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-wave1.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-wave1 fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 20), DeckEntry("Plains", 10)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-wave1.json'],
+            db_filename='fam-tail-wave1.sqlite3',
+            deck_name='fam-tail-wave1 fixture',
+            fillers=(('Swamp', 20), ('Plains', 10)),
         )
 
     tearDownClass = native_database_teardown()

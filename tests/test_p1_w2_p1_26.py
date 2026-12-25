@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from stack_item_support import make_semantic_choice_continuation
 from quorune.rules.capabilities import read_capability_registry_document
-from capability_registry_support import registry_without_cap_transitive
+from capability_registry_support import registry_without_cap_transitive, build_combined_fixture_db
 
 import json
 from pathlib import Path
@@ -229,25 +229,7 @@ class P1_26Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
-        self_pinned = self.pinned_db
-
-        class _CombinedDb:
-            def __getattr__(self, name):
-                return getattr(self_pinned, name)
-
-            def lookup(self, name, *args, **kwargs):
-                try:
-                    return self_pinned.lookup(name, *args, **kwargs)
-                except KeyError:
-                    return orig_db.lookup(name, *args, **kwargs)
-
-            def by_oracle_id(self, oracle_id):
-                try:
-                    return self_pinned.by_oracle_id(oracle_id)
-                except KeyError:
-                    return orig_db.by_oracle_id(oracle_id)
-
-        return _CombinedDb()
+        return build_combined_fixture_db(self.pinned_db, orig_db)
 
     def _setup_session(self, seed: int, *, player_count: int = 4):
         del player_count

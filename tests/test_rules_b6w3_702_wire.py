@@ -63,6 +63,7 @@ from quorune.rules.transfigure import (
 )
 from quorune.util import normalize_mana_bundle
 from native_database_fixture import native_database_teardown
+from session_fixture_support import make_kept_session_engine
 
 
 class B6w3DependencyGateTests(unittest.TestCase):
@@ -122,16 +123,7 @@ class B6w3EpicLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_epic_delayed_trigger_restriction_upkeep_copies_and_rollback(self):
         engine = self._make_engine(7025011)
@@ -228,16 +220,7 @@ class B6w3HauntLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_haunt_dispatch_link_persistence_non_creature_retention_and_exile_trigger(self):
         engine = self._make_engine(7025511)

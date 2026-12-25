@@ -5,8 +5,7 @@ from dataclasses import replace
 import hashlib
 import unittest
 
-from common import reset_rules_fixture_session
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.attachments import attach_objects, detach_object
 from quorune.keyword_abilities import normalized_characteristic_keywords
 from quorune.oracle_ir import compile_oracle_card
@@ -24,6 +23,7 @@ from quorune.target_protection import (
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 class ShroudTargetProtectionTests(unittest.TestCase):
@@ -174,16 +174,9 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):

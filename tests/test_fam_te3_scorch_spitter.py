@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import declared_attacks_damage
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -28,19 +23,7 @@ PINNED_DB = resolve_pinned_card_db()
 class FamTriggerEffectWave3ScorchSpitterTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-te3-scorch-spitter.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_bound_effect_program_cls(cls, "fam-te3-scorch-spitter.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 

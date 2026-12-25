@@ -79,6 +79,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
+from .semantic_choice_helpers_02 import build_auto_prepare_with_source
 
 
 # === p2_b4_36_choices ===
@@ -841,26 +842,9 @@ class DrownInFilthChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (DROWN_IN_FILTH_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        cont["target_ref"] = target_ref
-        return automatic_preparation(
-            reason="resolve_drown_in_filth",
-            continuation_effect=FrozenMap(cont),
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(
+            effect, item, reason="resolve_drown_in_filth", target_ref=_resolve_target_ref(effect, item),
         )
 
     def complete(

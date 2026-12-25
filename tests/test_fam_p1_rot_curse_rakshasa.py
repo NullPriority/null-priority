@@ -29,6 +29,10 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import (
+    make_extended_session,
+    setup_fixture_db_cls,
+)
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
@@ -56,37 +60,20 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
 class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-rot-curse-rakshasa.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-rot-curse-rakshasa.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Rot-Curse Rakshasa fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 15), DeckEntry("Plains", 15)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-rot-curse-rakshasa.json'],
+            db_filename='fam-p1-rot-curse-rakshasa.sqlite3',
+            deck_name='FAM P1 Rot-Curse Rakshasa fixture',
+            fillers=(('Swamp', 15), ('Plains', 15)),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        game = self.session(seed)
-        game.engine.capabilities = self.extended_registry
-        game.state.config.semantic_policy = "trusted_only"
-        rec = self.db.lookup("Rot-Curse Rakshasa", fuzzy=False)
-        for program in generated_programs(
-            self.db,
-            rec,
-            capability_registry=self.extended_registry,
-            capability_profile="commander_duel",
-            trust_level="trusted",
-        ):
-            game.engine.semantics.put(program)
-        return game
+        return make_extended_session(self.session, self.db, 'Rot-Curse Rakshasa', seed=seed, extended_registry=self.extended_registry)
 
     def test_fam_p1_rot_curse_rakshasa_fails_closed_under_default_registry(self):
         rec = self.db.lookup("Rot-Curse Rakshasa", fuzzy=False)

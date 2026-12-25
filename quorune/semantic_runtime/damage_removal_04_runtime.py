@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c4
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import require_non_empty_str_fields, shared_copied_profile
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
@@ -355,19 +356,10 @@ class GuffRewritesHistoryFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError(
-                "Guff Rewrites History free-cast intent requires nonempty identities"
-            )
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Guff Rewrites History free-cast intent requires nonempty identities",
+        )
 
 
 def execute_guff_rewrites_history_free_cast_intent(
@@ -862,16 +854,7 @@ def gigantoplasm_copied_profile(
     gigantoplasm_ref_or_id: str,
 ) -> dict[str, Any] | None:
     """Return the active copiable profile for a Gigantoplasm on the battlefield."""
-    state = _resolve_state(host_or_query)
-    card = _card_by_object_id_or_ref(state, gigantoplasm_ref_or_id)
-    if card is None or not _on_battlefield(card):
-        return None
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            return dict(copied)
-    return None
+    return shared_copied_profile(host_or_query, gigantoplasm_ref_or_id, _resolve_state, _card_by_object_id_or_ref, _on_battlefield)
 
 
 def gigantoplasm_effective_base_pt(

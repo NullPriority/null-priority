@@ -111,7 +111,10 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
-from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
+from .semantic_choice_helpers_02 import (
+    shared_extract_optional_single_ref_recursive,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_54_choices ===
@@ -295,13 +298,8 @@ class GoblinKaboomistUpkeepChoiceHandler:
             reason="goblin_kaboomist_upkeep",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Goblin Kaboomist upkeep does not prompt for a choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Goblin Kaboomist upkeep does not prompt for a choice")
 
 
 P2_B3_54_CHOICE_HANDLERS: tuple[Any, ...] = (

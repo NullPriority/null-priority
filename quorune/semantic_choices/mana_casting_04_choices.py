@@ -58,7 +58,10 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_row_mana_value_with_cmc
+from .semantic_choice_helpers_02 import (
+    shared_row_mana_value_with_cmc,
+    build_auto_prepare_with_source,
+)
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     SARKHANS_UNSEALING_4_6_CAPABILITY,
     SARKHANS_UNSEALING_4_6_HANDLER_ID,
@@ -1109,27 +1112,8 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 120.3", "CR 601.2", "CR 603.2", "CR 608.2")
     capability_dependencies: tuple[str, ...] = (SARKHANS_UNSEALING_7_PLUS_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id")
-            or getattr(item, "source_object_id", "")
-            or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        return automatic_preparation(
-            reason="non_targeting_damage_auto_resolve",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="non_targeting_damage_auto_resolve")
 
     def complete(
         self,

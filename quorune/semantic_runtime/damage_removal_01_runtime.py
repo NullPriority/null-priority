@@ -12,6 +12,7 @@ import random
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
@@ -503,11 +504,10 @@ class EnsnaredMaraFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Ensnared by the Mara free-cast intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Ensnared by the Mara free-cast intent requires nonempty identities",
+        )
 
 
 def execute_ensnared_mara_free_cast_intent(
@@ -601,11 +601,10 @@ class GreatIntelligenceFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Great Intelligence free-cast intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Great Intelligence free-cast intent requires nonempty identities",
+        )
 
 
 def execute_great_intelligence_free_cast_intent(
@@ -638,11 +637,10 @@ class HuntedByTheFamilyTransformIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Hunted by The Family transform intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
+            "Hunted by The Family transform intent requires nonempty identities",
+        )
 
 
 def execute_hunted_by_the_family_transform_intent(
@@ -723,11 +721,10 @@ class HuntedByTheFamilyCopyTokenIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Hunted by The Family copy-token intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
+            "Hunted by The Family copy-token intent requires nonempty identities",
+        )
 
 
 def execute_hunted_by_the_family_copy_token_intent(

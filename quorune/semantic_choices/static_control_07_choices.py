@@ -90,7 +90,10 @@ from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
 )
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .semantic_choice_helpers_02 import (
+    shared_extract_normalized_mode_for_keys,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_31_choices ===
@@ -493,14 +496,8 @@ class ChaosMutationChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Chaos Mutation does not expect a completion response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Chaos Mutation does not expect a completion response")
 
 
 P2_B3_32_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -775,13 +772,8 @@ class FloodOfTearsChoiceHandler:
             prepend_effects=(follow_up,),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("FloodOfTearsChoiceHandler auto-continues and has no completion")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("FloodOfTearsChoiceHandler auto-continues and has no completion")
 
 
 # ---------------------------------------------------------------------------

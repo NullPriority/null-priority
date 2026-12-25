@@ -970,3 +970,49 @@ def shared_record_stats(
         return
     bucket = ensure_stats_list_fn(pstate, key)
     bucket.append(dict(entry))
+
+
+def shared_copied_profile(
+    host_or_query: Any,
+    ref_or_id: str,
+    resolve_state_fn: Callable[[Any], Any],
+    lookup_fn: Callable[[Any, str], Any],
+    on_battlefield_fn: Callable[[Any], bool],
+) -> dict[str, Any] | None:
+    """Return the active copiable profile for a card on the battlefield."""
+    state = resolve_state_fn(host_or_query)
+    card = lookup_fn(state, ref_or_id)
+    if card is None or not on_battlefield_fn(card):
+        return None
+    card_anns = getattr(card, "annotations", None)
+    if isinstance(card_anns, Mapping):
+        copied = card_anns.get("copied_characteristics")
+        if isinstance(copied, Mapping):
+            return dict(copied)
+    return None
+
+
+def require_non_empty_str_fields(values: tuple[Any, ...], message: str) -> None:
+    """Raise SemanticNodeError if any value is not a non-empty str."""
+    if any(type(v) is not str or not v for v in values):
+        raise SemanticNodeError(message)
+
+
+def shared_has_subtype_annotation_fallback(
+    host_or_query: Any,
+    card: Any,
+    subtype: str,
+    *,
+    type_line_fn: Callable[[Any, Any], str],
+) -> bool:
+    """Return True if ``card`` has ``subtype`` on its type line or annotations."""
+    tl = type_line_fn(host_or_query, card)
+    if tl and subtype in type_parts(tl)[1]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        subtypes = annotations.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)):
+            if any(str(st).lower() == subtype for st in subtypes):
+                return True
+    return False

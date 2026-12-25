@@ -8,8 +8,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.effect_runtime.linked_zone_movement import _apply_move_if_in_zone
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import register_generated_programs
@@ -22,6 +21,7 @@ from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
 from quorune.zone_trigger_events import normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class Rw603TriggerRuleTests(unittest.TestCase):
@@ -33,15 +33,9 @@ class Rw603TriggerRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(
         self,

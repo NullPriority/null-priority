@@ -88,6 +88,7 @@ from .semantic_choice_helpers_01 import (
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 # === p2_b3_27_choices ===
@@ -582,16 +583,8 @@ class ExplosionOfRichesTriggerChoiceHandler:
             prepend_effects=prepend,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError(
-            "Explosion of Riches trigger does not accept a player choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Explosion of Riches trigger does not accept a player choice response")
 
 
 P2_B3_27_CHOICE_HANDLERS: tuple[Any, ...] = (

@@ -40,6 +40,7 @@ from quorune.rules.p2_sa_51 import (
 from p2_wire_compiler_assertions import assert_wire_card_exact
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -182,31 +183,10 @@ class P2WireSA51CompilerTests(unittest.TestCase):
         self.assertTrue(wtd_ir.faces[0].nodes[1].lowerable)
 
     def test_p2_wire_sa_51_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                missing_blockers = {
-                    b for res in ir_missing.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                none_blockers = {
-                    b for res in ir_none.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+        assert_p2_wire_fail_closed_without_caps(
+            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
     def test_p2_wire_sa_51_fragment_metadata(self) -> None:
         fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

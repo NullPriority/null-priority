@@ -9,8 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from quorune.bloodthirst import (
     BLOODTHIRST_HANDLER_ID,
     BloodthirstError,
@@ -52,6 +51,7 @@ from quorune.turn_history import opponent_was_dealt_damage_this_turn
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -478,16 +478,9 @@ class BloodthirstRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,

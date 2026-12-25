@@ -154,6 +154,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_for_keys,
     shared_parse_selected_triples as _parse_selected,
 )
+from .semantic_choice_helpers_02 import build_auto_prepare_with_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -1327,26 +1328,8 @@ class AgrusKosAttackPumpChoiceHandler:
     )
     capability_dependencies: tuple[str, ...] = (AGRUS_KOS_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-
-        return automatic_preparation(
-            reason="resolve_agrus_kos_attack_pump",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="resolve_agrus_kos_attack_pump")
 
     def complete(
         self,

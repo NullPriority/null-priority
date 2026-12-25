@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import ROOT, load_fixture_decks, prepare_fixture_main_phase
 from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
@@ -47,6 +47,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -340,22 +341,10 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_card(
         self,

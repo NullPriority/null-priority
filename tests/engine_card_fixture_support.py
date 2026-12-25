@@ -1050,3 +1050,140 @@ def make_namespace_card(
     if include_annotations:
         kwargs["annotations"] = {}
     return SimpleNamespace(**kwargs)
+
+
+def setup_inline_card_suite_cls(
+    cls: type[Any],
+    *,
+    fixture_name: str,
+    db_name: str,
+    deck_name: str,
+    cards: Sequence[dict[str, Any]],
+    deck_entries: Sequence[Any] | None = None,
+    commanders: Sequence[str] | None = None,
+) -> None:
+    import json
+    from pathlib import Path
+    import tempfile
+
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+    from scripts.build_test_database import build_fixture_database
+
+    cls._tmpdir = tempfile.TemporaryDirectory()
+    root = Path(cls._tmpdir.name)
+    fixture_path = root / fixture_name
+    fixture_path.write_text(
+        json.dumps({"schema_version": 1, "cards": list(cards)}),
+        encoding="utf-8",
+    )
+    db_path = root / db_name
+    build_fixture_database([fixture_path], db_path)
+    cls.db = CardDatabase(db_path)
+    cls.registry = load_default_capability_registry()
+    entries = list(deck_entries) if deck_entries is not None else [
+        DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+        DeckEntry("Plains", 99),
+    ]
+    commander_names = list(commanders) if commanders is not None else ["Isamaru, Hound of Konda"]
+    cls.deck = DeckDefinition(deck_name, entries, commander_names)
+
+
+def make_card_suite_game(
+    db: CardDatabase,
+    deck: Any,
+    registry: Any,
+    seed: int,
+    *card_names: str,
+    players: int = 4,
+) -> Any:
+    from common import keep_all, make_session
+    from quorune.oracle_ir import register_generated_programs
+
+    session = make_session(db, deck, deck, seed=seed, players=players)
+    keep_all(session)
+    records = [db.lookup(name, fuzzy=False) for name in card_names]
+    register_generated_programs(
+        db,
+        session.engine.semantics,
+        records,
+        trust_level="trusted",
+        capability_registry=registry,
+        capability_profile="commander_review",
+    )
+    engine = session.engine
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+    engine.state.active_player = "A"
+    engine.permissions.invalidate_current()
+    engine._grant_priority("A")
+    return session
+
+
+def put_named_card(
+    db: CardDatabase,
+    session: Any,
+    oid_prefix: str,
+    name: str,
+    *,
+    owner: str,
+    zone: str,
+    ref: str,
+    tapped: bool = False,
+) -> CardInstance:
+    record = db.lookup(name, fuzzy=False)
+    engine = session.engine
+    oid = f"{oid_prefix}-{ref}"
+    card = CardInstance(
+        object_id=oid,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=owner,
+        controller=owner,
+        zone=zone,
+        ref=ref,
+        tapped=tapped,
+    )
+    engine.state.cards[oid] = card
+    engine.state.players[owner].zones[zone].append(oid)
+    if zone == "battlefield":
+        engine._reset_zone_change(card, "battlefield")
+    return card
+
+
+def assert_matches_pinned_if_available(
+    test_case: Any,
+    db: CardDatabase,
+    name: str,
+    *,
+    fields: Sequence[str] = ("oracle_id", "mana_cost", "type_line"),
+) -> None:
+    import os
+    from pathlib import Path
+
+    pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
+    if not pinned or not Path(pinned).exists():
+        return
+    from quorune.carddb import CardDatabase
+
+    with CardDatabase(Path(pinned)) as real_db:
+        real = real_db.lookup(name, fuzzy=False)
+        local = db.lookup(name, fuzzy=False)
+        for field in fields:
+            test_case.assertEqual(getattr(real, field), getattr(local, field))
+
+
+def drain_stack_until_choice(session: Any, *, max_steps: int = 40) -> None:
+    from common import pass_current
+
+    engine = session.engine
+    for _ in range(max_steps):
+        if not engine.state.stack:
+            return
+        decision = engine.state.pending_decision
+        if decision is not None and decision.kind != "priority":
+            return
+        if not session.pending_principals():
+            engine._issue_priority(engine.state.priority_player or engine.state.active_player)
+        pass_current(session)

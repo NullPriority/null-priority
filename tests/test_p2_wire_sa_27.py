@@ -35,6 +35,7 @@ from quorune.rules.p2_sa_27 import (
 from p2_wire_compiler_assertions import assert_wire_card_exact
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps, assert_p2_wire_handlers_discovered
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -103,16 +104,9 @@ class P2WireSA27CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_27_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_27"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
-        for exact_card in ALREADY_EXACT_CARDS:
-            self.assertNotIn(exact_card, claimed)
+        assert_p2_wire_handlers_discovered(
+            self, "p2_wire_sa_27", FAMILY_CARDS, ALREADY_EXACT_CARDS, discover_fn=discover_p2_face_handlers,
+        )
 
     def test_p2_wire_sa_27_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -169,31 +163,10 @@ class P2WireSA27CompilerTests(unittest.TestCase):
         self.assertTrue(she_hulk_ir.faces[0].nodes[1].lowerable)
 
     def test_p2_wire_sa_27_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                missing_blockers = {
-                    b for res in ir_missing.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", missing_blockers)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                none_blockers = {
-                    b for res in ir_none.material_residuals for b in res.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+        assert_p2_wire_fail_closed_without_caps(
+            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
     def test_p2_wire_sa_27_fragment_metadata(self) -> None:
         fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))

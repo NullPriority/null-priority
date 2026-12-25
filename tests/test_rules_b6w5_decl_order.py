@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from stack_item_support import make_rules_fixture_session
 """Focused B6-w5 tests for CR 508.1g/h/j, 508.5a, and 509.1d/f typed helpers."""
 
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from declaration_support import compiled_declaration_fragments
 from quorune.abilities import parse_activated_abilities
 from quorune.declaration_costs import (
@@ -263,27 +264,12 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step=step, combat_phase_index=TURN_STEPS.index(("combat", step)),
+            include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = step
-        engine.state.phase_index = TURN_STEPS.index(("combat", step))
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def _creature(engine, seat: str, name: str, *, oracle_text: str = "", keywords: tuple[str, ...] = ()):

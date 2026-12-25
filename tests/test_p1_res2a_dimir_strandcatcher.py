@@ -36,6 +36,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.opponents_attacked import opponents_being_attacked
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
 from scripts.build_test_database import build_fixture_database
+from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -227,27 +228,16 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
 class DimirStrandcatcherReplayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        database = Path(cls.temporary.name) / "p1-res2a-strandcatcher.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/p1-res2a-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.base_registry = load_default_capability_registry()
-        cls.registry = _extended_registry(cls.base_registry)
-        cls.deck = DeckDefinition(
-            "Strandcatcher Replay",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 20),
-            ],
-            ["Generic Bound Commander"],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/p1-res2a-cards.json'],
+            db_filename='p1-res2a-strandcatcher.sqlite3',
+            deck_name='Strandcatcher Replay',
+            fillers=(('Generic Bound Plains', 20),),
+            commander='Generic Bound Commander',
+            extended_registry_fn=_extended_registry,
+            register_cleanup=True,
+            set_base_registry=True,
         )
 
     def test_attack_two_opponents_surveils_two_privately_and_replays(self) -> None:

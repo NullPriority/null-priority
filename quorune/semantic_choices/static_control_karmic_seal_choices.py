@@ -71,6 +71,7 @@ LEGAL_TWO_COLOR_PAIRS: tuple[str, ...] = (
 
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 def _extract_two_colors(response: Any) -> tuple[str, str]:
@@ -479,15 +480,8 @@ class SealOfTheGuildpactCostReductionChoiceHandler:
             reason="static_cost_reduction",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        response: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "SealOfTheGuildpactCostReductionChoiceHandler does not accept responses"
-        )
+    def complete(self, effect: Mapping[str, Any], response: Any, context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("SealOfTheGuildpactCostReductionChoiceHandler does not accept responses")
 
 
 P2_B4_47_CHOICE_HANDLERS = (

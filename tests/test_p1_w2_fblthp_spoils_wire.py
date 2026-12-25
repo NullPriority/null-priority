@@ -4,13 +4,12 @@ import scenario_protocol_fixture as scenario
 """Live E2E hook tests for Fblthp, Lost on the Range (#108) and Share the Spoils (#73)."""
 
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FixedCastLifecycleKind,
@@ -42,7 +41,6 @@ from quorune.semantic_runtime.action_permissions import (
     library_top_visibility,
 )
 from quorune.semantic_runtime.mana_spending import current_mana_spending_policy
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 
@@ -54,21 +52,7 @@ class FblthpSpoilsWireTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-w2-wire.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Bound",
-            [
-                DeckEntry("Generic Bound Commander", 1),
-                DeckEntry("Generic Bound Body", 29),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        setup_bound_effect_program_cls(cls, "p1-w2-wire.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 

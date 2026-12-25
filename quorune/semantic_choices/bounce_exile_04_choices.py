@@ -90,7 +90,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import shared_extract_bool_strict
+from .semantic_choice_helpers_02 import shared_extract_bool_strict, reject_auto_continue_response
 
 
 # === p2_b3_37_choices ===
@@ -133,13 +133,8 @@ class TheRuinousPowersUpkeepChoiceHandler:
             reason=f"{THE_RUINOUS_POWERS_NAME}: choose an opponent at random and exile top card.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        choice: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("The Ruinous Powers upkeep trigger has no interactive choice")
+    def complete(self, continuation: Mapping[str, Any], choice: Any, context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Ruinous Powers upkeep trigger has no interactive choice")
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,13 +187,8 @@ class TheRuinousPowersCastTriggerChoiceHandler:
             reason=f"{THE_RUINOUS_POWERS_NAME}: owner loses life equal to mana value {mv}.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        choice: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("The Ruinous Powers cast trigger has no interactive choice")
+    def complete(self, continuation: Mapping[str, Any], choice: Any, context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Ruinous Powers cast trigger has no interactive choice")
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,13 +235,8 @@ class TheirNumberIsLegionResolveChoiceHandler:
             reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: create {x_val} tapped Necron Warrior tokens, gain life, exile self.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        choice: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Their Number Is Legion resolve has no interactive choice")
+    def complete(self, continuation: Mapping[str, Any], choice: Any, context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Their Number Is Legion resolve has no interactive choice")
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,15 +262,8 @@ class TheirNumberIsLegionGraveyardPermissionChoiceHandler:
             reason=f"{THEIR_NUMBER_IS_LEGION_NAME}: static graveyard cast permission marker.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        choice: Any,
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Their Number Is Legion permission marker has no interactive choice"
-        )
+    def complete(self, continuation: Mapping[str, Any], choice: Any, context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Their Number Is Legion permission marker has no interactive choice")
 
 
 P2_B3_37_CHOICE_HANDLERS: tuple[Any, ...] = (
@@ -461,13 +439,8 @@ class LivingLoreCdaChoiceHandler:
             reason="living_lore_cda_auto",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Living Lore (CDA) has no interactive choice step")
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Living Lore (CDA) has no interactive choice step")
 
 
 # ---------------------------------------------------------------------------

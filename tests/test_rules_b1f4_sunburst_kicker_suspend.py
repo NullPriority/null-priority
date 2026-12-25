@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from stack_item_support import make_rules_fixture_session
 """Focused conformance tests for CR 702.44 (Sunburst), CR 702.33 (Kicker), and CR 702.62 (Suspend)."""
 
 from dataclasses import replace
@@ -11,8 +12,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session_with_empty_stack
-from common import ROOT, keep_all, load_fixture_decks, make_session, prepare_fixture_main_phase, register_current_fixture_programs
+from common import (
+    ROOT,
+    load_fixture_decks,
+    prepare_fixture_main_phase,
+    register_current_fixture_programs,
+)
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import KickerReceipt, KickerSource
 from quorune.errors import GameRuleError
@@ -125,16 +130,9 @@ class B1F4SunburstRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(self, engine, *, seat: str, name: str, ref: str, zone: str) -> CardInstance:
         record = self.db.lookup(name)
@@ -398,16 +396,9 @@ class B1F4SuspendRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="empty_stack",
         )
-        keep_all(session)
-        return reset_rules_fixture_session_with_empty_stack(session)
 
     def _add_card(self, session, *, name: str, ref: str, seat: str = "A", zone: str = "hand") -> CardInstance:
         from quorune.oracle_ir import register_generated_programs

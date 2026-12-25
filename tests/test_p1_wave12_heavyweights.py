@@ -48,6 +48,7 @@ from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticC
 from quorune.semantic_choices.slaughter_the_strong import SlaughterTheStrongChoiceHandler
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from session_fixture_support import register_exact_card_programs
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -201,19 +202,7 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        register_generated_programs(
-            self.pinned_db,
-            engine.semantics,
-            (record,),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
-        )
-        return record
+        return register_exact_card_programs(self.pinned_db, engine.semantics, name, capability_registry=self.registry)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
         row = self.pinned_db.lookup(name, fuzzy=False)

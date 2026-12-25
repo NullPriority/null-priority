@@ -9,8 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, add_fixture_permanent
+from common import ROOT, load_fixture_decks, add_fixture_permanent
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
     FixedCounterPlacementTargetSetTemplate,
@@ -49,6 +48,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session, pass_session_until
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -409,16 +409,9 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -502,16 +495,7 @@ class FixedCounterPlacementTargetSetRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def test_runtime_canonicalizes_still_legal_targets_in_apnap_order(self):
         session = self.session(12290801)

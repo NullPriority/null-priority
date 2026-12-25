@@ -273,3 +273,179 @@ def make_semantic_choice_continuation(
         note=note,
         semantic_frame=frame,
     )
+
+
+def put_spell_card_on_stack(
+    fixture: Any,
+    engine: CommanderEngine,
+    owner: str,
+    name: str,
+    *,
+    ref: str,
+) -> StackItem:
+    """Move a fixture card to the stack and append a matching spell StackItem."""
+    card = fixture.card(engine, owner, name)
+    engine._remove_from_zone(card)
+    engine._reset_zone_change(card, "stack")
+    card.zone = "stack"
+    card.controller = owner
+    card.known_to = list(engine.seats)
+    card.revealed_to = list(engine.seats)
+    item = make_stack_item(
+        stack_id=engine._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind="spell",
+        controller=owner,
+        label=name,
+        card_object_id=card.object_id,
+        default_destination=(
+            "battlefield"
+            if fixture.db.lookup(name).is_permanent_spell
+            else "graveyard"
+        ),
+        visibility=list(engine.seats),
+        context={"dynamic_effects": []},
+    )
+    engine.state.stack.append(item)
+    return item
+
+
+def put_battlefield_creature_from_deck(
+    engine: CommanderEngine,
+    owner: str,
+    *,
+    ref: str,
+) -> CardInstance:
+    """Move the first non-commander off-battlefield creature owned by owner onto the battlefield."""
+    for card in engine.state.cards.values():
+        if (
+            card.owner == owner
+            and not card.is_commander
+            and card.zone != "battlefield"
+            and "creature" in str(engine._effective_card_data(card).get("type_line") or "").casefold()
+        ):
+            engine._remove_from_zone(card)
+            engine._reset_zone_change(card, "battlefield")
+            card.zone = "battlefield"
+            card.controller = owner
+            card.ref = ref
+            card.known_to = list(engine.seats)
+            card.revealed_to = list(engine.seats)
+            engine.state.players[owner].zones["battlefield"].append(card.object_id)
+            return card
+    raise AssertionError(f"No creature found for seat {owner}")
+
+
+def make_rules_fixture_session(
+    db: Any,
+    deck_a: Any,
+    deck_b: Any,
+    *,
+    players: int,
+    seed: int,
+    auto_pass_empty: bool = False,
+    reset_mode: str = "none",
+    priority_player: str | None = _UNSET,
+    clear_passes: bool = False,
+    clear_logs: bool = False,
+    precombat_main: bool = False,
+    combat_step: str | None = None,
+    combat_phase_index: int | None = None,
+    include_combat_state: bool = False,
+    card_override: str | None = None,
+) -> Any:
+    """Build a rules test session, keep all hands, and apply the requested fixture reset."""
+    import copy
+
+    from common import (
+        keep_all,
+        make_session,
+        reset_rules_fixture_session,
+        reset_rules_fixture_session_with_empty_stack,
+        reset_rules_fixture_session_with_empty_triggers,
+    )
+
+    first_deck = deck_a
+    if card_override is not None:
+        first_deck = copy.deepcopy(deck_a)
+        next(
+            entry for entry in first_deck.entries if entry.board == "mainboard"
+        ).name = card_override
+
+    session = make_session(
+        db,
+        first_deck,
+        deck_b,
+        players=players,
+        seed=seed,
+        auto_pass_empty=auto_pass_empty,
+    )
+    keep_all(session)
+    if reset_mode == "base":
+        return reset_rules_fixture_session(session)
+    if reset_mode == "empty_stack":
+        return reset_rules_fixture_session_with_empty_stack(session)
+    if reset_mode == "empty_triggers":
+        return reset_rules_fixture_session_with_empty_triggers(session)
+
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    if precombat_main:
+        engine.state.active_player = "A"
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine.state.stack.clear()
+    if priority_player is not _UNSET:
+        engine.state.priority_player = priority_player
+    if clear_passes:
+        engine.state.priority_passes = []
+    if combat_step is not None:
+        engine.state.phase = "combat"
+        engine.state.step = combat_step
+        if combat_phase_index is not None:
+            engine.state.phase_index = combat_phase_index
+    if include_combat_state:
+        from quorune.model import CombatState
+
+        engine.state.combat = CombatState()
+    if clear_logs:
+        session.commands.clear()
+        session.decisions.clear()
+    return session
+
+
+def pass_session_until(
+    session: Any,
+    predicate: Any,
+    *,
+    limit: int = 24,
+    timeout_message: str = "Resolution did not reach the expected state",
+) -> None:
+    """Pass priority for the first pending principal until predicate() returns truthy."""
+    for _ in range(limit):
+        if predicate():
+            return
+        principals = session.pending_principals()
+        if not principals:
+            raise AssertionError("Resolution stopped without a decision")
+        result = session.act(principals[0], {"action_id": "pass"})
+        if not result.ok:
+            raise AssertionError(result.summary)
+    raise AssertionError(timeout_message)
+
+
+def prepare_session_main_priority(session: Any, seat: str = "A") -> None:
+    """Set precombat main with an empty stack, grant priority to seat, and pump."""
+    engine = session.engine
+    engine.state.active_player = seat
+    engine.state.started = True
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+    engine.state.stack.clear()
+    engine.state.priority_passes = []
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.permissions.invalidate_current()
+    engine._grant_priority(seat)
+    engine.pump()

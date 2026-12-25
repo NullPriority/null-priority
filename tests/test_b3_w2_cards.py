@@ -45,6 +45,7 @@ from quorune.rules.query_counter_placement import (
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import assert_card_exact_closed_bound
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -69,23 +70,12 @@ class Batch3Wave2Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_card_exact_and_closed(self, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        _, ir, _ = assert_card_exact_closed_bound(
+            self, self.pinned_db, self.registry, name,
+            compile_card_fn=compile_oracle_card,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        self.assertEqual("exact", ir.status, ir.material_residuals)
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
         return ir
 
     def test_all_three_cards_compile_exact_and_bind_strictly(self):

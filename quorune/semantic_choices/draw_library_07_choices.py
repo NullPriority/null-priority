@@ -183,13 +183,8 @@ class HauntingImitationChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Haunting Imitation does not accept interactive choice responses")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Haunting Imitation does not accept interactive choice responses")
 
 
 # ---------------------------------------------------------------------------
@@ -792,7 +787,10 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_06_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
+from .semantic_choice_helpers_02 import (
+    shared_extract_mapping_str_tuple,
+    reject_auto_continue_response,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
-from typing import Any, Mapping as TypingMapping
+from typing import Any, Mapping as TypingMapping, NoReturn
 
 from .model import SemanticChoiceError
 
@@ -1001,3 +1001,40 @@ def shared_eligible_creature_logical_mv_map(
             continue
         rows[row.ref] = (row.logical_object_id, row.mana_value if type(row.mana_value) is int else 0)
     return FrozenMap(rows)
+
+
+def reject_auto_continue_response(message: str) -> NoReturn:
+    raise SemanticChoiceError(message)
+
+
+def describe_choice_passthrough(handler: Any) -> dict[str, Any]:
+    return {
+        "handler_id": handler.handler_id,
+        "operation": handler.operation,
+        "schema_version": handler.schema_version,
+        "capability_dependencies": list(handler.capability_dependencies),
+    }
+
+
+def build_auto_prepare_with_source(
+    effect: TypingMapping[str, Any],
+    item: Any,
+    *,
+    reason: str,
+    target_ref: str | None = None,
+) -> Any:
+    from ..replacement.immutable import FrozenMap
+    from .model import automatic_preparation, choice_source_binding
+
+    controller, source_ref = choice_source_binding(effect, item)
+    source_object_id = str(
+        effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
+    )
+    cont = dict(effect)
+    cont["controller"] = controller
+    cont["source_ref"] = source_ref
+    if source_object_id:
+        cont["source_object_id"] = source_object_id
+    if target_ref is not None:
+        cont["target_ref"] = target_ref
+    return automatic_preparation(reason=reason, continuation_effect=FrozenMap(cont))

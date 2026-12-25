@@ -26,6 +26,7 @@ from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_pinned_card_overlay_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -33,50 +34,14 @@ PINNED_DB = resolve_pinned_card_db()
 class FamTriggerEffectP1OmenMachineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        pinned = CardDatabase(PINNED_DB)
-        try:
-            rec = pinned.lookup("Omen Machine", fuzzy=False)
-            extra = Path(cls.temporary.name) / "omen-machine.json"
-            extra.write_text(json.dumps({
-                "schema_version": 1,
-                "fixture_kind": "public_exact_list_card_data",
-                "source": "candidate287/catalog/cards.sqlite3",
-                "cards": [{
-                    "oracle_id": rec.oracle_id,
-                    "name": rec.name,
-                    "mana_cost": rec.mana_cost,
-                    "cmc": rec.mana_value,
-                    "type_line": rec.type_line,
-                    "oracle_text": rec.oracle_text,
-                    "power": rec.power,
-                    "toughness": rec.toughness,
-                    "loyalty": rec.loyalty,
-                    "defense": rec.defense,
-                    "colors": list(rec.colors),
-                    "color_identity": list(rec.color_identity),
-                    "keywords": list(rec.keywords),
-                    "produced_mana": list(rec.produced_mana),
-                    "layout": rec.layout,
-                    "released_at": rec.released_at,
-                    "legalities": dict(rec.legalities),
-                }],
-            }), encoding="utf-8")
-        finally:
-            pinned.close()
-        path = Path(cls.temporary.name) / "fam-te-p1-omen-machine.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            extra,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = cls.db
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_pinned_card_overlay_cls(
+            cls,
+            pinned_db_path=PINNED_DB,
+            card_name='Omen Machine',
+            extra_filename='omen-machine.json',
+            db_filename='fam-te-p1-omen-machine.sqlite3',
+            base_fixture=ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+        )
 
     tearDownClass = native_database_teardown()
 

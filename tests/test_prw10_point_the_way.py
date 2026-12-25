@@ -1,22 +1,16 @@
 """PRW10: Point the Way (speed-bounded tapped basic-land search)."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_inline_cards_fixture_cls
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.player_speed_model import SPEED_CAPABILITY, SPEED_KEY
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -60,27 +54,8 @@ CARDS = [
 class PointTheWayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        tmp = Path(cls.temporary.name)
-        fixture_path = tmp / "prw10-point-the-way.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "source": "PRW10 Point the Way", "cards": CARDS}),
-            encoding="utf-8",
-        )
-        db_path = tmp / "prw10-ptw.sqlite3"
-        build_fixture_database(
-            [fixture_path, ROOT / "tests/fixtures/bound-effect-program-cards.json"],
-            db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition(
-            "PRW10 Point the Way",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
+        setup_inline_cards_fixture_cls(
+            cls, "prw10-ptw.sqlite3", "prw10-point-the-way.json", "PRW10 Point the Way", CARDS,
         )
 
     def test_prw10_point_the_way_compiles_exact_and_strict_binds(self):

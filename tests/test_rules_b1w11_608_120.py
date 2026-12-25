@@ -23,6 +23,7 @@ from quorune.trigger_batches import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from stack_item_support import put_battlefield_creature_from_deck
 
 
 class B1w11Rules608And120Tests(unittest.TestCase):
@@ -50,23 +51,7 @@ class B1w11Rules608And120Tests(unittest.TestCase):
         return session, engine
 
     def put_battlefield_creature(self, engine, owner: str, *, ref: str) -> CardInstance:
-        for card in engine.state.cards.values():
-            if (
-                card.owner == owner
-                and not card.is_commander
-                and card.zone != "battlefield"
-                and "creature" in str(engine._effective_card_data(card).get("type_line") or "").casefold()
-            ):
-                engine._remove_from_zone(card)
-                engine._reset_zone_change(card, "battlefield")
-                card.zone = "battlefield"
-                card.controller = owner
-                card.ref = ref
-                card.known_to = list(engine.seats)
-                card.revealed_to = list(engine.seats)
-                engine.state.players[owner].zones["battlefield"].append(card.object_id)
-                return card
-        raise AssertionError(f"No creature found for seat {owner}")
+        return put_battlefield_creature_from_deck(engine, owner, ref=ref)
 
     def test_b1w11_608_2f_relative_order_persists_on_stack_item_and_replays(self) -> None:
         session, engine = self.make_engine(6081101, players=3)

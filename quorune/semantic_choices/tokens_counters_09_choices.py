@@ -99,6 +99,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_for_keys,
     shared_extract_strict_ref_tuple_for_keys,
 )
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 # === p2_b1_15_choices ===
@@ -392,14 +393,8 @@ class DenryKlinEtbTriggerChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Denry Klin ETB trigger does not accept a manual choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Denry Klin ETB trigger does not accept a manual choice response")
 
 
 # ---------------------------------------------------------------------------

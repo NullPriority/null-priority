@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
+from stack_item_support import make_rules_fixture_session
 """Focused live CR 508.1c/d/g/h/i/j, 508.5a, and 509.1b/c/d/e/f tests (Rules B6-w4)."""
 
 from dataclasses import replace
@@ -10,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import ROOT, load_assets
 from declaration_support import compiled_declaration_fragments
 from quorune.abilities import parse_activated_abilities
 from quorune.ability_fragments import ability_fragment_to_dict
@@ -54,27 +55,12 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
+            combat_step=step, combat_phase_index=TURN_STEPS.index(("combat", step)),
+            include_combat_state=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = step
-        engine.state.phase_index = TURN_STEPS.index(("combat", step))
-        engine.state.combat = CombatState()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def _creature(

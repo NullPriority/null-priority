@@ -95,6 +95,7 @@ from ..semantic_runtime.mana_casting_09_runtime import (
 )
 from .model import choice_source_binding
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 # === p2_b2_45_choices ===
@@ -767,15 +768,8 @@ class NikoChapter1ChoiceHandler:
             reason="niko_chapter_1_auto_life_gain",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Niko Defies Destiny (Chapter I) has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Niko Defies Destiny (Chapter I) has no interactive choice step")
 
 
 # ---------------------------------------------------------------------------
@@ -819,15 +813,8 @@ class NikoChapter2ChoiceHandler:
             reason="niko_chapter_2_auto_add_mana",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Niko Defies Destiny (Chapter II) has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Niko Defies Destiny (Chapter II) has no interactive choice step")
 
 
 # ---------------------------------------------------------------------------

@@ -42,6 +42,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import assert_card_exact_closed_bound
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -66,25 +67,13 @@ class Batch3Wave6Tests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_exact_closed_bound(self, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        return assert_card_exact_closed_bound(
+            self, self.pinned_db, self.registry, name,
+            compile_card_fn=compile_oracle_card,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
+            assert_empty_residuals=True, include_name_in_msg=True,
         )
-        self.assertEqual("exact", ir.status, (name, ir.material_residuals))
-        self.assertEqual((), ir.material_residuals, name)
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"), name)
-        self.assertEqual([], program.trust_closure.get("blockers"), name)
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"), name)
-        return record, ir, program
 
     def test_all_three_wave6_cards_and_chishiro_compile_exact_and_bind(self):
         # 1. Cemetery Recruitment

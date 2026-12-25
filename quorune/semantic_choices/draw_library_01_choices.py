@@ -63,7 +63,10 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_enum_from_mapping_or_attr
+from .semantic_choice_helpers_02 import (
+    shared_extract_enum_from_mapping_or_attr,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_13_choices ===
@@ -147,13 +150,8 @@ class ElvenFarsightResolveHandler:
             prepend_effects=tuple(followup),
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ElvenFarsightResolveHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ElvenFarsightResolveHandler never waits for a choice response")
 
 
 class ElvenFarsightRevealDrawHandler:
@@ -349,13 +347,8 @@ class ErestorVotingFinishedHandler:
             intents=intents,
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ErestorVotingFinishedHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ErestorVotingFinishedHandler never waits for a choice response")
 
 
 class ErestorDrawCardHandler:
@@ -402,13 +395,8 @@ class ErestorDrawCardHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: SemanticChoiceContinuation,
-        response: Mapping[str, Any],
-        query: SemanticChoiceQuery,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("ErestorDrawCardHandler never waits for a choice response")
+    def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("ErestorDrawCardHandler never waits for a choice response")
 
 
 P2_B3_13_CHOICE_HANDLERS = (

@@ -19,6 +19,10 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.shared_creature_type_model import SHARED_CREATURE_TYPE_QUERY_CAPABILITY
 from quorune.targets import TargetGroup
 from test_controller_creature_keyword_absence import register_card
+from session_fixture_support import (
+    pass_priority_stack,
+    setup_pinned_db_cls,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -31,32 +35,14 @@ class F3Pass7CardsTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        cls.db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "F3 Pass 7 Fixture",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+        setup_pinned_db_cls(cls, db_path=PINNED_DB, deck_name='F3 Pass 7 Fixture')
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls.temporary.cleanup()
 
     def pass_stack(self, game) -> None:
-        for _ in range(40):
-            if not game.state.stack:
-                return
-            decision = game.state.pending_decision
-            if decision is None or decision.kind != "priority":
-                return
-            seat = decision.actors[0]
-            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
-        raise AssertionError("Stack did not empty within 40 passes")
+        pass_priority_stack(self, game)
 
     def test_unbury_compiles_strict_and_rejects_invalid_shapes(self) -> None:
         record = self.db.lookup("Unbury", fuzzy=False)

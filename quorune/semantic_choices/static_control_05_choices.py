@@ -93,7 +93,10 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .semantic_choice_helpers_02 import (
+    shared_extract_normalized_mode_for_keys,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_58_choices ===
@@ -156,13 +159,8 @@ class RiskyMoveUpkeepChoiceHandler:
             reason="risky_move_upkeep_transfer",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Risky Move upkeep handler auto-continues and does not accept responses")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Risky Move upkeep handler auto-continues and does not accept responses")
 
 
 # ---------------------------------------------------------------------------

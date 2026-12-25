@@ -43,7 +43,7 @@ from quorune.semantic_runtime.turn_graveyard_loss import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
-from session_fixture_support import load_card_fixture
+from session_fixture_support import load_card_fixture, setup_extra_cards_replay_cls
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -215,21 +215,15 @@ class ThreeP1ArchNinGuildmageRuntimeReplayTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "p1-arch-nin-gm.sqlite3"
-        extra = Path(cls.temporary.name) / "p1-arch-nin-gm-cards.json"
-        cards = [
-            _load_card_fixture(n)
-            for n in ("Runed Arch", "Nin, the Pain Artist", "Duskmantle Guildmage", "Hill Giant")
-        ]
-        extra.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", extra], path)
-        cls.db = CardDatabase(path)
-        cls.registry = _build_extended_registry()
-        cls.deck = DeckDefinition(
-            "Three P1 Arch Nin GM",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
+        setup_extra_cards_replay_cls(
+            cls,
+            base_fixture=ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+            db_filename='p1-arch-nin-gm.sqlite3',
+            extra_filename='p1-arch-nin-gm-cards.json',
+            card_names=('Runed Arch', 'Nin, the Pain Artist', 'Duskmantle Guildmage', 'Hill Giant'),
+            load_card_fixture_fn=_load_card_fixture,
+            extended_registry_fn=_build_extended_registry,
+            deck_name='Three P1 Arch Nin GM',
         )
 
     tearDownClass = native_database_teardown()

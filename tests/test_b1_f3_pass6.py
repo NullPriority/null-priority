@@ -39,6 +39,10 @@ from quorune.semantic_runtime.draw_exile_play import (
 from quorune.semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
 from test_controller_creature_keyword_absence import register_card
 from capability_registry_support import extend_registry_with_templates
+from session_fixture_support import (
+    advance_session_to,
+    pass_priority_stack,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -102,32 +106,10 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def pass_stack(self, game) -> None:
-        for _ in range(40):
-            if not game.state.stack:
-                return
-            decision = game.state.pending_decision
-            if decision is None or decision.kind != "priority":
-                return
-            seat = decision.actors[0]
-            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "pass"})
-        raise AssertionError("Stack did not empty within 40 passes")
+        pass_priority_stack(self, game)
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
-        for _ in range(400):
-            if game.state.active_player == target_player and game.state.step == target_step:
-                return
-            decision = game.state.pending_decision
-            seat = decision.actors[0]
-            if decision.kind == "priority":
-                result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            elif decision.kind == "combat.attackers":
-                result = game.act(f"pilot:{seat}", {"action_id": "attack", "attacks": {}})
-            elif decision.kind == "combat.blockers":
-                result = game.act(f"pilot:{seat}", {"action_id": "block", "blocks": {}})
-            else:
-                raise AssertionError(f"Unexpected decision: {decision.kind}")
-            self.assertTrue(result.ok, result.summary)
-        raise AssertionError(f"Did not reach {target_player}/{target_step}")
+        advance_session_to(game, target_player=target_player, target_step=target_step)
 
     def test_samwise_compiles_strict_and_rejects_mutations(self) -> None:
         record = self.db.lookup("Samwise the Stouthearted", fuzzy=False)

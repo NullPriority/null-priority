@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
@@ -856,16 +857,7 @@ P2_B5_52_OPS: frozenset[str] = frozenset(
 
 
 def _is_human(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "human" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(s).lower() == "human" for s in subtypes):
-                return True
-    return False
+    return shared_has_subtype_annotation_fallback(host_or_query, card, "human", type_line_fn=_card_type_line)
 
 
 def _is_token(card: Any) -> bool:

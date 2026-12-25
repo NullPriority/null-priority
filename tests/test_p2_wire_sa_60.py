@@ -36,6 +36,7 @@ from quorune.rules.p2_sa_60 import (
 from common import resolve_pinned_card_db
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from session_fixture_support import all_face_blockers as _all_blockers
+from runtime_assertion_support import assert_p2_wire_exact_and_fail_closed
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_60_capabilities.json")
@@ -65,43 +66,12 @@ class P2WireSa60Tests(unittest.TestCase):
         expected_node_count: int,
         preserved_templates: dict[int, str] | None = None,
     ) -> None:
-        card = self.db.lookup(card_name)
-
-        # Positive: exact under reg_with_caps
-        ir = compile_oracle_card(card, capability_registry=self.reg_with_caps, capability_profile=PROFILE)
-        self.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status} ({ir.material_residuals})")
-        self.assertEqual(len(ir.material_residuals), 0)
-        face = ir.faces[0]
-        self.assertTrue(face.exact)
-        self.assertEqual(len(face.nodes), expected_node_count)
-        if preserved_templates:
-            for idx, tpl in preserved_templates.items():
-                self.assertEqual(face.nodes[idx].template_id, tpl)
-                self.assertTrue(face.nodes[idx].exact)
-                self.assertTrue(face.nodes[idx].lowerable)
-
-        # generated_programs succeeds and matches preserved lowerable nodes
-        progs = generated_programs(
-            self.db,
-            card,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        assert_p2_wire_exact_and_fail_closed(
+            self, card_name, cap_ids,
+            expected_node_count=expected_node_count, preserved_templates=preserved_templates,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+            registry_without_fn=_registry_without, all_blockers_fn=_all_blockers, capability_profile=PROFILE,
         )
-        self.assertIsInstance(progs, list)
-
-        # Negative: missing each capability fails closed with capability:missing:<id>
-        for cap_id in cap_ids:
-            stripped = _registry_without(self.reg_with_caps, cap_id)
-            bad_ir = compile_oracle_card(card, capability_registry=stripped, capability_profile=PROFILE)
-            self.assertNotEqual(bad_ir.status, "exact")
-            self.assertIn(f"capability:missing:{cap_id}", _all_blockers(bad_ir))
-
-        # Negative: capability_registry=None fails closed with capability:<id>
-        none_ir = compile_oracle_card(card, capability_registry=None, capability_profile=PROFILE)
-        self.assertNotEqual(none_ir.status, "exact")
-        none_blockers = _all_blockers(none_ir)
-        for cap_id in cap_ids:
-            self.assertIn(f"capability:{cap_id}", none_blockers)
 
     def test_p2_wire_sa_60_garruk_exact_and_fail_closed(self) -> None:
         self._assert_exact_and_fail_closed(

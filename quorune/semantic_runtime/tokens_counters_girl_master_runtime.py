@@ -28,6 +28,7 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 
@@ -876,11 +877,10 @@ class MasterGallifreyExileIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Make Them Pay exile intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Make Them Pay exile intent requires nonempty identities",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -892,11 +892,10 @@ class MasterGallifreyTokenCopyIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)
-        ):
-            raise SemanticNodeError("Make Them Pay token copy intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Make Them Pay token copy intent requires nonempty identities",
+        )
 
 
 def execute_gallifrey_exile_intent(sink: Any, intent: MasterGallifreyExileIntent) -> str | None:

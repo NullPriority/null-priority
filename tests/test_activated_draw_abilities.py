@@ -28,6 +28,7 @@ from quorune.rules.node_capability_shapes import (
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import pass_session_until
 
 
 DRAW_CAPABILITY = "zone.draw.library_to_hand"
@@ -515,16 +516,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24):
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
