@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ LOKI_DECEIVER_CAPS: tuple[str, ...] = ('token.copy.optional_controlled_set', 'tr
 LOVE_ON_BATTLEFIELD_CAPABILITY = 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter'
 LOVE_ON_BATTLEFIELD_CAPS: tuple[str, ...] = ('counter.producer.fixed_effect', 'trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_24 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,

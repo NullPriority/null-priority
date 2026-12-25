@@ -16,7 +16,7 @@ from quorune.compiler.casting_activation_metadata_templates import (
     static_self_zone_cast_permission_handler,
 )
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.casting_activation_metadata import (
     LOYALTY_COST_MODIFIER_EVENT,

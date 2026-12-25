@@ -16,7 +16,6 @@ from quorune.compiler.bound_effect_programs import _target_controller_fixed_resu
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.continuous_conditions import FixedPublicStateConditionKind
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.errors import GameRuleError
 from quorune.oracle_ir import _effect_template as effect_template, compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry

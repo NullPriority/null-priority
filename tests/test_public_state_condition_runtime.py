@@ -5,7 +5,7 @@ import json
 import tempfile
 import unittest
 from unittest import mock
-from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
+from common import advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import StaticComponentSpec, ability_fragment_to_dict
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
 from quorune.carddb import CardRecord
@@ -21,7 +21,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import LifeChangeIntent, default_continuous_effect_component_registry
 from quorune.turn_history import record_creature_attack_history
-from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
+from public_state_condition_support import focused_card_database, source_context
 from common import assert_saved_fixture_replay
 from engine_advance_support import grant_priority_and_reset_checkpoint, resolve_top_stack_item
 

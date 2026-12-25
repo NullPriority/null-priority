@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope, ResolvedDamageDeathExile
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.emblem_program_model import (
@@ -37,7 +32,6 @@ from quorune.rules.balor import (
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.loyalty_damage import (

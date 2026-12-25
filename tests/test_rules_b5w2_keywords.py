@@ -14,7 +14,6 @@ Covers:
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_created_entry_aura_attachment as aura_fixture
@@ -27,7 +26,6 @@ from quorune.ability_fragments import (
 )
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.keyword_event_effect_nodes import (
-    FixedKeywordEventEffectSpec,
     fixed_keyword_event_effect_node,
     fixed_keyword_event_effect_spec,
 )

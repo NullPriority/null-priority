@@ -10,7 +10,6 @@ from random import Random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan

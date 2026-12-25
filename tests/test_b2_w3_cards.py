@@ -1,30 +1,21 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
-from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_discard_templates import damage_player_discard_result
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.public_history_conditions import fixed_public_history_condition
 from quorune.compiler.scheduled_player_triggers import scheduled_player_binding_spec
 from quorune.compiler.spell_cast_predicates import fixed_spell_cast_binding_spec
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.projection import ProjectionCursor
 from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.affected_player_discard_capability_shapes import (
     fixed_context_player_discard_node_capabilities,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, setup_inline_card_suite_cls
 

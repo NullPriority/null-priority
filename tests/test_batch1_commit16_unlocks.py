@@ -1,6 +1,5 @@
 """Commit #16 Rust unlocks: Celestial Flare and Dystopia."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

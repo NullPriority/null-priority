@@ -1,10 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -25,7 +21,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
 )
 from quorune.rules.connive_capability_shapes import fixed_connive_node_capabilities
 from quorune.semantics import SemanticRegistry

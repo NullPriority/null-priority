@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -29,7 +28,7 @@ SOLDIER_MILITARY_PROGRAM_CAPS = ('choice.modal.commander_cast_both', 'counter.pr
 SPECTACULAR_SHOWDOWN_CAPABILITY = 'spell.overload.double_strike_counter_then_goad_added'
 SPECTACULAR_SHOWDOWN_CAPS = ('casting.alternative_cost.overload_fixed_mana', 'combat.goad.fixed_instruction', 'counter.producer.fixed_effect', 'spell.overload.double_strike_counter_then_goad_added')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b42 import (
     FAMILY_CARDS,
     SOLDIER_MODE_BUFF,

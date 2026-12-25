@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import os
 from types import SimpleNamespace
 import unittest
 
@@ -15,11 +14,9 @@ from fixture_db_support import compile_commander_review_programs
 from quorune.rules.event_subscriptions import source_event_intervening_recheck
 from quorune.rules.spell_cast_events import (
     OFF_TURN_CAST_DRAW_DEPENDENCIES,
-    OFF_TURN_CAST_DRAW_FIELD,
     OFF_TURN_CAST_DRAW_TEMPLATE,
     SpellCastEventError,
     bind_off_turn_cast_draw,
-    off_turn_cast_condition,
     off_turn_cast_draw_effect,
     off_turn_cast_draw_program_dependencies,
 )

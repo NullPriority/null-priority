@@ -1,3 +1,4 @@
+"""Shared assertion helpers for P2 wire tests."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping

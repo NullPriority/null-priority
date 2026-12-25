@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -94,7 +93,7 @@ ZIMONE_LANDFALL_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_58 import (
     BELLO_COMBAT_DRAW_TEXT,
     CAPABILITY_ARTHUR_ATTACK_LOOK,

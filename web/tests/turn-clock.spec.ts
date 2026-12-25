@@ -5,14 +5,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { clickMove, projectedPacket } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 import { openGameMenu, startRoomGame } from "./support/startup";
+import { enter as enterGuest, practiceGame as game } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
 async function enter(page: Page, name: string, route = "/") {
-  await page.goto(route);
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
+  await enterGuest(page, name, { route, exact: true });
   await page.evaluate(async () => {
     const module = "/src/api.ts";
     const { api } = await import(module);
@@ -29,14 +27,6 @@ async function deck(page: Page, commander: string, land: string) {
   await page.getByTestId("submit-deck").click();
   await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
-}
-
-async function game(page: Page, gameId: string) {
-  return page.evaluate(async (id) => {
-    const module = "/src/api.ts";
-    const { api } = await import(module);
-    return (await api.game(id)).game;
-  }, gameId);
 }
 
 async function clockControl(page: Page, button: string, operation: string) {

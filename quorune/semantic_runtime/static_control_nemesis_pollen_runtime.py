@@ -19,7 +19,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_colors
 from .semantic_runtime_helpers_05 import shared_next_state_seq
@@ -106,7 +105,6 @@ from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a as _
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:

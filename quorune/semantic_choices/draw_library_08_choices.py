@@ -95,7 +95,6 @@ from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_OP,
     KARFELL_HARBINGER_CAPABILITY,
     KARFELL_HARBINGER_HANDLER_ID,
-    KARFELL_HARBINGER_NAME,
     KARFELL_HARBINGER_OP,
     GravenLoreResolveIntent,
     KarfellHarbingerManaIntent,

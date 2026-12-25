@@ -19,7 +19,6 @@ from quorune.compiler import fractional_player_templates as player_result_templa
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,

@@ -2,13 +2,10 @@
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError,
     CharacteristicQuantityScope,
@@ -17,10 +14,8 @@ from quorune.characteristic_fragments import (
     QueryCharacteristicModifierSpec,
 )
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from quorune.rules.capabilities import CapabilityRegistry
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_fixture_db_cls
 

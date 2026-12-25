@@ -12,7 +12,6 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
-    shared_card_owner_b8fc6491 as _card_owner,
     shared_card_record_for_1d70c5ca as _card_record_for,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,

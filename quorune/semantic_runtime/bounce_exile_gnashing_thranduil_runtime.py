@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 
 # ---------------------------------------------------------------------------
@@ -106,10 +105,8 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line

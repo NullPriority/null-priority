@@ -16,30 +16,25 @@ Covers 3 ``casting.lifecycle`` Suspend cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.suspend_external import add_or_remove_counter_choice, adjust_time_counters
 from quorune.semantic_runtime.tokens_counters_07_runtime import (
@@ -48,19 +43,14 @@ from quorune.semantic_runtime.tokens_counters_07_runtime import (
     CHARNEL_NAME,
     CHARNEL_ORACLE_ID,
     CHARNEL_REANIMATE_OP,
-    CHARNEL_RUNTIME_DEPS,
     CHARNEL_TEMPLATE_ID,
     DINOSAURS_CAPABILITY,
-    DINOSAURS_NAME,
     DINOSAURS_ORACLE_ID,
-    DINOSAURS_RUNTIME_DEPS,
     DINOSAURS_TEMPLATE_ID,
     DINOSAURS_TOKEN_OP,
     P2_B2_23_CAPABILITIES,
     WATCHER_CAPABILITY,
-    WATCHER_NAME,
     WATCHER_ORACLE_ID,
-    WATCHER_RUNTIME_DEPS,
     WATCHER_TEMPLATE_ID,
 )
 from quorune.semantics import SemanticRegistry
@@ -75,7 +65,6 @@ from tests.capability_registry_support import integrated_registry as _integrated
 from session_fixture_support import (
     build_promoted_uniform_session,
     add_engine_card,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 from engine_advance_support import resolve_stack_until_choice_or_empty

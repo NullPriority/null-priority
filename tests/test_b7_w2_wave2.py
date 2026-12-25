@@ -2,10 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -28,7 +24,6 @@ from quorune.record import checkpoint_envelope
 from quorune.resolution_conditions import controller_damage_result_is_fixed
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown

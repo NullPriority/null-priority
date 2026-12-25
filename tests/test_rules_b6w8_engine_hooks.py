@@ -21,7 +21,6 @@ from quorune.rules.opponent_block_control import (
     _validate_payment_frame,
 )
 from quorune.selection.apnap import (
-    RESOLVED_RELATIVE_ORDER_CONTEXT,
     read_resolved_relative_action_order,
 )
 from quorune.semantic_choices.master_warcraft import (

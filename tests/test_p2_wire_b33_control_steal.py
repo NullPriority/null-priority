@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -21,7 +20,7 @@ DISORDER_IN_THE_COURT_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-disor
 DOMINEERING_WILL_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-domineering-will"]["nodes"][0]["capability_deps"])
 ESPERS_TO_MAGICITE_CAPS: tuple[str, ...] = tuple(_SB1_B33_HANDLERS["b33-espers-to-magicite"]["nodes"][0]["capability_deps"])
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b33_control_steal import (
     FAMILY_CARDS,
     apply_humiliator_layer_pt,

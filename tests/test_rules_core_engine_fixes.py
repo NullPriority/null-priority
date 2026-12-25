@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from common import assert_saved_fixture_replay
 from engine_advance_support import keep_all_and_reset_priority
 

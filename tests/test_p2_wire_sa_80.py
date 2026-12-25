@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -81,7 +80,7 @@ JASON_BRIGHT_CAPS: tuple[str, ...] = tuple(
     )
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_80 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,

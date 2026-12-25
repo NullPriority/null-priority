@@ -50,13 +50,11 @@ from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_04_runtime import (
     ETCHINGS_CAPABILITY,
     ETCHINGS_CHOICE_HANDLER_ID,
-    ETCHINGS_NAME,
     ETCHINGS_OP,
     ETCHINGS_ORACLE_ID,
     P2_B2_31_OPS,
     ROSE_TYLER_CAPABILITY,
     ROSE_TYLER_HANDLER_ID,
-    ROSE_TYLER_NAME,
     ROSE_TYLER_OP,
     ROSE_TYLER_ORACLE_ID,
     ROSE_TYLER_TEMPLATE_ID,

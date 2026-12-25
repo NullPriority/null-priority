@@ -3,12 +3,11 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 import tempfile
 import unittest
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune.carddb import CardDatabase
 from quorune.destruction import (
@@ -20,7 +19,7 @@ from quorune.destruction import (
     prepare_destructions,
     request_for_card,
 )
-from quorune.record import authoritative_state_hash, checkpoint_envelope
+from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.semantic_runtime import (
     DestroyPermanentIntent,

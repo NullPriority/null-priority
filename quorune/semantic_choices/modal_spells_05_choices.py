@@ -58,7 +58,6 @@ from ..semantic_runtime.modal_spells_dimir_drown_runtime import (
     DIMIR_CHARM_LOOK_COUNT,
     DIMIR_CHARM_MODE_COUNTER,
     DIMIR_CHARM_MODE_DESTROY,
-    DIMIR_CHARM_MODE_LOOK,
     DIMIR_CHARM_NAME,
     DIMIR_CHARM_OP,
     DROWN_IN_FILTH_CAPABILITY,

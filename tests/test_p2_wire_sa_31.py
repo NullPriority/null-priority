@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -62,7 +61,7 @@ SAZACAPS_BREW_GIFT_CAPS: tuple[str, ...] = (
     'trigger.event.given_gift',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_31 import (
     FAMILY_CARDS,
     frontline_heroism_triggers_for_spell,

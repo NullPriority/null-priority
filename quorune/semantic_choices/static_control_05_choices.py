@@ -43,8 +43,6 @@ from ..semantic_runtime.static_control_vow_go_runtime import (
     GO_NUTS_CAPABILITY,
     GO_NUTS_HANDLER_ID,
     GO_NUTS_MODES,
-    GO_NUTS_MODE_COUNTER,
-    GO_NUTS_MODE_FIGHT,
     GO_NUTS_NAME,
     GO_NUTS_OP,
     GO_NUTS_TEAMWORK_THRESHOLD,

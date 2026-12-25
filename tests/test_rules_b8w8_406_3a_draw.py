@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
-from quorune import CommanderEngine, CommanderSession, GameConfig
+from quorune import CommanderEngine, CommanderSession
 from quorune.drawing import (
     DrawEventRequest,
     RevealDrawnCardBySource,

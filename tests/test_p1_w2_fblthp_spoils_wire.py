@@ -3,7 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 """Live E2E hook tests for Fblthp, Lost on the Range (#108) and Share the Spoils (#73)."""
 
-import os
 import unittest
 from unittest.mock import patch
 

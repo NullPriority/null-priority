@@ -10,7 +10,6 @@ from common import keep_all, load_assets, make_session
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import (
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup

@@ -3,7 +3,6 @@ import scenario_protocol_fixture as scenario
 from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
-from contextlib import contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -19,7 +18,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.paid_x_combination_mana import (
@@ -28,7 +26,6 @@ from quorune.rules.paid_x_combination_mana import (
     OUTPUT,
     PaidXCombinationManaSpec,
     specialize,
-    validate_ability,
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown

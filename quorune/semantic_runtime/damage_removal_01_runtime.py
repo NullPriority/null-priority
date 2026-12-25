@@ -6,8 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-import hashlib
-import random
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import mana_value_from_cost

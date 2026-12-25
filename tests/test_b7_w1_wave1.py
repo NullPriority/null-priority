@@ -3,7 +3,6 @@ import scenario_protocol_fixture as scenario
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,7 +18,7 @@ from common import (
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.counter_placement import place_counters_on_refs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance

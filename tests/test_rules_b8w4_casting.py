@@ -13,13 +13,11 @@ from quorune.continuous_effect_state import (
     ResolutionContinuousComponent,
     ResolutionEffectSource,
     active_resolution_effects,
-    attach_pending_next_spell_effects,
     create_resolution_continuous_effect,
     expire_end_of_turn_continuous_effects,
     expire_next_turn_continuous_effects,
     pending_next_spell_effects,
     register_pending_next_spell_effect,
-    reserve_pending_next_spell_effects,
     stack_resolution_effects,
 )
 from quorune.continuous_effects import (

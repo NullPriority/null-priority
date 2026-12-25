@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import copy
 from functools import partial
 import json
 from pathlib import Path
@@ -10,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, load_assets
+from common import DB_PATH, load_assets
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_card_program

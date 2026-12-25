@@ -1,6 +1,5 @@
 """Commit #11 Rust unlock: Sister of Silence."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

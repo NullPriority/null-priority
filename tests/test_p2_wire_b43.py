@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -25,7 +24,7 @@ STORM_OF_SOULS_CAPS = ('combat.block.flying', 'spell.reanimate.all_creatures_1_1
 STRAGO_AND_RELM_CAPABILITY = 'activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac'
 STRAGO_AND_RELM_CAPS = ('activation.exile.opponent_top_until_isc_free_cast_creature_haste_sac', 'casting.permission.one_shot_exile_without_mana', 'combat.attack.haste', 'trigger.placement.apnap', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b43 import (
     FAMILY_CARDS,
     can_activate_strago_and_relm,

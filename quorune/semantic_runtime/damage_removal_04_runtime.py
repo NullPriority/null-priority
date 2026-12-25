@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..creature_subtypes import CREATURE_SUBTYPES

@@ -15,7 +15,6 @@ from quorune.oracle_ir import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from quorune.rules.capabilities import (

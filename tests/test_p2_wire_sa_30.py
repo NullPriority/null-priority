@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -47,7 +46,7 @@ WKABI_CAPS: tuple[str, ...] = (
     'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_30 import (
     FAMILY_CARDS,
     den_of_the_bugbear_enters_tapped,

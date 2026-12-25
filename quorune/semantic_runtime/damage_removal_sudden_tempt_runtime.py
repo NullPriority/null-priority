@@ -18,7 +18,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
@@ -121,7 +120,6 @@ def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) 
     shared_emit_coded_event(sink, code, summary, details, turn_sequence_fn=_current_turn_sequence)
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 

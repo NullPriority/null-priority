@@ -55,7 +55,6 @@ from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     MIKEY_MONA_COUNTERS_PICK_OP,
     MIKEY_MONA_ETB_HANDLER_ID,
     MIKEY_MONA_ETB_OP,
-    MIKEY_MONA_MODE_BOTH,
     MIKEY_MONA_MODE_COUNTERS,
     MIKEY_MONA_MODE_REGROW,
     MIKEY_MONA_NAME,

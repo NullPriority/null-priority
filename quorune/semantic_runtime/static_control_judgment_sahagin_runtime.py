@@ -72,7 +72,6 @@ def _current_turn_sequence(host_or_query: Any) -> int:
     return int(shared_current_turn_sequence(host_or_query, resolve_state_fn=_resolve_state, check_nested_turn_objs=True, default=0) or 0)
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 
 

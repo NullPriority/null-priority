@@ -7,7 +7,6 @@ import unittest
 
 from common import keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
-from quorune.errors import GameRuleError
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules.master_warcraft import (

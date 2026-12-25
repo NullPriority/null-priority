@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from quorune.bestow import BestowError, FixedManaBestowSpec, VariableManaBestowSpec
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase
@@ -21,7 +20,7 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown

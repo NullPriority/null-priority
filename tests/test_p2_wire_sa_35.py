@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -55,7 +54,7 @@ RESTORE_RELIC_CAPS: tuple[str, ...] = (
     'spell.graveyard.exile_artifact_or_creature_token_copy',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_35 import (
     ALREADY_EXACT_CARDS,
     CARD_ORACLE_IDS,

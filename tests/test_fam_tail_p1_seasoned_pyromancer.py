@@ -3,13 +3,11 @@ import scenario_protocol_fixture as scenario
 from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
-from contextlib import contextmanager
 from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 from common import ROOT
 from fake_runtime_support import using_extended_registry

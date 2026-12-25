@@ -20,7 +20,6 @@ from quorune.semantic_runtime.values import (
     GameInfoQuerySpec,
     InformationSourceKind,
     OneTimeGameInfoCache,
-    OneTimeGameInfoResult,
     UntargetedLogicalObjectHandle,
     UntargetedObjectOrigin,
     bind_untargeted_logical_object,

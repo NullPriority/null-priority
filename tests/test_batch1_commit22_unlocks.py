@@ -1,6 +1,5 @@
 """Commit #22 unlocks: attacks-or-blocks source maintenance cluster."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

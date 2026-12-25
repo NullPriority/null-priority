@@ -21,7 +21,7 @@ from quorune.compiler.ability_keyword_fragments import (
 from quorune.compiler.trigger_participation_templates import (
     static_trigger_multiplier_handler,
 )
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,

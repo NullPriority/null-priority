@@ -101,11 +101,9 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
 from ..semantic_runtime.combat_triggers_vigor_agrus_runtime import (
     AGRUS_KOS_CAPABILITY,
     AGRUS_KOS_HANDLER_ID,
-    AGRUS_KOS_NAME,
     AGRUS_KOS_OP,
     VIGOR_MORTIS_CAPABILITY,
     VIGOR_MORTIS_HANDLER_ID,
-    VIGOR_MORTIS_NAME,
     VIGOR_MORTIS_OP,
     AgrusKosAttackPumpIntent,
     VigorMortisIntent,

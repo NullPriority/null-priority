@@ -1,6 +1,7 @@
 import { Duplex, PDFDocument, PrintScaling } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { abortDeckEditorMedia } from "./support/deckEditorMocks.ts";
 
 async function join(page: Page, name: string) {
   await page.goto("/");
@@ -30,8 +31,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
   const viewer = await viewerContext.newPage();
   try {
     for (const page of [owner, viewer]) {
-      await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-      await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+      await abortDeckEditorMedia(page);
     }
     await join(owner, "Discovery deck publisher");
     await owner.getByRole("link", { name: "Decks", exact: true }).click();
@@ -151,8 +151,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
   const viewer = await viewerContext.newPage();
   try {
     for (const page of [owner, viewer]) {
-      await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-      await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+      await abortDeckEditorMedia(page);
     }
     await join(owner, "Followed deck publisher");
     const initialName = "Public followers test deck";
@@ -320,8 +319,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
 
   try {
     for (const page of [owner, viewer]) {
-      await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
-      await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+      await abortDeckEditorMedia(page);
     }
     await join(owner, "Challenge list creator");
     await owner.getByRole("link", { name: "Decks", exact: true }).click();

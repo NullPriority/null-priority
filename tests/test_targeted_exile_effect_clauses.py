@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
 from quorune.compiler.exile_templates import (

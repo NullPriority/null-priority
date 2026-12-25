@@ -7,7 +7,6 @@ from pathlib import Path
 
 from common import keep_all, load_assets, make_session
 from quorune import CommanderSession, GameConfig
-from quorune.model import YieldPolicy
 from quorune.pilot import PilotResponse
 from quorune.report import derive_review
 from card_setup_support import find_owned_printed_card

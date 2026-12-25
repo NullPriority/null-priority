@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -16,7 +15,7 @@ MERCURIAL_DAMAGE_CAPABILITY = "activation.sel_discard.damage_target_creature_mv"
 TURNTIMBER_PLANT_CAPABILITY = "trigger.gy_batch.land_cards_create_plant"
 BAG_OF_DEVOURING_CAPABILITY = "trigger.sel_sac.linked_exile_d10_return"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_selected_sac import (
     GRIMOIRE_BLACK_ZOMBIE_ANNOTATION,
     TARGET_CARDS,

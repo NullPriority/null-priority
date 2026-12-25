@@ -20,7 +20,6 @@ from quorune.discover_model import (
     SOURCE_POWER_NONLAND_SCAN_PROGRESS_VERSION, SOURCE_POWER_NONLAND_SCAN_VERSION,
     source_power_nonland_scan_effect, validate_nonland_scan_effect,
 )
-from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash

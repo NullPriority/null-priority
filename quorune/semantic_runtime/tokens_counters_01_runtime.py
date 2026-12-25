@@ -9,7 +9,6 @@ import random
 from typing import Any, Mapping
 from dataclasses import dataclass
 
-from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan

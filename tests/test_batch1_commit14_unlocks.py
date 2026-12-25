@@ -1,6 +1,5 @@
 """Commit #14 Rust unlocks: Diplomatic Escort, Corrupted Resolve, Charging Tuskodon."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

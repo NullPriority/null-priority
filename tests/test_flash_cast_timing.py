@@ -20,7 +20,6 @@ from quorune.oracle_ir import generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     load_default_capability_registry,

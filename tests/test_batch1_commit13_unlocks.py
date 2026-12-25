@@ -1,6 +1,5 @@
 """Commit #13 Rust unlocks: Cultivator Drone and Queen's Diamond."""
 
-import os
 from types import SimpleNamespace
 import unittest
 

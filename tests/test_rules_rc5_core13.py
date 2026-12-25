@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import unittest
 from dataclasses import replace
@@ -10,8 +9,6 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session
 from common import minimal_card_record
 from quorune.ability_fragments import (
-    ProtectionQualityKind,
-    ProtectionSpec,
     ability_fragment_to_dict,
 )
 from quorune.aura import (
@@ -45,7 +42,6 @@ from quorune.entry_counters import (
     effect_entry_counter_effects,
     intrinsic_entry_counter_effects,
 )
-from quorune.errors import GameRuleError
 from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.delegated_mode_choice import (

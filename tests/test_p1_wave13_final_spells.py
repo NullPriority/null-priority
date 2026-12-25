@@ -6,16 +6,13 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
 from activated_oracle_fixture import ActivatedOracleFixture
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discover_model import DISCOVER_OPERATION
 from quorune.model import CardInstance, StackItem

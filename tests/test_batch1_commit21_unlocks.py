@@ -1,6 +1,5 @@
 """Commit #21 Rust unlocks: FixedEffectPaymentModel sacrifice 2..5, discard excluded_types, Blood token."""
 
-import os
 import unittest
 
 from quorune.carddb import CardDatabase

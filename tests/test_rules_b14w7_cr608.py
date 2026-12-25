@@ -3,7 +3,6 @@ from __future__ import annotations
 import unittest
 
 from common import find_fixture_card, load_assets
-from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import object_matches_query, object_query_result

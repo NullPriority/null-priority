@@ -23,7 +23,6 @@ from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.room_unlock import build_room_unlock_offers, commit_room_unlock
 from quorune.session import CommanderSession

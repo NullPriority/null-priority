@@ -2,10 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
@@ -27,7 +23,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
 )
 from quorune.rules.source_protection_choice_shapes import (
     validate_white_creature_protection_result,

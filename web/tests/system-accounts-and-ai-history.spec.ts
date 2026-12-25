@@ -1,11 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
-}
+import { expect, test } from "@playwright/test";
+import { enter } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle finds the AI game history with readable results and a winning deck link on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -100,7 +94,7 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
 });
 
 test("@browser-lifecycle refreshes the player directory after the manager marks and restores a system account", async ({ page }) => {
-  await enter(page, "System account operator");
+  await enter(page, "System account operator", { exact: true });
   const account = { id: "4".repeat(32), display_name: "Rules QA", system_account: false };
   const flips: boolean[] = [];
   await page.route(/\/api\/v1\/me\/system-accounts(?:[/?]|$)/, async (route) => {

@@ -41,14 +41,12 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from quorune.rules import node_capability_shapes
 from quorune.semantic_runtime.values import resolve_semantic_value
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown

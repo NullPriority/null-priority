@@ -25,7 +25,6 @@ from quorune.aura.model import (
 )
 from quorune.aura.runtime import (
     effect_aura_target_ref,
-    legal_aura_target_refs,
     legal_aura_target_refs_for_specs,
     prepare_aura_entry,
     simple_aura_attachment_is_legal,

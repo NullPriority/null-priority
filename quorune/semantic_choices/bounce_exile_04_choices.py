@@ -68,7 +68,6 @@ from ..semantic_runtime.bounce_exile_gnashing_thranduil_runtime import (
     GNASHING_CAPABILITY,
     GNASHING_HANDLER_ID,
     GNASHING_MODE_MINUS_FIVE,
-    GNASHING_MODE_MINUS_ONE_PLAYER,
     GNASHING_MODES,
     GNASHING_NAME,
     GNASHING_OP,

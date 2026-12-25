@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-import tempfile
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
@@ -17,7 +16,7 @@ from quorune.mana_undo import (
 )
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay

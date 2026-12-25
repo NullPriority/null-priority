@@ -23,13 +23,11 @@ from quorune.compiler.spell_additional_cost_templates import (
     FixedCounterAdditionalCostTemplate,
     fixed_counter_additional_cost_template,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance
 from quorune.oracle_ir import (
     compile_oracle_card,
     generated_programs,
-    register_generated_programs,
 )
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -40,7 +38,7 @@ from quorune.record import (
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.replacement.model import COUNTER_REPLACEMENT_GENERATED_FIELD
 from quorune.replacement_effects import ReplacementEffectError
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry

@@ -1,6 +1,5 @@
 """Commit #15 Rust unlocks: Dispersal Shield and Jaded Response."""
 
-import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch

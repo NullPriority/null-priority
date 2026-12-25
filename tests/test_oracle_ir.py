@@ -50,7 +50,7 @@ from quorune.rules_corpus import verify_rules_corpus
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.semantics import (
     SemanticProgram,
     SemanticRegistry,

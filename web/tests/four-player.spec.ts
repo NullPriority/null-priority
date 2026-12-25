@@ -10,16 +10,10 @@ import {
   submitAuthorizedPass,
   viewRevision,
 } from "./support/progress";
+import { enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const COLD_DECK_VALIDATION_TIMEOUT_MS = 90_000;
 const COLD_FOUR_PLAYER_JOURNEY_TIMEOUT_MS = 180_000;
-
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-}
 
 async function submitNamedDeck(page: Page, name: string, commander: string, text: string) {
   await page.getByTestId("deck-paste-toggle").click();
@@ -95,26 +89,10 @@ async function startFourPlayerGame(browser: Browser): Promise<{ contexts: Browse
   return { contexts, pages, invite: invite! };
 }
 
-async function submitImmediateAction(page: Page, actionId: string) {
-  const revision = await viewRevision(page);
-  await page.getByTestId(`action-${actionId}`).click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
 async function battlefieldPermanentCount(battlefield: Locator) {
   const count = await battlefield.getAttribute("data-permanent-count");
   expect(count).toMatch(/^\d+$/);
   return Number(count);
-}
-
-async function submitOpenChoice(page: Page, force = false) {
-  const revision = await viewRevision(page);
-  if (force) {
-    await page.getByTestId("submit-choice").click({ force: true });
-  } else {
-    await page.getByTestId("submit-choice").click();
-  }
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
 async function submitMaybeFormAction(

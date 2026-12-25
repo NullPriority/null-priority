@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import copy
 from dataclasses import replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,7 +31,7 @@ from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import object_matches_query, object_query_result
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,

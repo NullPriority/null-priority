@@ -28,7 +28,7 @@ from quorune.compiler.continuous_templates import (
     dynamic_self_power_toughness_handler,
     fixed_query_keyword_grant_handler,
 )
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.ability_fragments import (
     default_ability_fragment_registry,

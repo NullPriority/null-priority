@@ -4,8 +4,8 @@ import { completeCastGesture, startRoomGame } from "./support/startup";
 import {
   annotateJourneyMetrics,
   driveUntil,
-  viewRevision,
 } from "./support/progress";
+import { actionIsReady, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const modalDeck = `Commander:
 1 Modal Choice Witness
@@ -22,13 +22,6 @@ Mainboard:
 49 Forest
 `;
 
-async function enter(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByTestId("display-name").fill(name);
-  await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-}
-
 async function submitDeck(
   page: Page,
   name: string,
@@ -42,24 +35,6 @@ async function submitDeck(
   await page.getByTestId("submit-deck").click();
   await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 90_000 });
-}
-
-async function submitImmediateAction(page: Page, actionId: string) {
-  const revision = await viewRevision(page);
-  await page.getByTestId(`action-${actionId}`).click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
-async function submitOpenChoice(page: Page) {
-  const revision = await viewRevision(page);
-  await page.getByTestId("submit-choice").click();
-  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
-}
-
-async function actionIsReady(page: Page, testId: string): Promise<boolean> {
-  const action = page.getByTestId(testId);
-  if (!(await action.isVisible().catch(() => false))) return false;
-  return action.isEnabled({ timeout: 250 }).catch(() => false);
 }
 
 async function startDuel(browser: Browser) {
