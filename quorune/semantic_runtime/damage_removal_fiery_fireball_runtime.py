@@ -19,6 +19,7 @@ from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -146,27 +147,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d337
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("type_line"):
-        return str(anns["type_line"])
-    db = getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
-    if db is not None:
-        oid = getattr(card, "oracle_id", None)
-        name = getattr(card, "printed_name", None)
-        rec = None
-        if oid and hasattr(db, "lookup_oracle_id"):
-            rec = db.lookup_oracle_id(oid)
-        if rec is None and name and hasattr(db, "lookup"):
-            try:
-                rec = db.lookup(name)
-            except Exception:
-                rec = None
-        if rec is not None and getattr(rec, "type_line", None):
-            return str(rec.type_line)
-    return ""
+    return shared_card_type_line_query(host_or_query, card, sources=("card", "ann", "db_either"), check_lookup=True)
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:

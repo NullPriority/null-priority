@@ -1,5 +1,5 @@
 """Lock the other designated player at the moment damage is dealt."""
-from _quorune_rules_native import native_closed_turn_result
+from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..replacement.immutable import FrozenMap
@@ -25,9 +25,11 @@ def runtime_dependencies(program):
     if program.provenance.get("template_id") != TEMPLATE and not any(
             e.get("op") == OPERATION for e in program.effects):
         return ()
-    if not native_closed_turn_result(program, ("trigger:", "damage.dealt", "battlefield"),
-            (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None):
-        raise ValueError("Paired loss requires its exact original player damage occurrence")
+    require_native_closed_turn_result(
+        program, ("trigger:", "damage.dealt", "battlefield"),
+        (effects(), None, condition()), (CURRENT_ABILITY_FRAGMENT_COVERAGE,), None,
+        "Paired loss requires its exact original player damage occurrence",
+    )
     return DEPENDENCIES
 
 

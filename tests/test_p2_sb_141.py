@@ -57,6 +57,7 @@ from quorune.semantic_runtime.reanimate_graveyard_02_runtime import (
     pyromancers_goggles_mana_riders,
     spend_pyromancers_goggles_mana,
 )
+from session_fixture_support import create_deck_spec_engine
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_21.json"
@@ -65,31 +66,19 @@ FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_141.json"
 
 def _make_engine(seed: int = 141) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    p1_deck = DeckDefinition(
-        name="p1",
-        entries=[
-            DeckEntry("Mountain", 12, "mainboard"),
-            DeckEntry("Plains", 12, "mainboard"),
-            DeckEntry("Pyromancer's Goggles", 1, "mainboard"),
-            DeckEntry("Reconstruct History", 1, "mainboard"),
-            DeckEntry("Lightning Bolt", 4, "mainboard"),
-            DeckEntry("Sol Ring", 1, "mainboard"),
-        ],
-        commanders=[],
-    )
-    p2_deck = DeckDefinition(
-        name="p2",
-        entries=[
-            DeckEntry("Forest", 24, "mainboard"),
-            DeckEntry("Grizzly Bears", 4, "mainboard"),
-        ],
-        commanders=[],
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": p1_deck, "p2": p2_deck},
+        [
+            (
+                "p1",
+                "p1",
+                None,
+                (("Mountain", 12), ("Plains", 12), ("Pyromancer's Goggles", 1), ("Reconstruct History", 1), ("Lightning Bolt", 4), ("Sol Ring", 1)),
+            ),
+            ("p2", "p2", None, (("Forest", 24), ("Grizzly Bears", 4))),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
 
 

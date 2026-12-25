@@ -11,6 +11,7 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_gy_command to p2_wire_specs/sb_3.json.
 CAP_ATTACHED_GY_REANIMATE = 'zone.reanimate.creature_with_attached_aura_equipment'
 CAP_COUNTER_COST_THRESHOLD_EXILE = 'artifact.counter_cost.scry_draw_threshold_exile'
@@ -79,15 +80,7 @@ _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments"
 
 
 def _registry_without(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    removed = {cap_id}
-    while True:
-        dependent = {c["id"] for c in raw["capabilities"] if removed.intersection(c.get("dependencies", ()))}
-        if dependent <= removed:
-            break
-        removed.update(dependent)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in removed]
-    return CapabilityRegistry(raw)
+    return registry_without_cap_transitive(Path(DEFAULT_CAPABILITY_REGISTRY), cap_id)
 
 
 class P2WireGyCommandTests(unittest.TestCase):

@@ -61,6 +61,7 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
     choose_random_pile_index,
     resolve_whims_player_order,
 )
+from session_fixture_support import create_seeded_engine
 
 
 def _make_deck(name: str, commander: str, basic: str) -> DeckDefinition:
@@ -82,12 +83,7 @@ def _create_engine(seed: int = 42, *, player_count: int = 3) -> CommanderEngine:
     }
     if player_count >= 3:
         decks["p3"] = _make_deck("D3", "Isamaru, Hound of Konda", "Forest")
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, decks, seed=seed, first_player="p1")
 
 
 def _battlefield_cards_for(engine: CommanderEngine, seat: str, count: int) -> list[CardInstance]:

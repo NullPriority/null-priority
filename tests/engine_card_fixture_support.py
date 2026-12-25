@@ -220,12 +220,21 @@ def attach_engine_record_card(
     seq_attr: str | None = None,
     id_format: str = "{seq:06d}",
     ref: str | None = None,
-    ref_suffix_mode: Literal["seq", "id_prefix6", "id_suffix6"] = "seq",
+    ref_suffix_mode: Literal["seq", "id_prefix6", "id_prefix8", "id_prefix10", "id_suffix6", "full_id", "seq4"] = "seq",
+    ref_slug_mode: Literal["regex", "simple"] = "regex",
     owner: str | None = None,
     is_token: bool = False,
+    is_commander: bool = False,
+    commander_designation_id: str | None = None,
+    object_kind: str | None = None,
+    active_face: str | None = None,
     tapped: bool = False,
     face_down: bool = False,
+    face_down_method: str | None = None,
     entered_this_turn: bool = False,
+    entered_turn: int | None = None,
+    acquired_turn_count: int | None = None,
+    counters: dict[str, int] | None = None,
     attached_to: str | None = None,
     phased_out: bool = False,
     marked_damage: int = 0,
@@ -233,6 +242,8 @@ def attach_engine_record_card(
     require_zone: bool = False,
     morph_face_down: bool = False,
     non_bf_entered_seq: int | None = None,
+    library_to_top: bool | None = None,
+    zone_seat_is_controller_on_bf: bool = False,
 ) -> CardInstance:
     seq = 0
     if object_id is None:
@@ -247,52 +258,118 @@ def attach_engine_record_card(
     if ref is not None:
         card_ref = ref
     else:
-        slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-        if ref_suffix_mode == "id_prefix6":
-            suffix = oid[:6]
-        elif ref_suffix_mode == "id_suffix6":
-            suffix = oid[-6:]
+        if ref_slug_mode == "simple":
+            slug = record.name.lower().replace(" ", "-").replace(",", "")
         else:
-            suffix = f"{seq:06d}"
-        card_ref = f"{seat}-{slug}-{suffix}"
+            slug = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
+        suffix_map = {
+            "id_prefix6": oid[:6],
+            "id_prefix8": oid[:8],
+            "id_prefix10": oid[:10],
+            "id_suffix6": oid[-6:],
+            "full_id": oid,
+            "seq4": f"{seq:04d}",
+        }
+        suffix = suffix_map.get(ref_suffix_mode, f"{seq:06d}")
+        card_ref = f"{owner_seat if ref_suffix_mode in {'id_suffix6', 'id_prefix8'} else seat}-{slug}-{suffix}"
 
     is_public = zone in public_zones and not face_down
-    entered_seq = (
-        engine.state.turn_sequence
-        if (zone == "battlefield" and entered_this_turn)
-        else (max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else non_bf_entered_seq)
-    )
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=oid,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=owner_seat,
-        controller=seat,
-        zone=zone,
-        is_token=is_token,
-        tapped=tapped,
-        face_down=face_down,
-        attached_to=attached_to,
-        phased_out=phased_out,
-        marked_damage=marked_damage,
-        known_to=list(engine.seats) if is_public else [owner_seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=entered_seq,
-    )
-    if face_down and morph_face_down:
-        from quorune.manifest import MANIFEST_MARKER
-        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+    if entered_turn is not None:
+        entered_seq: int | None = entered_turn
+    elif zone == "battlefield" and entered_this_turn:
+        entered_seq = engine.state.turn_sequence
+    elif zone == "battlefield":
+        entered_seq = max(0, engine.state.turn_sequence - 1)
+    else:
+        entered_seq = non_bf_entered_seq
+    card_kwargs: dict[str, Any] = {
+        "initial_identity": IdentitySnapshot.capture(record),
+        "object_id": oid,
+        "ref": card_ref,
+        "oracle_id": record.oracle_id,
+        "printed_name": record.name,
+        "owner": owner_seat,
+        "controller": seat,
+        "zone": zone,
+        "is_token": is_token,
+        "tapped": tapped,
+        "face_down": face_down,
+        "attached_to": attached_to,
+        "phased_out": phased_out,
+        "marked_damage": marked_damage,
+        "known_to": list(engine.seats) if is_public else [owner_seat],
+        "revealed_to": list(engine.seats) if is_public else [],
+        "entered_battlefield_turn_sequence": entered_seq,
+    }
+    if is_commander:
+        card_kwargs["is_commander"] = is_commander
+    if commander_designation_id is not None:
+        card_kwargs["commander_designation_id"] = commander_designation_id
+    if object_kind is not None:
+        card_kwargs["object_kind"] = object_kind
+    if active_face is not None:
+        card_kwargs["active_face"] = active_face
+    if counters is not None:
+        card_kwargs["counters"] = dict(counters)
+    if acquired_turn_count is not None:
+        card_kwargs["acquired_control_turn_count"] = acquired_turn_count
+    card = CardInstance(**card_kwargs)
+    if face_down and (morph_face_down or face_down_method is not None):
+        _apply_face_down_annotations(engine, card, oid, face_down_method=face_down_method, default_morph=morph_face_down)
+    engine.state.cards[oid] = card
+    zone_seat = seat if (zone_seat_is_controller_on_bf and zone == "battlefield") else owner_seat
+    zones = engine.state.players[zone_seat].zones
+    if require_zone:
+        bucket = zones[zone]
+    elif zone in zones:
+        bucket = zones[zone]
+    else:
+        return card
+    if zone == "library" and library_to_top is False:
+        bucket.insert(0, oid)
+    else:
+        bucket.append(oid)
+    return card
 
+
+def _apply_face_down_annotations(
+    engine: CommanderEngine,
+    card: CardInstance,
+    object_id: str,
+    *,
+    face_down_method: str | None = None,
+    default_morph: bool = False,
+) -> None:
+    from quorune.manifest import CLOAK_MARKER, MANIFEST_MARKER
+    from quorune.morph import (
+        MORPH_FACE_DOWN_ANNOTATION,
+        MORPH_METHOD_ANNOTATION,
+        face_down_characteristics,
+        morph_face_down_annotation,
+    )
+
+    if face_down_method is None:
+        if default_morph:
+            card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
+            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
+        return
+    if face_down_method == "manifest":
         card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
         card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
-    engine.state.cards[oid] = card
-    if require_zone:
-        engine.state.players[owner_seat].zones[zone].append(oid)
-    elif zone in engine.state.players[owner_seat].zones:
-        engine.state.players[owner_seat].zones[zone].append(oid)
-    return card
+    elif face_down_method == "cloak":
+        card.annotations[CLOAK_MARKER] = {"schema_version": 1}
+        card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("cloak")
+    else:
+        from quorune.compiled_morph import compiled_fixed_mana_face_down_method_spec
+
+        card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics(face_down_method)
+        engine.state.cards[object_id] = card
+        spec = compiled_fixed_mana_face_down_method_spec(engine, card, method=face_down_method)
+        if spec is not None:
+            card.annotations[MORPH_METHOD_ANNOTATION] = morph_face_down_annotation(spec)
+        else:
+            card.annotations[MANIFEST_MARKER] = {"schema_version": 1}
+            card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
 
 
 def make_namespace_card_sink(

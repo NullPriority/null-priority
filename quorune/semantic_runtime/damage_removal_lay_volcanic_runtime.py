@@ -22,6 +22,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -95,10 +96,9 @@ from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if not _is_battlefield_permanent(card):
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(
+        host_or_query, card, types_fn=_card_types_and_subtypes
+    ) if _is_battlefield_permanent(card) else False
 
 
 def _is_volcanic_spite_target(host_or_query: Any, card: Any) -> bool:

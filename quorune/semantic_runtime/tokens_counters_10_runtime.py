@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
+from .semantic_runtime_helpers_08 import shared_emit_event_safe_log_or_event
 
 
 # === p2_b3_21_runtime ===
@@ -734,39 +735,15 @@ def _next_token_seq(state: Any) -> int:
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
-    if callable(emit):
-        try:
-            emit(event_type, payload)
-            return
-        except TypeError:
-            pass
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        actor = str(payload.get("controller") or "")
-        try:
-            log_fn(actor, event_type, event_type, dict(payload))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=event_type,
-                    summary=event_type,
-                    details=dict(payload),
-                    turn_sequence=int(payload.get("turn_sequence") or 0),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": event_type, "summary": event_type, "details": dict(payload)})
+    shared_emit_event_safe_log_or_event(
+        sink,
+        event_type,
+        event_type,
+        payload,
+        actor_keys=("controller",),
+        try_emit_or_record=True,
+        read_turn_sequence_from_details=True,
+    )
 
 
 def _move_card(

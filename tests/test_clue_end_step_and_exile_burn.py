@@ -38,6 +38,7 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -138,33 +139,7 @@ def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> 
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    rules_dir = Path(__file__).resolve().parents[1] / "quorune" / "rules"
-    manifest = json.loads((rules_dir / "capability-registry.json").read_text(encoding="utf-8"))
-    all_caps: list[dict] = []
-    existing_ids: set[str] = set()
-    for shard in manifest["shards"]:
-        sdata = json.loads((rules_dir / shard["path"]).read_text(encoding="utf-8"))
-        for entry in sdata["capabilities"]:
-            cid = entry["id"]
-            if cid not in existing_ids:
-                existing_ids.add(cid)
-                all_caps.append(entry)
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    for entry in frag["capabilities"]:
-        cid = entry["id"]
-        if cid not in existing_ids:
-            existing_ids.add(cid)
-            all_caps.append(entry)
-    doc = {
-        "schema_version": manifest["schema_version"],
-        "registry_version": manifest["registry_version"],
-        "effective_date": manifest["effective_date"],
-        "source_sha256": manifest["source_sha256"],
-        "profiles": manifest["profiles"],
-        "aggregates": manifest.get("aggregates", []),
-        "capabilities": all_caps,
-    }
-    return CapabilityRegistry(doc)
+    return registry_appending_fragment(FRAGMENT_PATH, verify_evidence=False)
 
 
 class TestClueEndStepAndExileBurn(unittest.TestCase):

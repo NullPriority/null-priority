@@ -71,6 +71,7 @@ from quorune.semantic_runtime.tahngarth_first_mate import (
 )
 from quorune.trigger_discovery import semantic_event_condition_matches
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_appending_fragment
 
 TAHNGARTH_ORACLE_ID = "1a8a41a1-6fc5-4dc8-bd28-9bf404c777d7"
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,18 +87,7 @@ def _catalog_path() -> Path:
 
 
 def _registry_with_tahngarth_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [
-        entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids
-    ]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 def _tahngarth_stack_item(

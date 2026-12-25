@@ -54,6 +54,7 @@ from quorune.semantic_runtime.static_control_10_runtime import (
     legal_necron_overlord_artifact_candidates,
     nexos_is_active_for_controller,
 )
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_34.json"
@@ -61,38 +62,15 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_34.j
 
 def _make_engine(seed: int = 94) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="SeatA",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 20, "mainboard"),
-            DeckEntry("Swamp", 20, "mainboard"),
-        ),
-    )
-    deck_b = DeckDefinition(
-        name="SeatB",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 20, "mainboard"),
-            DeckEntry("Island", 20, "mainboard"),
-        ),
-    )
-    deck_c = DeckDefinition(
-        name="SeatC",
-        commanders=("Isamaru, Hound of Konda",),
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Mountain", 20, "mainboard"),
-            DeckEntry("Forest", 20, "mainboard"),
-        ),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b, "P3": deck_c},
+        [
+            ("P1", "SeatA", "Isamaru, Hound of Konda", (("Forest", 20), ("Swamp", 20))),
+            ("P2", "SeatB", "Isamaru, Hound of Konda", (("Plains", 20), ("Island", 20))),
+            ("P3", "SeatC", "Isamaru, Hound of Konda", (("Mountain", 20), ("Forest", 20))),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
     )
 
 

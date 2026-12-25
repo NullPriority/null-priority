@@ -62,6 +62,9 @@ def shared_draw_one_card_via_draw_cards_or_pop(
     return_card_ref: bool = True,
     require_card: bool = False,
     resolve_state: bool = True,
+    state_override: Any = None,
+    require_hand_list: bool = False,
+    cast_ref_str: bool = False,
 ) -> str | None:
     """Draw one card via ``sink.draw_cards`` (or ``draw_card``), else pop from library."""
     draw_fn = getattr(sink, "draw_cards", None)
@@ -82,31 +85,42 @@ def shared_draw_one_card_via_draw_cards_or_pop(
                 return str(res) if res else None
             except Exception:
                 pass
-    state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
-    player = state.players.get(actor)
+    if state_override is not None:
+        state = state_override
+    else:
+        state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
+    player = (getattr(state, "players", None) or {}).get(actor)
     if player is None:
         return None
-    library = player.zones.setdefault("library", []) if setdefault_library else player.zones.get("library")
+    zones = getattr(player, "zones", None) or {}
+    library = zones.setdefault("library", []) if setdefault_library else zones.get("library")
     if not isinstance(library, list) or not library:
+        return None
+    hand = zones.setdefault("hand", []) if (dedup_hand or from_end) else zones.get("hand")
+    if require_hand_list and not isinstance(hand, list):
+        return None
+    if hand is None:
         return None
     oid = library.pop() if from_end else library.pop(0)
     if not from_end and not return_card_ref:
         oid = str(oid)
-    card = state.cards.get(oid)
+    card = (getattr(state, "cards", None) or {}).get(oid)
     if require_card and card is None:
-        return None
-    hand = player.zones.setdefault("hand", []) if (dedup_hand or from_end) else player.zones.get("hand")
-    if hand is None:
         return None
     if isinstance(hand, list) and (not dedup_hand or oid not in hand):
         hand.append(oid)
     if card is not None:
-        card.zone = "hand"
+        try:
+            card.zone = "hand"
+        except Exception:
+            if not require_hand_list:
+                raise
         if set_controller:
             card.controller = actor
         if return_card_ref:
-            return str(getattr(card, "ref", oid)) if from_end else getattr(card, "ref", oid)
-    return oid
+            ref = getattr(card, "ref", oid)
+            return str(ref) if (from_end or cast_ref_str) else ref
+    return str(oid) if cast_ref_str else oid
 
 
 def shared_draw_one_card_zto_top(
@@ -213,6 +227,9 @@ def shared_log_event_minimal(
     require_events_list: bool = True,
     cast_turn_sequence: bool = False,
     use_sink_state: bool = False,
+    turn_sequence_fn: Callable[[Any], int] | None = None,
+    increment_event_sequence: bool = False,
+    default_turn_sequence: int = 0,
 ) -> None:
     """Log via ``sink._log`` or append a minimal ``Event`` to ``state.events``."""
     payload = dict(details)
@@ -227,11 +244,16 @@ def shared_log_event_minimal(
         log_fn(actor, code, summary, payload)
         return
     state = sink.state if use_sink_state else shared_resolve_state_87928090(sink)
+    if increment_event_sequence and hasattr(state, "event_sequence"):
+        state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
     events = getattr(state, "events", None)
     if require_events_list and not isinstance(events, list):
         return
-    raw_turn_seq = getattr(state, "turn_sequence", 0)
-    turn_seq = int(raw_turn_seq) if cast_turn_sequence else raw_turn_seq
+    if turn_sequence_fn is not None:
+        turn_seq = turn_sequence_fn(state)
+    else:
+        raw_turn_seq = getattr(state, "turn_sequence", default_turn_sequence)
+        turn_seq = int(raw_turn_seq) if cast_turn_sequence else raw_turn_seq
     events.append(
         Event(
             code=code,
@@ -256,11 +278,14 @@ def shared_log_event_custom_id(
     turn_seq_arg: str = "state",
     default_phase: str = "main",
     default_step: str = "main",
+    revision_default_next_id: bool = False,
+    active_player_mode: str = "or_actor",
 ) -> None:
     """Log via ``sink._log`` (and optionally ``log_event``) or append a custom-ID ``Event``."""
     payload = dict(details)
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, payload)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, code, summary, payload)
         return
     if check_log_event and hasattr(sink, "log_event"):
         sink.log_event(actor, code, summary, payload)
@@ -276,17 +301,32 @@ def shared_log_event_custom_id(
         event_id = f"{code}-{next_id}"
     else:
         event_id = next_id
-    revision = next_id if revision_from_next_id else int(getattr(state, "revision", 0) or 0)
+    if revision_from_next_id:
+        revision = next_id
+    elif revision_default_next_id:
+        revision = int(getattr(state, "revision", next_id) or next_id)
+    else:
+        revision = int(getattr(state, "revision", 0) or 0)
     if turn_sequence_fn is not None:
         turn_seq = turn_sequence_fn(sink if turn_seq_arg == "sink" else state)
     else:
         turn_seq = int(getattr(state, "turn_sequence", 0) or 0)
+    if active_player_mode == "raw":
+        active_player: Any = getattr(state, "active_player", None)
+    elif active_player_mode == "or_active_seat_or_actor":
+        active_player = str(
+            getattr(state, "active_player", "")
+            or getattr(state, "active_seat", "")
+            or actor
+        )
+    else:
+        active_player = str(getattr(state, "active_player", None) or actor)
     events.append(
         Event(
             event_id=event_id,
             revision=revision,
             turn_sequence=turn_seq,
-            active_player=str(getattr(state, "active_player", None) or actor),
+            active_player=active_player,
             phase=str(getattr(state, "phase", None) or default_phase),
             step=str(getattr(state, "step", None) or default_step),
             actor=actor,
@@ -474,3 +514,176 @@ def shared_emit_event_with_fallback(
             turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
         )
     )
+
+
+def shared_log_event_dict_fallback(
+    sink: Any,
+    actor: str,
+    kind: str,
+    message: str,
+    details: Mapping[str, Any],
+    *,
+    log_method: str = "_log",
+) -> None:
+    """Log via ``sink._log`` or ``sink.log_event``, falling back to a dict entry in ``state.events``."""
+    payload = dict(details)
+    if log_method == "log_event":
+        log_fn = getattr(sink, "log_event", None)
+        if callable(log_fn):
+            log_fn(kind, message, actor=actor, **payload)
+            return
+    else:
+        log_fn = getattr(sink, "_log", None)
+        if callable(log_fn):
+            log_fn(actor, kind, message, payload)
+            return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        events.append(
+            {
+                "kind": kind,
+                "actor": actor,
+                "message": message,
+                "details": payload,
+            }
+        )
+
+
+def shared_emit_event_safe_log_or_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    actor_keys: tuple[str, ...] = (),
+    try_emit_or_record: bool = False,
+    turn_sequence_fn: Callable[[Any], int] | None = None,
+    read_turn_sequence_from_details: bool = False,
+) -> None:
+    """Emit an event trying ``emit_event``/``record_event``, ``_log``, ``Event``, then dict fallback."""
+    payload = dict(details)
+    if try_emit_or_record:
+        emit = getattr(sink, "emit_event", None) or getattr(sink, "record_event", None)
+        if callable(emit):
+            try:
+                emit(code, payload)
+                return
+            except TypeError:
+                pass
+    resolved_actor = actor
+    if resolved_actor is None:
+        val: Any = ""
+        for key in actor_keys:
+            val = payload.get(key)
+            if val:
+                break
+        resolved_actor = str(val or "")
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        try:
+            log_fn(resolved_actor, code, summary, payload)
+            return
+        except Exception:
+            pass
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if not isinstance(events, list):
+        return
+    try:
+        if read_turn_sequence_from_details:
+            fallback_ts = turn_sequence_fn(sink) if turn_sequence_fn is not None else 0
+            turn_seq = int(payload.get("turn_sequence") or fallback_ts)
+        elif turn_sequence_fn is not None:
+            turn_seq = turn_sequence_fn(sink)
+        else:
+            turn_seq = 0
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=payload,
+                turn_sequence=turn_seq,
+            )
+        )
+        return
+    except Exception:
+        pass
+    events.append({"code": code, "summary": summary, "details": payload})
+
+
+def shared_shuffle_library_in_place(
+    sink: Any,
+    seat: str,
+    *,
+    seed_fn: Callable[[Any, list[Any]], Any],
+    pstate_override: Any = None,
+    skip_if_len_le_one: bool = False,
+    try_engine_or_sink_method: bool = False,
+    rng_order: str = "sink_then_state",
+) -> bool:
+    """Shuffle ``seat``'s library list in place, preserving RNG lookup order and list identity."""
+    state = shared_resolve_state_87928090(sink)
+    pstate = pstate_override if pstate_override is not None else (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, Mapping):
+        return False
+    library = zones.get("library")
+    if not isinstance(library, list):
+        return False
+    if skip_if_len_le_one and len(library) <= 1:
+        return True
+    if try_engine_or_sink_method:
+        engine = getattr(sink, "engine", None)
+        shuffle_fn = (
+            getattr(engine, "shuffle_library", None)
+            if engine is not None
+            else getattr(sink, "shuffle_library", None)
+        )
+        if callable(shuffle_fn):
+            try:
+                shuffle_fn(seat)
+                return True
+            except Exception:
+                pass
+    if rng_order == "state":
+        rng = getattr(state, "rng", None)
+    elif rng_order == "sink_then_engine":
+        rng = getattr(sink, "rng", None)
+        if rng is None:
+            engine = getattr(sink, "engine", None)
+            rng = getattr(engine, "rng", None) if engine is not None else None
+    else:
+        rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
+    if rng is not None and callable(getattr(rng, "shuffle", None)):
+        rng.shuffle(library)
+        return True
+    random.Random(seed_fn(state, library)).shuffle(library)
+    return True
+
+
+def shared_draw_one_card_top_via_move(
+    sink: Any,
+    player_id: str,
+    move_fn: Callable[[Any, Any], Any],
+    *,
+    resolve_state: bool = True,
+) -> str | None:
+    """Draw the top card (``library[-1]``) by delegating its transition to ``move_fn(sink, card)``."""
+    state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return None
+    library = pstate.zones.get("library")
+    if not isinstance(library, list) or not library:
+        return None
+    oid = library[-1]
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is None:
+        return None
+    move_fn(sink, card)
+    return str(card.ref)

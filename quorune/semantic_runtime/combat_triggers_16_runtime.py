@@ -20,6 +20,10 @@ from .semantic_runtime_helpers_05 import (
     shared_is_creature_card_checked,
 )
 from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_set_query,
+    shared_lookup_card_record,
+)
 
 
 # === p2_b3_12_runtime ===
@@ -105,39 +109,10 @@ def _card_subtypes(host: Any, card: Any) -> set[str]:
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    from ..characteristic_evaluation import type_parts
-
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query):
-        try:
-            result = public_query(card)
-            types = getattr(result, "types", None)
-            if types is not None:
-                return any(str(t).casefold() == "creature" for t in types)
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping):
-        raw_types = chars.get("types")
-        if raw_types:
-            return any(str(t).casefold() == "creature" for t in raw_types)
-        tl = str(chars.get("type_line") or "")
-        if tl:
-            types, _, _ = type_parts(tl)
-            return any(str(t).casefold() == "creature" for t in types)
-    card_db = getattr(host, "card_db", None)
-    if card_db is not None and not getattr(card, "is_token", False):
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name and hasattr(card_db, "lookup"):
-            try:
-                rec = card_db.lookup(str(name))
-                tl = str(getattr(rec, "type_line", "") or "")
-                if tl:
-                    types, _, _ = type_parts(tl)
-                    return any(str(t).casefold() == "creature" for t in types)
-            except Exception:
-                pass
-    return False
+    rec_fn = lambda h, c: shared_lookup_card_record(
+        h, c, skip_tokens=True, lookup_order=(("lookup", "name"),)
+    )
+    return "creature" in shared_card_type_set_query(host, card, kind="types", record_for_fn=rec_fn)
 
 
 def controller_controls_food(host: Any, controller: str) -> bool:

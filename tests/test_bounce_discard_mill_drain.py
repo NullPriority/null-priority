@@ -42,6 +42,7 @@ import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from stack_item_support import make_stack_item
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -162,9 +163,7 @@ def _make_stack_item(
 
 
 def _registry_with_candidate_caps() -> CapabilityRegistry:
-    raw = json.loads(json.dumps(read_capability_registry_document(REGISTRY_PATH)))
-    existing_ids = {entry["id"] for entry in raw.get("capabilities", ())}
-    for cap_id, comps, rules in (
+    specs = (
         (
             COMPELLING_DETERRENCE_CAPABILITY,
             [
@@ -183,39 +182,29 @@ def _registry_with_candidate_caps() -> CapabilityRegistry:
             ],
             ["115.1a", "608.2", "608.2b", "701.13", "704.5b"],
         ),
-    ):
-        if cap_id in existing_ids:
-            continue
-        raw.setdefault("capabilities", []).append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": [],
-                "implementation_components": comps,
-                "official_rules": rules,
-                "blockers": [],
-                "applicability": {
-                    "summary": f"Candidate capability {cap_id} for unit compilation check.",
-                    "inputs": ["Resolving spell stack item and legal game state"],
-                    "outputs": ["Deterministic bounce/discard or mill/life-loss resolution"],
-                    "exclusions": [],
-                },
-                "dependency_fail_closed_rationale": "Withholding capability disables exact wiring.",
-                "dependency_fail_closed_status": "passed",
-                "implementation_mutation_rationale": "Mutating rulings behavior fails targeted tests.",
-                "implementation_mutation_status": "killed",
-                "required_evidence": ["positive", "negative", "interaction", "replay"],
-                "positive_tests": ["tests.test_bounce_discard_mill_drain"],
-                "negative_tests": ["tests.test_bounce_discard_mill_drain"],
-                "interaction_tests": ["tests.test_bounce_discard_mill_drain"],
-                "multiplayer_tests": ["tests.test_bounce_discard_mill_drain"],
-                "privacy_tests": [],
-                "replay_tests": ["tests.test_bounce_discard_mill_drain"],
-            }
+    )
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            implementation_components=comps,
+            summary=f"Candidate capability {cap_id} for unit compilation check.",
+            inputs=["Resolving spell stack item and legal game state"],
+            outputs=["Deterministic bounce/discard or mill/life-loss resolution"],
+            exclusions=[],
+            positive_tests=["tests.test_bounce_discard_mill_drain"],
+            negative_tests=["tests.test_bounce_discard_mill_drain"],
+            interaction_tests=["tests.test_bounce_discard_mill_drain"],
+            multiplayer_tests=["tests.test_bounce_discard_mill_drain"],
+            privacy_tests=[],
+            replay_tests=["tests.test_bounce_discard_mill_drain"],
+            dependency_fail_closed_rationale="Withholding capability disables exact wiring.",
+            implementation_mutation_rationale="Mutating rulings behavior fails targeted tests.",
+            required_evidence=["positive", "negative", "interaction", "replay"],
         )
-    return CapabilityRegistry(raw)
+        for cap_id, comps, rules in specs
+    ]
+    return build_registry_from_entries(entries, registry_path=REGISTRY_PATH, replace_existing=False, verify_evidence=False)
 
 
 def _choice_registry() -> SemanticChoiceRegistry:

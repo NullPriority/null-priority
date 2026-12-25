@@ -63,6 +63,7 @@ from quorune.semantic_runtime.mana_casting_03_runtime import (
 )
 from quorune.zone_object_state import turn_card_face_up
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_deck_spec_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -75,19 +76,17 @@ _DUST_ORACLE_HASH = "a66d9b4c428e2ed7035f73d0126fdf2a89757c435094a70740594790f8b
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 5701) -> CommanderEngine:
-    deck_a = DeckDefinition(
-        "Deck A",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Mountain", 40)],
-        ["Isamaru, Hound of Konda"],
+    return create_deck_spec_engine(
+        db,
+        [
+            ("A", "Deck A", "Isamaru, Hound of Konda", (("Mountain", 40),)),
+            ("B", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+            ("C", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+            ("D", "Deck B", "Isamaru, Hound of Konda", (("Plains", 40),)),
+        ],
+        seed=seed,
+        first_player="A",
     )
-    deck_b = DeckDefinition(
-        "Deck B",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck_a, "B": deck_b, "C": deck_b, "D": deck_b}
-    config = GameConfig(seed=seed)
-    return CommanderEngine.create(db, decks, first_player="A", config=config)
 
 
 def _spawn_card(

@@ -26,7 +26,10 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_09 import shared_card_name_query
+from .semantic_runtime_helpers_09 import (
+    shared_card_name_query,
+    shared_is_creature_predicate,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -378,10 +381,11 @@ def _card_is_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    types, _subtypes, _supertypes = _safe_type_parts(host, card)
-    return "creature" in types
+    return shared_is_creature_predicate(
+        host,
+        card,
+        type_line_fn=lambda h, c: " ".join(_safe_type_parts(h, c)[0]),
+    )
 
 
 def _collect_card_keywords(host: Any, card: Any) -> set[str]:

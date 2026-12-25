@@ -52,6 +52,7 @@ from quorune.semantic_runtime.damage_removal_celebrate_celestial_runtime import 
     distinct_powers_controlled,
     execute_p2_b4_07_intent,
 )
+from session_fixture_support import create_deck_spec_engine
 
 
 def _make_deck(commander: str = "Kellan, the Fae-Blooded", name: str = "Test Deck") -> DeckDefinition:
@@ -66,27 +67,15 @@ def _make_deck(commander: str = "Kellan, the Fae-Blooded", name: str = "Test Dec
 
 def _make_engine(seed: int = 127) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    d1 = DeckDefinition(
-        "P1",
-        (
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 25, "mainboard"),
-            DeckEntry("Plains", 25, "mainboard"),
-            DeckEntry("Celebrate the Harvest", 1, "mainboard"),
-            DeckEntry("Celestial Judgment", 1, "mainboard"),
-        ),
-        ("Isamaru, Hound of Konda",),
+    engine = create_deck_spec_engine(
+        db,
+        [
+            ("P1", "P1", "Isamaru, Hound of Konda", (("Forest", 25), ("Plains", 25), ("Celebrate the Harvest", 1), ("Celestial Judgment", 1))),
+            ("P2", "P2", "Isamaru, Hound of Konda", (("Plains", 25), ("Forest", 25))),
+        ],
+        seed=seed,
+        first_player="P1",
     )
-    d2 = DeckDefinition(
-        "P2",
-        (
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 25, "mainboard"),
-            DeckEntry("Forest", 25, "mainboard"),
-        ),
-        ("Isamaru, Hound of Konda",),
-    )
-    engine = CommanderEngine.create(db, {"P1": d1, "P2": d2}, first_player="P1", config=GameConfig(seed=seed))
     return db, engine
 
 

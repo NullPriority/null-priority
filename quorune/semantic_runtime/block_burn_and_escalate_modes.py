@@ -38,6 +38,7 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_to_graveyard_combat_reset
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -145,21 +146,14 @@ def _set_untapped(card: Any) -> None:
 
 
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
-    owner = str(getattr(card, "owner", "") or _card_controller(card))
-    _remove_from_all_zones(state, card)
-    card.zone = "graveyard"
-    card.controller = owner
-    if hasattr(card, "attacking"):
-        card.attacking = False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        ann.pop("attacking", None)
-        ann.pop("in_combat_attacking", None)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        gy = getattr(pstate, "graveyard", None)
-        if isinstance(gy, list) and card.ref not in gy:
-            gy.append(card.ref)
+    shared_move_card_to_graveyard_combat_reset(
+        state,
+        card,
+        owner=str(getattr(card, "owner", "") or _card_controller(card)),
+        card_ref=card.ref,
+        remove_from_all_fn=_remove_from_all_zones,
+        require_ref=False,
+    )
 
 
 def attacking_creatures_controlled_by(host: Any, seat: str) -> tuple[str, ...]:

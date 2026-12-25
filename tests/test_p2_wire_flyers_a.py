@@ -11,6 +11,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_filtered_spec_registry
 # Constants migrated from retired quorune.compiler.p2_wire_flyers_a to p2_wire_specs/sb_3.json.
 ARCHANGEL_CAPABILITY = 'choice.enters.apnap_war_or_peace_linked_pt'
 ARCHANGEL_OF_STRIFE_NAME = 'Archangel of Strife'
@@ -186,22 +187,15 @@ def _build_temp_registry(
     omit_id: str | None = None,
     evidence_fingerprint: str | None = None,
 ) -> CapabilityRegistry:
-    payload = json.loads(json.dumps(base_data))
-    caps = list(payload["capabilities"])
-    drop = set(ALL_NEW_CAP_IDS) if omit_id is None else {omit_id}
-    if include_ids:
-        drop = {omit_id} if omit_id is not None else set()
-    caps = [row for row in caps if row["id"] not in drop]
-    existing = {row["id"] for row in caps}
-    for spec in _NEW_CAP_SPECS:
-        cid = str(spec["id"])
-        if cid in include_ids and cid != omit_id and cid not in existing:
-            caps.append(_trusted_row(spec))
-    payload["capabilities"] = caps
-    registry = CapabilityRegistry(payload)
-    if evidence_fingerprint is not None:
-        registry._evidence_fingerprint = evidence_fingerprint
-    return registry
+    return build_filtered_spec_registry(
+        base_data,
+        ALL_NEW_CAP_IDS,
+        _NEW_CAP_SPECS,
+        _trusted_row,
+        include_ids=include_ids,
+        omit_id=omit_id,
+        evidence_fingerprint=evidence_fingerprint,
+    )
 
 
 class P2WireFlyersATests(unittest.TestCase):

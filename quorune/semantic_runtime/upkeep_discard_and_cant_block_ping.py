@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import shared_card_types_normalized
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -127,34 +128,15 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    """Return casefolded MTG card types for ``card`` (excluding supertypes and
-    subtypes). Uses ``type_parts(type_line)`` -> 3-tuple ``(types, subtypes, supertypes)``.
-    """
-    if card is None:
-        return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    raw_types: list[str] = []
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        raw_types.extend(str(t).casefold() for t in types)
-    else:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            for t in ann.get("types") or ():
-                raw_types.append(str(t).casefold())
-    out: set[str] = set()
-    for t in raw_types:
-        if t not in _MTG_CARD_TYPES:
-            continue
-        out.add("kindred" if t == "tribal" else t)
-    return frozenset(out)
+    """Return casefolded MTG card types for ``card`` (excluding supertypes and subtypes)."""
+    return shared_card_types_normalized(
+        host_or_query,
+        card,
+        type_line_fn=_card_type_line,
+        record_for_fn=_card_record_for,
+        allowed_types=_MTG_CARD_TYPES,
+        tribal_to_kindred=True,
+    )
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:

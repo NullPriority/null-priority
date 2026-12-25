@@ -30,6 +30,7 @@ from quorune.semantic_runtime.fireflux_squad import (
     execute_fireflux_squad_intent,
     legal_fireflux_targets,
 )
+from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
 
 FIREFLUX_SQUAD_ORACLE_ID = "d53fecd7-aa12-482e-8f45-5efe6348070d"
 
@@ -41,62 +42,30 @@ def _catalog_path() -> str:
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    doc = base.to_dict() if hasattr(base, "to_dict") else json.loads(
-        (Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8")
-    )
-    for k in ("capability_count", "format", "shard_count", "shards"):
-        doc.pop(k, None)
-    if "capabilities" not in doc:
-        doc["capabilities"] = list(base.capabilities())
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in doc["capabilities"]}
-    for raw_cap in fragment["capabilities"]:
-        cap_id = raw_cap["id"]
-        if cap_id not in existing:
-            tests = tuple(raw_cap["tests"])
-            doc["capabilities"].append(
-                {
-                    "id": cap_id,
-                    "version": int(raw_cap["version"]),
-                    "status": "trusted",
-                    "official_rules": list(raw_cap["official_rules"]),
-                    "supported_profiles": list(raw_cap["supported_profiles"]),
-                    "dependencies": list(raw_cap["dependencies"]),
-                    "implementation_components": list(raw_cap["implementation_components"]),
-                    "positive_tests": [tests[2]] if len(tests) > 2 else list(tests[:1]),
-                    "negative_tests": [tests[3]] if len(tests) > 3 else list(tests[:1]),
-                    "interaction_tests": [tests[4]] if len(tests) > 4 else list(tests[:1]),
-                    "multiplayer_tests": [tests[2]] if len(tests) > 2 else list(tests[:1]),
-                    "privacy_tests": [tests[6]] if len(tests) > 6 else list(tests[:1]),
-                    "replay_tests": [tests[5]] if len(tests) > 5 else list(tests[:1]),
-                    "applicability": {
-                        "summary": "Fireflux Squad optional attack trigger exiling another attacking creature to reveal and put a creature card tapped and attacking.",
-                        "inputs": ["attacking_source", "other_controlled_attacking_creature_target", "controller_library"],
-                        "outputs": ["exiled_target_or_ceased_token", "revealed_creature_tapped_and_attacking", "bottomed_remainder"],
-                        "exclusions": ["self_exile", "non_attacking_target", "opponent_controlled_target"],
-                    },
-                    "required_evidence": [
-                        "positive",
-                        "negative",
-                        "interaction",
-                        "multiplayer",
-                        "privacy",
-                        "replay",
-                    ],
-                    "dependency_fail_closed_status": "passed",
-                    "dependency_fail_closed_rationale": "Fails closed when capability is absent or untrusted.",
-                    "implementation_mutation_status": "killed",
-                    "implementation_mutation_rationale": "Fragment-only local verification.",
-                    "blockers": [],
-                }
-            )
-            existing.add(cap_id)
-    reg = CapabilityRegistry(doc)
-    ev_fp = base.evidence_fingerprint
-    if ev_fp:
-        reg.mark_evidence_verified(ev_fp)
-    return reg
+    def _entry(raw_cap: dict) -> dict:
+        tests = tuple(raw_cap["tests"])
+        return build_cap_entry(
+            cap_id=raw_cap["id"],
+            version=int(raw_cap["version"]),
+            official_rules=raw_cap["official_rules"],
+            dependencies=raw_cap["dependencies"],
+            implementation_components=raw_cap["implementation_components"],
+            summary="Fireflux Squad optional attack trigger exiling another attacking creature to reveal and put a creature card tapped and attacking.",
+            inputs=["attacking_source", "other_controlled_attacking_creature_target", "controller_library"],
+            outputs=["exiled_target_or_ceased_token", "revealed_creature_tapped_and_attacking", "bottomed_remainder"],
+            exclusions=["self_exile", "non_attacking_target", "opponent_controlled_target"],
+            positive_tests=[tests[2]] if len(tests) > 2 else list(tests[:1]),
+            negative_tests=[tests[3]] if len(tests) > 3 else list(tests[:1]),
+            interaction_tests=[tests[4]] if len(tests) > 4 else list(tests[:1]),
+            multiplayer_tests=[tests[2]] if len(tests) > 2 else list(tests[:1]),
+            privacy_tests=[tests[6]] if len(tests) > 6 else list(tests[:1]),
+            replay_tests=[tests[5]] if len(tests) > 5 else list(tests[:1]),
+            dependency_fail_closed_rationale="Fails closed when capability is absent or untrusted.",
+            implementation_mutation_rationale="Fragment-only local verification.",
+            supported_profiles=raw_cap["supported_profiles"],
+        )
+
+    return promote_fragment_entries_registry(FRAGMENT_PATH, _entry, replace_existing=False)
 
 
 @dataclass

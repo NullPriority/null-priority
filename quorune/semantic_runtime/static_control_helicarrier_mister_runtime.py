@@ -96,6 +96,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_teamwork_declaration_from_cards
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
@@ -405,34 +406,14 @@ def _deal_damage_to_creature(sink: Any, target: Any, amount: int) -> None:
 
 
 def _draw_one_card(sink: Any, state: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            result = draw_fn(seat, 1)
-            if isinstance(result, (list, tuple)) and result:
-                return str(result[0])
-            return None
-        except Exception:
-            pass
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
-    if player is None:
-        return None
-    zones = getattr(player, "zones", None) or {}
-    lib = zones.get("library")
-    hand = zones.get("hand")
-    if not isinstance(lib, list) or not isinstance(hand, list) or not lib:
-        return None
-    oid = lib.pop(0)
-    hand.append(oid)
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if card is not None:
-        try:
-            card.zone = "hand"
-        except Exception:
-            pass
-        return str(getattr(card, "ref", oid))
-    return str(oid)
+    return shared_draw_one_card_via_draw_cards_or_pop(
+        sink,
+        seat,
+        set_controller=False,
+        require_hand_list=True,
+        cast_ref_str=True,
+        state_override=state,
+    )
 
 
 def _execute_helicarrier_strike(

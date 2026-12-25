@@ -53,15 +53,40 @@ def shared_card_by_ref(
     ref: str | None,
     *,
     unwrap_state: bool = False,
+    match_object_id: bool = False,
+    direct_lookup_first: bool = False,
+    direct_lookup_fallback: bool = False,
+    stringify: bool = False,
+    return_oid: bool = False,
+    require_mapping: bool = False,
 ) -> Any | None:
     """Find a card in ``state.cards.values()`` matching ``ref``."""
     if not ref:
-        return None
+        return (None, None) if return_oid else None
     state = getattr(host_or_state, "state", host_or_state) if unwrap_state else host_or_state
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
+    cards = getattr(state, "cards", None)
+    if require_mapping and not isinstance(cards, Mapping):
+        return (None, None) if return_oid else None
+    if not cards:
+        return (None, None) if return_oid else None
+    if direct_lookup_first and isinstance(cards, Mapping):
+        direct = cards.get(ref)
+        if direct is not None:
+            return (str(getattr(direct, "object_id", ref)), direct) if return_oid else direct
+    needle = str(ref) if stringify else ref
+    for oid, card in cards.items():
+        c_ref = getattr(card, "ref", None)
+        if (str(c_ref) if stringify else c_ref) == needle:
+            return (str(oid), card) if return_oid else card
+        if match_object_id:
+            c_oid = getattr(card, "object_id", None)
+            if (str(c_oid) if stringify else c_oid) == needle:
+                return (str(oid), card) if return_oid else card
+    if direct_lookup_fallback and isinstance(cards, Mapping):
+        fallback = cards.get(ref)
+        if fallback is not None:
+            return (str(getattr(fallback, "object_id", ref)), fallback) if return_oid else fallback
+    return (None, None) if return_oid else None
 
 
 def shared_is_on_battlefield(
@@ -80,6 +105,49 @@ def shared_is_on_battlefield(
     return zone == "battlefield"
 
 
+def shared_is_on_battlefield_in_state(
+    state: Any,
+    card: Any,
+    *,
+    check_phased_out: bool = False,
+    zone_is_sufficient: bool = False,
+    fallback_owner: bool = False,
+    match_ref: bool = False,
+    scan_all_players: bool = False,
+) -> bool:
+    """Return True iff ``card`` is on the battlefield according to ``state``."""
+    if card is None:
+        return False
+    if check_phased_out and bool(getattr(card, "phased_out", False)):
+        return False
+    on_zone = getattr(card, "zone", None) == "battlefield"
+    if zone_is_sufficient:
+        if on_zone:
+            return True
+    elif not on_zone:
+        return False
+    players = getattr(state, "players", None) or {}
+    oid = getattr(card, "object_id", None)
+    if scan_all_players:
+        for player in players.values():
+            bf = player.zones.get("battlefield")
+            if bf is not None and oid in bf:
+                return True
+        return False
+    ctrl = getattr(card, "controller", None)
+    if fallback_owner and not ctrl:
+        ctrl = getattr(card, "owner", None)
+    player = players.get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    bf = player.zones.get("battlefield", ())
+    if oid in bf:
+        return True
+    if match_ref and getattr(card, "ref", None) in bf:
+        return True
+    return False
+
+
 def shared_lookup_card_record(
     host_or_db: Any,
     card: Any,
@@ -95,10 +163,15 @@ def shared_lookup_card_record(
     name_fn: Callable[[Any], str] | None = None,
     catch_all: bool = True,
     resolve_db_fn: Callable[[Any], Any] | None = None,
+    check_card_record_attr: bool = False,
 ) -> Any | None:
     """Look up a card database record using ordered method/key pairs."""
     if card is None:
         return None
+    if check_card_record_attr:
+        attached = getattr(card, "card_record", None) or getattr(card, "record", None)
+        if attached is not None:
+            return attached
     if skip_tokens and getattr(card, "is_token", False):
         return None
     if resolve_db_fn is not None:
@@ -239,27 +312,40 @@ def shared_card_name_query(
     return ""
 
 
-def _type_line_from_db(db: Any, card: Any, *, check_face: bool = False, check_lookup: bool = False) -> str:
+def _type_line_from_db(
+    db: Any,
+    card: Any,
+    *,
+    check_face: bool = False,
+    check_lookup: bool = False,
+    lookup_fallback_name: bool = False,
+) -> str:
     if db is None:
         return ""
     oid = getattr(card, "oracle_id", None)
-    if oid and hasattr(db, "by_oracle_id"):
-        try:
-            info = db.by_oracle_id(oid)
-            if info is not None:
-                if check_face:
-                    face = getattr(card, "current_face", None)
-                    if face is not None:
-                        for f in getattr(info, "faces", None) or ():
-                            if getattr(f, "name", None) == face:
-                                return str(getattr(f, "type_line", "") or "")
-                tl = getattr(info, "type_line", None)
-                if isinstance(tl, str) and tl:
-                    return tl
-        except Exception:
-            pass
+    if oid:
+        for method in ("by_oracle_id", "lookup_oracle_id"):
+            fn = getattr(db, method, None)
+            if not callable(fn):
+                continue
+            try:
+                info = fn(oid)
+                if info is not None:
+                    if check_face:
+                        face = getattr(card, "current_face", None)
+                        if face is not None:
+                            for f in getattr(info, "faces", None) or ():
+                                if getattr(f, "name", None) == face:
+                                    return str(getattr(f, "type_line", "") or "")
+                    tl = getattr(info, "type_line", None)
+                    if isinstance(tl, str) and tl:
+                        return tl
+            except Exception:
+                pass
     if check_lookup:
         name = getattr(card, "printed_name", None)
+        if lookup_fallback_name and not name:
+            name = getattr(card, "name", None)
         if name and hasattr(db, "lookup"):
             try:
                 rec = db.lookup(name)
@@ -278,6 +364,7 @@ def shared_card_type_line_query(
     db_is_direct: bool = False,
     check_face: bool = False,
     check_lookup: bool = False,
+    lookup_fallback_name: bool = False,
     check_copied: bool = False,
     record_for_fn: Callable[[Any, Any], Any] | None = None,
 ) -> str:
@@ -285,7 +372,17 @@ def shared_card_type_line_query(
     if card is None:
         return ""
     for source in sources:
-        if source == "card":
+        if source == "characteristics_of":
+            chars = getattr(host_or_db, "characteristics_of", None)
+            if callable(chars):
+                try:
+                    view = chars(card)
+                    tl = getattr(view, "type_line", None)
+                    if isinstance(tl, str) and tl.strip():
+                        return tl
+                except Exception:
+                    pass
+        elif source == "card":
             tl = getattr(card, "type_line", None)
             if isinstance(tl, str) and tl:
                 return tl
@@ -303,9 +400,37 @@ def shared_card_type_line_query(
                     return tl
         elif source == "db":
             db = host_or_db if db_is_direct else getattr(host_or_db, "card_db", None)
-            tl = _type_line_from_db(db, card, check_face=check_face, check_lookup=check_lookup)
+            tl = _type_line_from_db(
+                db,
+                card,
+                check_face=check_face,
+                check_lookup=check_lookup,
+                lookup_fallback_name=lookup_fallback_name,
+            )
             if tl:
                 return tl
+        elif source == "db_either":
+            db = getattr(host_or_db, "db", None) or getattr(host_or_db, "card_db", None)
+            tl = _type_line_from_db(
+                db,
+                card,
+                check_face=check_face,
+                check_lookup=check_lookup,
+                lookup_fallback_name=lookup_fallback_name,
+            )
+            if tl:
+                return tl
+        elif source == "db_get_oid":
+            db = getattr(host_or_db, "db", None)
+            oid = getattr(card, "oracle_id", None)
+            if db is not None and isinstance(oid, str) and oid and callable(getattr(db, "get", None)):
+                try:
+                    rec = db.get(oid)
+                    tl = getattr(rec, "type_line", None) if rec is not None else None
+                    if isinstance(tl, str) and tl.strip():
+                        return tl
+                except Exception:
+                    pass
         elif source == "rec" and record_for_fn is not None:
             rec = record_for_fn(host_or_db, card)
             if rec is not None and getattr(rec, "type_line", None):
@@ -356,6 +481,7 @@ def shared_effective_card_data_query(
     token_ann_first: bool = False,
     include_mana: bool = True,
     ann_fallback: bool = False,
+    ann_effective_fallback: bool = False,
     minimal: bool = False,
 ) -> dict[str, Any]:
     """Resolve effective card data dict from host, DB, annotations, or card."""
@@ -424,12 +550,12 @@ def shared_effective_card_data_query(
             out["mana_cost"] = str(ann_map.get("mana_cost") or getattr(card, "mana_cost", "") or "")
             out["mana_value"] = ann_map.get("mana_value", getattr(card, "mana_value", None))
         return out
-    ann_tl = str(ann_map.get("type_line") or "")
+    ann_tl = str(ann_map.get("effective_type_line" if ann_effective_fallback else "type_line") or "")
     out = {
         "name": name,
-        "type_line": str(getattr(card, "type_line", "") or ann_tl or ""),
-        "power": getattr(card, "printed_power", None),
-        "toughness": getattr(card, "printed_toughness", None),
+        "type_line": str(ann_tl or getattr(card, "type_line", "") or "") if ann_effective_fallback else str(getattr(card, "type_line", "") or ann_tl or ""),
+        "power": ann_map.get("base_power", getattr(card, "printed_power", None)) if ann_effective_fallback else getattr(card, "printed_power", None),
+        "toughness": ann_map.get("base_toughness", getattr(card, "printed_toughness", None)) if ann_effective_fallback else getattr(card, "printed_toughness", None),
         "keywords": list(getattr(card, "keywords", ()) or ()),
         "colors": list(getattr(card, "colors", ()) or ()),
     }
@@ -589,6 +715,8 @@ def shared_is_creature_predicate(
     check_copied: bool = False,
     check_raw_types: bool = False,
     check_face_down: bool = False,
+    check_ann_types: bool = False,
+    check_card_types_attr: bool = False,
 ) -> bool:
     """Return True if ``card`` has card type Creature under the requested checks."""
     if card is None:
@@ -608,6 +736,11 @@ def shared_is_creature_predicate(
     if isinstance(ann, Mapping):
         if check_ann_is_creature and ann.get("is_creature") is True:
             return True
+        if check_ann_types:
+            raw = ann.get("types")
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                if any(str(t).strip().lower() == "creature" for t in raw):
+                    return True
         if check_added_types:
             added = ann.get("added_types")
             if isinstance(added, (list, tuple, set, frozenset)):
@@ -625,6 +758,11 @@ def shared_is_creature_predicate(
             rec_tl = str(getattr(rec, "type_line", "") or "")
             if rec_tl and "creature" in type_parts(rec_tl)[0]:
                 return True
+    if check_card_types_attr:
+        raw_ct = getattr(card, "card_types", None)
+        if isinstance(raw_ct, (list, tuple, set, frozenset)):
+            if any(str(t).strip().lower() == "creature" for t in raw_ct):
+                return True
     return False
 
 
@@ -640,6 +778,8 @@ def shared_card_colors_extended(
     include_added_colors: bool = False,
     empty_ann_returns_empty: bool = False,
     return_tuple: bool = False,
+    combine_ann_and_card: bool = False,
+    mana_cost_fn: Callable[[Any, Any], str] | None = None,
 ) -> frozenset[str] | tuple[str, ...]:
     """Resolve card colors with optional mana-cost fallback and WUBRG ordering."""
     if card is None:
@@ -696,7 +836,10 @@ def shared_card_colors_extended(
                 if check_mana_cost and not found_list:
                     _from_mc(getattr(rec, "mana_cost", None))
         if found_list and not include_added_colors:
-            break
+            if not (combine_ann_and_card and source == "ann"):
+                break
+    if check_mana_cost and not found_list and mana_cost_fn is not None:
+        _from_mc(mana_cost_fn(host_or_query, card))
     if wubrg_order:
         ordered = tuple(c for c in _WUBRG if c in seen)
         return ordered if return_tuple else frozenset(ordered)
@@ -858,3 +1001,67 @@ def shared_has_keyword_local(card: Any, keyword: str) -> bool:
         if any(str(k).casefold() == needle for k in kws_attr):
             return True
     return False
+
+
+def shared_card_types_normalized(
+    host_or_query: Any,
+    card: Any,
+    *,
+    type_line_fn: Callable[[Any, Any], str] | None = None,
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    check_ann_types: bool = True,
+    allowed_types: frozenset[str] | set[str] | None = None,
+    tribal_to_kindred: bool = False,
+) -> frozenset[str]:
+    """Return casefolded card types from type line, record, or annotations."""
+    if card is None:
+        return frozenset()
+    tl = type_line_fn(host_or_query, card) if type_line_fn is not None else ""
+    if not tl and record_for_fn is not None:
+        rec = record_for_fn(host_or_query, card)
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    ann = getattr(card, "annotations", None)
+    if not tl and isinstance(ann, Mapping):
+        tl = str(ann.get("type_line") or "")
+    raw_types: list[str] = []
+    if tl:
+        types, _subtypes, _supertypes = type_parts(tl)
+        raw_types.extend(str(t).casefold() for t in types if str(t))
+    elif check_ann_types and isinstance(ann, Mapping):
+        for t in ann.get("types") or ():
+            val = str(t).casefold()
+            if val:
+                raw_types.append(val)
+    if allowed_types is None and not tribal_to_kindred:
+        return frozenset(raw_types)
+    out: set[str] = set()
+    for t in raw_types:
+        if allowed_types is not None and t not in allowed_types:
+            continue
+        out.add("kindred" if (tribal_to_kindred and t == "tribal") else t)
+    return frozenset(out)
+
+
+def shared_card_type_parts_query(
+    host_or_query: Any,
+    card: Any,
+    *,
+    type_line_fn: Callable[[Any, Any], str],
+    use_frozenset: bool = False,
+    lowercase: bool = True,
+    drop_supertypes: bool = False,
+) -> tuple[Any, ...]:
+    """Parse ``type_line_fn(host_or_query, card)`` into normalized type tuples."""
+    tl = type_line_fn(host_or_query, card)
+    factory = frozenset if use_frozenset else set
+    if not tl:
+        return (factory(), factory()) if drop_supertypes else (factory(), factory(), factory())
+    parsed = type_parts(tl)
+    raw_t, raw_s = parsed[0], parsed[1]
+    raw_sup = parsed[2] if len(parsed) >= 3 else ()
+    norm = (lambda x: str(x).casefold()) if lowercase else str
+    t_out = factory(norm(x) for x in raw_t)
+    s_out = factory(norm(x) for x in raw_s)
+    if drop_supertypes:
+        return t_out, s_out
+    return t_out, s_out, factory(norm(x) for x in raw_sup)

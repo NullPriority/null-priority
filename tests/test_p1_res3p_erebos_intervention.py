@@ -29,6 +29,7 @@ from quorune.target_cardinality import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 CARD = "Erebos's Intervention"
@@ -36,13 +37,11 @@ PROFILE = "commander_review"
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(e for e in raw["capabilities"] if e["id"] == "choice.modal.announced_x_destroy_or_life")
-    raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != SHRINK_GRAVEYARD_X_MODAL_CAPABILITY]
-    raw["capabilities"].append(dict(template, id=SHRINK_GRAVEYARD_X_MODAL_CAPABILITY, status="trusted"))
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base_registry.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(SHRINK_GRAVEYARD_X_MODAL_CAPABILITY, "choice.modal.announced_x_destroy_or_life", {"status": "trusted"})],
+        evidence_fingerprint=base_registry.evidence_fingerprint,
+    )
 
 
 class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):

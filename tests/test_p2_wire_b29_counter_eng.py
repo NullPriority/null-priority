@@ -10,6 +10,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_from_entries
 # Constants migrated from retired quorune.compiler.p2_wire_b29_counter_eng to p2_wire_specs/sb_1.json.
 _SB1_B29_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 ARIXMETHES_NAME = "Arixmethes, Slumbering Isle"
@@ -163,11 +164,7 @@ def _synthetic_cap_entry(
 
 
 def _build_verified_registry(doc: dict) -> CapabilityRegistry:
-    reg = CapabilityRegistry(doc)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return build_registry_from_entries(doc["capabilities"], verify_evidence=True)
 
 
 def _registry_with_caps() -> CapabilityRegistry:

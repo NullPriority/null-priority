@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
 
 
 # === p2_b3_55_runtime ===
@@ -891,21 +892,7 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "log_event", None)
-    if callable(log_fn):
-        log_fn(event_kind, message, actor=actor, **details)
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        events.append(
-            {
-                "kind": event_kind,
-                "actor": actor,
-                "message": message,
-                "details": dict(details),
-            }
-        )
+    shared_log_event_dict_fallback(sink, actor, event_kind, message, details, log_method="log_event")
 
 
 def _in_game_seats(host_or_query: Any) -> tuple[str, ...]:

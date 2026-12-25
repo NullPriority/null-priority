@@ -29,6 +29,7 @@ from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_09 import shared_card_type_line_query
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -96,16 +97,7 @@ def role_token_characteristics(role_name: str) -> dict[str, Any]:
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
-    ann = getattr(card, "annotations", None) or {}
-    if isinstance(ann, Mapping) and ann.get("type_line"):
-        return str(ann["type_line"])
-    if card_db is not None:
-        oid = getattr(card, "oracle_id", None)
-        if oid:
-            rec = card_db.by_oracle_id(oid)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-    return ""
+    return shared_card_type_line_query(card_db, card, sources=("ann", "db"), db_is_direct=True)
 
 
 def _card_oracle_text(card: Any, card_db: Any = None) -> str:

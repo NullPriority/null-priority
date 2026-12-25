@@ -49,27 +49,22 @@ from quorune.semantic_runtime.damage_removal_bane_boneyard_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 from common import resolve_pinned_card_db
+from session_fixture_support import create_deck_spec_engine
 
 PINNED_DB_PATH = resolve_pinned_card_db()
 
 
 def _make_engine(seed: int = 151) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(PINNED_DB_PATH)
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
-        commanders=["Tromokratis"],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[DeckEntry("Island", 99, "mainboard"), DeckEntry("Tromokratis", 1, "commander")],
-        commanders=["Tromokratis"],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "DeckA", "Tromokratis", (("Island", 99),)),
+            ("p2", "DeckB", "Tromokratis", (("Island", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return engine, db
 

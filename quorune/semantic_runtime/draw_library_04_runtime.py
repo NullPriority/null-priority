@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
 
 
 # === p2_b2_05_runtime ===
@@ -916,21 +917,16 @@ def _execute_test_of_talents_counter(
 
 
 def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return
-    library = zones.get("library")
-    if not isinstance(library, list) or len(library) <= 1:
-        return
-    rng = getattr(sink, "rng", None) or getattr(_resolve_state(sink), "rng", None)
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(library)
-        return
-    state = _resolve_state(sink)
-    cfg = getattr(state, "config", None)
-    seed = getattr(cfg, "seed", None) if cfg is not None else None
-    local_rng = random.Random(f"test_of_talents:{seed}:{seat}:{len(library)}")
-    local_rng.shuffle(library)
+    shared_shuffle_library_in_place(
+        sink,
+        seat,
+        pstate_override=pstate,
+        skip_if_len_le_one=True,
+        rng_order="sink_then_state",
+        seed_fn=lambda state, lib: (
+            f"test_of_talents:{getattr(getattr(state, 'config', None), 'seed', None)}:{seat}:{len(lib)}"
+        ),
+    )
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> int:

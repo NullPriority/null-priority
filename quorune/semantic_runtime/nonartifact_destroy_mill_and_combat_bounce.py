@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_03 import (
     shared_effective_power_raw_723e71c6 as _effective_power_raw,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import shared_card_types_normalized
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,28 +110,8 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    """Return casefolded MTG card types for ``card`` using the 3-tuple
-    ``type_parts(type_line) -> (types, subtypes, supertypes)``.
-    """
-    if card is None:
-        return frozenset()
-    type_line = _card_type_line(host_or_query, card)
-    if not type_line:
-        rec = _card_record_for(host_or_query, card)
-        type_line = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
-    if not type_line:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            type_line = str(ann.get("type_line") or "")
-    if type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        return frozenset(str(t).casefold() for t in types)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw_types = ann.get("types") or ()
-        if raw_types:
-            return frozenset(str(t).casefold() for t in raw_types)
-    return frozenset()
+    """Return casefolded MTG card types for ``card``."""
+    return shared_card_types_normalized(host_or_query, card, type_line_fn=_card_type_line, record_for_fn=_card_record_for)
 
 
 def is_nonartifact_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:

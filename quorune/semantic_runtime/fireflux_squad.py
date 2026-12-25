@@ -47,6 +47,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 FIREFLUX_SQUAD_NAME = "Fireflux Squad"
 FIREFLUX_SQUAD_TEMPLATE_ID = "fireflux-squad-attack-exile-reveal-v1"
@@ -117,17 +118,7 @@ def _card_owner(card: Any, fallback: str) -> str:
 
 
 def _is_creature_card(state: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    type_line = _card_type_line(state, card)
-    if type_line:
-        parts = type_parts(type_line)
-        card_types = parts[0] if isinstance(parts, tuple) and len(parts) >= 1 else ()
-        return any(str(t).lower() == "creature" for t in card_types)
-    card_types = getattr(card, "card_types", None)
-    if isinstance(card_types, (set, frozenset, list, tuple)):
-        return any(str(t).lower() == "creature" for t in card_types)
-    return False
+    return shared_is_creature_predicate(state, card, type_line_fn=_card_type_line, check_card_types_attr=True)
 
 
 def _card_is_attacking(state: Any, card: Any) -> bool:

@@ -20,6 +20,7 @@ from ..entity_models import CardInstance, Event, StackItem
 from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 # === p2_b3_06_runtime ===
@@ -641,21 +642,18 @@ def _emit_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, details)
-        return
-    state = sink.state
-    seq = int(getattr(state, "event_sequence", 0)) + 1
-    if hasattr(state, "event_sequence"):
-        state.event_sequence = seq
-    event = Event(
-        code=code,
-        summary=summary,
-        details=details,
-        turn_sequence=int(getattr(state, "turn_sequence", 1)),
+    shared_log_event_minimal(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        require_events_list=True,
+        cast_turn_sequence=True,
+        use_sink_state=True,
+        increment_event_sequence=True,
+        default_turn_sequence=1,
     )
-    if hasattr(state, "events") and isinstance(state.events, list):
-        state.events.append(event)
 
 
 def _find_card_by_object_id(sink: Any, object_id: str | None) -> CardInstance | None:

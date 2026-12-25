@@ -22,6 +22,10 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
 )
 from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .semantic_runtime_helpers_09 import (
+    shared_card_by_ref,
+    shared_card_type_line_query,
+)
 
 
 # === p2_b2_11_runtime ===
@@ -674,34 +678,13 @@ def _all_player_ids(obj: Any) -> list[str]:
 
 
 def _card_by_ref(obj: Any, ref: str) -> Any | None:
-    st = _state(obj)
-    cards = getattr(st, "cards", None)
-    if not isinstance(cards, Mapping):
-        return None
-    for card in cards.values():
-        if str(getattr(card, "ref", "")) == str(ref):
-            return card
-        if str(getattr(card, "object_id", "")) == str(ref):
-            return card
-    return None
+    return shared_card_by_ref(_state(obj), ref, match_object_id=True, stringify=True, require_mapping=True)
 
 
 def _card_type_line(card: Any, db: Any | None = None) -> str:
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        atl = ann.get("type_line")
-        if isinstance(atl, str) and atl:
-            return atl
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-    return ""
+    return shared_card_type_line_query(
+        db, card, sources=("card", "ann", "db"), db_is_direct=True, check_lookup=True, lookup_fallback_name=True
+    )
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:

@@ -707,3 +707,150 @@ def shared_move_card_by_oid_with_zones(
     if tapped is not None:
         setattr(card, "tapped", bool(tapped))
     return True
+
+
+def shared_apply_card_zone_fallback(
+    sink: Any,
+    card: Any,
+    destination: str,
+    *,
+    owner_seat: str = "",
+    dest_controller: str = "",
+    remove_mode: RemoveMode = "old_ctrl_else_scan",
+    include_ref_on_remove: bool = False,
+    dest_zone_owner_outside_bf: bool = True,
+    set_controller_mode: Literal[
+        "always", "bf_else_owner", "if_dest_controller", "bf_or_public"
+    ] = "bf_else_owner",
+    tapped: bool | None = None,
+    require_tapped_attr: bool = False,
+    reset_battlefield_damage: bool = False,
+    turn_sequence: int | None = None,
+    require_dest_zone_exists: bool = False,
+) -> None:
+    """Apply lightweight ``state.players[*].zones`` fallback for a zone move."""
+    state = shared_resolve_state_87928090(sink)
+    players = getattr(state, "players", None) or {}
+    oid = str(getattr(card, "object_id", "") or "")
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_ctrl = str(getattr(card, "controller", "") or owner_seat or "")
+    resolved_owner = owner_seat or str(getattr(card, "owner", "") or dest_controller or "")
+    ref = str(getattr(card, "ref", "") or "") if include_ref_on_remove else None
+    _remove_from_players_zones(
+        players,
+        oid,
+        old_zone=old_zone,
+        old_controller=old_ctrl,
+        owner=resolved_owner,
+        ref=ref or None,
+        remove_mode=remove_mode,
+    )
+    if destination == "battlefield":
+        dest_seat = dest_controller or resolved_owner
+    elif dest_zone_owner_outside_bf:
+        dest_seat = resolved_owner or dest_controller
+    else:
+        dest_seat = dest_controller or resolved_owner
+    if dest_seat and dest_seat in players:
+        zones = getattr(players[dest_seat], "zones", None)
+        if isinstance(zones, dict) and (not require_dest_zone_exists or destination in zones):
+            _append_to_player_zone(players, dest_seat, destination, oid, dedup=True)
+    card.zone = destination
+    if set_controller_mode == "always" and dest_seat:
+        card.controller = dest_seat
+    elif set_controller_mode == "bf_else_owner":
+        card.controller = (dest_controller or resolved_owner) if destination == "battlefield" else resolved_owner
+    elif set_controller_mode == "if_dest_controller" and dest_controller:
+        card.controller = dest_controller
+    elif set_controller_mode == "bf_or_public":
+        if destination == "battlefield" and dest_seat:
+            card.controller = dest_seat
+        elif destination in ("graveyard", "hand", "exile") and resolved_owner:
+            card.controller = resolved_owner
+    if tapped is not None and (not require_tapped_attr or hasattr(card, "tapped")):
+        card.tapped = tapped
+    if destination == "battlefield":
+        if reset_battlefield_damage and hasattr(card, "marked_damage"):
+            card.marked_damage = 0
+        if turn_sequence is not None and hasattr(card, "entered_battlefield_turn_sequence"):
+            card.entered_battlefield_turn_sequence = turn_sequence
+
+
+def shared_move_card_to_graveyard_combat_reset(
+    state: Any,
+    card: Any,
+    *,
+    owner: str,
+    card_ref: str,
+    remove_from_all_fn: Callable[[Any, Any], None],
+    require_ref: bool = True,
+) -> None:
+    """Move ``card`` to ``owner``'s graveyard and clear attacking combat flags."""
+    remove_from_all_fn(state, card)
+    card.zone = "graveyard"
+    card.controller = owner
+    if hasattr(card, "attacking"):
+        card.attacking = False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        ann.pop("attacking", None)
+        ann.pop("in_combat_attacking", None)
+    pstate = (getattr(state, "players", None) or {}).get(owner)
+    if pstate is not None:
+        gy = getattr(pstate, "graveyard", None)
+        if isinstance(gy, list) and (not require_ref or card_ref) and card_ref not in gy:
+            gy.append(card_ref)
+
+
+def shared_move_card_state_only(
+    state: Any,
+    card: Any,
+    zone_name: str,
+    *,
+    seat: str = "",
+    token: str = "",
+    remove_from_all_fn: Callable[[Any, str], None] | None = None,
+    set_controller: bool = False,
+    require_zone_attr: bool = False,
+    reset_tapped: bool = False,
+    require_tapped_attr: bool = False,
+    reset_marked_damage: bool = False,
+    require_damage_attr: bool = False,
+    append_player_zones: bool = False,
+    append_player_attr: bool = False,
+    append_global_attr: bool = False,
+    setdefault_player_zone: bool = False,
+    dedup: bool = True,
+    require_token: bool = True,
+) -> None:
+    """Move ``card`` in lightweight state containers without engine dispatch."""
+    if remove_from_all_fn is not None and state is not None and token:
+        remove_from_all_fn(state, token)
+    if not require_zone_attr or hasattr(card, "zone"):
+        card.zone = zone_name
+    if set_controller and (not require_zone_attr or (seat and hasattr(card, "controller"))):
+        card.controller = seat
+    if reset_tapped and (not require_tapped_attr or hasattr(card, "tapped")):
+        card.tapped = False
+    if reset_marked_damage and (not require_damage_attr or hasattr(card, "marked_damage")):
+        card.marked_damage = 0
+
+    def _append(container: Any) -> None:
+        if isinstance(container, list) and (not require_token or token) and (not dedup or token not in container):
+            container.append(token)
+
+    pstate = (getattr(state, "players", None) or {}).get(seat) if seat else None
+    if pstate is not None:
+        if append_player_zones:
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict) or hasattr(zones, "get"):
+                zlist = (
+                    zones.setdefault(zone_name, [])
+                    if (setdefault_player_zone and isinstance(zones, dict))
+                    else zones.get(zone_name)
+                )
+                _append(zlist)
+        if append_player_attr:
+            _append(getattr(pstate, zone_name, None))
+    if append_global_attr:
+        _append(getattr(state, zone_name, None))

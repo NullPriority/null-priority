@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
 )
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top, shared_log_event_custom_id
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # === p2_b2_20_runtime ===
@@ -806,13 +807,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True)
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:

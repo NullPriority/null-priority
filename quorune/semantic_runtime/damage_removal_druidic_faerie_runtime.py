@@ -106,14 +106,16 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_09 import (
+    shared_card_types_and_subtypes_query,
+    shared_is_battlefield_creature,
+)
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if not _is_battlefield_permanent(card):
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(
+        host_or_query, card, types_fn=_card_types_and_subtypes
+    ) if _is_battlefield_permanent(card) else False
 
 
 def _is_graveyard_card_of_type(

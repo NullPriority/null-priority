@@ -31,6 +31,7 @@ from quorune.semantic_runtime.surveilled_graveyard_play import (
     surveilled_graveyard_state_hash,
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
+from capability_registry_support import registry_appending_fragment
 
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "eye_of_duskmantle.json"
 
@@ -138,16 +139,7 @@ def _build_host(
 
 
 def _load_registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    cap = fragment["capabilities"][0]
-    raw_caps = [c for c in doc["capabilities"] if c["id"] != cap["id"]]
-    raw_caps.append(cap)
-    doc["capabilities"] = raw_caps
-    reg = CapabilityRegistry(doc)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=DEFAULT_CAPABILITY_REGISTRY, replace_existing=True, mark_verified=True)
 
 
 class SurveilledGraveyardPlayTests(unittest.TestCase):

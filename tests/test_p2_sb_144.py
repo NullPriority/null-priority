@@ -66,42 +66,21 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     niko_restricted_mana_entries,
     select_zaffai_random_opponent,
 )
+from session_fixture_support import create_deck_spec_engine
 
 
 def _make_engine(seed: int = 24) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Deck A",
-        entries=(
-            DeckEntry("Island", 40, "mainboard"),
-            DeckEntry("Plains", 30, "mainboard"),
-            DeckEntry("Mountain", 28, "mainboard"),
-            DeckEntry(NIKO_DEFIES_DESTINY_NAME, 1, "mainboard"),
-            DeckEntry(ZAFFAI_NAME, 1, "commander"),
-        ),
-        commanders=(ZAFFAI_NAME,),
-    )
-    deck_b = DeckDefinition(
-        name="Deck B",
-        entries=(
-            DeckEntry("Forest", 99, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    deck_c = DeckDefinition(
-        name="Deck C",
-        entries=(
-            DeckEntry("Swamp", 99, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b, "p3": deck_c},
+        [
+            ("p1", "Deck A", ZAFFAI_NAME, (("Island", 40), ("Plains", 30), ("Mountain", 28), (NIKO_DEFIES_DESTINY_NAME, 1))),
+            ("p2", "Deck B", "Isamaru, Hound of Konda", (("Forest", 99),)),
+            ("p3", "Deck C", "Isamaru, Hound of Konda", (("Swamp", 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
 
 

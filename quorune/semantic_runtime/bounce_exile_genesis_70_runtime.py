@@ -87,6 +87,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 
 
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
@@ -212,7 +213,6 @@ def _move_card(
     exiling_controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with safe fallback."""
-    state = _resolve_state(sink)
     object_id = str(getattr(card, "object_id", "") or "")
     if not object_id:
         return False
@@ -230,33 +230,19 @@ def _move_card(
     except Exception:
         pass
 
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    card_ctrl = controller if controller is not None else _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    pstate_owner = players.get(card_owner)
-    if pstate_owner is not None:
-        zones = getattr(pstate_owner, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-    dst_player = players.get(card_owner) if destination in ("hand", "library", "graveyard") else (players.get(card_ctrl) or pstate_owner)
-    if destination == "exile":
-        dst_player = players.get(card_owner) or pstate_owner
-    if dst_player is not None:
-        zones = getattr(dst_player, "zones", None)
-        if isinstance(zones, dict):
-            dst_zone = zones.get(destination)
-            if isinstance(dst_zone, list) and object_id not in dst_zone:
-                dst_zone.append(object_id)
-    card.zone = destination
-    if controller is not None:
-        card.controller = controller
-    if destination == "battlefield":
-        card.tapped = False
+    shared_apply_card_zone_fallback(
+        sink,
+        card,
+        destination,
+        owner_seat=_card_owner(card),
+        dest_controller=controller if controller is not None else "",
+        remove_mode="owner_only",
+        include_ref_on_remove=True,
+        dest_zone_owner_outside_bf=True,
+        set_controller_mode="if_dest_controller",
+        tapped=False if destination == "battlefield" else None,
+        require_dest_zone_exists=True,
+    )
     return True
 
 

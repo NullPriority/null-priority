@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -177,22 +178,19 @@ def _ensure_card_annotations(card: Any) -> dict[str, Any]:
 
 
 def _move_to_graveyard(state: Any, card: Any) -> None:
-    object_id = _card_object_id(card)
-    owner = _card_owner(card)
-    if object_id:
-        _remove_from_all_zones(state, object_id)
-    setattr(card, "zone", "graveyard")
-    setattr(card, "tapped", False)
-    if hasattr(card, "marked_damage"):
-        setattr(card, "marked_damage", 0)
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping) and owner in players:
-        pstate = players[owner]
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.setdefault("graveyard", [])
-            if isinstance(gy, list) and object_id and object_id not in gy:
-                gy.append(object_id)
+    shared_move_card_state_only(
+        state,
+        card,
+        "graveyard",
+        seat=_card_owner(card),
+        token=_card_object_id(card),
+        remove_from_all_fn=_remove_from_all_zones,
+        reset_tapped=True,
+        reset_marked_damage=True,
+        require_damage_attr=True,
+        append_player_zones=True,
+        setdefault_player_zone=True,
+    )
 
 
 def _player_seats(host_or_query: Any) -> tuple[str, ...]:

@@ -21,6 +21,10 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_is_creature_predicate,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -75,22 +79,13 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw_types = ann.get("types")
-        if isinstance(raw_types, (list, tuple, set, frozenset)):
-            if any(str(t).lower() == "creature" for t in raw_types):
-                return True
-        if ann.get("is_creature"):
-            return True
-    rec = _card_record_for(host_or_query, card)
-    type_line = getattr(rec, "type_line", None) if rec is not None else None
-    if isinstance(type_line, str) and type_line:
-        types, _subtypes, _supertypes = type_parts(type_line)
-        return "creature" in types
-    return False
+    return shared_is_battlefield_creature(
+        host_or_query,
+        card,
+        is_creature_fn=lambda h, c: shared_is_creature_predicate(
+            h, c, record_for_fn=_card_record_for, check_ann_is_creature=True, check_ann_types=True
+        ),
+    )
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:

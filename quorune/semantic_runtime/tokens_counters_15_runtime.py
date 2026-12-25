@@ -720,10 +720,7 @@ P2_B7_33_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_card(host_or_query: Any, card: Any | None) -> bool:
-    if card is None:
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return card is not None and "creature" in _card_types_and_subtypes(host_or_query, card)[0]
 
 
 def _is_creature_controlled_by(

@@ -78,6 +78,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import create_uniform_commander_session
+from capability_registry_support import extend_registry_with_templates
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_53.json"
@@ -100,20 +101,20 @@ _SB60_CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cloned_registry_with_sb60_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
     raw = read_capability_registry_document(REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c.get("status") == "trusted")
+    tmpl_id = next(c["id"] for c in raw["capabilities"] if c.get("status") == "trusted")
     existing = {c["id"] for c in raw["capabilities"]}
-    for cap_id, deps in _SB60_CAP_DEPS.items():
-        if cap_id in existing:
-            continue
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    specs = [
+        (cid, tmpl_id, {"dependencies": deps, "status": "trusted", "blockers": []})
+        for cid, deps in _SB60_CAP_DEPS.items()
+        if cid not in existing
+    ]
+    return extend_registry_with_templates(
+        REGISTRY_PATH,
+        specs,
+        evidence_fingerprint=load_default_capability_registry().evidence_fingerprint,
+        deep_copy=True,
+    )
 
 
 def _build_session(

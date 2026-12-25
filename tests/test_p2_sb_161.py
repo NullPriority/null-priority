@@ -55,6 +55,7 @@ from quorune.semantic_runtime.static_control_gwafa_oath_runtime import (
     oath_of_druids_legal_targets,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_deck_spec_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_41.json"
@@ -80,21 +81,15 @@ _CARD_IDS = {
 
 def _make_engine(seed: int = 161) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(PINNED_DB_PATH)
-    deck_a = DeckDefinition(
-        name="DeckA",
-        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
-        commanders=[GWAFA_HAZID_NAME],
-    )
-    deck_b = DeckDefinition(
-        name="DeckB",
-        entries=[DeckEntry(ISLAND_NAME, 99, "mainboard"), DeckEntry(GWAFA_HAZID_NAME, 1, "commander")],
-        commanders=[GWAFA_HAZID_NAME],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "DeckA", GWAFA_HAZID_NAME, ((ISLAND_NAME, 99),)),
+            ("p2", "DeckB", GWAFA_HAZID_NAME, ((ISLAND_NAME, 99),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return engine, db
 

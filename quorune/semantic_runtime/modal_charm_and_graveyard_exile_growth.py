@@ -270,6 +270,7 @@ def noncreature_nonland_hand_refs_for(
 
 
 from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:
@@ -279,13 +280,14 @@ def _move_card_to_graveyard(state: Any, card: Any) -> None:
 
 
 def _move_card_to_exile(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "exile"
-    exile_list = getattr(state, "exile", None)
-    if isinstance(exile_list, list) and oid and oid not in exile_list:
-        exile_list.append(oid)
+    shared_move_card_state_only(
+        state,
+        card,
+        "exile",
+        token=str(getattr(card, "object_id", "") or ""),
+        remove_from_all_fn=_remove_from_all_zones,
+        append_global_attr=True,
+    )
 
 
 def _next_token_ref(state: Any, controller: str, source_ref: str) -> str:

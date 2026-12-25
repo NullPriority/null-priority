@@ -65,6 +65,7 @@ from quorune.semantic_runtime.static_control_14_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,23 +75,12 @@ _TARGET_ORACLE_IDS = (RECKLESS_ENDEAVOR_ORACLE_ID, REVIVIFY_ORACLE_ID)
 
 def _make_engine(seed: int = 42) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=[
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 49, "mainboard"),
-            DeckEntry("Mountain", 48, "mainboard"),
-            DeckEntry(RECKLESS_ENDEAVOR_NAME, 1, "mainboard"),
-            DeckEntry(REVIVIFY_NAME, 1, "mainboard"),
-        ],
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    decks = {"p1": deck, "p2": deck}
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=(("Plains", 49), ("Mountain", 48), (RECKLESS_ENDEAVOR_NAME, 1), (REVIVIFY_NAME, 1)),
+        seats=("p1", "p2"),
+        seed=seed,
     )
 
 

@@ -44,6 +44,7 @@ from quorune.semantic_runtime.modal_spells_02_runtime import (
     top_library_refs,
 )
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import create_deck_spec_engine
 
 
 class _DummyContext:
@@ -53,30 +54,14 @@ class _DummyContext:
 
 def _make_engine(seed: int = 156):
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="p2-sb-156-a",
-        entries=[
-            DeckEntry("Meren of Clan Nel Toth", 1, "commander"),
-            DeckEntry("Moonlight Bargain", 1, "mainboard"),
-            DeckEntry("Myth Unbound", 1, "mainboard"),
-            DeckEntry("Swamp", 10, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-        ],
-        commanders=("Meren of Clan Nel Toth",),
-    )
-    deck_b = DeckDefinition(
-        name="p2-sb-156-b",
-        entries=[
-            DeckEntry("Meren of Clan Nel Toth", 1, "commander"),
-            DeckEntry("Forest", 10, "mainboard"),
-        ],
-        commanders=("Meren of Clan Nel Toth",),
-    )
-    return CommanderEngine.create(
+    return create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b},
+        [
+            ("P1", "p2-sb-156-a", "Meren of Clan Nel Toth", (("Moonlight Bargain", 1), ("Myth Unbound", 1), ("Swamp", 10), ("Forest", 10))),
+            ("P2", "p2-sb-156-b", "Meren of Clan Nel Toth", (("Forest", 10),)),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
     )
 
 

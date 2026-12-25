@@ -88,6 +88,7 @@ from session_fixture_support import (
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -133,41 +134,24 @@ def _attach_card(
     is_token: bool = False,
     entered_turn: int | None = None,
 ) -> CardInstance:
-    if not hasattr(engine, "_p2_sb14_seq"):
-        engine._p2_sb14_seq = 0  # type: ignore[attr-defined]
-    engine._p2_sb14_seq += 1  # type: ignore[attr-defined]
-    object_id = f"sb14obj{engine._p2_sb14_seq:08d}"  # type: ignore[attr-defined]
-    safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id}"
-    is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    turn_entered = (
-        entered_turn
-        if entered_turn is not None
-        else (max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None)
-    )
-    acquired_turn_count = (
-        engine.state.players[seat].turns_begun
-        if (zone == "battlefield" and entered_turn == engine.state.turn_sequence)
-        else -1
-    )
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
-        object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
+        seq_attr="_p2_sb14_seq",
+        id_format="sb14obj{seq:08d}",
+        ref_suffix_mode="full_id",
+        require_zone=True,
+        ref=ref,
         is_token=is_token,
-        known_to=list(engine.seats) if is_public else [seat],
-        revealed_to=list(engine.seats) if is_public else [],
-        entered_battlefield_turn_sequence=turn_entered,
-        acquired_control_turn_count=acquired_turn_count,
+        entered_turn=entered_turn,
+        acquired_turn_count=(
+            engine.state.players[seat].turns_begun
+            if (zone == "battlefield" and entered_turn == engine.state.turn_sequence)
+            else -1
+        ),
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
-    return card
 
 
 def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:

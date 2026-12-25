@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_is_graveyard_creature_owned_by,
@@ -334,19 +335,16 @@ def expire_lithomancers_focus_effects(
 
 
 def _move_card_to_exile(state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if oid:
-        _remove_from_all_zones(state, oid)
-    card.zone = "exile"
-    owner = _card_owner(card)
-    pstate = (getattr(state, "players", None) or {}).get(owner)
-    if pstate is not None:
-        player_exile = getattr(pstate, "exile", None)
-        if isinstance(player_exile, list) and oid and oid not in player_exile:
-            player_exile.append(oid)
-    global_exile = getattr(state, "exile", None)
-    if isinstance(global_exile, list) and oid and oid not in global_exile:
-        global_exile.append(oid)
+    shared_move_card_state_only(
+        state,
+        card,
+        "exile",
+        seat=_card_owner(card),
+        token=str(getattr(card, "object_id", "") or ""),
+        remove_from_all_fn=_remove_from_all_zones,
+        append_player_attr=True,
+        append_global_attr=True,
+    )
 
 
 def _create_tapped_zombie_horror_token(

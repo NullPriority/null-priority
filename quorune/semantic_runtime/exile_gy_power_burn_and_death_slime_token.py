@@ -148,6 +148,7 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
@@ -264,19 +265,17 @@ def _move_card_to_exile(host_or_query: Any, card: Any) -> None:
     """Remove a card from all zones by string object_id/ref and place it in
     its owner's exile zone.
     """
-    state = _resolve_state(host_or_query)
-    owner = str(_card_owner(card) or _card_controller(card) or "")
-    obj_id = _card_object_id(card)
-    if state is not None and obj_id:
-        _remove_from_all_zones(state, obj_id)
-    if hasattr(card, "zone"):
-        card.zone = "exile"
-    if owner and hasattr(card, "controller"):
-        card.controller = owner
-    owner_pstate = _player_state(host_or_query, owner)
-    exile_zone = _zone_list(owner_pstate, "exile")
-    if exile_zone is not None and obj_id and obj_id not in exile_zone:
-        exile_zone.append(obj_id)
+    shared_move_card_state_only(
+        _resolve_state(host_or_query),
+        card,
+        "exile",
+        seat=str(_card_owner(card) or _card_controller(card) or ""),
+        token=_card_object_id(card),
+        remove_from_all_fn=_remove_from_all_zones,
+        set_controller=True,
+        require_zone_attr=True,
+        append_player_zones=True,
+    )
 
 
 def _create_token_instance(

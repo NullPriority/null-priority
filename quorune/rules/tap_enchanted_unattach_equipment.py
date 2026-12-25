@@ -12,8 +12,8 @@ from ..attachment_references import (
 from ..attachments import attached_object_identity
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 
 
@@ -39,22 +39,17 @@ def instruction() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "Tap enchanted permanent and unattach Equipment requires its exact Aura entry trigger"
-    if program.event_condition is not None:
-        raise ValueError(error)
-    deps = validate_trigger_program(
+    return validate_effect_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition={},
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error=error,
+        error_message="Tap enchanted permanent and unattach Equipment requires its exact Aura entry trigger",
+        require_none_condition=True,
+        require_int_field=True,
     )
-    if type(program.effects[0].get(FIELD)) is not int:
-        raise ValueError(error)
-    return deps
 
 
 def _resolve_target(host, source, context: Mapping, *, source_object_id: str | None = None):

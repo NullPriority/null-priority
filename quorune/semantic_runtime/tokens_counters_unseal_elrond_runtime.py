@@ -101,6 +101,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_state_only
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -131,19 +132,23 @@ def _move_card_to_zone(
     destination_zone: str,
     destination_player: str,
 ) -> None:
-    state = _resolve_state(host_or_sink)
-    oid = card.object_id
-    _remove_from_all_zones(state, oid)
-    card.zone = destination_zone
-    card.controller = destination_player
-    if destination_zone in ("hand", "graveyard", "library", "exile"):
-        card.marked_damage = 0
-        if hasattr(card, "tapped"):
-            card.tapped = False
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(destination_player)
-    if pstate is not None:
-        pstate.zones.setdefault(destination_zone, []).append(oid)
+    reset_non_bf = destination_zone in ("hand", "graveyard", "library", "exile")
+    shared_move_card_state_only(
+        _resolve_state(host_or_sink),
+        card,
+        destination_zone,
+        seat=destination_player,
+        token=card.object_id,
+        remove_from_all_fn=_remove_from_all_zones,
+        set_controller=True,
+        reset_tapped=reset_non_bf,
+        require_tapped_attr=True,
+        reset_marked_damage=reset_non_bf,
+        append_player_zones=True,
+        setdefault_player_zone=True,
+        dedup=False,
+        require_token=False,
+    )
 
 
 def _append_player_stat(state: Any, seat: str, key: str, entry: dict[str, Any]) -> None:

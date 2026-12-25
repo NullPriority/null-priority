@@ -725,7 +725,7 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     old_controller = str(getattr(card, "controller", None) or owner)
 
     if callable(getattr(sink, "move_card", None)):
-        from ..rules.zone_transitions import ZoneTransitionOwner
+        from ..zone_transitions import ZoneTransitionOwner
 
         owner_helper = ZoneTransitionOwner(sink)
         owner_helper.move_card(oid, "graveyard", controller=owner)

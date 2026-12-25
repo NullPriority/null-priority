@@ -37,6 +37,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,17 +91,7 @@ def _resolve_state(host_or_query: Any) -> Any:
 
 
 def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
-    if not card_ref:
-        return None
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    direct = cards.get(card_ref)
-    if direct is not None:
-        return direct
-    for card in cards.values():
-        if getattr(card, "ref", None) == card_ref or getattr(card, "object_id", None) == card_ref:
-            return card
-    return None
+    return shared_card_by_ref(_resolve_state(host_or_query), card_ref, direct_lookup_first=True, match_object_id=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

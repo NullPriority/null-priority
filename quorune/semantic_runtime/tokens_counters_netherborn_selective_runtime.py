@@ -91,6 +91,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
@@ -143,23 +144,14 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=_current_turn_sequence(state),
-            )
-        )
+    shared_log_event_minimal(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        turn_sequence_fn=_current_turn_sequence,
+    )
 
 
 def _lose_life(sink: Any, seat: str, amount: int, *, reason: str) -> int:

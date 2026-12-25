@@ -40,6 +40,7 @@ from quorune.semantic_runtime.static_control_04_runtime import (
     bind_p2_b5_22_effect,
     marvel_boy_trigger_matches,
 )
+from session_fixture_support import create_deck_spec_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_22.json"
@@ -54,28 +55,14 @@ def _strip_reminder(text: str) -> str:
 
 def _make_engine(seed: int = 202) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Deck A",
-        entries=[
-            DeckEntry(MARVEL_BOY_NAME, 1, "commander"),
-            DeckEntry(PANTHER_POUNCE_NAME, 1, "mainboard"),
-            DeckEntry("Plains", 10, "mainboard"),
-            DeckEntry("Mountain", 10, "mainboard"),
-        ],
-        commanders=[MARVEL_BOY_NAME],
-    )
-    deck_b = DeckDefinition(
-        name="Deck B",
-        entries=[
-            DeckEntry("Plains", 20, "mainboard"),
-        ],
-        commanders=[],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"p1": deck_a, "p2": deck_b},
+        [
+            ("p1", "Deck A", MARVEL_BOY_NAME, ((PANTHER_POUNCE_NAME, 1), ("Plains", 10), ("Mountain", 10))),
+            ("p2", "Deck B", None, (("Plains", 20),)),
+        ],
+        seed=seed,
         first_player="p1",
-        config=GameConfig(seed=seed),
     )
     return db, engine
 

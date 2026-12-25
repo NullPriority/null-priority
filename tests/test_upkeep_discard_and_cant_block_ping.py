@@ -37,6 +37,7 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
 from stack_item_support import make_stack_item
+from capability_registry_support import registry_appending_fragment
 
 
 class _FakeHost:
@@ -123,17 +124,8 @@ def _make_stack_item(ref: str, controller: str, *, kind: str = "triggered_abilit
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
-    raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
     frag_path = Path(__file__).resolve().parents[1] / "local" / "cap-fragments" / "upkeep_discard_and_cant_block_ping.json"
-    if frag_path.exists():
-        frag = json.loads(frag_path.read_text(encoding="utf-8"))
-        existing = {c["id"] for c in raw["capabilities"]}
-        for entry in frag["capabilities"]:
-            if entry["id"] not in existing:
-                raw["capabilities"].append(entry)
-                existing.add(entry["id"])
-    return CapabilityRegistry(raw)
+    return registry_appending_fragment(frag_path, skip_missing_fragment=True, verify_evidence=False)
 
 
 class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):

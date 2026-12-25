@@ -69,6 +69,7 @@ from quorune.semantic_runtime.static_control_03_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from session_fixture_support import create_uniform_commander_engine
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -77,26 +78,13 @@ _TARGET_ORACLE_IDS = (GRELL_PHILOSOPHER_ORACLE_ID, HAUNTED_ONE_ORACLE_ID)
 
 
 def _cloned_registry_with_sb100_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    existing_ids = {c["id"] for c in raw["capabilities"]}
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (GRELL_PHILOSOPHER_CAPABILITY, HAUNTED_ONE_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (GRELL_PHILOSOPHER_CAPABILITY, HAUNTED_ONE_CAPABILITY):
-        if cap_id in existing_ids:
-            continue
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-        existing_ids.add(cap_id)
-    return CapabilityRegistry(raw)
 
 
 def _build_engine(

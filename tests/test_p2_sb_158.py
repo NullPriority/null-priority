@@ -42,6 +42,7 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
     queue_kindred_charge_end_step_triggers,
 )
+from session_fixture_support import create_seeded_engine
 
 # Real pinned DB oracle_ids
 OID_PLAINS = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
@@ -73,16 +74,8 @@ PINNED_DB_PATH = resolve_pinned_card_db()
 
 def _create_engine(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> CommanderEngine:
     db = CardDatabase(PINNED_DB_PATH)
-    decks = {
-        seat: _make_deck(f"Deck {seat}", "Krenko, Mob Boss", "Mountain")
-        for seat in seats
-    }
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=158),
-    )
+    decks = {seat: _make_deck(f"Deck {seat}", "Krenko, Mob Boss", "Mountain") for seat in seats}
+    return create_seeded_engine(db, decks, seed=158, first_player=seats[0])
 
 
 def _add_card(

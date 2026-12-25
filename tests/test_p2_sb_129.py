@@ -60,6 +60,7 @@ from quorune.semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -67,22 +68,13 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_09.j
 
 
 def _cloned_registry_with_sb129_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
+    overrides = {"dependencies": [], "dependency_fail_closed_status": "passed", "dependency_fail_closed_rationale": "", "status": "trusted", "blockers": []}
+    return extend_registry_with_templates(
+        _REGISTRY_PATH,
+        [(cid, "token.creation.fixed_attacking_definition", overrides) for cid in (GHOULS_NIGHT_OUT_CAPABILITY, HOUR_OF_ETERNITY_CAPABILITY)],
+        deep_copy=True,
+        verify_evidence=False,
     )
-    for cap_id in (GHOULS_NIGHT_OUT_CAPABILITY, HOUR_OF_ETERNITY_CAPABILITY):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _make_engine(seed: int = 129) -> tuple[CardDatabase, CommanderEngine]:

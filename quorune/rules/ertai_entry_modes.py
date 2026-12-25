@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from _quorune_rules_native import native_ertai_entry_mode
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 
 CAPABILITY='trigger.entry.optional_counter_or_destroy_controller_draw'
@@ -46,12 +47,11 @@ def runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
     marked=CAPABILITY in getattr(program,'capability_dependencies',()) or contains_nested_key((program.effects,program.target_schema),FIELD)
     if not marked:return ()
-    if ((program.event,program.active_zone)!=('permanent.enter.self','battlefield')
-            or not program.ability_id.startswith('trigger:') or program.effects or program.handlers
-            or program.cost_schema is not None or program.trigger_limit is not None or program.event_condition is not None
-            or FrozenMap(program.target_schema or {})!=FrozenMap(expected_schema())
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Entry controller draws require the original two optional target modes')
+    require_exact_trigger_effects(
+        program, 'permanent.enter.self', None, (),
+        'Entry controller draws require the original two optional target modes',
+        target_schema=expected_schema(),
+    )
     return DEPENDENCIES
 
 

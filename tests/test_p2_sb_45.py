@@ -90,7 +90,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trig
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
-from session_fixture_support import add_engine_card
+from session_fixture_support import add_engine_card, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -101,22 +101,13 @@ _TARGET_ORACLE_IDS = (GENESIS_ORACLE_ID, FLOOD_OF_MARS_ORACLE_ID)
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB45 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
     from common import register_current_fixture_programs
 
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_current_fixture_programs(db, sem, records, capability_registry=default_reg)
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(db, deck_name="P2 SB45 Test", seed=seed, semantics=sem)
     return session, default_reg
 
 

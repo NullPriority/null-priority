@@ -128,6 +128,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 from .semantic_runtime_helpers_06 import (
     shared_card_colors_ordered,
     shared_emit_coded_event,
@@ -192,25 +193,16 @@ def _move_card_to_battlefield(sink: Any, object_id: str, controller: str, reason
     except Exception:
         pass
     # Minimal fallback for lightweight state stubs
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    if old_owner in players:
-        p_old = players[old_owner]
-        z_old = getattr(p_old, "zones", None)
-        if isinstance(z_old, Mapping) and old_zone in z_old:
-            zone_list = z_old[old_zone]
-            if isinstance(zone_list, list) and object_id in zone_list:
-                zone_list.remove(object_id)
-    setattr(card, "zone", "battlefield")
-    setattr(card, "controller", controller)
-    if controller in players:
-        p_new = players[controller]
-        z_new = getattr(p_new, "zones", None)
-        if isinstance(z_new, Mapping) and "battlefield" in z_new:
-            bf_list = z_new["battlefield"]
-            if isinstance(bf_list, list) and object_id not in bf_list:
-                bf_list.append(object_id)
+    shared_apply_card_zone_fallback(
+        sink,
+        card,
+        "battlefield",
+        owner_seat=_card_owner(card),
+        dest_controller=controller,
+        remove_mode="owner_only",
+        set_controller_mode="always",
+        require_dest_zone_exists=True,
+    )
     return True
 
 

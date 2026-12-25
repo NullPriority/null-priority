@@ -93,6 +93,7 @@ from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_re
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -167,28 +168,16 @@ def _move_card(
     card = state.cards.get(object_id)
     if card is None:
         raise SemanticNodeError(f"Card {object_id!r} not found in state")
-    old_zone = card.zone
-    old_owner = card.owner
-    old_controller = card.controller
-    # Remove from old zone list
-    for seat in (old_controller, old_owner):
-        pstate = state.players.get(seat)
-        if pstate is not None and old_zone in pstate.zones:
-            zlist = pstate.zones[old_zone]
-            if object_id in zlist:
-                zlist.remove(object_id)
-                break
-    # Place into destination zone
-    target_seat = controller if (destination == "battlefield" and controller) else old_owner
-    dest_pstate = state.players[target_seat]
-    dest_list = dest_pstate.zones.setdefault(destination, [])
-    if object_id not in dest_list:
-        dest_list.append(object_id)
-    card.zone = destination
-    if destination == "battlefield":
-        card.controller = target_seat
-    elif destination in ("graveyard", "hand", "exile"):
-        card.controller = old_owner
+    shared_apply_card_zone_fallback(
+        sink,
+        card,
+        destination,
+        owner_seat=str(card.owner or ""),
+        dest_controller=controller or "",
+        remove_mode="old_ctrl_and_owner",
+        dest_zone_owner_outside_bf=True,
+        set_controller_mode="bf_or_public",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,11 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .semantic_runtime_helpers_09 import (
+    shared_card_name_query,
+    shared_card_type_line_query,
+    shared_card_type_parts_query,
+)
 
 
 # === p2_b3_11_runtime ===
@@ -559,74 +564,17 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 
 
 def _card_type_line(card: Any, host: Any | None = None) -> str:
-    if host is not None:
-        chars = getattr(host, "characteristics_of", None)
-        if callable(chars):
-            try:
-                view = chars(card)
-                tl = getattr(view, "type_line", None)
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-            except Exception:
-                pass
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl.strip():
-        return tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    db = getattr(host, "db", None) if host is not None else None
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and isinstance(oracle_id, str) and oracle_id:
-        getter = getattr(db, "get", None)
-        if callable(getter):
-            try:
-                rec = getter(oracle_id)
-                if rec is not None:
-                    rec_tl = getattr(rec, "type_line", None)
-                    if isinstance(rec_tl, str) and rec_tl.strip():
-                        return rec_tl
-            except Exception:
-                pass
-    return ""
+    return shared_card_type_line_query(host, card, sources=("characteristics_of", "card", "ann", "db_get_oid"))
 
 
 def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str], frozenset[str]]:
-    tl = _card_type_line(card, host)
-    if not tl:
-        return frozenset(), frozenset()
-    parsed = type_parts(tl)
-    if isinstance(parsed, tuple) and len(parsed) == 2:
-        card_types, subtypes = parsed
-        return (
-            frozenset(str(t).casefold() for t in card_types),
-            frozenset(str(s).casefold() for s in subtypes),
-        )
-    if isinstance(parsed, tuple) and len(parsed) >= 3:
-        # quorune.characteristic_evaluation.type_parts -> (types, subtypes, supertypes)
-        card_types, subtypes = parsed[0], parsed[1]
-        return (
-            frozenset(str(t).casefold() for t in card_types),
-            frozenset(str(s).casefold() for s in subtypes),
-        )
-    return frozenset(), frozenset()
+    return shared_card_type_parts_query(
+        host, card, type_line_fn=lambda h, c: _card_type_line(c, h), use_frozenset=True, drop_supertypes=True
+    )
 
 
 def _card_name(card: Any, host: Any | None = None) -> str:
-    name = getattr(card, "printed_name", None)
-    if isinstance(name, str) and name.strip():
-        return name
-    name = getattr(card, "name", None)
-    if isinstance(name, str) and name.strip():
-        return name
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_name = ann.get("name")
-        if isinstance(ann_name, str) and ann_name.strip():
-            return ann_name
-    return str(getattr(card, "ref", "Token"))
+    return shared_card_name_query(host, card, sources=("printed", "name", "ann")) or str(getattr(card, "ref", "Token"))
 
 
 def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:

@@ -26,6 +26,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, Event
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -115,15 +116,7 @@ from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _fi
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    if card is None:
-        return False
-    if card.zone != "battlefield":
-        return False
-    owner_or_ctrl = card.controller or card.owner
-    player = state.players.get(owner_or_ctrl)
-    if player is None:
-        return False
-    return card.object_id in player.zones.get("battlefield", ())
+    return shared_is_on_battlefield_in_state(state, card, fallback_owner=True)
 
 
 def _next_timestamp(sink: Any) -> int:

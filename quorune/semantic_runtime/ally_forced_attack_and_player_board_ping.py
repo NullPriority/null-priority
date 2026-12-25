@@ -92,10 +92,7 @@ def _card_type_parts(host: Any, card: Any) -> tuple[tuple[str, ...], tuple[str, 
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    if card is None or _card_zone(card) != "battlefield":
-        return False
-    card_types, _subtypes, _supertypes = _card_type_parts(host, card)
-    return "creature" in card_types
+    return card is not None and _card_zone(card) == "battlefield" and "creature" in _card_type_parts(host, card)[0]
 
 
 def _is_planeswalker_on_battlefield(host: Any, card: Any) -> bool:

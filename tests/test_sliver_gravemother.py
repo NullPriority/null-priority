@@ -48,6 +48,7 @@ from quorune.semantic_runtime.graveyard_encore_grants import (
     card_graveyard_encore_mana_value,
 )
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_appending_fragment
 
 
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "sliver_gravemother.json"
@@ -56,42 +57,11 @@ GRAVEMOTHER_ORACLE_ID = "0d59f010-9669-4ad2-9ae9-cd88b85f282c"
 
 
 def _registry_with_sliver_gravemother_fragment() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json", mark_verified=True)
 
 
 def _registry_without_capability(cap_id: str) -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw_base = read_capability_registry_document(
-        ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw_base["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw_base["capabilities"] = [
-        entry for entry in raw_base["capabilities"] if entry["id"] not in removed
-    ]
-    reg = CapabilityRegistry(raw_base)
-    reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json", exclude=cap_id, strip_dependents=True, mark_verified=True)
 
 
 class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):

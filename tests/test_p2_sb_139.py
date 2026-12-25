@@ -68,6 +68,7 @@ from quorune.semantic_runtime.tokens_counters_13_runtime import (
     roll_wild_endeavor_two_d4,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_deck_spec_engine
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_19.json"
@@ -75,30 +76,15 @@ WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_1
 
 def _make_engine(seed: int = 139) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck_a = DeckDefinition(
-        name="Alpha",
-        entries=[
-            DeckEntry("Wild Endeavor", 1, "mainboard"),
-            DeckEntry("Geometric Nexus", 1, "mainboard"),
-            DeckEntry("Forest", 10, "mainboard"),
-            DeckEntry("Mountain", 4, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ],
-        commanders=["Isamaru, Hound of Konda"],
-    )
-    deck_b = DeckDefinition(
-        name="Beta",
-        entries=[
-            DeckEntry("Plains", 15, "mainboard"),
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-        ],
-        commanders=["Isamaru, Hound of Konda"],
-    )
-    engine = CommanderEngine.create(
+    engine = create_deck_spec_engine(
         db,
-        {"P1": deck_a, "P2": deck_b},
+        [
+            ("P1", "Alpha", "Isamaru, Hound of Konda", (("Wild Endeavor", 1), ("Geometric Nexus", 1), ("Forest", 10), ("Mountain", 4))),
+            ("P2", "Beta", "Isamaru, Hound of Konda", (("Plains", 15),)),
+        ],
+        seed=seed,
         first_player="P1",
-        config=GameConfig(seed=seed),
+        commander_first=False,
     )
     return db, engine
 

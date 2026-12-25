@@ -28,6 +28,10 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_is_on_battlefield,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -196,11 +200,7 @@ def _is_phased_out(card: Any) -> bool:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return (
-        card is not None
-        and str(getattr(card, "zone", "") or "") == "battlefield"
-        and not _is_phased_out(card)
-    )
+    return shared_is_on_battlefield(card)
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
@@ -249,10 +249,7 @@ def _is_player_targetable_by(host_or_query: Any, seat: str, controller: str) -> 
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    if not _is_on_battlefield(card):
-        return False
-    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:

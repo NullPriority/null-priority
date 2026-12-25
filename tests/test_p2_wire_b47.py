@@ -11,6 +11,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_filtered_spec_registry
 # Constants migrated from retired quorune.compiler.p2_wire_b47 to p2_wire_specs/sb_3.json.
 P2_B47_CAPABILITIES = {'Veteran Explorer': 'trigger.dies.veteran_explorer_apnap_basic_search', 'Villainous Wealth': 'spell.announced_x.villainous_wealth_exile_cast', 'Volcanic Offering': 'spell.opponent_chosen_targets.volcanic_offering', 'Volcanic Vision': 'spell.graveyard_return.volcanic_vision_sweep_exile', 'Wave of Vitriol': 'spell.mass_sacrifice.wave_of_vitriol_basic_search', 'Weathered Sentinels': 'combat.defender_override.weathered_sentinels', "Wolfcaller's Howl": 'trigger.upkeep.wolfcallers_howl_tokens'}
 P2_B47_ORACLE_IDS = {'Veteran Explorer': 'fa9677d2-1535-4c57-baa8-c0408e15da47', 'Villainous Wealth': 'f2fae95d-074b-4c0c-99cd-f9385a424c05', 'Volcanic Offering': '05e0a10d-532a-451c-a54e-27e64969fe0e', 'Volcanic Vision': 'fe3b4c74-2bf8-464a-8f55-9de401a8c4b9', 'Wave of Vitriol': '5b8b1f03-9e2e-40f2-97e0-c9fb8d780d56', 'Weathered Sentinels': '0903b941-82f1-4d3e-9717-29ab7d0c8cef', "Wolfcaller's Howl": 'e4383685-04e2-4516-b089-863c8d309250'}
@@ -221,22 +222,15 @@ def _build_temp_registry(
     omit_id: str | None = None,
     evidence_fingerprint: str | None = None,
 ) -> CapabilityRegistry:
-    payload = json.loads(json.dumps(base_data))
-    caps = list(payload["capabilities"])
-    drop = set(ALL_NEW_CAP_IDS) if omit_id is None else {omit_id}
-    if include_ids:
-        drop = {omit_id} if omit_id is not None else set()
-    caps = [row for row in caps if row["id"] not in drop]
-    existing = {row["id"] for row in caps}
-    for spec in _NEW_CAP_SPECS:
-        cid = str(spec["id"])
-        if cid in include_ids and cid != omit_id and cid not in existing:
-            caps.append(_trusted_row(spec))
-    payload["capabilities"] = caps
-    registry = CapabilityRegistry(payload)
-    if evidence_fingerprint is not None:
-        registry._evidence_fingerprint = evidence_fingerprint
-    return registry
+    return build_filtered_spec_registry(
+        base_data,
+        ALL_NEW_CAP_IDS,
+        _NEW_CAP_SPECS,
+        _trusted_row,
+        include_ids=include_ids,
+        omit_id=omit_id,
+        evidence_fingerprint=evidence_fingerprint,
+    )
 
 
 class P2WireB47Tests(unittest.TestCase):

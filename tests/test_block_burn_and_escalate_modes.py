@@ -46,6 +46,7 @@ from quorune.semantic_runtime.block_burn_and_escalate_modes import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from capability_registry_support import registry_appending_fragment
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -125,25 +126,7 @@ def _add_card(
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:
-    base = load_default_capability_registry()
-    doc = base.to_dict() if hasattr(base, "to_dict") else json.loads(
-        (Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8")
-    )
-    for k in ("capability_count", "format", "shard_count", "shards"):
-        doc.pop(k, None)
-    if "capabilities" not in doc:
-        doc["capabilities"] = base.capabilities()
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing = {row["id"] for row in doc["capabilities"]}
-    for cap in fragment["capabilities"]:
-        if cap["id"] not in existing:
-            doc["capabilities"].append(cap)
-            existing.add(cap["id"])
-    reg = CapabilityRegistry(doc)
-    ev_fp = base.evidence_fingerprint
-    if ev_fp:
-        reg.mark_evidence_verified(ev_fp)
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, mark_verified=True)
 
 
 class BlockBurnAndEscalateModesTests(unittest.TestCase):

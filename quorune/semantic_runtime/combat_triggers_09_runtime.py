@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
 # === p2_b2_19_runtime ===
@@ -576,10 +577,7 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _, _ = _card_type_parts_lower(host_or_query, card)
-    return "creature" in types
+    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:

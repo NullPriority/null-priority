@@ -48,6 +48,7 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from native_database_fixture import native_database_teardown
+from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
 
 RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 
@@ -65,56 +66,29 @@ _PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_with_fragment_cap() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for cap in fragment["capabilities"]:
-        cap_id = cap["id"]
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": cap["version"],
-                "status": "trusted",
-                "official_rules": list(cap["official_rules"]),
-                "supported_profiles": list(cap["supported_profiles"]),
-                "dependencies": list(cap["dependencies"]),
-                "implementation_components": list(cap["implementation_components"]),
-                "applicability": {
-                    "summary": "Attack trigger reanimating target creature card from defending player's graveyard.",
-                    "inputs": ["oracle text matching Rakshasa Debaser attack trigger"],
-                    "outputs": ["exact lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": list(cap["tests"]),
-                "negative_tests": ["test_compile_fail_closed_without_cap"],
-                "interaction_tests": ["test_compile_exact_with_fragment_cap_and_encore_sibling"],
-                "multiplayer_tests": ["test_multiplayer_defending_player_and_planeswalker_controller"],
-                "privacy_tests": ["test_reanimate_defender_graveyard_creature_under_controller"],
-                "replay_tests": ["test_reanimate_defender_graveyard_creature_under_controller"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in attack_defender_graveyard_reanimate.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without fragment capability.",
-            }
+    def _entry(cap: dict) -> dict:
+        return build_cap_entry(
+            cap_id=cap["id"],
+            version=cap["version"],
+            official_rules=cap["official_rules"],
+            dependencies=cap["dependencies"],
+            implementation_components=cap["implementation_components"],
+            summary="Attack trigger reanimating target creature card from defending player's graveyard.",
+            inputs=["oracle text matching Rakshasa Debaser attack trigger"],
+            outputs=["exact lowerable OracleNode gated on capability closure"],
+            exclusions=["non-matching oracle text or untrusted capability"],
+            positive_tests=cap["tests"],
+            negative_tests=["test_compile_fail_closed_without_cap"],
+            interaction_tests=["test_compile_exact_with_fragment_cap_and_encore_sibling"],
+            multiplayer_tests=["test_multiplayer_defending_player_and_planeswalker_controller"],
+            privacy_tests=["test_reanimate_defender_graveyard_creature_under_controller"],
+            replay_tests=["test_reanimate_defender_graveyard_creature_under_controller"],
+            dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in attack_defender_graveyard_reanimate.json.",
+            implementation_mutation_rationale="Verified by fail-closed tests without fragment capability.",
+            supported_profiles=cap["supported_profiles"],
         )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(
-        load_default_capability_registry()._evidence_fingerprint
-    )
-    return registry
+
+    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=_DEFAULT_REGISTRY_PATH, replace_existing=False, owns_document=True)
 
 
 class _FakeHost:

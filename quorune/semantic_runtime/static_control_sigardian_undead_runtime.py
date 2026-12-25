@@ -29,6 +29,7 @@ from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,17 +160,7 @@ from .semantic_runtime_helpers_08 import shared_build_and_append_event
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    if getattr(card, "phased_out", False):
-        return False
-    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
-    player = state.players.get(ctrl) if ctrl else None
-    if player is None:
-        return False
-    return card.object_id in player.zones.get("battlefield", ())
+    return shared_is_on_battlefield_in_state(state, card, check_phased_out=True, fallback_owner=True)
 
 
 def _player_seats(host: Any, actor: str) -> tuple[str, ...]:

@@ -89,6 +89,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from tests.engine_card_fixture_support import attach_engine_record_card
+from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -102,29 +103,26 @@ _TARGET_ORACLE_IDS = (
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
-    deck = DeckDefinition(
-        "P2 SB19 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, _ = build_registered_semantics(
         db,
-        sem,
         records,
-        trust_level="provisional",
-        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
-        promote_exact_trigger_programs=True, promote_exact_capability_declarations=True,
         capability_registry=cap_reg,
         capability_profile="commander_review",
+        trust_level="provisional",
+        promote_exact_runtime_handlers=True,
+        promote_exact_effect_programs=True,
+        promote_exact_trigger_programs=True,
+        promote_exact_capability_declarations=True,
     )
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    session = CommanderSession._from_opening(db, decks, engine)
-    p2_session.finish_declared_mulligans(session)
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB19 Test",
+        fillers=(("Forest", 40),),
+        seed=seed,
+        semantics=sem,
+    )
     return session, cap_reg
 
 

@@ -1,6 +1,7 @@
 """Sealed self-cast X reveal and public graveyard partition contract."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_closed_turn_result, native_turn_result_fields
+from _quorune_rules_native import native_turn_result_fields
+from .dependency_validators import require_native_closed_turn_result
 from ..replacement.immutable import FrozenMap
 from .discover_capability_shapes import original_source_cast_condition
 from .casting_additional_costs import announced_cost_x
@@ -23,18 +24,21 @@ def effect():
 
 def runtime_dependencies(program):
     if any(e.get('op') == single.OPERATION for e in program.effects):
-        if CAPABILITY in program.capability_dependencies or not native_closed_turn_result(
+        if CAPABILITY in program.capability_dependencies:
+            raise ValueError('The nonland entry requires its original self-cast trigger')
+        require_native_closed_turn_result(
             program, ("trigger:", "spell.cast", "stack"),
             ((single.effect(),), None, original_source_cast_condition()), (), None,
-        ):
-            raise ValueError('The nonland entry requires its original self-cast trigger')
+            'The nonland entry requires its original self-cast trigger',
+        )
         return single.DEPENDENCIES
     if CAPABILITY not in program.capability_dependencies and not any(e.get('op') == OPERATION for e in program.effects):
         return ()
-    if not native_closed_turn_result(
-        program, ("trigger:", "spell.cast", "stack"), ((effect(),), None, original_source_cast_condition()), (), None,
-    ):
-        raise ValueError('The counted reveal requires its original self-cast trigger')
+    require_native_closed_turn_result(
+        program, ("trigger:", "spell.cast", "stack"),
+        ((effect(),), None, original_source_cast_condition()), (), None,
+        'The counted reveal requires its original self-cast trigger',
+    )
     return DEPENDENCIES
 
 

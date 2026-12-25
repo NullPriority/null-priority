@@ -29,27 +29,25 @@ from quorune.semantic_runtime.hand_warp_grants import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import extend_registry_with_templates
 
 
 def _synthetic_warp_registry(default_registry):
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_row = deepcopy(
-        next(r for r in raw["capabilities"] if r["id"] == "continuous.ability.hand_ninjutsu_grant")
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [(
+            HAND_WARP_GRANT_CAPABILITY,
+            "continuous.ability.hand_ninjutsu_grant",
+            {
+                "status": "trusted",
+                "official_rules": ["611.3a", "611.3b", "613.1f", "702.185a"],
+                "dependencies": ["casting.lifecycle.fixed_public"],
+                "blockers": [],
+            },
+        )],
+        evidence_fingerprint=default_registry.evidence_fingerprint,
+        deep_copy=True,
     )
-    template_row.update(
-        {
-            "id": HAND_WARP_GRANT_CAPABILITY,
-            "status": "trusted",
-            "official_rules": ["611.3a", "611.3b", "613.1f", "702.185a"],
-            "dependencies": ["casting.lifecycle.fixed_public"],
-            "blockers": [],
-        }
-    )
-    raw["capabilities"] = [r for r in raw["capabilities"] if r["id"] != HAND_WARP_GRANT_CAPABILITY]
-    raw["capabilities"].append(template_row)
-    synth = CapabilityRegistry(raw)
-    synth.mark_evidence_verified(default_registry.evidence_fingerprint)
-    return synth
 
 
 class FamilyStaticP1TannukTests(InheritedNativeFixture, unittest.TestCase):

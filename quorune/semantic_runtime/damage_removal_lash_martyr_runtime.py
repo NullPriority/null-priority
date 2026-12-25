@@ -138,31 +138,14 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        try:
-            log_fn(actor, code, summary, dict(details))
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        try:
-            from ..entity_models import Event
-
-            events.append(
-                Event(
-                    code=code,
-                    summary=summary,
-                    details=dict(details),
-                    turn_sequence=_current_turn_sequence(sink),
-                )
-            )
-            return
-        except Exception:
-            pass
-        events.append({"code": code, "summary": summary, "details": dict(details)})
+    shared_emit_event_safe_log_or_event(
+        sink,
+        code,
+        summary,
+        details,
+        actor=actor,
+        turn_sequence_fn=_current_turn_sequence,
+    )
 
 
 def _move_card(
@@ -187,6 +170,7 @@ def _move_card(
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
+from .semantic_runtime_helpers_08 import shared_emit_event_safe_log_or_event
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
