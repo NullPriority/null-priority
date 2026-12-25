@@ -30,7 +30,11 @@ from quorune.session import CommanderSession
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    grant_priority_and_reset_checkpoint,
+    set_phase_step,
+)
 
 
 HISTORY_CAPABILITY = "target.permanent.damage_history_predicate"
@@ -395,18 +399,12 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
                 },
             )
             engine.state.stack.append(item)
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             return session, target, item
 
         def resolve(session) -> None:
             engine = session.engine
-            engine._grant_priority("A")
-            engine._issue_priority("A")
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
             for seat in engine.seats:
                 result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",

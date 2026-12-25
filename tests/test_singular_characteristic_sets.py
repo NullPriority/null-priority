@@ -7,14 +7,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_characteristic_sets import fixed_public_characteristic_set_effect_template
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_overload as overload
 import test_singular_public_permanent_sets as public_sets
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SingularCharacteristicCompilerTests(unittest.TestCase):
@@ -76,9 +75,12 @@ class SingularCharacteristicNativeTests(InheritedNativeFixture,unittest.TestCase
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains']; base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json'; basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/singular-characteristic-set-cards.json'],path)
-        cls.db=CardDatabase(path); cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Singular characteristic sets',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Singular characteristic sets',
+            commander='Sliver Hivelord',
+        )
 
     def cleanup(self,session):
         turn=session.state.turn_sequence

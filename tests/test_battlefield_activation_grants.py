@@ -11,15 +11,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.battlefield_grants import BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 SOURCE = 'Marvin, Murderous Mimic'
@@ -38,12 +36,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
             'activation-public-state-cards.json', 'bound-static-declaration-cards.json',
             'granted-death-return-cards.json', 'composite-quoted-grant-cards.json', 'activated-self-transform-cards.json',
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Live battlefield ability grants', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Live battlefield ability grants')
 
     def grants(self, game, recipient):
         live = game.state.cards[recipient.object_id]
@@ -265,12 +258,7 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
             "different-name-creature-search-cards.json", "self-zone-move-cards.json",
             "targeted-same-turn-graveyard-return-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Graveyard creature ability grants", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Graveyard creature ability grants')
 
     accept = BattlefieldActivationGrantTests.accept
 

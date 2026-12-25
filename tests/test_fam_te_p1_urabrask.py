@@ -21,6 +21,7 @@ from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_pinned_card_overlay_cls
+from engine_advance_support import clear_engine_priority
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -123,9 +124,7 @@ class FamTriggerEffectP1UrabraskTests(InheritedNativeFixture, unittest.TestCase)
 
         # Controller A's upkeep must NOT trigger the opponent-upkeep replacement ability.
         self.prepare(game, active="A")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))
         engine._enter_step()
@@ -134,9 +133,7 @@ class FamTriggerEffectP1UrabraskTests(InheritedNativeFixture, unittest.TestCase)
 
         # Opponent B's upkeep triggers the replacement ability.
         self.prepare(game, active="B")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         top1_id = engine.state.players["B"].zones["library"][-1]
         top2_id = engine.state.players["B"].zones["library"][-2]

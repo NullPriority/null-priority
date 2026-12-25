@@ -43,6 +43,7 @@ from quorune.session import CommanderSession
 from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -507,9 +508,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         self.add_permanent(session, "Doc Samson, Super Psychiatrist", "A-doc")
         self.add_permanent(session, "Vorinclex, Monstrous Raider", "A-vorinclex")
         self.issue_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",

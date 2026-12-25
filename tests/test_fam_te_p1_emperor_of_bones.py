@@ -23,6 +23,7 @@ from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_pinned_card_overlay_cls
+from engine_advance_support import clear_engine_priority
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -147,9 +148,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
 
         # 1. Beginning of combat trigger exiles gy_body and records CR 607 link.
         self.prepare(game, active="A")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
         engine._enter_step()
@@ -184,9 +183,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             engine, actor="A", object_refs=(emperor.ref,),
             counter_name="+1/+1", amount=1, reason="test counter", source_ref=emperor.ref,
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._grant_priority("A")
         engine.pump()
         reanim_triggers = [i for i in engine.state.stack if i.semantic_key == reanim_prog.key]
@@ -207,9 +204,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
         )
 
         # 3. Entering the next end step triggers delayed sacrifice -> finality counter exiles it instead of graveyard!
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.stack.clear()
         engine.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
         engine._enter_step()
@@ -245,9 +240,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
         # Exile both creatures through the real beginning-of-combat linked trigger.
         for target in (gy_first, gy_second):
             self.prepare(game, active="A")
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine.state.stack.clear()
             engine.state.phase_index = TURN_STEPS.index(("combat", "beginning_combat"))
             engine._enter_step()
@@ -266,9 +259,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             engine, actor="A", object_refs=(emperor.ref,),
             counter_name="+1/+1", amount=1, reason="test counter multi", source_ref=emperor.ref,
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._grant_priority("A")
         engine.pump()
         self.assertEqual(1, len([i for i in engine.state.stack if i.semantic_key == reanim_prog.key]))

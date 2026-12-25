@@ -16,7 +16,6 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.replacement.operations import ExileTopForTurnPlayInsteadOfDraw, operation_from_dict
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
@@ -25,6 +24,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.draw_exile_play import CAPABILITY, DrawExilePlayReplacementHandler, draw_exile_play_descriptor
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
@@ -149,9 +149,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("draw.replacement", raw["kind"])
         choice, = [row["id"] for row in raw["ctx"]["options"] if row["label"].startswith(source.ref + ":")]
         command = {"action_id": "choose", "choice": choice}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_affected_player_orders_each_draw_and_replays_remaining_draws(self):

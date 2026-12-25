@@ -5,9 +5,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
 from quorune.rules import aggregated_arrival_counters
 from quorune.rules.one_or_more_combat_proliferate import CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
@@ -44,9 +44,7 @@ class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
                     game = self.replay(game, load=True)
                     command = {"action_id": "choose", "objects": ["B", "C"]}
-                    before = authoritative_state_hash(game.state)
-                    self.assertFalse(game.act("pilot:B", command).ok)
-                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                     result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual([2, 2] if combat else [1, 1], [game.state.players[seat].poison for seat in "BC"])
                 self.replay(game, load=True)

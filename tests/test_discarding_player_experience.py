@@ -11,14 +11,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.experience_results import EXPERIENCE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Azula, Ruthless Firebender"
@@ -85,12 +83,7 @@ class ControllerExperienceCharacteristicTests(InheritedNativeFixture, unittest.T
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *authored], "rulings": []}), encoding="utf-8")
         database = directory / "experience-characteristics.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original experience characteristics", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original experience characteristics')
 
     def test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay(self):
         game = self.session(919110)
@@ -359,11 +352,7 @@ class DiscardingPlayerExperienceTests(InheritedNativeFixture, unittest.TestCase)
         subset.write_text(json.dumps({"schema_version": 1, "cards": neighbors, "rulings": []}), encoding="utf8")
         db = work / "experience.sqlite3"
         build_fixture_database([base, FIXTURE, subset], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cmd = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Discard and experience", [DeckEntry(cmd, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], [cmd])
+        attach_fixture_db_deck(cls, db, 'Discard and experience')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
@@ -452,9 +441,7 @@ class ExperienceGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         db = Path(cls.temporary.name) / "experience-graveyard-return.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/meren-clan-nel-toth-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Meren Commander", [DeckEntry(MEREN, 1, "commander"), DeckEntry("Swamp", 30)], [MEREN])
+        attach_fixture_db_deck(cls, db, 'Meren Commander', commander=MEREN, land='Swamp')
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)
@@ -656,12 +643,7 @@ class ExperienceCompoundActivationTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps({**base, 'cards': [*base['cards'][:2], source], 'rulings': []}), encoding='utf-8')
         database = folder / 'original-compound-experience.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original compound experience', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original compound experience')
 
     def test_experience_activation_keeps_mandatory_discard_and_damage_after_zero_or_more_draws(self):
         for amount in (0, 2):
@@ -743,12 +725,7 @@ class CombatCastExperienceNativeTests(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf-8')
         database = folder / 'original-combat-experience.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Original combat experience', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original combat experience')
 
     def test_experience_firebending_uses_new_combat_cast_count_and_replays(self):
         game = self.session(9230201)
@@ -852,12 +829,7 @@ class ScheduledAndGroupedExperienceNativeTests(InheritedNativeFixture, unittest.
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "original-grouped-experience.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Grouped experience", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Grouped experience')
 
     @staticmethod
     def experience(game):
@@ -1037,12 +1009,7 @@ class PairedKickerSourceCastNativeTests(InheritedNativeFixture, unittest.TestCas
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "original-paired-kicker-cast.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original paired costs", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Original paired costs')
 
     def test_independent_price_combinations_offer_only_their_paid_targets_and_replay(self):
         for mask in (0, 1, 2, 3):

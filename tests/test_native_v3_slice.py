@@ -20,6 +20,11 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.report import derive_review, review_markdown
 from quorune.semantics import SemanticRegistry
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class NativeV3AuditAndPilotTests(unittest.TestCase):
@@ -479,9 +484,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
         self._clear_decision(engine)
         engine.state.pending_decision = None
         engine.state.priority_passes = []
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         source = self._card(engine, "B", "Zimone and Dina")
         fodder = self._card(engine, "B", "Birds of Paradise")
         forests = [card for card in engine.state.cards.values() if card.owner == "B" and card.printed_name == "Forest"]
@@ -500,9 +503,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
         engine._issue_priority("B")
         actions = session.packet("pilot:B", full=True)["decision"]["legal_actions"]
         action, = (row for row in actions if row.get("source") == source.ref)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = session.act("pilot:B", {"action_id": action["id"], "cost_cards": [fodder.ref]})
         self.assertTrue(activated.ok, activated.summary)
@@ -664,9 +665,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 },
             ).ok
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
 
         self.assertEqual(
             2,
@@ -676,9 +675,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
             ),
         )
         while engine.state.stack:
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
         self.assertEqual(
             life_before["B"] + 2,

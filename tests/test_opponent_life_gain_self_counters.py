@@ -11,6 +11,7 @@ from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
 from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Kavu Predator"
@@ -158,9 +159,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual({source.object_id}, {item.source_object_id for item in queued})
         self.assertEqual([1, 2], sorted(item["context"]["amount"] for item in queued))
         command = {"action_id": "order", "triggers": [item.ref for item in queued]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
         game = self.replay(game, load=True)
         chosen = scenario.accepted_action(self, game.act, "pilot:B", command)

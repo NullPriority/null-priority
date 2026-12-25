@@ -10,8 +10,8 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.opponent_library_exile import grant_bounded_opponent_play
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SpellPriceRestrictedManaTests(ActivatedOracleFixture, unittest.TestCase):
@@ -28,9 +28,7 @@ class SpellPriceRestrictedManaTests(ActivatedOracleFixture, unittest.TestCase):
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def reject(self, game, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
 
     def test_kicked_creature_cost_accepts_restricted_mana_only_for_the_negotiated_option(self):
         for name, mana, wrong in (("Elfhame Druid", {"C": 3}, {"G": 2}),

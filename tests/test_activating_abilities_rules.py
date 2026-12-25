@@ -16,6 +16,11 @@ from quorune.record import checkpoint_envelope
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import make_default_test_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class ActivatingAbilityRuleTests(unittest.TestCase):
@@ -233,9 +238,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
             log=False,
         )
         creature.temporary_keywords.append("haste")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._grant_priority("B")
         engine.pump()
         ability = next(
@@ -245,9 +248,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
             ]["mana_abilities"]
             if row["s"] == creature.ref
         )
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         result = session.act(
             "pilot:B",
@@ -365,9 +366,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
         self.assertTrue(sorcery.sorcery_speed)
         self.assertFalse(instant.sorcery_speed)
 
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "beginning_combat"
+        set_phase_step(engine, 'B', 'combat', 'beginning_combat')
         engine.state.priority_player = "A"
         self.assertEqual(
             ("unavailable", "sorcery_timing"),
@@ -378,9 +377,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
             engine._ability_availability("A", source, instant),
         )
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertEqual(
             ("payable", None),
             engine._ability_availability("A", source, sorcery),

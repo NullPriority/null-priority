@@ -21,6 +21,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Spell Contortion', 'Deathforge Shaman', 'Wolfbriar Elemental',
          'Lightkeeper of Emeria')
@@ -101,9 +102,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         if count:
             command['cost_option'] = next(row['id'] for row in action['cost_options'] if '+multikicker:' in row['id'])
             command['multikicker_count'] = count
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def resolve_object(self, session, object_id):

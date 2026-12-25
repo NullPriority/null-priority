@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 """B2-w7 live conformance tests for CR 702.103a (Bestow), 702.100d (Evolve), and 702.21b (Ward)."""
 
 from dataclasses import replace
@@ -126,17 +132,13 @@ class B2W7VariableBestowTests(unittest.TestCase):
     def _prepare_main(engine, seat: str = "B") -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_player = seat
 
     @staticmethod
     def _resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_b2w7_702_103a_variable_bestow_compiles_exact_and_rejects_malformed_specs(self) -> None:
@@ -290,15 +292,11 @@ class B2W7VariableBestowTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.started = True
         engine._grant_priority("D")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
@@ -417,9 +415,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         observed = self._observe_evolutions(engine)
 
         # Enter one larger creature; both Evolve instances on the same permanent must trigger separately.
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.move_card(
@@ -451,14 +447,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         # Checkpoint right before resolving both triggers for deterministic replay verification.
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for expected_count, trigger_ref in enumerate(triggers, start=1):
             self.assertEqual(trigger_ref, engine.state.stack[-1].ref)
@@ -521,9 +510,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         self._register_double_evolve(engine, source)
         observed = self._observe_evolutions(engine)
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine.state.priority_player = None
         token = engine.create_token(
@@ -547,17 +534,13 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         self.assertEqual(2, len(engine.state.stack))
 
         # First trigger resolves -> +1/+1 counter (0/1 -> 1/2).
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         self.assertEqual(1, source.counters.get("+1/+1", 0))
         self.assertEqual(1, len(observed))
 
         # Second trigger resolves -> intervening-if now fails (1/2 is not larger than 1/2).
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         self.assertEqual(1, source.counters.get("+1/+1", 0))
         self.assertEqual(1, len(observed))

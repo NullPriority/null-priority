@@ -4,6 +4,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.rules.random_selection import roll_fixed_die
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Generic Storm Reckoner"
@@ -68,9 +69,7 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("choose_fixed_attacking_token_destinations", context["operation"])
         self.assertIn(seat, context["destinations"])
         command = {"action_id": "choose", "attacking": {"attacking:0": seat}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_delina_adjusted_results_outside_table_create_no_token_or_repeat(self):

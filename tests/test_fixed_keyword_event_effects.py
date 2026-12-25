@@ -65,7 +65,7 @@ from quorune.semantic_choices.intent_replacement import (
 )
 from quorune.semantic_runtime.intents import CreateTokenIntent
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -94,13 +94,10 @@ def focused_database(directory: str) -> CardDatabase:
 class ExploitRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition,DeckEntry
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'exploit.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/exploit-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Exploit Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Generic Exploit Deck')
 
     tearDownClass = native_database_teardown()
 

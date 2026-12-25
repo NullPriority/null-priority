@@ -7,7 +7,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.discover_model import SHUFFLED_NONLAND_REVEAL_CAPABILITY, SHUFFLED_NONLAND_REVEAL_VERSION
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ShuffledNonlandRevealTests(InheritedNativeFixture, unittest.TestCase):
@@ -22,9 +22,7 @@ class ShuffledNonlandRevealTests(InheritedNativeFixture, unittest.TestCase):
 
     def choose(self, game, seat, **choices):
         command = {"action_id": "choose", **choices}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_native_shuffle_reveal_template_keeps_the_full_original_and_demonstrate(self):

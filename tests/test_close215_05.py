@@ -13,6 +13,7 @@ import test_vanishing_rules as vanish
 from quorune.carddb import CardDatabase
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from scripts.build_test_database import build_fixture_database, read_card_fixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CounterCosts(unittest.TestCase):
@@ -31,9 +32,7 @@ class CounterCosts(unittest.TestCase):
         command = {"action_id": f"activate:{card.ref}:{ability.ability_id}"}
         if zone == "graveyard":
             command["targets"] = [recipient.ref]
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:C", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         if zone == "graveyard":
             self.assertEqual("exile", card.zone)

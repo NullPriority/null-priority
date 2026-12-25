@@ -50,6 +50,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -678,9 +679,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         snow = self.permanent(engine, "Snow Grove")
         self.set_priority(engine)
         offer = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         life_before = engine.state.players["A"].life
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertTrue(source.tapped)
@@ -705,9 +704,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.set_priority(engine)
         ability = engine._activated_abilities(source)[0]
         offer = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = authoritative_state_hash(engine.state)
         denied = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"],
             MANA_POOL_PAYMENT_FIELD: {PoolManaUnit("U").key: 1}})

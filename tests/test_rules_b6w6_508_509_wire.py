@@ -3,6 +3,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority, set_phase_step
 """Live end-to-end B6-w6 tests wiring CR 508.1j, 509.1f, and 508.5a into CommanderEngine."""
 
 import tempfile
@@ -160,14 +161,9 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
             # 2 attackers * {2} = {4} mana due.
             lands = [self._colorless_land(engine, "A", f"Source {i}") for i in range(4)]
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(("combat", "declare_attackers"))
         engine._issue_attackers()
         self.assertEqual("combat.attackers", engine.state.pending_decision.kind)

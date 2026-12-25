@@ -8,8 +8,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT,packet_without_decision_capability
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.errors import GameRuleError
 from quorune.mana_mode_effects import compile_mana_mode_effects,RemoveManaSourceCounters
 from quorune.mana_source_counter_payment_model import (
@@ -20,12 +18,12 @@ from quorune.mana_source_counter_payment_model import (
 from quorune.model import GameState
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions,validate_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_mana_abilities as mana_actions
 import quorune.mana_mode_effects as mode_effects
 import quorune.rules.activation.commit as activation_commit
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ManaSourceCounterModelTests(unittest.TestCase):
@@ -64,9 +62,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/mana-source-counter-payment-cards.json',
                                 ROOT/'tests/fixtures/precons-finish-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mana source counter costs',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Mana source counter costs', commander='Sliver Hivelord')
 
     tearDownClass = native_database_teardown()
 

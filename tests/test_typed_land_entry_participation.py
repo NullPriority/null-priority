@@ -33,7 +33,12 @@ from quorune.semantic_runtime import typed_entry_life_payment_amount
 from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import grant_priority_and_reset_checkpoint
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 def _record(text: str, *, name: str = "Typed Entry Fixture") -> CardRecord:
@@ -275,9 +280,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def stage_main(engine, seat: str = "A") -> None:
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.priority_player = seat
         engine.state.priority_passes = []
         engine.state.players[seat].land_plays_remaining = 2
@@ -569,9 +572,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
                 "payment": {"W": 5},
             },
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
         self.assertEqual("battlefield", aura.zone)
@@ -725,8 +726,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         land = self.add_card(engine,seat='A',name='Glasswing Grace // Age-Graced Chapel',ref='FACE-LAND',register_all=True)
         self.stage_main(engine);self.issue_priority(engine)
         self.assertIsNone(land.active_face)
-        session.initial_checkpoint=checkpoint_envelope(engine.state)
-        session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'play-land:'+land.ref})
         current=session.state.cards[land.object_id]
         self.assertEqual('Age-Graced Chapel',current.active_face)
@@ -789,9 +789,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("stack", spell.zone)
         engine.move_card(target.object_id, "hand", log=False)
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
         self.assertFalse(engine.state.stack)
@@ -1035,7 +1033,8 @@ class RevealEntryRuntimeTests(unittest.TestCase):
 
     def ready(self,s,source):
         e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.started=True
-        e.state.active_player='A';e.state.phase='precombat_main';e.state.step='main';e.state.priority_passes=[]
+        set_phase_step(e, 'A')
+        e.state.priority_passes = []
         e._grant_priority('A');e.pump()
         return next(row for row in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row.get('card')==source.ref)
 
@@ -1207,9 +1206,7 @@ class ChosenBasicLandEntryTests(unittest.TestCase):
         engine.state.players[seat].life = life
         self.stage_main(engine, seat)
         self.issue_priority(engine, seat)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         played = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": f"play-land:{land.ref}"})
         return land.object_id
 
@@ -1287,9 +1284,7 @@ class ChosenBasicLandEntryTests(unittest.TestCase):
                 self.assertNotIn("chosen_basic_land_type", land.annotations)
                 self.stage_main(engine, "B")
                 self.issue_priority(engine, "B")
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 self.assertTrue(session.act("pilot:B", {"action_id": f"play-land:{land.ref}"}).ok)
                 self.pick_type(session, "swamp", seat="B")
                 if life == 40:

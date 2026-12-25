@@ -10,11 +10,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.any_number_sacrifice import (
     ANY_NUMBER_SACRIFICE_FIELD, COMMITTED_LAND_SACRIFICE_MANA_CAPABILITY, any_number_sacrifice_parts,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -42,9 +42,7 @@ class CommittedLandSacrificeManaTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": list(refs)}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game

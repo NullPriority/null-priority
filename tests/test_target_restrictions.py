@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from fixture_db_support import attach_fixture_db_deck
 
 """Independent CR115/608 source object and targeting restriction contracts."""
 
@@ -176,14 +177,11 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'target-restrictions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-restriction-cards.json',ROOT/'tests/fixtures/scoped-damage-prevention-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target restriction witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Target restriction witness')
 
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 

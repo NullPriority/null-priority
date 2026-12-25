@@ -38,6 +38,7 @@ from quorune.semantic_choices import (
 from quorune.semantic_choices.payments import PAYMENT_CHOICE_HANDLERS
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def payment_record(
@@ -1037,14 +1038,17 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'fixed-payment.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic payment deck',[DeckEntry('Generic Payment Commander',1,'commander'),DeckEntry('Generic Payment Plains',30)],['Generic Payment Commander'])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Generic payment deck',
+            commander='Generic Payment Commander',
+            land='Generic Payment Plains',
+        )
 
     tearDownClass = native_database_teardown()
 
@@ -1255,19 +1259,12 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "bound-event-payments.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/binding-aware-event-payments.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound payment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Bound payment', land_count=99)
 
     tearDownClass = native_database_teardown()
 

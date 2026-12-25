@@ -12,6 +12,7 @@ from quorune.model import CardInstance,GameConfig,GameState
 from quorune.record_state_provenance import format_state_versions,validate_state_versions
 from quorune.token_copy_value_model import TOKEN_COPY_VALUE_VERSION_FIELD as FIELD,token_copy_value_version
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class TokenCopyValueVersionTests(unittest.TestCase):
@@ -94,18 +95,13 @@ class TokenCopyValueNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'copy-values.sqlite3'
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "token-copy-recipe-cards.json",
             "copied-aura-token-entry-cards.json",
         )], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copy-value witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Copy-value witness')
 
     tearDownClass = native_database_teardown()
 
@@ -412,9 +408,6 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         import json
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -438,11 +431,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json", fixtures / "token-copy-recipe-cards.json",
             fixtures / "copied-aura-token-entry-cards.json", legend,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current copy batches", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Current copy batches')
 
     def _tokens(self, game, *, controller="A"):
         return [card for card in game.state.cards.values()
@@ -973,9 +962,6 @@ class ChosenEntryTokenCopyNativeTests(InheritedNativeFixture, unittest.TestCase)
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -987,12 +973,13 @@ class ChosenEntryTokenCopyNativeTests(InheritedNativeFixture, unittest.TestCase)
                 "life-gain-counted-result-cards.json", "additional-token-definition-cards.json",
                 "cast-creature-targets.json")
         ], folder / "chosen-entry-token-copy.sqlite3")
-        cls.db = CardDatabase(folder / "chosen-entry-token-copy.sqlite3")
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Chosen-type token copies", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            folder / 'chosen-entry-token-copy.sqlite3',
+            'Chosen-type token copies',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def test_renewed_exact_same_face_entry_end_step_and_batch(self):
         from dataclasses import replace

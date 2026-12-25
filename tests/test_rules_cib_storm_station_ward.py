@@ -42,6 +42,7 @@ from quorune.trigger_participation import (
 )
 from scripts.build_test_database import build_fixture_database
 from card_setup_support import place_source_on_battlefield
+from engine_advance_support import set_phase_step
 
 
 class StormCibTests(unittest.TestCase):
@@ -382,9 +383,7 @@ class StationCibTests(unittest.TestCase):
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine._grant_priority("A")
         engine.pump()

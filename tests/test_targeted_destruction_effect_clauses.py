@@ -35,6 +35,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.targets import owned_permanent_target_schema
 from test_controller_creature_keyword_absence import register_card
 from fixture_db_support import build_fixture_card_database
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -409,9 +410,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C": 3, "R": 1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def cast_action(session, source):

@@ -27,6 +27,7 @@ from test_granted_skulk import record
 from quorune.record import authoritative_state_hash
 import test_source_self_optional_results as source_fixture
 import test_emblem_creation as creation_fixture
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ModalFaceActivationRegistrationTests(InheritedNativeFixture, unittest.TestCase):
@@ -249,9 +250,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = (row for row in rows if row.get("source") == source.ref and row.get("ability") == ability.ability_id)
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _assert_receipt(self, game, identity, card):
@@ -593,9 +592,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered, = [row for row in rows if row['id'] == 'activate:' + source.ref + ':' + ability]
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', {'action_id': offered['id'], 'pay': 'auto'}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id': offered['id'], 'pay': 'auto'})
         result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
 
     def test_original_emblem_parents_and_children_have_complete_bindings(self):
@@ -779,9 +776,7 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.assertEqual(emblem.object_id, session.state.stack[-1].source_object_id)
         schema = session.packet('pilot:A', full=True)['decision']['ctx']['target_schema']
         self.assertIn(protected.ref, schema['legal_refs'])
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:B', {'action_id': 'choose', 'targets': [protected.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id': 'choose', 'targets': [protected.ref]})
         session = self.replay(session, load=True)
         self.choose(session, targets=[protected.ref])
         self.resolve(session)
@@ -937,9 +932,7 @@ class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, f"pilot:{seat}", command)
 
     def ready(self, game, source, loyalty, *other, mana=None):
         source.counters["loyalty"] = loyalty

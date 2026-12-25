@@ -7,6 +7,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SourceDamageDeathCompilerTests(unittest.TestCase):
@@ -73,16 +74,11 @@ class SourceDamageDeathActionTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'source-damage-death.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/source-damage-death-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Damage-death', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Damage-death')
 
     tearDownClass = native_database_teardown()
 

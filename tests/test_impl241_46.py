@@ -15,6 +15,7 @@ from quorune.model import StackItem
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.semantic_runtime.entry_copy import _copied_entry_effects
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class PrintedEntryTests(unittest.TestCase):
@@ -175,9 +176,7 @@ class PrintedEntryTests(unittest.TestCase):
             self.assertNotIn("replacement_batch", json.dumps(decision))
             choices = decision["ctx"]["options"]
             self.assertEqual(2, len(choices))
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
             result = session.act("pilot:A", {
                 "action_id": "choose", "choices": {"replacement": choices[index]["id"]},
             })

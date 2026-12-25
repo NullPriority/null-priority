@@ -44,6 +44,7 @@ from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -787,14 +788,7 @@ class FixedCounterPlacementGroupRuntimeTests(unittest.TestCase):
             refs=[target.ref, target.ref],
             groups={"target_0": [target.ref], "target_1": [target.ref]},
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})

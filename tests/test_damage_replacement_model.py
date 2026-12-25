@@ -75,7 +75,12 @@ from damage_replacement_support import (
     quantity_descriptor,
 )
 from common import assert_saved_fixture_replay
-from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class DamageReplacementModelTests(DamageReplacementPipelineBase):
@@ -412,9 +417,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         )
         effect = compiled.faces[0].nodes[0].effects[0]
         self.assertEqual("$target.0", effect["scope"]["source_ref"])
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat = CombatState(
             attackers_declared=True,
             attackers={
@@ -428,9 +431,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         engine.state.players["A"].mana_pool["W"] = 1
         engine.state.priority_player = "A"
         engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -664,9 +665,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         engine.state.players["A"].mana_pool["C"] = 1
         engine.state.priority_player = "A"
         engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -895,9 +894,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
             "A",
             {"source": device.ref, "ability": ability.ability_id},
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         self.assertTrue(engine.state.damage_prevention_shields)
         self.assertTrue(

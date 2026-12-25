@@ -16,6 +16,7 @@ from quorune.record import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CleanupStepRuleTests(unittest.TestCase):
@@ -274,9 +275,7 @@ class CleanupStepRuleTests(unittest.TestCase):
         choice = decision.payload_by_actor["A"]["hand"][0]["id"]
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         command = {"a": "discard", "cards": [choice]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         state = session.state
         current = state.cards[witness.object_id]

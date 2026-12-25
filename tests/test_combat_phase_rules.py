@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import clear_engine_priority
 
 
 class CombatPhaseRuleTests(unittest.TestCase):
@@ -171,9 +172,7 @@ class CombatPhaseRuleTests(unittest.TestCase):
         self.enter_step(session, "beginning_combat")
         self.assertEqual(["B", "C", "D"], engine.state.combat.defending_players)
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         self.enter_step(session, "declare_attackers")
         payload = engine.state.pending_decision.payload_by_actor["A"]
 

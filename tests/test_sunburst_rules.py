@@ -47,6 +47,12 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -582,9 +588,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             pool[color] = 0
         for color, amount in mana.items():
             pool[color] = amount
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.priority_player = seat
         engine.state.priority_passes = []
         command = {"card": card.ref, "pay": "auto"}
@@ -738,14 +742,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             default_destination="battlefield", visibility=list(engine.seats),
             mana_colors_spent=("W", "U"),
         ))
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         with self.provisional_modular_entry(card):
             for _ in range(8):
                 if engine.state.cards[card.object_id].zone != "stack":
@@ -988,11 +985,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("C", sunburst_effect.operations[0].placing_player)
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         projected = {
             seat: json.dumps(
                 StateProjector(self.db, engine.state)._snapshot(f"pilot:{seat}"),
@@ -1007,9 +1000,7 @@ class SunburstRuntimeTests(unittest.TestCase):
                     all(object_id not in projected[other] for object_id in hidden_ids)
                 )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(8):
             if card.zone != "stack":
                 break

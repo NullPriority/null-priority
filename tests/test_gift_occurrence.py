@@ -13,12 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.gift_occurrence import GIFT_GIVEN_CAPABILITY, GIFT_GIVEN_EVENT, gift_giver_condition
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CARD = "Jolly Gerbils"
 PROFILE = "commander_review"
@@ -35,12 +33,7 @@ class GiftOccurrenceTests(InheritedNativeFixture, unittest.TestCase):
             "gift-promise-counter-cards.json", "state-qualified-zone-cards.json", "attacking-card-entry-cards.json",
             "draw-rules-cards.json", "ability-source-counter-cards.json", "counted-library-search-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Gift occurrence", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Gift occurrence')
 
     def start(self, game, *cards, active="B"):
         game.state.config.semantic_policy = "trusted_only"

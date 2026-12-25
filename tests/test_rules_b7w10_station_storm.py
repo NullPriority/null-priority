@@ -1,5 +1,9 @@
 from __future__ import annotations
 from stack_item_support import make_rules_fixture_session, prepare_session_main_priority
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 """B7-w10 live conformance tests for CR 702.184 (Station) and CR 702.40 (Storm)."""
 
@@ -306,9 +310,7 @@ class B7w10StationRulesTests(unittest.TestCase):
         self._add_warden(engine, "A")
         self._add_card(session, seat="A", name="Doubling Season", ref="A-b7w10-doubling")
         self._prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = session.act("pilot:A", {"action_id": action, "cost_cards": [worker.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -409,9 +411,7 @@ class B7w10StormRulesTests(unittest.TestCase):
 
     @staticmethod
     def _resolve_without_choice(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
         if engine.state.pending_decision is not None:
             raise AssertionError(f"Unexpected decision: {engine.state.pending_decision.kind}")

@@ -24,6 +24,11 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.mana_abilities import HandExileActivatedManaHandler, FixedActivatedManaAbilityHandler
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 GUIDES = {"Elvish Spirit Guide": "G", "Simian Spirit Guide": "R"}
@@ -102,13 +107,8 @@ class HandExileManaNativeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = active
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, active)
         for seat, name in (("A", "Elvish Spirit Guide"), ("B", "Simian Spirit Guide")):
             guide = self.card(session, seat, name)
             if guide.zone != "hand":
@@ -131,9 +131,7 @@ class HandExileManaNativeTests(unittest.TestCase):
         )
 
     def replay_after(self, session, action):
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         action()
         expected = authoritative_state_hash(session.state)
         replay = assert_saved_fixture_replay(self, session, "hand-exile-mana")

@@ -30,6 +30,10 @@ from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import put_spell_card_on_stack
+from engine_advance_support import (
+    clear_engine_priority,
+    enter_main_grant_and_reset_checkpoint,
+)
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -530,9 +534,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
+        clear_engine_priority(session.engine)
         return session
 
     @staticmethod
@@ -921,14 +923,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         )
         copied = self.copy_spell(engine, original)
         copy_object = engine.state.cards[copied.card_object_id]
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         first = scenario.accepted_action(self, session.act,
             "pilot:A",

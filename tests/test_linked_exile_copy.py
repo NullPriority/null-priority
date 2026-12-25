@@ -10,14 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_state import record_linked_ability_exile, retain_linked_graveyard_entry_source
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.linked_exile_copy import LINKED_EXILE_COPY_CAPABILITY, LINKED_EXILE_COPY_PAIR
@@ -26,6 +24,7 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 import test_temporary_self_copy as temporary_copy_witness
+from fixture_db_support import attach_fixture_db_deck
 
 
 class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -54,12 +53,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json", fixtures / "linked-exile-copy-cards.json",
             fixtures / "announced-x-copy-entry-cards.json", original,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Linked exile copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Linked exile copy')
 
     def _linked_setup(self, seed, *, mana):
         game = self.session(seed)

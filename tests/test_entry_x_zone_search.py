@@ -11,18 +11,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_named_zone_searches as named_searches
-from quorune.carddb import CardDatabase
 from quorune.cast_x_search_model import (
     ENTRY_X_ZONE_SEARCH_CAPABILITY, CastXZoneSearchSelection, cast_x_zone_search_effect, decode_zone_search,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_x_amount_model import EntryXAmountSpec
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_x_zone_searches import verify_resolving_cast_x_zone_search
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 CARD = "Invasion of Ikoria // Zilortha, Apex of Ikoria"
@@ -61,12 +59,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
         subset.write_text(json.dumps({"schema_version": 1, "cards": neighbors, "rulings": []}), encoding="utf8")
         database = work / "entry-x-zone-search.sqlite3"
         build_fixture_database([BASE_FIXTURE, FIXTURE, subset], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Entry X Siege", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Entry X Siege')
 
     tearDownClass = native_database_teardown()
 

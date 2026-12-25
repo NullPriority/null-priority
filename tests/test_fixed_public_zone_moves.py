@@ -81,6 +81,7 @@ from quorune.semantic_runtime.zone_replacement_model import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 def card_record(
@@ -4332,12 +4333,12 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
         database = directory / "end-step-owner-shuffle.sqlite3"
         build_fixture_database(fixture, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Original marsh owner shuffle",
-            [DeckEntry("Synthetic Marsh Captain", 1, "commander"), DeckEntry("Synthetic Marsh Country", 30)],
-            ["Synthetic Marsh Captain"],
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Original marsh owner shuffle',
+            commander='Synthetic Marsh Captain',
+            land='Synthetic Marsh Country',
         )
 
     def _off_turn_source(self, game):
@@ -4467,11 +4468,7 @@ class OptionalCreatureSpareDestructionTests(InheritedNativeFixture, unittest.Tes
         fixture.write_text(json.dumps({**base,'cards':[*base['cards'][:2],*rows],'rulings':[]}),encoding='utf-8')
         path = directory/'original-optional-spare.sqlite3'
         build_fixture_database([fixture],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Independent optional creature-spare destruction',
-                                  [DeckEntry(commander,1,'commander'),DeckEntry('Generic Bound Plains',30)],[commander])
+        attach_fixture_db_deck(cls, path, 'Independent optional creature-spare destruction')
 
     def test_distinct_v2_zero_or_one_creature_preserves_v1_mandatory_choice_authority(self):
         from quorune.rules.permanent_resolution_choices import (
@@ -4587,11 +4584,13 @@ class MissingColorDestructionTests(InheritedNativeFixture, unittest.TestCase):
         payload.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "original-missing-color-destruction.sqlite3"
         build_fixture_database([payload], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent color-deficient set", [
-            DeckEntry(commander, 1, "commander"), DeckEntry(plains, 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent color-deficient set',
+            commander=commander,
+            land=plains,
+        )
 
     def test_missing_color_recipe_denies_old_wire_versions_and_other_set_subjects(self):
         from unittest.mock import patch

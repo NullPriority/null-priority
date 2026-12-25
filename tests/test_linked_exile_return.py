@@ -31,6 +31,7 @@ from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 _ANNOUNCED_DELAYED_RETURN = (
@@ -634,9 +635,7 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
                                  packet["ctx"]["chosen_attachments"])
             target = first if actor == "B" else second
             command = {"action_id": "choose", "aura_target": target.ref}
-            before = authoritative_state_hash(session.state)
-            self.assertFalse(session.act("pilot:A", command).ok)
-            self.assertEqual(before, authoritative_state_hash(session.state))
+            assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
             session = self.replay(session, load=True)
             result = scenario.accepted_action(self, session.act, "pilot:" + actor, command)
             chosen[actor] = target.object_id
@@ -1361,9 +1360,7 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
         option = next(row["id"] for row in game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
                       if "flux-plus" in row["id"])
         command = {"action_id": "choose", "replacement": option}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         returned = game.state.cards[target.object_id]

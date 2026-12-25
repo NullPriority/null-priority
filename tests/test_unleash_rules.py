@@ -46,6 +46,7 @@ from quorune.unleash import (
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -549,9 +550,7 @@ class UnleashRuntimeTests(unittest.TestCase):
         projected, options = self.replacement_options(session, "C")
         self.assertIsNotNone(projected)
         self.assertNotIn(card.object_id, json.dumps(projected, sort_keys=True))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.choose(
             session,
             "C",

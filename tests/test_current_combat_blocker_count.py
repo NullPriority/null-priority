@@ -11,16 +11,15 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import current_combat_blocker_count as blocker_rule
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 ORIGINALS = {
@@ -38,11 +37,13 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def use_database(cls, path):
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Blocking creatures",
-                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Blocking creatures',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def stage(self, name, *, responses=()):
         game = self.session(5095061)

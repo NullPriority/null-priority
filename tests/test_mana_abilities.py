@@ -21,6 +21,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import grant_priority_and_reset_checkpoint, set_phase_step
 
 
 class ManaAbilityRuleTests(unittest.TestCase):
@@ -41,9 +42,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine, seat: str = "A") -> None:
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_player = seat
         engine.state.priority_passes = []
@@ -314,17 +313,11 @@ class ManaAbilityRuleTests(unittest.TestCase):
         pool.tapped = False
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.stack.clear()
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine._grant_priority("B")
-        engine._issue_priority("B")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'B', checkpoint_fn=checkpoint_envelope)
 
         packet = session.packet("pilot:B", full=True)
         action = next(
@@ -436,11 +429,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
         engine.apply_effect({"op": "untap", "card": bosk.ref}, actor="B")
         self.prepare_main(engine, "B")
         engine.permissions.invalidate_current()
-        engine._grant_priority("B")
-        engine._issue_priority("B")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'B', checkpoint_fn=checkpoint_envelope)
 
         packet = session.packet("pilot:B", full=True)
         action = next(
@@ -613,9 +602,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
         engine.state.stack.append(target)
         engine.move_card(drain.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool["U"] = 2
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
 

@@ -20,6 +20,7 @@ from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 RAL = "Ral, Monsoon Mage // Ral, Leyline Prodigy"
@@ -146,9 +147,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "choice": "decline"}
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = self.replay(game, load=True)
-        after = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(after, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         event, = self.flip_events(game)
         self.assertEqual(expected, dict(event.details))
 
@@ -161,9 +160,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(self.trigger(game, source).context[OUTCOME_FIELD]["won"])
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": "apply"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         returned = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", "A", BACK), (returned.zone, returned.controller, returned.active_face))

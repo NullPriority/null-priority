@@ -68,6 +68,11 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 PAIRING_FIXTURE = ROOT / "tests" / "fixtures" / "commander-pairing-cards.json"
@@ -138,10 +143,7 @@ class CommanderPairingTests(unittest.TestCase):
         ):
             for principal in tuple(session.pending_principals()):
                 result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
+        clear_engine_priority(session.engine, clear_passes=True)
         return session
 
     def partner_draw_session(self, seed: int) -> CommanderSession:
@@ -168,10 +170,7 @@ class CommanderPairingTests(unittest.TestCase):
             for principal in tuple(session.pending_principals()):
                 result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         source = self._owned_card(session, "A", "Named Partner Alpha")
         engine.move_card(
             source.object_id,
@@ -245,9 +244,7 @@ class CommanderPairingTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target_seat]},
@@ -1070,9 +1067,7 @@ class CommanderPairingTests(unittest.TestCase):
         drawn_ids = set(engine.state.players["B"].zones["library"][-2:])
         hand_before = len(engine.state.players["B"].zones["hand"])
         designation_id = source.commander_designation_id
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1177,9 +1172,7 @@ class CommanderPairingTests(unittest.TestCase):
                 state.players["B"].zones["library"][-3:]
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
@@ -1194,9 +1187,7 @@ class CommanderPairingTests(unittest.TestCase):
                 "targets": ["B"],
             },
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
         self.assertEqual(
@@ -1512,7 +1503,7 @@ class CommanderPairingTests(unittest.TestCase):
         engine.move_card(source.object_id,'battlefield',log=False)
         engine.state.phase='precombat_main';engine.state.step='main';engine.state.active_player='A'
         engine.permissions.invalidate_current();engine.state.pending_decision=None;engine._grant_priority('A');engine.pump()
-        session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         hand=len(session.state.players['A'].zones['hand'])
         action=next(a for a in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a['id'].startswith('activate:'+source.ref+':'))
         accepted=session.act('pilot:A',{'action_id':action['id']});self.assertTrue(accepted.ok,accepted.summary)

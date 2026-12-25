@@ -26,6 +26,7 @@ from quorune.rules.fixed_payment_groups import WHOLE_DISCARD_SACRIFICE_CAPABILIT
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class WholeZoneCastingTests(unittest.TestCase):
@@ -153,9 +154,7 @@ class WholeZoneCastingTests(unittest.TestCase):
             command = {"action_id": "choose", "replacement": payload["options"][0]["id"]}
             if payload.get("event_order_options"):
                 command["replacement_event"] = payload["event_order_options"][0]
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:D", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
             chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(phases, {"battlefield", "hand"})
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)

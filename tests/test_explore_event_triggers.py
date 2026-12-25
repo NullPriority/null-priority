@@ -19,6 +19,7 @@ from quorune.semantic_runtime.context import SemanticSourceContext
 import quorune.semantic_runtime.explore as owner
 from test_explore_rules import _context, _row
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ExploreEventOwnerTests(unittest.TestCase):
@@ -198,10 +199,7 @@ class ExploreEventNativeTests(unittest.TestCase):
         path = Path(cls.temporary.name)/'explore-event.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/source-explore-cards.json',ROOT/'tests/fixtures/explore-event-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Explore completion observers',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Explore completion observers')
 
     tearDownClass = native_database_teardown()
 

@@ -41,6 +41,7 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
 )
 from tests.capability_registry_support import registry_appending_fragment
 from tests.engine_card_fixture_support import build_card_instance
+from fixture_db_support import attach_fixture_db_deck
 
 GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 
@@ -182,7 +183,6 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
         from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
@@ -192,11 +192,7 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "controlled-attachment-batch-cards.json",
             "goldwardens-equipment.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipment choices", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Equipment choices')
 
     def test_production_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry

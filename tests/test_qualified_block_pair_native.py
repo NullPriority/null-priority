@@ -6,10 +6,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -31,7 +31,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.prepare(s);self.checkpoint(s);self.attack(s,[(source,'B')])
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{first.ref:source.ref,returned.ref:source.ref}}
-        before=authoritative_state_hash(s.state);self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.stack)==2 and not game.state.pending_trigger_batches)
         self.assertEqual('battlefield',s.state.cards[first.object_id].zone)
@@ -58,9 +58,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.attack(session, [(first, 'B'), (second, 'B')])
         self.until(session, lambda game: game.state.pending_decision.kind == 'combat.blockers')
         command = {'action_id': 'block', 'blocks': {blocker.ref: first.ref for blocker in spawn}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:C', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:C', command)
         result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.until(session, lambda game: len(game.state.stack) == 2 and not game.state.pending_trigger_batches)
         self.assertFalse(session.state.cards[first.object_id].tapped)
@@ -97,7 +95,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.attack(s,[(first,'B'),(returned,'B'),(black,'B')])
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{g.ref:body.ref for g,body in zip(gazers,(first,returned,black))}}
-        before=authoritative_state_hash(s.state);self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.delayed_triggers)==2 and not game.state.stack and game.state.pending_decision.kind=='priority')
         for body in (first,returned,black):self.assertEqual('battlefield',s.state.cards[body.object_id].zone)

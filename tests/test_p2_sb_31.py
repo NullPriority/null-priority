@@ -84,6 +84,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
 from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck, place_card_instance
+from engine_advance_support import set_phase_step
 
 _TARGET_ORACLE_IDS = (
     REVERSE_POLARITY_ORACLE_ID,
@@ -625,9 +626,7 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
 
     def test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast(self) -> None:
         db, engine, _ = _build_engine()
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "upkeep"
+        set_phase_step(engine, 'A', 'beginning', 'upkeep')
         diary = _spawn_card(engine, db, DIARY_NAME, owner="A", zone="battlefield")
         exiled = self._exile_four_for_diary(engine, db, diary)
         self.assertEqual(len(linked_exile_cards_for_diary(engine, diary)), 4)

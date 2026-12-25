@@ -15,6 +15,7 @@ from wire_assertion_support import (
     assert_fail_closed_without_capability,
     lookup_and_assert_exact_face,
 )
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 CAPABILITY_SCRAPSHOOTER = 'trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment'
 CAPABILITY_SERRA_AVENGER = 'casting.prohibition.own_first_three_turns'
@@ -197,9 +198,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
                 top = game.state.players["A"].zones["library"][-1]
                 paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertNotIn(clue.object_id, game.state.players["A"].zones["battlefield"])
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertIn(top, game.state.players["A"].zones["hand"])
                 for seat in "BCD":

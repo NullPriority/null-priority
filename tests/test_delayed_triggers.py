@@ -54,6 +54,11 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import make_default_test_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-next-turn-draw-cards.json"
@@ -435,10 +440,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine._prepare_stack_resolution()
 
     def cast_and_schedule(self, session):
@@ -446,9 +448,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
         self.register(engine)
         spell = self.stage_spell(engine)
         set_fixture_turn(engine, 10)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -543,9 +543,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(f"pilot:{seat}", full=True)),
             )
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         for _ in range(8):
             if not engine.state.stack:
                 break

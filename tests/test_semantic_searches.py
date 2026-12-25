@@ -18,6 +18,12 @@ from quorune.record import (
     replay_record,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class SemanticPrivateSearchTests(unittest.TestCase):
@@ -330,17 +336,11 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         engine.move_card(spelunking.object_id, "battlefield", controller="B", log=False)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_passes = []
         engine.state.players["B"].mana_pool["G"] = 2
         engine.state.players["B"].life = starting_life
-        engine._grant_priority("B")
-        engine._issue_priority("B")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'B', checkpoint_fn=checkpoint_envelope)
 
         command = f"cast:{spell.ref}"
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -777,9 +777,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         seeker = self._card(engine, "B", "Spellseeker")
         target = self._card(engine, "B", "Entomb")
         engine.move_card(target.object_id, "library", log=False)
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
 
         engine.move_card(
             seeker.object_id,
@@ -823,9 +821,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         engine.move_card(target.object_id, "library", log=False)
         target.known_to = ["A"]
         target.revealed_to = []
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
 
         engine.move_card(
             engineer.object_id,
@@ -967,9 +963,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
                 engine.move_card(card.object_id, destination, log=False, **controller)
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_passes = []
         engine.state.players["B"].life = starting_life
         engine._grant_priority("B")
@@ -979,9 +973,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         self.assertIn(command, [action["id"] for action in session.packet(
             "pilot:B", full=True,
         )["decision"]["ctx"]["legal"]["actions"]])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": command})
         for _ in range(4):
             if session.state.pending_decision.kind == "search.fetch":
@@ -1114,9 +1106,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.started = True
         engine.state.turn_sequence = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 1
         engine.state.stack = []

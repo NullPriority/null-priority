@@ -25,6 +25,7 @@ from quorune.deck import DeckDefinition
 from quorune.profiles import DeckProfileCache
 from quorune.record import ENGINE_VERSION
 from quorune.session import CommanderSession
+from engine_advance_support import set_phase_step
 
 
 class CodexArenaBoundaryTests(unittest.TestCase):
@@ -247,9 +248,7 @@ class CodexArenaBoundaryTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.started = True
         engine.state.turn_sequence = 1
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.phase_index = 3
         engine.state.players["A"].land_plays_remaining = 1
         engine.state.stack = []

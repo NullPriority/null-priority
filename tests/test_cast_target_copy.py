@@ -5,9 +5,9 @@ from unittest.mock import patch
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.record import authoritative_state_hash
 from quorune.rules import cast_target_copy
 from quorune.token_copy_references import COPY_REFERENCE_CONTEXT
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -121,9 +121,7 @@ class CastTargetCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["C"], decision.actors)
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "targets": [other.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:C", command)
         item, = [item for item in game.state.stack if item.card_object_id == growth.object_id]
         self.assertEqual([other.ref], item.targets)

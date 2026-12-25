@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.enduring_story import has_story
 from quorune.rules.player_speed_model import SpeedIncrease, player_speed
 from quorune.rules.player_speed_state import commit_speed_increase
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class KeywordPaymentTests(unittest.TestCase):
@@ -181,9 +182,7 @@ class KeywordPaymentTests(unittest.TestCase):
         witness.declare_attack(game, source, target="B")
         witness.resolve_top(engine)
         command = {"action_id": "choose", "attacking": {"mobilize:0": "C", "mobilize:1": "D"}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(2, len(tokens))

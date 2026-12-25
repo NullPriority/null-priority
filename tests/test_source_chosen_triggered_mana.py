@@ -15,13 +15,13 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.triggered_mana_model import (
     SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY, fixed_triggered_mana_runtime_dependencies, fixed_triggered_mana_spec,
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -46,9 +46,7 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
         choice, = (row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                    if row["id"].endswith(":" + color))
         command = {"action_id": "choose", "choices": {"replacement": choice}}
-        initial = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(initial, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
@@ -77,9 +75,7 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
                 self.choose_color(game, "U")
                 command = self.mana_action(game, forest)
-                initial = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", {**command, "mana_output": {"U": 1, "G": 1}}).ok)
-                self.assertEqual(initial, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {**command, "mana_output": {"U": 1, "G": 1}})
                 if direct:
                     self.activate_land(game, forest, {"G": 1})
                     self.assertEqual(1, game.state.players["B"].mana_pool["U"])
@@ -142,9 +138,7 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, game.engine._numeric_stat(foreign.object_id, "power"))
         for land, color in ((island, "U"), (furnace, "R")):
             command = self.mana_action(game, land, seat="A")
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", {**command, "mana_output": {color: 2}}).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**command, "mana_output": {color: 2}})
             self.assertTrue(game.act("pilot:A", {**command, "mana_output": {color: 1}}).ok)
             self.assertFalse(game.state.stack)
         self.assertEqual((1, 2), tuple(game.state.players["A"].mana_pool[c] for c in "UR"))
@@ -343,9 +337,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row.get("card") == counter.ref)
         command = {"action_id": offer["id"], "targets": [stack.ref], "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[island.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["U"])

@@ -46,6 +46,7 @@ from quorune.semantic_runtime.mana_abilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 def record(oracle_text: str, *, name: str = "Typed Mana Relic") -> CardRecord:
@@ -745,8 +746,6 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -756,12 +755,7 @@ class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
             fixture_root / "bound-effect-program-cards.json",
             fixture_root / "fixed-specified-color-mana-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Specified mana colors", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Specified mana colors')
 
     @staticmethod
     def activation_offer(game, source):
@@ -906,8 +900,6 @@ class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -915,11 +907,7 @@ class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "fixed-mana-result-cards.json", "activation-public-state-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Unspent mana rules", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, database, 'Unspent mana rules')
 
     def prepare_pool(self, *, seed):
         game = self.session(seed)
@@ -997,12 +985,9 @@ class FixedManaResultRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         from scripts.build_test_database import build_fixture_database
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'mana-results.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-mana-result-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mana result',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Mana result')
     tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
@@ -1135,18 +1120,13 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'triggered-mana.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT / 'tests/fixtures/fixed-triggered-mana-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fixed mana triggers', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Fixed mana triggers')
 
     tearDownClass = native_database_teardown()
 
@@ -2253,8 +2233,6 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -2266,11 +2244,7 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "life-gain-prohibition-cards.json",
             fixtures / "activation-view-equivalence-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed mana life result", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Fixed mana life result')
 
     def source_action(self, game, source, **selection):
         actor = game.state.priority_player

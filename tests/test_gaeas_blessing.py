@@ -10,8 +10,8 @@ from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT, graveyard_source_arrival_condition
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Gaea's Blessing"
@@ -62,9 +62,7 @@ class GaeasBlessingTests(InheritedNativeFixture, unittest.TestCase):
                 action = next(row for row in legal if row["id"].startswith("cast:" + spell.ref))
                 command = {"action_id": action["id"], "targets": {"player": ["B"], "cards": [foreign.ref]},
                            "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
                 command["targets"]["cards"] = [owned.ref] if select_card else []
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)

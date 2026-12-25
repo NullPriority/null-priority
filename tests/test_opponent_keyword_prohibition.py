@@ -28,6 +28,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 TEXT = "Creatures your opponents control lose flying and can't have or gain flying."
@@ -265,14 +266,9 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
             duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
             locked_objects=(ContinuousObjectIdentity(blocker.object_id, blocker.logical_object_id),)))
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_blockers'
+        set_phase_step(engine, 'A', 'combat', 'declare_blockers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_blockers'))
         attacker.attacking = 'B'
         engine.state.combat = CombatState(attackers_declared=True,
@@ -300,14 +296,9 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         self.assert_closed(session, deny)
         self.assertNotIn(keyword, session.engine._combat_keywords(attacker))
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.started = True
-        engine.state.active_player = 'A'
-        engine.state.phase = 'combat'
-        engine.state.step = 'declare_blockers'
+        set_phase_step(engine, 'A', 'combat', 'declare_blockers')
         engine.state.phase_index = TURN_STEPS.index(('combat', 'declare_blockers'))
         attacker.attacking = 'B'
         engine.state.combat = CombatState(attackers_declared=True,

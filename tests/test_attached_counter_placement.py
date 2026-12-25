@@ -52,6 +52,10 @@ from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import pass_session_until
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = (
@@ -674,9 +678,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         self.assertEqual("trusted", program.trust_level)
         action = self.action(session, source)
         self.assertNotIn("target_schema", action)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         stack_item = engine.state.stack[-1]
@@ -709,9 +711,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.pass_until(session, lambda: not engine.state.stack)
 
@@ -769,11 +769,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         engine.state.started = True
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_until(session, lambda: not engine.state.stack)
 
@@ -815,9 +811,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             ref="attached-doc",
         )
         action = self.action(session, source)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_until(

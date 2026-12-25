@@ -61,6 +61,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -773,9 +774,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertIn(action_id, self.action_ids(session))
         mana_before = sum(engine.state.players["A"].mana_pool.values())
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -903,9 +902,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                     source_zone=zone,
                     ref=f"A-counter-keyword-{index}",
                 )
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 response = {
                     "action_id": (
                         f"activate:{source.ref}:{ability.ability_id}"
@@ -1031,9 +1028,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             source_zone="graveyard",
             ref="A-scavenge-replay",
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -1144,9 +1139,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             phase="ending",
             step="end",
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before_mana = sum(engine.state.players["A"].mana_pool.values())
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1205,9 +1198,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             zone="battlefield",
         )
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},

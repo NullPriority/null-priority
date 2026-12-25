@@ -35,6 +35,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import _card_payload, build_fixture_database, compact_ci_fixture_paths
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def composition_record(identity, name, type_line, text, keywords=()):
@@ -340,17 +341,13 @@ class EntryDesignationTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine._grant_priority("A")
         engine.pump()
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"cast:{spell.ref}"
         self.assertTrue(any(row["id"] == action_id for row in offered))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         for _ in range(12):
             if engine.state.pending_decision.kind == "replacement.order":
@@ -405,14 +402,10 @@ class EntryDesignationTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         def reach_entry_choice():
             for _ in range(16):
@@ -479,14 +472,10 @@ class EntryDesignationTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         def actions():
             return session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

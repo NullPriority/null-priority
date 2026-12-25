@@ -25,6 +25,7 @@ import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from native_database_fixture import bound_native_database_setup
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 INTI_ATTACK = ('Whenever you attack, you may discard a card. When you do, put a +1/+1 counter '
@@ -471,9 +472,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 if returned:
                     if decision is not None:
                         self.assertEqual("semantic.choice", decision.kind)
-                        before = authoritative_state_hash(session.state)
-                        self.assertFalse(session.act("pilot:A", {"action_id": "choose", "cards": [source.ref]}).ok)
-                        self.assertEqual(before, authoritative_state_hash(session.state))
+                        assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": "choose", "cards": [source.ref]})
                         self.choose(session, cards=[])
                     self.assertIsNone(self.resolve(session))
                     self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
@@ -521,9 +520,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 self.assertEqual(parent_ref, child.context['reflexive_parent'])
                 self.assertNotEqual(parent_ref, child.ref)
                 self.assertFalse(any(item.ref == parent_ref for item in session.state.stack))
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act('pilot:B', {'action_id': 'choose', 'targets': [blocker.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, 'pilot:B', {'action_id': 'choose', 'targets': [blocker.ref]})
                 session = self.replay(session, load=True)
                 self.choose(session, targets=[blocker.ref])
                 if counter:
@@ -726,9 +723,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 original = session.state.cards[entrant.object_id].logical_object_id
                 if not depart_before_pay:
                     child = self.pay_for_targeted_child(session)
-                    before = authoritative_state_hash(session.state)
-                    self.assertFalse(session.act("pilot:B", {"action_id": "choose", "targets": [target.ref]}).ok)
-                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    assert_rejected_action_preserves_state_hash(self, session, "pilot:B", {"action_id": "choose", "targets": [target.ref]})
                     self.choose(session, targets=[target.ref])
                 self.cast(session, "A", boost, [entrant.ref])
                 self.resolve_top(session)
@@ -759,9 +754,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 self.cast(session, "A", watcher)
                 self.resolve_top(session)
                 self.pay_for_targeted_child(session)
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", {"action_id": "choose", "targets": [watcher.ref, watcher.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", {"action_id": "choose", "targets": [watcher.ref, watcher.ref]})
                 source = kindred if source_case == "noncreature" else watcher
                 self.choose(session, targets=[source.ref, target.ref])
                 if source_case == "departed":

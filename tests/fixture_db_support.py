@@ -233,3 +233,25 @@ def compile_commander_review_programs(
     )
     test_case.assertEqual(len(programs), expected_count)
     return record, ir, programs
+
+
+def attach_fixture_db_deck(
+    cls: Any,
+    db_path: str | Path,
+    deck_name: str,
+    *,
+    commander: str = DEFAULT_BOUND_COMMANDER,
+    land: str = "Generic Bound Plains",
+    land_count: int = 30,
+) -> None:
+    """Attach ``db``, default capability ``registry``, and a 2-entry ``deck``."""
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+
+    cls.db = CardDatabase(db_path)
+    cls.registry = load_default_capability_registry()
+    cls.deck = DeckDefinition(
+        deck_name,
+        [DeckEntry(commander, 1, "commander"), DeckEntry(land, land_count)],
+        [commander],
+    )

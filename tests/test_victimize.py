@@ -9,7 +9,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -18,6 +17,7 @@ from quorune.rules.mandatory_sacrifice_reanimation import MANDATORY_SACRIFICE_RE
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 SOURCE = "Victimize"
 PROFILE = "commander_review"
@@ -260,12 +260,13 @@ class DarettiArtifactResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 "face-up-exiled-card-owner-shuffle-cards.json", "creature-subtype-set-results-cards.json",
                 "mutate-casting-cards.json", "source-attack-alone-cards.json",
             )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Mandatory artifact sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            database,
+            'Mandatory artifact sacrifice',
+            commander='Isamaru, Hound of Konda',
+            land='Plains',
+        )
 
     def start(self, seed, *, mode):
         from quorune.rules.mandatory_sacrifice_reanimation import MANDATORY_ARTIFACT_REANIMATION_VERSION

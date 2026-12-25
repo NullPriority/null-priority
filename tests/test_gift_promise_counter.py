@@ -11,17 +11,15 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.gift_card_model import GIFT_CARD_PROMISE_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.gift_counter_spells import (
     GIFT_COUNTER_CAPABILITY, GIFT_COUNTER_DEPENDENCIES, gift_counter_cost_schema,
     gift_counter_effect, gift_counter_target_schema,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 CARD = "Long River's Pull"
 PROFILE = "commander_review"
@@ -40,12 +38,7 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
             "attacking-card-entry-cards.json", "draw-rules-cards.json", "ability-source-counter-cards.json",
             "peerless-recycling-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Gift counter target branches", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, database, 'Gift counter target branches')
 
     def test_compiler_binds_both_target_branches_and_rejects_an_untrusted_gift_shape(self):
         record = replace(query_record(ORACLE), type_line="Instant", mana_cost="{U}{U}")

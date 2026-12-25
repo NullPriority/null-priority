@@ -47,6 +47,7 @@ from quorune.semantic_runtime.damage_replacements import DamageReplacementSource
 from quorune.semantics import SemanticRegistry
 from quorune.turn_step_owner import TURN_STEPS
 from common import resolve_pinned_card_db
+from engine_advance_support import set_phase_step
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -213,9 +214,7 @@ class P1Wave28AuditAndE2ETests(InheritedNativeFixture, unittest.TestCase):
     def _run_combat(self, game, engine, attackers: dict[str, str], *, blockers: dict[str, str] | None = None):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_attackers"
+        set_phase_step(engine, 'A', 'combat', 'declare_attackers')
         engine.state.phase_index = TURN_STEPS.index(("combat", "declare_attackers"))
         for ref in attackers:
             card = next(c for c in engine.state.cards.values() if c.ref == ref)

@@ -36,7 +36,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 
 
@@ -972,12 +972,7 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
             fixtures / "bound-effect-program-cards.json",
             fixtures / "grouped-sacrifice-permanent-return-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Group sacrifice and own return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Group sacrifice and own return')
 
     def setup_game(self, seed, *, caster_has_creature):
         session = self.session(seed)
@@ -1105,11 +1100,13 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
         document.write_text(json.dumps({**base, "cards": records, "rulings": []}), encoding="utf-8")
         path = folder / "original-sacrifice-hand-return.sqlite3"
         build_fixture_database([document], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Independent grouped hand return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry(basics, 30),
-        ], [commander])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Independent grouped hand return',
+            commander=commander,
+            land=basics,
+        )
 
     def test_hand_return_has_distinct_destination_and_commit_revision(self):
         from quorune.rules.any_number_sacrifice import ANY_NUMBER_SACRIFICE_FIELD, any_number_sacrifice_parts

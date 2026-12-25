@@ -12,9 +12,9 @@ from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import thaw_value
-from quorune.record import authoritative_state_hash
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Powerstone Minefield"
@@ -76,9 +76,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         legal = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in legal if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": action["id"], "pay": "auto", "targets": list(targets)}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_skitterspike_attacks_and_spell_targets_with_live_and_unavailable_source_replay(self):
@@ -200,9 +198,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {wall.ref: [spider.ref for spider in spiders]}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(1, self.trigger_count(game, observer))
         self.cast_for(game, "B", remove, [observer.ref])

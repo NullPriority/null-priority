@@ -69,6 +69,11 @@ from card_setup_support import (
     find_owned_printed_card,
     make_default_test_session,
 )
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    enter_precombat_main_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 class StaticTriggerParticipationTests(unittest.TestCase):
@@ -446,11 +451,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         occurrence = engine.state.pending_trigger_batches[0].items[0]
         self.assertEqual(spec.to_dict(), occurrence.event_facts["ward_spec"])
         self.assertFalse(engine._stabilize())
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
+        enter_precombat_main_priority(engine, 'A')
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         decision = engine.state.pending_decision
@@ -729,9 +730,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         trigger_refs = [
             item.ref for item in engine.state.pending_trigger_batches[0].items
         ]
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -858,14 +857,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         self.assertEqual(1, len(collect_ward_occurrences(engine, targeted)))
         self.assertFalse(engine._stabilize())
         engine.state.players["B"].mana_pool["C"] = 2
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for seat in engine.seats:
             passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
@@ -892,14 +884,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         targeted = self.targeted_item(engine, throne, controller="B")
         self.assertEqual(1, len(collect_ward_occurrences(engine, targeted)))
         self.assertFalse(engine._stabilize())
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in engine.seats:
             result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
@@ -1016,9 +1001,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         self.assertNotIn(payment.ref, projection_a)
         self.assertIn(payment.ref, projection_b)
         self.assertNotIn(private_a.ref, projection_b)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

@@ -6,7 +6,7 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, bound_native_database_setup
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ExperienceAttackingTokensTests(InheritedNativeFixture, unittest.TestCase):
@@ -36,9 +36,7 @@ class ExperienceAttackingTokensTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, len(refs))
         self.assertLessEqual({"B", "C"}, set(context["destinations"]))
         command = {"action_id": "choose", "attacking": dict(zip(refs, ("B", "C"), strict=True))}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
 
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)

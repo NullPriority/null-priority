@@ -17,6 +17,7 @@ from quorune.record import authoritative_state_hash
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 NAMES = ('Painful Truths', 'Radiant Flames', 'Kaleidoscorch',
          'Infuse with the Elements', 'Brilliant Spectrum', "Roilmage's Trick")
@@ -74,9 +75,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         command = {'action_id': action['id'], 'pay': 'manual', 'payment': dict(payment), 'targets': list(targets)}
         if option is not None:
             command['cost_option'] = option
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:D', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:D', command)
         result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return next(item for item in session.state.stack if item.card_object_id == source.object_id)
 
@@ -220,9 +219,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         self.assertEqual('semantic.choice', pending.kind)
         session = self.replay(session, load=True)
         command = {'action_id': 'choose', 'targets': [other.ref]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act('pilot:A', command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, 'pilot:A', command)
         self.assertTrue(session.act('pilot:B', command).ok)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(5, session.state.cards[target.object_id].counters.get('+1/+1', 0))

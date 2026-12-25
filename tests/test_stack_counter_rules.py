@@ -47,6 +47,7 @@ from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import bound_native_database_setup
 from native_database_fixture import finish_bound_native_database
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -197,9 +198,7 @@ class StackCounterRuleTests(unittest.TestCase):
         self.assertEqual([target.ref], decision["ctx"]["counterable_spells"])
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
         self.assertIsNone(session.packet("spectator", full=True)["decision"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -402,9 +401,7 @@ class StackCounterRuleTests(unittest.TestCase):
         spell = self.card(engine, "B", "Unanswerable Test Spell")
         counter = self.card(engine, "A", "Counterspell")
         engine.move_card(spell.object_id, "hand", log=False)
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool["U"] = 1
 
@@ -430,9 +427,7 @@ class StackCounterRuleTests(unittest.TestCase):
         self.assertEqual([item.ref], action["target_schema"]["legal_refs"])
         engine._issue_priority("A", hints)
         self.assertNotIn("counterable_spells", session.packet("pilot:A", full=True)["decision"]["ctx"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -697,9 +692,7 @@ class StackCounterRuleTests(unittest.TestCase):
         engine = session.engine
         spell = self.card(engine, "B", "Unanswerable Test Spell")
         engine.move_card(spell.object_id, "hand", log=False)
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool["U"] = 1
 

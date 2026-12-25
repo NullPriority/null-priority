@@ -27,6 +27,7 @@ from quorune.semantic_runtime.draw_empty_library_win import (
     CAPABILITY, EmptyLibraryWinDrawReplacementHandler, empty_library_win_descriptor,
 )
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Laboratory Maniac"
@@ -257,9 +258,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         offered, = (action for action in actions
                     if action.get("source") == current.ref and action.get("ability") == ability.ability_id)
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_jace_exact_loyalty_result_rejects_reordered_and_changed_instructions(self):

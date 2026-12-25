@@ -11,6 +11,7 @@ from common import ROOT
 from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery, ChoiceObjectView
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame, SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticSourceContext
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 def pending(handler, context, offer):
@@ -181,9 +182,7 @@ class EntryTests(unittest.TestCase):
         game = fixture.replay(game, load=True)
         self.assertEqual("semantic.choice", fixture.resolve(game).kind)
         command = {"action_id": "choose", "choice": "token"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         answer = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
         self.assertEqual(1, sum(c.is_token and c.zone == "battlefield" and c.controller == "A"

@@ -38,6 +38,10 @@ from quorune.semantics import SemanticRegistry
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -631,9 +635,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
                 action["target_schema"]["legal_refs"]
             )
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
@@ -681,9 +683,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
             for row in packet["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"activate:{source.ref}:ab1"
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -730,9 +730,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         legal_refs = action["target_schema"]["legal_refs"]
         self.assertIn(forest_ref, legal_refs)
         self.assertNotIn(other_ref, legal_refs)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -762,9 +760,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         )
         action = self.activation_action(session, source, "ab3")
         self.assertNotIn("target_schema", action)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_stack(session)
@@ -809,9 +805,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         stale_engine.state.pending_decision = None
         stale_engine._grant_priority("A")
         stale_engine.pump()
-        stale.initial_checkpoint = checkpoint_envelope(stale_engine.state)
-        stale.commands.clear()
-        stale.decisions.clear()
+        reset_session_checkpoint_and_logs(stale, stale_engine.state, checkpoint_envelope)
 
         self.pass_stack(stale)
         self.assertTrue(stale_source.tapped)
@@ -862,9 +856,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.pass_stack(session)
         self.assertTrue(target.tapped)
@@ -927,11 +919,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         engine.state.started = True
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_stack(session)
         self.assertTrue(target.tapped)
@@ -968,9 +956,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         target.counters["stun"] = 1
         self.stage_activation(session, source, mana={"U": 1})
         action = self.activation_action(session, source, "ab2")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -1016,9 +1002,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         engine._grant_priority("A")
         engine.pump()
         decline_action = self.activation_action(session, source, "ab2")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": decline_action["id"], "targets": [target_ref]},

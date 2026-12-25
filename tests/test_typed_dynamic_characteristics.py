@@ -40,6 +40,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 CONDITIONAL_HANDLER = "ability.static.conditional-keyword.v1"
@@ -962,8 +963,6 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -972,12 +971,7 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/kindred-subtype-quantities.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Kindred quantities", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 10),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Kindred quantities', land_count=10)
 
     tearDownClass = native_database_teardown()
 

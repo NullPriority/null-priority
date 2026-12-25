@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from quorune.compiler.query_characteristic_templates import query_characteristic_quantity
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
@@ -74,17 +75,11 @@ class SharedCharacteristicQueryActionTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'shared-queries.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/shared-characteristic-query-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Shared queries', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Shared queries')
 
     tearDownClass = native_database_teardown()
 

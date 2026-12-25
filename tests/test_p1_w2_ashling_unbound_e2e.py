@@ -50,8 +50,7 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
 from native_database_fixture import native_database_teardown
-from common import assert_saved_fixture_replay
-from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash, enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
 from session_fixture_support import place_card_instance
 
 
@@ -488,9 +487,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         self.assertEqual("battlefield" if blink or ability_loss else "graveyard", creature.zone)
         self.assertNotIn("evoked", creature.annotations)
 
-        expected_hash = authoritative_state_hash(engine.state)
-        replay = assert_saved_fixture_replay(self, session, "granted-evoke")
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, session, "granted-evoke", state=engine.state)
 
     def test_granted_evoke_survives_ashling_departure(self):
         self._play_granted_evoke()

@@ -42,6 +42,11 @@ from quorune.untap_step import UntapStepPlan
 from quorune.errors import GameRuleError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class FixedControlCompilerTests(unittest.TestCase):
@@ -366,10 +371,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         return session
 
     def card(self, session, name, seat, zone="battlefield", *, tapped=False):
@@ -396,16 +398,12 @@ class FixedControlGameplayTests(unittest.TestCase):
     def priority(self, session):
         engine = session.engine
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine._grant_priority("A")
         engine.pump()
 
     def checkpoint(self, session):
-        session.initial_checkpoint = checkpoint_envelope(session.engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.engine.state, checkpoint_envelope)
 
     @_capability_validation_snapshot()
     def replay(self, session):
@@ -589,9 +587,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         engine = session.engine
         source = self.card(session, "Rubinia Soulsinger", "A", tapped=True)
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "untap"
+        set_phase_step(engine, 'A', 'beginning', 'untap')
         engine.state.phase_index = 0
         from quorune.untap_step_coordination import coordinate_untap_step
         coordinate_untap_step(engine, phase="beginning", step="untap", active_player="A")
@@ -621,9 +617,7 @@ class FixedControlGameplayTests(unittest.TestCase):
             tap_state_occurrence_context(engine, previously_untapped, reason="held occurrence fixture"))
         self.assertEqual(1, len(held))
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "untap"
+        set_phase_step(engine, 'A', 'beginning', 'untap')
         engine.state.phase_index = 0
         engine.state.players["A"].turns_begun = 1
         coordinate_untap_step(engine, phase="beginning", step="untap", active_player="A", held_triggers=held)
@@ -727,9 +721,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         history = source.source_continuity
         engine.state.config.auto_untap = False
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "untap"
+        set_phase_step(engine, 'A', 'beginning', 'untap')
         engine.state.phase_index = 0
         from quorune.untap_step_coordination import coordinate_untap_step
         coordinate_untap_step(engine, phase="beginning", step="untap", active_player="A")
@@ -1076,9 +1068,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         self.card(session, "Royal Assassin", "A")
         self.card(session, "Royal Assassin", "B", tapped=True)
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "untap"
+        set_phase_step(engine, 'A', 'beginning', 'untap')
         engine.state.phase_index = 0
         engine.state.players["A"].turns_begun = 1
         from quorune.untap_step_coordination import coordinate_untap_step
@@ -1146,9 +1136,7 @@ class FixedControlGameplayTests(unittest.TestCase):
             reason="retained resolved duration fixture", history_snapshot=history,
         )
         engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "beginning"
-        engine.state.step = "untap"
+        set_phase_step(engine, 'A', 'beginning', 'untap')
         engine.state.phase_index = 0
         engine.state.players["A"].turns_begun = 1
         from quorune.untap_step_coordination import coordinate_untap_step

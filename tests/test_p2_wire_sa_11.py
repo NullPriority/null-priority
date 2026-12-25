@@ -10,6 +10,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 UNIFICATION_CH1_CAPABILITY = 'saga.chapter.target_owner_draws_two_then_shuffles_into_library'
 UNIFICATION_CH1_CAPS = ('counter.producer.saga_lore', 'saga.chapter.target_owner_draws_two_then_shuffles_into_library', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -295,9 +296,7 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
         )
         self.assertEqual("selection.exile_cast", self.resolve(game).kind)
         command = {"action_id": "cast", "choice": "cast"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])

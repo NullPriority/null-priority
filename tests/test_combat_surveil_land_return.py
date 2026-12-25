@@ -17,6 +17,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.graveyard_return_choices import TAPPED_LAND_RETURN_CAPABILITY, TAPPED_LAND_RETURN_VERSION
 from scripts.update_capability_evidence import build_index
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Deeproot Wayfinder"
@@ -69,9 +70,7 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
     def surveil(self, game, top, *, move=True):
         chosen, rest = ([], [top.ref]) if move else ([top.ref], [])
         command = {"action_id": "choose", "cards": {"top": chosen, "graveyard": rest}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def return_choice(self, game, card):

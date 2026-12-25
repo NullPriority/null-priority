@@ -6,6 +6,7 @@ import unittest
 from quorune.spell_resolution_name_model import (
     SpellResolutionNameFact, SpellResolutionNameHistory, note_resolution_name,
 )
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SpellResolutionNameModelTests(unittest.TestCase):
@@ -231,18 +232,18 @@ class SpellResolutionNameNativeTests(InheritedNativeFixture, unittest.TestCase):
         import json, tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary = tempfile.TemporaryDirectory(); root = Path(cls.temporary.name)
         base = json.loads((ROOT / 'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         base['cards'] = [row for row in base['cards'] if row['name'] == 'Generic Bound Plains']; base['rulings'] = []
         basic = root / 'basic.json'; basic.write_text(json.dumps(base), encoding='utf-8')
         build_fixture_database([basic, ROOT / 'tests/fixtures/paradigm-cards.json'], root / 'names.sqlite3')
-        cls.db = CardDatabase(root / 'names.sqlite3'); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Resolution names', [DeckEntry('Sliver Hivelord', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
+        attach_fixture_db_deck(
+            cls,
+            root / 'names.sqlite3',
+            'Resolution names',
+            commander='Sliver Hivelord',
+        )
 
     def names(self, s, seat='A'):
         self.assertFalse(s.state.spell_resolution_name_ledger.pending)

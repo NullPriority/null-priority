@@ -34,6 +34,7 @@ from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -328,9 +329,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def pass_stack(session):
@@ -617,9 +616,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             self.assertIsNone(
                 session.packet(f"pilot:{seat}", full=True)["decision"]
             )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,

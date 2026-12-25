@@ -34,6 +34,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -736,9 +737,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
                 context={"trigger_target_selection_pending": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         self.assertTrue(engine._begin_pending_trigger_target_selection())
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -764,9 +763,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         self.assertTrue(
             all(object_id not in projected_json for object_id in hidden)
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,

@@ -15,6 +15,7 @@ from quorune.errors import GameRuleError
 from quorune.protection import ProtectionVerdict
 from quorune.rules.attachment_actions import artifact_attachment_is_legal
 from quorune.rules.trigger_condition_values import _source_attachment_condition_actual
+from engine_advance_support import set_phase_step
 
 
 class AttachmentTests(TestCase):
@@ -134,9 +135,7 @@ class ControlTests(TestCase):
             "Lightning Greaves", "Mishra, Eminent One", "Goblin Engineer",
         )]
         fixture.put_on_battlefield(engine, gear, old, new)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         def activate(target):
             engine.permissions.invalidate_current()
@@ -188,9 +187,7 @@ class GrantedTests(TestCase):
         activate("B", body, mill, "A")
         fixture.resolve_top(engine)
         self.assertTrue(body.tapped)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         activate("A", gear, "builtin:equip", other.ref)
         fixture.resolve_top(engine)
         self.assertEqual(other.object_id, gear.attached_to)

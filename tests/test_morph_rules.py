@@ -9,7 +9,13 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import (
+    ROOT,
+    keep_all,
+    load_fixture_decks,
+    make_session,
+    reset_rules_fixture_session,
+)
 from quorune.carddb import CardDatabase
 from quorune.compiler import keyword_nodes as keyword_nodes_module
 from quorune.compiled_morph import (
@@ -62,6 +68,7 @@ from quorune.trigger_processing import collect_ward_occurrences
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -559,12 +566,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
+        reset_rules_fixture_session(session)
         return session
 
     def add_card(
@@ -726,9 +728,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         witness = engine._resolve_object("B", witness_ref)
         engine.state.players["B"].mana_pool.update({"W": 2, "C": 8})
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.cast_face_down(
             session,
@@ -789,9 +789,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                 if name == "Liege of the Axe":
                     card.tapped = True
                     self.prepare_priority(session)
-                    session.initial_checkpoint = checkpoint_envelope(engine.state)
-                    session.commands.clear()
-                    session.decisions.clear()
+                    reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
                 action_id = f"turn-face-up:{card.ref}"
                 offers = engine._priority_action_hints("B")["actions"]
@@ -843,9 +841,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         engine.state.players["B"].mana_pool.update({"G": 1, "C": 8})
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.cast_face_down(
             session,
@@ -904,9 +900,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         engine.state.players["B"].mana_pool.update({"W": 1, "C": 7})
         engine.state.players["A"].mana_pool.update({"B": 2, "C": 1})
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         self.cast_face_down(
             session,
@@ -1062,9 +1056,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             {"W": 1, "C": 4}
         )
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         actions = engine._priority_action_hints("B")["actions"]
         ordinary = next(
@@ -1340,9 +1332,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         session.state.players["B"].mana_pool["C"] = 3
         session.state.players["C"].mana_pool["U"] = 1
         self.prepare_priority(session)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         self.cast_face_down(session, card, method="morph")
         hidden_packet = json.dumps(session.packet("pilot:D", full=True))
@@ -1584,9 +1574,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         card=self.add_card(session,name='Riftburst Hellion',ref='HYBRID-HELLION')
         engine.state.players['B'].mana_pool.update({'G':2,'C':7})
         self.prepare_priority(session)
-        session.initial_checkpoint=checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.cast_face_down(session,card,method=DISGUISE_CAST_METHOD)
         import test_bound_effect_programs as bound
         session=bound.BoundEffectProgramRuntimeTests.replay(self,session,load=True)
@@ -1633,8 +1621,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                 card=self.add_card(session,name='Dog Walker',ref='HYBRID-DOG')
                 engine.state.players['B'].mana_pool.update({'C':3,'R':red,'W':white})
                 self.prepare_priority(session)
-                session.initial_checkpoint=checkpoint_envelope(engine.state)
-                session.commands.clear();session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 cast = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'cast-disguise:'+card.ref,
                     'pay':'manual','payment':{'C':3}})
                 self.resolve_spell_with_passes(session,card)
@@ -1681,8 +1668,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         library.remove(card.object_id);library.append(card.object_id)
         engine.state.players['B'].mana_pool.update({'C':5,'W':1,'G':2})
         self.prepare_priority(session)
-        session.initial_checkpoint=checkpoint_envelope(engine.state)
-        session.commands.clear();session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast=session.act('pilot:B',{'action_id':'cast:'+spell.ref,'pay':'manual','payment':{'C':1,'W':1}})
         self.assertTrue(cast.ok,cast.summary)
         self.resolve_spell_with_passes(session,spell)

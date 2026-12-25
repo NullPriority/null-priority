@@ -16,7 +16,7 @@ from quorune.effect_runtime.linked_zone_movement import apply_move_if_in_zone
 from quorune.errors import GameRuleError
 from quorune.model import GameConfig
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.discarded_card_exile import (
     DISCARD_EVENT, DISCARD_EXILE_CAPABILITY, DISCARD_EXILE_DEPENDENCIES, MADNESS_ARRIVAL,
@@ -25,7 +25,7 @@ from quorune.rules.discarded_card_exile import (
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from common import assert_saved_fixture_replay
+from runtime_assertion_support import assert_fixture_replay_matches_state_hash, assert_rejected_action_preserves_state_hash
 
 
 SOURCE_NAME = "Generic Discard Exile Fixture"
@@ -256,9 +256,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def assert_replay(self, game):
-        expected = authoritative_state_hash(game.state)
-        replay = assert_saved_fixture_replay(self, game, "discard-exile")
-        self.assertEqual(expected, replay["final_state_hash"])
+        replay = assert_fixture_replay_matches_state_hash(self, game, "discard-exile")
 
     def test_occurring_discard_exiles_only_its_card_without_targeting_and_replays(self):
         game, source = self.session(400_700_01)
@@ -362,15 +360,11 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 madness, = [item.ref for item in items if item.ref != discard]
                 refs = [discard, madness] if madness_first else [madness, discard]
                 command = {"action_id": "order", "triggers": refs}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.pass_until(game, lambda: game.state.pending_decision.kind == "semantic.choice")
                 decision = {"action_id": "choose", "choice": "decline"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:C", decision).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", decision)
                 result = scenario.accepted_action(self, game.act, "pilot:A", decision)
                 self.assertEqual("graveyard", card.zone)
                 if madness_first:
@@ -434,9 +428,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.construct_checkpoint(game)
         self.pay_construct_discard(game, outlet, first)
         self.pass_until(game, lambda: self.construct_choice(game))
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "apply"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "choose", "choice": "apply"})
         self.assert_replay(game)
         self.apply_construct_choice(game)
         first = game.state.cards[first.object_id]
@@ -456,9 +448,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.pass_until(game, lambda: not game.state.stack and game.pending_principals() == ["pilot:A"])
         second = game.state.cards[second.object_id]
         self.assertIn("temporary_play_permission", second.annotations)
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": f"play-land:{second.ref}"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": f"play-land:{second.ref}"})
 
         turn = game.state.turn_sequence
         for _ in range(100):

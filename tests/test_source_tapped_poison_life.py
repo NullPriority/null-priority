@@ -16,9 +16,9 @@ from quorune.per_player_query_life_model import (
     OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
     PerPlayerQueryLifeLossSpec,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.per_player_query_life import POISON_THRESHOLD_CAPABILITY
 from quorune.semantic_runtime.per_player_query_life import resolve_per_player_query_life
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -165,9 +165,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         (offered,) = (row for row in actions if row.get("source") == atlas.ref and row.get("mana_ability"))
         command = {"action_id": offered["id"], "mana_output": {"G": 1}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
         activated = scenario.accepted_action(self, game.act, "pilot:A", command)
 
         self.assertTrue(game.state.cards[atlas.object_id].tapped)

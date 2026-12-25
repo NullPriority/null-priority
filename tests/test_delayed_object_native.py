@@ -9,6 +9,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DelayedObjectNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -39,8 +40,7 @@ class DelayedObjectNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(1,len(s.state.delayed_triggers))
         self.until(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind=='combat.blockers')
         command={'action_id':'block','blocks':{blinked.ref:first.ref,doomed.ref:second.ref,counterpart.ref:asp.ref}}
-        before=authoritative_state_hash(s.state)
-        self.assertFalse(s.act('pilot:C',command).ok);self.assertEqual(before,authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, 'pilot:C', command)
         result=s.act('pilot:B',command);self.assertTrue(result.ok,result.summary)
         self.until(s,lambda game:len(game.state.delayed_triggers)==4 and not game.state.stack and game.state.pending_decision.kind=='priority')
         for card in (fog,blinked,doomed,asp,counterpart):self.assertEqual('battlefield',s.state.cards[card.object_id].zone)
@@ -130,9 +130,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(land.ref,option["target_schema"]["groups"][0]["legal_refs"])
         self.assertNotIn(rival.ref,option["target_schema"]["groups"][0]["legal_refs"])
         command = {"action_id":option["id"],"pay":"auto","targets":[rival.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A",command).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         result = scenario.accepted_action(self, game.act, "pilot:A",{**command,"targets":[land.ref]})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game,load=True)
@@ -224,9 +222,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         options = s.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         first = next(option["id"] for option in options if option["source"] == scales.ref)
         choice = {"action_id": "choose", "replacement": first}
-        before = authoritative_state_hash(s.state)
-        self.assertFalse(s.act("pilot:B", choice).ok)
-        self.assertEqual(before, authoritative_state_hash(s.state))
+        assert_rejected_action_preserves_state_hash(self, s, "pilot:B", choice)
         s = self.replay(s, load=True)
         result = scenario.accepted_action(self, s.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(s))
@@ -438,9 +434,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(land.ref, offer["target_schema"]["groups"][0]["legal_refs"])
                 self.assertNotIn(foreign.ref, offer["target_schema"]["groups"][0]["legal_refs"])
                 base = {"action_id": offer["id"], "pay": "auto"}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", {**base, "targets": [foreign.ref]}).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {**base, "targets": [foreign.ref]})
                 result = scenario.accepted_action(self, game.act, "pilot:A", {**base, "targets": [land.ref]})
                 self.resolve(game)
                 self.assertEqual(2, game.state.cards[land.object_id].counters["+1/+1"])

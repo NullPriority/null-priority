@@ -75,7 +75,7 @@ from quorune.semantic_runtime.regeneration_handlers import (
     CreateRegenerationShieldHandler,
 )
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -1933,15 +1933,11 @@ class QualifiedRegenerationCompilerTests(unittest.TestCase):
 class QualifiedRegenerationRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "qualified-regeneration.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/qualified-regeneration-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified regeneration", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Qualified regeneration', land_count=99)
 
     tearDownClass = native_database_teardown()
 
@@ -2097,16 +2093,11 @@ class StateBasedReplacementOnlyRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'state-based-replacement-only.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/regeneration-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Replacement-only stabilization',
-            [DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],
-            ['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Replacement-only stabilization')
 
     tearDownClass = native_database_teardown()
 

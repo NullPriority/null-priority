@@ -33,6 +33,11 @@ from card_setup_support import (
     find_owned_printed_card,
     make_default_test_session,
 )
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class _NoRulingsDatabase:
@@ -341,13 +346,8 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str) -> None:
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        clear_engine_priority(engine, clear_passes=True)
+        set_phase_step(engine, seat)
         engine.state.started = True
         engine._grant_priority(seat)
         engine.pump()
@@ -389,9 +389,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
         self.assertTrue(engine._compiled_zone_cast_permission("B", crawler))
         self.assertFalse(engine._compiled_zone_cast_permission("A", crawler))
         self.prepare_main(session, "B")
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         owner_decision = session.packet("pilot:B", full=True)["decision"]
         opposing_decision = session.packet("pilot:A", full=True)["decision"]
@@ -493,9 +491,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine) -> None:
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.pending_decision = None
         engine.state.priority_player = "A"
@@ -534,9 +530,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         before = daretti.counters["loyalty"]
         packet = session.packet("pilot:A", full=True)

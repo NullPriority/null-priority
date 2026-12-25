@@ -9,13 +9,12 @@ from unittest.mock import patch
 
 from common import ROOT,packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_fixed_token_creation_effects import token_record
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class FixedKeywordActivationCompilerTests(unittest.TestCase):
@@ -124,9 +123,7 @@ class FixedKeywordActivationNativeTests(InheritedNativeFixture,unittest.TestCase
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'keyword-activation-grants.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/granted-keyword-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Keyword activation grants',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Keyword activation grants', commander='Sliver Hivelord')
 
     def crew(self,s,vehicle,creature,threshold):
         self.priority(s,vehicle.controller)

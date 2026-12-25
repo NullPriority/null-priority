@@ -47,6 +47,10 @@ import test_bound_effect_programs as bound_witnesses
 from quorune.semantic_runtime import LibrarySelectionIntent
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = (
@@ -689,9 +693,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         self.assertEqual({"hand", "graveyard"}, set(schema["partitions"]))
         selected = expected[1]
         remainder = (expected[0], expected[2])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -788,10 +790,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             ).known_to,
         )
 
-        random_engine.permissions.invalidate_current()
-        random_engine.state.pending_decision = None
-        random_engine.state.priority_player = None
-        random_engine.state.priority_passes = []
+        clear_engine_priority(random_engine, clear_passes=True)
 
         library_cards = [
             random_engine.state.cards[object_id]

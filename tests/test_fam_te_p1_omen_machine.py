@@ -21,6 +21,7 @@ from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
 from session_fixture_support import setup_pinned_card_overlay_cls
+from engine_advance_support import clear_engine_priority
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -122,9 +123,7 @@ class FamTriggerEffectP1OmenMachineTests(InheritedNativeFixture, unittest.TestCa
 
         def enter_draw_step(seat: str) -> None:
             self.prepare(game, active=seat)
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine.state.stack.clear()
             engine.state.phase_index = TURN_STEPS.index(("beginning", "draw"))
             engine._enter_step()

@@ -34,6 +34,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.token_creation import TokenCreationError, create_tokens
 from quorune.token_creation_identity import token_copy_snapshot
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def _ref_to_dict(ref) -> dict:
@@ -514,9 +515,7 @@ class RulesCore72015RuntimeTests(unittest.TestCase):
         self.assertNotIn(GRANTED_SOURCE_REFERENCES_ANNOTATION, projected)
         self.assertNotIn("granted_ability_original_names", projected)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         expected_hash = authoritative_state_hash(engine.state)
 
         with tempfile.TemporaryDirectory() as temporary:

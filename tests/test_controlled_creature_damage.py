@@ -11,14 +11,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_announced_x_public_damage_sets as announced
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import controlled_creature_damage as owner
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,10 +36,7 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
         path = folder / "controlled.sqlite3"
         build_fixture_database([basic, announced.FIXTURE, fixtures / "fateful-absence-cards.json",
                                 fixtures / "precons-wave3-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled creatures", [DeckEntry("Sliver Hivelord", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Sliver Hivelord"])
+        attach_fixture_db_deck(cls, path, 'Controlled creatures', commander='Sliver Hivelord')
 
     def test_lavalanche_exact_source_and_dependency_withdrawal(self):
         card, semantics, _, bound = self.normal_program("Lavalanche")

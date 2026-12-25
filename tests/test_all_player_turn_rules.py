@@ -26,6 +26,7 @@ from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from fixture_db_support import attach_fixture_db_deck
 
 
 class AllPlayerTurnRuleTests(InheritedNativeFixture, unittest.TestCase):
@@ -626,7 +627,6 @@ class GiftFishCounterReturnTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = TemporaryDirectory()
@@ -634,11 +634,7 @@ class GiftFishCounterReturnTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "all-player-turn-rule-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Gift counter return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Gift counter return')
 
     def save_replay(self, game, name):
         from hashlib import file_digest

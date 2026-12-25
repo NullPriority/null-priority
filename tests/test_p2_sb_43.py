@@ -58,6 +58,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
 from native_database_fixture import native_database_teardown
 from engine_advance_support import keep_all_mulligans_loop
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -331,9 +332,7 @@ class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
             options = packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"]
             self.assertEqual(2, len(options))
             command = {"action_id": "choose", "value": options[1 if seat == "D" else 0]}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
             result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             if seat == "B":
                 game = self.replay(game, load=True)

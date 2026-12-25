@@ -12,12 +12,12 @@ from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.object_query import object_matches_query
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.fixed_characteristic_settings import (
     CONTROLLED_AURA_RECIPIENT_SETTING_HANDLER_ID, FIXED_SETTING_CAPABILITY,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 NAME = "Archon of the Wild Rose"
@@ -132,9 +132,7 @@ class ControlledAuraReceiverBaseCharacteristicsTests(InheritedNativeFixture, uni
         command = {"action_id": f"cast:{stealing.ref}", "targets": [strength.ref], "pay": "auto"}
         offered = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(command["action_id"], {row["id"] for row in offered})
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.resolve_top(game)
         self.assertEqual(("A", "B"), (game.state.cards[strength.object_id].owner, game.state.cards[strength.object_id].controller))

@@ -11,13 +11,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.black_devotion_library_search import BOUND_FIELD, CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class BlackDevotionLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
@@ -158,12 +156,7 @@ class SourcePowerLegendarySearchTests(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps(records), encoding="utf-8")
         path = folder / "source-power-legendary-search.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Original source power and private search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        attach_fixture_db_deck(cls, path, 'Original source power and private search')
 
     def _search(self, mode):
         game = self.session(124001)

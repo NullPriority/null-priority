@@ -36,6 +36,7 @@ from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
 from fake_runtime_support import find_priority_action_hint
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -444,9 +445,7 @@ class PermanentExileRuleTests(unittest.TestCase):
         self.assertIn(tapped_target.ref, legal_refs)
         self.assertNotIn(untapped_target.ref, legal_refs)
         engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,

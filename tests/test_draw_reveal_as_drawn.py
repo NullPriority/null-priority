@@ -39,6 +39,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def reveal_descriptor(
@@ -581,9 +582,7 @@ class DrawRevealCoordinatorTests(unittest.TestCase):
             return_value=True,
         ):
             engine._begin_draw_sequence("A", 1, reason="replay reveal", private=True)
-            session.initial_checkpoint = checkpoint_envelope(engine.state)
-            session.commands.clear()
-            session.decisions.clear()
+            reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
             result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "reveal"})
             expected_hash = authoritative_state_hash(engine.state)
             with tempfile.TemporaryDirectory() as temporary:

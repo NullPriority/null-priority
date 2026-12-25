@@ -5,6 +5,38 @@ from __future__ import annotations
 from typing import Any, Callable
 
 
+def clear_engine_priority(engine: Any, *, clear_passes: bool = False) -> None:
+    """Invalidate current permissions and clear pending decision and priority."""
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    if clear_passes:
+        engine.state.priority_passes = []
+
+
+def set_phase_step(
+    engine: Any,
+    active_player: str,
+    phase: str = "precombat_main",
+    step: str = "main",
+) -> None:
+    """Set active player, phase, and step on engine state."""
+    engine.state.active_player = active_player
+    engine.state.phase = phase
+    engine.state.step = step
+
+
+def reset_session_checkpoint_and_logs(
+    session: Any,
+    state: Any,
+    checkpoint_fn: Callable[[Any], Any],
+) -> None:
+    """Re-checkpoint state on session and clear recorded commands and decisions."""
+    session.initial_checkpoint = checkpoint_fn(state)
+    session.commands.clear()
+    session.decisions.clear()
+
+
 def keep_all_and_reset_priority(
     session: Any,
     *,

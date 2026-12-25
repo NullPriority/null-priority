@@ -15,6 +15,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.any_number_sacrifice import ANY_NUMBER_SACRIFICE_CAPABILITY, any_number_sacrifice_parts
 from quorune.rules.capabilities import load_default_capability_registry
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -119,9 +120,7 @@ class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((0, len(options)), (context["minimum"], context["count"]))
 
     def reject(self, game, seat, refs):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "cards": list(refs)}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, {"action_id": "choose", "cards": list(refs)})
 
     def choose(self, game, refs):
         result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": list(refs)})
@@ -261,9 +260,7 @@ class AnyNumberSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     def hunger_search_zone(self, game, zone):
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         command = {"action_id": "choose", "choice": zone}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         self.assertTrue(game.act("pilot:A", command).ok)
         self.assertEqual("semantic.search", game.state.pending_decision.kind)
         return game.state.pending_decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]

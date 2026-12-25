@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from engine_advance_support import set_phase_step
 """Focused live conformance tests for CR 702.122 (Crew), 702.85 (Cascade), and 702.29 (Cycling).
 
 All test method names use the globally unique ``test_b1f5_`` prefix.
@@ -206,9 +207,7 @@ class RulesB1F5CascadeTests(unittest.TestCase):
         engine = session.engine
         self.register(engine, "Apex Devastator")
         source = self.add_card(engine, seat="A", name="Apex Devastator", ref="b1f5-apex", zone="hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool.update({"C": 8, "G": 2})
 

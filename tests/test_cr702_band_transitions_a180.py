@@ -22,6 +22,7 @@ from quorune.rules import fight_block_group_draw
 from quorune.rules.banding import prepare_attack_bands
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
@@ -167,9 +168,7 @@ class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
                    and s.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attacks": {card.ref: "B" for card in (hero, partner, separate)},
                    "bands": {hero.ref: hero.ref, partner.ref: hero.ref}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.until(game, lambda s: s.state.step == "declare_blockers" and s.state.combat.blockers_declared)
         self.assertEqual({}, game.state.combat.blockers)

@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 TEXT = ('Choose one —\n• Target opponent sacrifices a creature or planeswalker they control with the greatest mana value '
         'among creatures and planeswalkers they control.\n• Exile the top three cards of your library. Until your next end step, '
@@ -41,9 +42,7 @@ class TargetedGreatestManaModalTests(InheritedNativeFixture,unittest.TestCase):
     def _cast_mode(self,game,source,mode,targets):
         self.priority(game,'A');offer=self.action(game,'A',source)
         command={'action_id':offer['id'],'modes':[mode],'targets':targets,'pay':'auto'}
-        before=authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:C',command).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:C', command)
         result=game.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
         self.assertEqual([mode],game.state.stack[-1].modes)
 

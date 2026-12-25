@@ -10,19 +10,17 @@ from common import ROOT
 import test_recipient_control as recipients
 import test_fixed_creature_power_damage as records
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.compiler.compound_target_sets import compound_target_set_effect_template
 from quorune.rules.compound_target_sets import compound_target_set_node_capabilities, COMPOUND_TARGET_SET_CAPABILITY as CAPABILITY
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import ReadOnlyHandlerContext,SemanticNodeError
 from quorune.semantic_runtime.fixed_target_set_handlers import DestroyPermanentTargetSetHandler
 from quorune.semantics import SemanticRegistry
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths,_card_payload
+from fixture_db_support import attach_fixture_db_deck
 
 NAMES=('Spiteful Blow','Stomp and Howl','Churning Eddy','Grip of Desolation','Plague Spores','Fumarole',
     'Peel from Reality','Aether Tradewinds','Boom // Bust','Reign of Chaos','Hull Breach','Decimate','Rite of Undoing','Goblin Grenadiers')
@@ -86,9 +84,7 @@ class CompoundTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
         document.update(cards=list(cards.values()),rulings=list(rulings.values()))
         fixture=folder/'compound.json';fixture.write_text(json.dumps(document),encoding='utf-8')
         path=folder/'compound.sqlite3';build_fixture_database([fixture],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Compound target roles',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Compound target roles', commander='Sliver Hivelord')
 
     def scene(self,name,before):
         s=self.session(2021035+len(name));source=self.add(s.engine,name,zone='hand')

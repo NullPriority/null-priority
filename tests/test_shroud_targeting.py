@@ -23,6 +23,10 @@ from quorune.targets import TargetGroup
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+)
 
 
 class ShroudTargetProtectionTests(unittest.TestCase):
@@ -257,9 +261,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
         for seat in ("B", "C", "D"):
             self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
 
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
         before = authoritative_state_hash(session.state)
         for illegal_ref in (controlled_shroud.ref, opposing_shroud.ref):
             rejected = scenario.rejected_action_without_message(self, session.act,
@@ -364,9 +366,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
             protected_action["target_schema"]["legal_refs"],
         )
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         detach_object(engine.state.cards, greaves)
 
         self.assertNotIn("Shroud", engine._effective_card_data(target)["keywords"])

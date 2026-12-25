@@ -25,6 +25,7 @@ from quorune.record import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
+from fixture_db_support import attach_fixture_db_deck
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -532,9 +533,7 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'landwalk-as-though.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/landwalk-as-though-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',ROOT/'tests/fixtures/bound-effect-program-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Landwalk permissions',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Landwalk permissions')
 
     tearDownClass = native_database_teardown()
 

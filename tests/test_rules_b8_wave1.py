@@ -7,6 +7,7 @@ from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.abilities import parse_activated_abilities
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
+from engine_advance_support import clear_engine_priority, set_phase_step
 
 
 class RulesB8Wave1Tests(unittest.TestCase):
@@ -33,9 +34,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
@@ -107,9 +106,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
         def _equip(target):
             engine.permissions.invalidate_current()
             engine.state.pending_decision = None
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            set_phase_step(engine, 'A')
             engine.state.stack.clear()
             engine.state.priority_player = "A"
             engine.state.priority_passes = []
@@ -117,9 +114,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
                 "A",
                 {"source": greaves.ref, "ability": "ab2", "targets": [target.ref]},
             )
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
 
         _equip(mishra)

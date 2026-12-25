@@ -11,15 +11,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_damage_set_model import DEALT_LIFE_GAIN_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_capability_shapes import TARGETED_DEALT_LIFE_GAIN_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from fixture_db_support import attach_fixture_db_deck
 
 
 RITE = "Rite of Consumption"
@@ -40,11 +38,12 @@ class TargetedDealtDamageLifeGainTests(InheritedNativeFixture, unittest.TestCase
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = directory / "targeted-dealt-life.sqlite3"
         build_fixture_database([basic, FIXTURES / "targeted-dealt-damage-life-gain-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Targeted dealt damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        attach_fixture_db_deck(
+            cls,
+            path,
+            'Targeted dealt damage',
+            commander='Isamaru, Hound of Konda',
+        )
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)

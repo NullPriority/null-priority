@@ -8,18 +8,18 @@ from unittest import mock
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
 from quorune.compiler.public_tap_state_set_templates import fixed_public_tap_state_set_effect_template
 from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import attach_fixture_db_deck
 
 
 class SingularPublicSetCompilerTests(unittest.TestCase):
@@ -119,9 +119,7 @@ class SingularPublicSetNativeTests(InheritedNativeFixture,unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains']; base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json'; basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/singular-public-permanent-set-cards.json'],path)
-        cls.db=CardDatabase(path); cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Singular public sets',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Singular public sets', commander='Sliver Hivelord')
 
     def reject(self,session,seat,command):
         before=authoritative_state_hash(session.state)

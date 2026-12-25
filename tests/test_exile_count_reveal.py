@@ -4,7 +4,7 @@ import unittest
 from dataclasses import replace
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ExileCountRevealTests(InheritedNativeFixture, unittest.TestCase):
@@ -32,9 +32,7 @@ class ExileCountRevealTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, spell, mana={'C':4,'U':2})
         self.priority(game,'A')
         command = {'action_id':'cast:'+spell.ref,'pay':'auto'}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act('pilot:B',command).ok)
-        self.assertEqual(before,authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, 'pilot:B', command)
         self.assertTrue(game.act('pilot:A',command).ok)
         self.assertIsNone(self.resolve(game))
         self.assertEqual('exile',game.state.cards[own.object_id].zone)

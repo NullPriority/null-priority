@@ -41,6 +41,7 @@ from quorune.semantic_runtime.cast_costs import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class _NoRulingsDatabase:
@@ -675,9 +676,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -823,9 +822,7 @@ class AffinityRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current()
         engine._grant_priority("B")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "cast", "card": spell.ref})
         expected_hash = authoritative_state_hash(engine.state)

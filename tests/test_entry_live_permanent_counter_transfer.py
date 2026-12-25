@@ -18,6 +18,7 @@ from quorune.record import authoritative_state_hash
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Thief of Blood"
@@ -144,9 +145,7 @@ class EntryLivePermanentCounterTransferTests(InheritedNativeFixture, unittest.Te
                 event, = [value for value in packet["event_order_options"] if value.endswith(":" + chosen.ref)]
                 effect, = packet["event_effect_options"][event]
                 command = {"action_id": "choose", "replacement_event": event, "replacement": effect}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:D", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:D", command)
                 result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 for index, card in enumerate(entrants):
                     entrant = game.state.cards[card.object_id]

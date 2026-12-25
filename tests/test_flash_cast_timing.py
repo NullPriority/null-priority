@@ -33,6 +33,7 @@ from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class _NoRulingsDatabase:
@@ -98,9 +99,7 @@ class FlashCastTimingTests(unittest.TestCase):
         engine = session.engine
         endurance = self.card(engine, "B", "Endurance")
         engine.move_card(endurance.object_id, "hand", log=False)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -307,9 +306,7 @@ class FlashCastTimingTests(unittest.TestCase):
 
     def test_flash_cast_replays_exactly(self):
         session, endurance = self.off_turn_fixture(seed=7020806)
-        session.initial_checkpoint = checkpoint_envelope(session.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, session.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:B",

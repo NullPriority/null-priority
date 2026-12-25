@@ -13,11 +13,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.qualified_destruction import SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -93,9 +93,7 @@ class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
         menu = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         regeneration = next(row["id"] for row in menu if "regenerat" in (row["id"] + row["label"]).casefold())
         command = {"action_id": "choose", "replacement": regeneration}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         result = game.act("pilot:B", command)
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))

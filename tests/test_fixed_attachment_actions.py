@@ -41,6 +41,12 @@ from quorune.rules.attachment_action_capability_shapes import is_closed_fixed_so
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    clear_engine_priority,
+    grant_priority_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -1668,9 +1674,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     @staticmethod
@@ -2058,9 +2062,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         )[0]
         human = engine._resolve_object("A", human_ref)
         insect = engine._resolve_object("A", insect_ref)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["C"] = 3
 
@@ -2103,9 +2105,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         target = self._battlefield_creature(
             engine, "A", "Mishra, Eminent One"
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         ability = next(
             ability
@@ -2167,9 +2167,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
 
@@ -2240,9 +2238,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 4
 
@@ -2317,9 +2313,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
         engine._issue_priority("A")
@@ -2335,9 +2329,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         engine.change_control(aura.object_id, "B", reason="resolution witness")
         self.assertEqual("B", aura.controller)
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         self.pass_until_empty(session)
 
         self.assertEqual(target.object_id, aura.attached_to)
@@ -2390,9 +2382,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 3
         engine._issue_priority("A")
@@ -2440,9 +2430,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             first,
             source_timestamp=engine._next_zone_timestamp(),
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["U"] = 2
 
@@ -2702,9 +2690,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             source.object_id,
             json.dumps(projector._decision("pilot:C"), sort_keys=True),
         )
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
@@ -2735,15 +2721,11 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             },
         )[0]
         target = engine._resolve_object("C", target_ref)
-        engine.state.active_player = "C"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'C')
         engine.state.priority_player = "C"
         engine.state.players["C"].mana_pool["C"] = 2
         engine._issue_priority("C")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         activated = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
@@ -2788,11 +2770,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
                 )
                 engine._stabilize()
                 self.assertTrue(engine.state.stack)
-                engine._grant_priority("C")
-                engine._issue_priority("C")
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                grant_priority_and_reset_checkpoint(session, 'C', checkpoint_fn=checkpoint_envelope)
 
                 self.pass_until_empty(session)
                 token = next(

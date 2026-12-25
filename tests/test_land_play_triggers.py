@@ -15,6 +15,7 @@ from quorune.compiler.fixed_public_action_event_bindings import fixed_public_act
 from quorune.record import authoritative_state_hash
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet, LAND_PLAY_EVENT
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class LandPlayTriggerCompilerTests(unittest.TestCase):
@@ -74,9 +75,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith("play-land:") and row.get("card") == card.ref)
         command = {"action_id": offer["id"]}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_staff_printed_pairs_use_one_independent_multi_event_ability(self):

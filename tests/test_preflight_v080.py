@@ -32,6 +32,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.triggered_mana_model import FIXED_TRIGGERED_MANA_EVENT
 from scripts.build_test_database import build_fixture_database
 from server.deck_readiness import assess_deck, compact_deck_preflight
+from engine_advance_support import set_phase_step
 
 
 class SemanticPreflightV2Tests(unittest.TestCase):
@@ -520,9 +521,7 @@ class TrustedOnlyPolicyTests(unittest.TestCase):
             controller="B",
         )
         engine.state.players["B"].mana_pool.update({"C": 1, "B": 1})
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
 
         hints = engine._priority_action_hints("B")
@@ -645,9 +644,7 @@ class TrustedOnlyPolicyTests(unittest.TestCase):
         engine = session.engine
         ring = self.card(engine, "Sol Ring", "A")
         engine.move_card(ring.object_id, "hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         with self.assertRaises(GameRuleError):
             engine._cast(
@@ -991,9 +988,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
         engine = session.engine
         shaman = self.card(engine, "Deathrite Shaman", "A")
         engine.move_card(shaman.object_id, "hand")
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool["G"] = 1
 
@@ -1030,9 +1025,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
                 }
             ]
         }
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.players["A"].mana_pool.update({"B": 1, "C": 1})
 
@@ -1108,9 +1101,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
             )[0]
             for index in range(3)
         ]
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
 
         action = next(
@@ -1163,9 +1154,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
             )[0]
             for index in range(2)
         ]
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
         engine.state.players["B"].mana_pool["U"] = 3
 
@@ -1224,9 +1213,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
                 name=f"Affinity Artifact {index}",
                 characteristics={"type_line": "Token Artifact"},
             )
-        engine.state.active_player = "B"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'B')
         engine.state.priority_player = "B"
 
         action = next(

@@ -28,6 +28,7 @@ from quorune.rules.capabilities import (
 )
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 REAL_MODAL_CARDS = {
@@ -276,9 +277,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C": 4, "R": 1})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def cast_action(session, source):

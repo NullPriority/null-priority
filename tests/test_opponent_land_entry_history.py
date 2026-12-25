@@ -14,8 +14,8 @@ from quorune.land_entry_condition_model import (
     other_land_arrival_damage_effect,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Tunnel Ignus"
@@ -105,9 +105,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.search", ["B"]), (search.kind, search.actors))
         self.assertNotIn(second.ref, json.dumps(game.packet("pilot:A", full=True)))
         command = {"action_id": "choose", "search_cards": [second.ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:C", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
         game = self.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.until(game, lambda current: self.trigger_count(current, source) == 1)

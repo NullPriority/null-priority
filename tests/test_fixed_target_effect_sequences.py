@@ -66,6 +66,10 @@ from quorune.semantics import SemanticProgram
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import (
+    enter_main_grant_and_reset_checkpoint,
+    reset_session_checkpoint_and_logs,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -1011,14 +1015,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             visibility=list(engine.seats),
         )
         engine.state.stack.append(item)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         return item
 
     def compiled_characteristic_program(
@@ -1203,9 +1200,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         engine.state.phase_index = 3
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         granted = {"vigilance", "trample", "lifelink", "indestructible", "haste"}
         for index, (option, destination, reserve) in enumerate((
@@ -1327,9 +1322,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref], "pay": "auto"},

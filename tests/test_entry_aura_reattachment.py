@@ -9,8 +9,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.attachment_actions import ENTRY_AURA_REATTACHMENT_CAPABILITY
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class EntryAuraReattachmentTests(InheritedNativeFixture, unittest.TestCase):
@@ -58,9 +58,7 @@ class EntryAuraReattachmentTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(original.object_id, game.state.cards[aura.object_id].attached_to)
 
                 command = {"action_id": "choose", "choice": choice}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:B", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
                 game = self.replay(game, load=True)
                 result = game.act("pilot:A", command)
                 self.assertTrue(result.ok, result.summary)

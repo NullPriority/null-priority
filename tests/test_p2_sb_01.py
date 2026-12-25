@@ -73,6 +73,7 @@ from session_fixture_support import (
 )
 from runtime_assertion_support import legal_refs as _legal_refs
 from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -260,9 +261,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         # Hold an instant-speed response for B so auto-pass stops right after S1 resolves in declare_blockers.
         _add_card(engine, "Mountain", seat="B", zone="battlefield")
         _add_card(engine, "Lightning Bolt", seat="B", zone="hand")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         engine.state.combat.attackers[attacker.object_id] = "A"
@@ -312,9 +311,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         # Hold an instant-speed response for B so auto-pass stops after each trigger resolves in declare_blockers.
         _add_card(engine, "Mountain", seat="B", zone="battlefield")
         _add_card(engine, "Lightning Bolt", seat="B", zone="hand")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         for att in (a1, a2):
@@ -358,9 +355,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
         engine = session.engine
         brimaz = _add_card(engine, BRIMAZ_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         attacker = _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield")
-        engine.state.active_player = "B"
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
+        set_phase_step(engine, 'B', 'combat', 'declare_blockers')
         engine.state.combat.attackers_declared = True
         engine.state.combat.blockers_declared = True
         engine.state.combat.attackers[attacker.object_id] = "A"
@@ -490,9 +485,7 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
     def _trigger_mirko_end_step(self, engine: CommanderEngine, mirko):
         from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
-        engine.state.active_player = "A"
-        engine.state.phase = "ending"
-        engine.state.step = "end_step"
+        set_phase_step(engine, 'A', 'ending', 'end_step')
         engine._dispatch_semantic_event(
             "step.begin",
             {"phase": "ending", "step": "end_step", "player": "A"},

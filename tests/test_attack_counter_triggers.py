@@ -49,6 +49,7 @@ from quorune.rules.capabilities import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import make_battlefield_card_instance
+from engine_advance_support import clear_engine_priority
 
 
 def _keyword_card(
@@ -454,10 +455,7 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        clear_engine_priority(engine, clear_passes=True)
         engine.state.phase_index = 5
         engine.state.phase = "combat"
         engine.state.step = "declare_attackers"

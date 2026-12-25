@@ -15,8 +15,8 @@ from quorune.characteristic_fragments import (
     QueryPowerToughnessDefinitionSpec,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PALLIMUD = "Pallimud"
@@ -83,9 +83,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         choices = {row["id"].rsplit(":", 1)[-1]: row["id"] for row in rows}
         self.assertEqual({"B", "C", "D"}, set(choices))
         command = {"action_id": "choose", "choices": {"replacement": choices[seat]}}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -173,9 +171,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         ref = choice["options"][0]
         old_count = len(game.state.players["C"].zones["hand"])
         command = {"action_id": "choose", "cards": [ref]}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertEqual(old_count - 1, len(game.state.players["C"].zones["hand"]))
         self.assertEqual((3, 3), self.stats(game, source))

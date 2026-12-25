@@ -45,6 +45,7 @@ from quorune.semantic_runtime.cast_costs import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from fixture_db_support import attach_fixture_db_deck
 
 
 class _NoRulingsDatabase:
@@ -883,8 +884,6 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
 class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -894,11 +893,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
             ROOT / "tests/fixtures/scryfall-exact-lists.json",
             ROOT / "tests/fixtures/battlefield-spell-payment-grant-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spell payment grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Spell payment grants', land_count=20)
 
     def test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells(self):
         session = self.session(70251021)

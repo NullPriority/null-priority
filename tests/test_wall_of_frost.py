@@ -7,8 +7,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
@@ -50,9 +50,7 @@ class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
                 self.until(game, lambda session: session.state.pending_decision.kind == "combat.blockers")
 
                 command = {"action_id": "block", "blocks": {wall.ref: attacker.ref}}
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:C", command).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:C", command)
                 result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.until(game, lambda session: len(session.state.stack) == 1 and not session.state.pending_trigger_batches)
                 stack_item, = game.state.stack

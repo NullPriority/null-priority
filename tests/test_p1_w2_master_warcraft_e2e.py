@@ -18,6 +18,7 @@ from quorune.rules.opponent_block_control import RULES as OPPONENT_BLOCK_RULES_K
 from quorune.semantic_choices.master_warcraft import resolve_master_warcraft
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import clear_engine_priority
 
 
 class MasterWarcraftE2ETests(unittest.TestCase):
@@ -315,9 +316,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         engine.state.players["C"].stats[OPPONENT_BLOCK_RULES_KEY] = []
         self.assertEqual(effective_block_chooser(engine.state, "C"), "B")
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         pending = engine.state.pending_decision
@@ -353,9 +352,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
             session.act("pilot:A", {"action_id": "attack", "attackers": {a1.ref: "C"}}).ok
         )
         resolve_master_warcraft(engine, actor="B", source_object_id="mw-block-stale")
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         self.assertEqual(engine.state.pending_decision.actors, ["B"])
@@ -383,9 +380,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         self.assertTrue(
             session.act("pilot:A", {"action_id": "attack", "attackers": {a1.ref: "B"}}).ok
         )
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.state.step = "declare_blockers"
         engine._begin_blocker_decisions()
         pending_blk = engine.state.pending_decision

@@ -12,6 +12,7 @@ from quorune.rules.activation.commit import commit_activation
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import build_activation_proposal
 from common import assert_saved_fixture_replay
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 class ComplexActivationManaRuntimeTests(unittest.TestCase):
@@ -86,9 +87,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         ability = engine._activated_abilities(source)[0]
         option = next(p for p in ability.mana_cost_options if p.requirements["U"])
         action = self.offer(session, source, ability)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         before = {s: len(engine.state.players[s].zones["hand"]) for s in engine.seats}
         accepted = session.act("pilot:A", {
             "action_id": action["id"], "cost_option": option.option_id,

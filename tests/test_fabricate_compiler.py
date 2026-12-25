@@ -20,6 +20,7 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import clear_engine_priority
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,9 +194,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def test_generated_fabricate_program_drives_counter_choice_without_name_dispatch(

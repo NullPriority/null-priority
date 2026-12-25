@@ -8,20 +8,19 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT,packet_without_decision_capability
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs import bind_card_program_runtime
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.fixed_mana_results import FixedManaResultSpec,COUNTER_DEPLETION_RESULT_CAPABILITY as CAP
 from quorune.fixed_mana_abilities import compile_fixed_activated_mana_ability,FixedActivatedManaAbilitySpec
 from quorune.abilities import parse_activated_abilities
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_fixed_mana_abilities as actions
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
+from fixture_db_support import attach_fixture_db_deck
 
 LANDS=('Hickory Woodlot','Saprazzan Skerry','Peat Bog','Sandstone Needle','Remote Farm','Gemstone Mine')
 
@@ -63,9 +62,7 @@ class DepletingManaNativeTests(unittest.TestCase):
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
         build_fixture_database([basic,ROOT/'tests/fixtures/depleting-mana-source-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Depleting mana sources',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Depleting mana sources', commander='Sliver Hivelord')
 
     tearDownClass = native_database_teardown()
 

@@ -31,7 +31,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
-from fixture_db_support import build_fixture_card_database
+from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_targeted_program_capability_closed
 
@@ -1617,10 +1617,7 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "fixed-stack-mana-value.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-stack-mana-value-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed stack mana value", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        attach_fixture_db_deck(cls, path, 'Fixed stack mana value', land_count=99)
 
     tearDownClass = native_database_teardown()
 

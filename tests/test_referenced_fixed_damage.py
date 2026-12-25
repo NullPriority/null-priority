@@ -11,13 +11,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import AttachmentReferenceKind,AttachmentReferenceSpec,AttachmentObjectIdentity,SourceAttachmentSnapshot
-from quorune.carddb import CardDatabase
 from quorune.compiler.referenced_damage_templates import event_fixed_damage_template,attachment_fixed_damage_template,REFERENCED_DAMAGE_CAPABILITY
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ReferencedFixedDamageModelTests(unittest.TestCase):
@@ -117,9 +115,7 @@ class ReferencedFixedDamageNativeTests(InheritedNativeFixture,unittest.TestCase)
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'referenced-fixed-damage.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/referenced-fixed-damage-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Referenced damage',[DeckEntry('Sliver Hivelord',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
+        attach_fixture_db_deck(cls, path, 'Referenced damage', commander='Sliver Hivelord')
 
     def test_referenced_damage_and_controller_payloads_require_their_runtime_authority(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

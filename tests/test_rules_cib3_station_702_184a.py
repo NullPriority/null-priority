@@ -27,6 +27,7 @@ from quorune.station import (
 )
 from scripts.build_test_database import build_fixture_database
 from card_setup_support import place_source_on_battlefield
+from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
 
 
 class StationCr702184aCib3Tests(unittest.TestCase):
@@ -143,9 +144,7 @@ class StationCr702184aCib3Tests(unittest.TestCase):
 
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine._grant_priority("A")
         engine.pump()
@@ -160,9 +159,7 @@ class StationCr702184aCib3Tests(unittest.TestCase):
         return session, engine, source, worker, warden, engine.state.stack[-1]
 
     def _resolve_stack_and_verify_replay(self, session, engine, label: str):
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         steps = 0
         while engine.state.stack and steps < 40:
             decision = engine.state.pending_decision

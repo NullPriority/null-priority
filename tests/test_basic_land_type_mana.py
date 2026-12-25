@@ -26,6 +26,7 @@ from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 def _card(
@@ -497,9 +498,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
         )
         familiar = engine.move_card(familiar.object_id, "hand")
         self.prepare_main(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
@@ -554,9 +553,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             swamp.object_id, "battlefield", controller="A"
         )
         self.prepare_main(session)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         legal = engine.state.pending_decision.payload_by_actor["A"]["legal"]
         activate = next(

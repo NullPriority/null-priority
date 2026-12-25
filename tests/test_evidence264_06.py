@@ -11,6 +11,7 @@ import test_resolution_rules as resolution
 from quorune.damage import commit_prepared_damage_batch, prepare_damage_batch
 from quorune.damage_prevention import ChosenDamageSource
 from quorune.record import authoritative_state_hash
+from engine_advance_support import clear_engine_priority
 
 
 class ResolutionAndCombatTests(unittest.TestCase):
@@ -104,9 +105,7 @@ class ResolutionAndCombatTests(unittest.TestCase):
             engine._cast("A", {"card": aura.ref, "targets": [target.ref],
                                "pay": "manual", "payment": {"U": 1}})
             engine.state.stack[-1].controller = aura.controller = "B"
-            engine.permissions.invalidate_current()
-            engine.state.pending_decision = None
-            engine.state.priority_player = None
+            clear_engine_priority(engine)
             engine._prepare_stack_resolution()
             self.assertEqual(("A", "B", "battlefield", target.object_id),
                              (aura.owner, aura.controller, aura.zone, aura.attached_to))

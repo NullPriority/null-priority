@@ -12,6 +12,11 @@ from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.saga_progression import advance_active_player_sagas
 from quorune.trigger_processing import collect_ward_occurrences
+from engine_advance_support import (
+    clear_engine_priority,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 class ExactMishraClosureTests(unittest.TestCase):
@@ -39,9 +44,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session = self.new_session(seed, players=2)
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         return session
 
     @staticmethod
@@ -54,9 +57,7 @@ class ExactMishraClosureTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine._prepare_stack_resolution()
 
     def artifact_entry_program(self, engine, source):
@@ -71,9 +72,7 @@ class ExactMishraClosureTests(unittest.TestCase):
     def prepare_main(engine, seat: str = "A"):
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = seat
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_player = seat
 
@@ -285,9 +284,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             },
         )
 
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         engine.move_card(
             portal.object_id,
             "battlefield",
@@ -838,9 +835,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"activate:{vault.ref}:ab2"
         self.assertTrue(any(row["id"] == action_id for row in actions))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -909,9 +904,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         action_id = f"activate:{vault.ref}:ab2"
         self.assertTrue(any(row["id"] == action_id for row in actions))
         before_library = tuple(engine.state.players["A"].zones["library"])
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -985,9 +978,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"activate:{vault.ref}:ab2"
         self.assertTrue(any(row["id"] == action_id for row in actions))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         activated = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action_id, "cost_cards": [discard.ref],
             "pay": "manual", "payment": {"C": 3},
@@ -1083,9 +1074,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 4
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         initial_capability = engine.permissions.capability_for("pilot:A")
         self.assertIsNotNone(initial_capability)
@@ -1175,9 +1164,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         session = self.new_session(629410, players=4)
         keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        clear_engine_priority(engine)
         source = self.card(engine, "A", "Mindslaver")
         self.assert_current_mindslaver_activation(engine, source)
         engine.move_card(source.object_id, "battlefield", controller="A")
@@ -1193,9 +1180,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 4
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         def command(game, principal, payload):
             result = scenario.accepted_action(self, game.act, principal, payload)
@@ -1312,9 +1297,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 4
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
         def command(game, principal, payload):
             outcome = scenario.accepted_action(self, game.act, principal, payload)
@@ -1392,9 +1375,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"cast:{throne.ref}"
         self.assertTrue(any(row["id"] == action_id for row in offered))
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -2090,9 +2071,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"U": 2, "C": 2})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         shuffle_count = engine.state.players["A"].stats.get("shuffle_count", 0)
 
         cast = scenario.accepted_action(self, session.act, "pilot:A", {
@@ -2189,9 +2168,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 engine.state.players["A"].mana_pool["U"] = 2
                 engine._grant_priority("A")
                 engine.pump()
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 shuffle_count = engine.state.players["A"].stats.get("shuffle_count", 0)
                 cast = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
@@ -2294,9 +2271,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["U"] = 2
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
         cast = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": f"cast:{source.ref}", "pay": "manual", "payment": {"U": 2},
@@ -2333,9 +2308,7 @@ class ExactMishraClosureTests(unittest.TestCase):
                 engine.state.players["A"].mana_pool["U"] = 2
                 engine._grant_priority("A")
                 engine.pump()
-                session.initial_checkpoint = checkpoint_envelope(engine.state)
-                session.commands.clear()
-                session.decisions.clear()
+                reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
                 shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
                 cast = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": f"cast:{spell.ref}", "pay": "manual", "payment": {"U": 2},
@@ -2379,9 +2352,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"U": 2, "C": 2})
         engine._grant_priority("A")
         engine.pump()
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
         shuffles = engine.state.players["A"].stats.get("shuffle_count", 0)
         redirects = tuple(
             ReplacementEffect(

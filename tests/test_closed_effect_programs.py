@@ -41,6 +41,7 @@ from quorune.rules.closed_effect_program_shapes import (
 )
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import reset_session_checkpoint_and_logs
 
 
 _COMPLETE_CARD_LOWER_BOUND = (
@@ -775,9 +776,7 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.permissions.invalidate_current()
         engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        reset_session_checkpoint_and_logs(session, engine.state, checkpoint_envelope)
 
     @staticmethod
     def pass_until_choice_or_empty(session):

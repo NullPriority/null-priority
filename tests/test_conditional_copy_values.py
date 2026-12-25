@@ -7,6 +7,7 @@ from quorune.conditional_copy_model import ConditionalCopyException
 from quorune.token_copy_recipes import TokenCopyExceptionSpec,TokenCopyRecipeSpec
 from quorune.entry_copy import EntryCopySpec
 from quorune.compiler.entry_copy_templates import entry_copy_spec
+from fixture_db_support import attach_fixture_db_deck
 
 
 class ConditionalCopyModelTests(unittest.TestCase):
@@ -90,13 +91,11 @@ class ConditionalCopyRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'conditional-copy.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-copy-value-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Conditional copy',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        attach_fixture_db_deck(cls, path, 'Conditional copy')
     tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_ordinary_vizier_copies_without_inventing_embalm_values(self):

@@ -6,11 +6,11 @@ import unittest
 
 from common import ROOT
 from quorune.carddb import CardDatabase
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from tests import test_announced_reinforce as reinforce
 from tests import test_gravestorm as storm
 from tests import test_leveler_bands as leveler
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class KeywordWindows(unittest.TestCase):
@@ -35,9 +35,7 @@ class KeywordWindows(unittest.TestCase):
             f.pass_until(game, lambda: tuple(game.pending_principals()) == ("pilot:A",))
             self.assertEqual(1, len(game.state.stack))
             self.assertEqual(previous, game.state.cards[mage.object_id].counters.get("level", 0))
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
             f.pass_until(game, lambda: not game.state.stack)
             self.assertEqual(previous + 1, game.state.cards[mage.object_id].counters["level"])
 
@@ -106,9 +104,7 @@ class KeywordWindows(unittest.TestCase):
                 batch, = game.state.pending_trigger_batches
                 refs = [item.ref for item in batch.items]
                 self.assertEqual(2, len(set(refs)))
-                before = authoritative_state_hash(game.state)
-                self.assertFalse(game.act("pilot:A", {"action_id": "order", "triggers": refs[:1] * 2}).ok)
-                self.assertEqual(before, authoritative_state_hash(game.state))
+                assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "order", "triggers": refs[:1] * 2})
                 result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
                 self.assertEqual(2, f.trigger_count(game, spell))
                 if branch == "stifle":
@@ -149,9 +145,7 @@ class KeywordWindows(unittest.TestCase):
         command = {"action_id": row["id"], "choice": "cast", "modes": ["mode_2"],
                    "targets": [extras["artifact"].ref]}
         for option in ("flashback", "overload"):
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:A", dict(command, cost_option=option)).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:A", dict(command, cost_option=option))
         game = f.replay(game, load=True)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.stack[-1].context["mana_spent_total"])

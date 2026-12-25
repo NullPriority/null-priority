@@ -93,6 +93,7 @@ from tests.capability_registry_support import integrated_registry as _integrated
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
+from engine_advance_support import set_phase_step
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -782,9 +783,7 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
 
         # Real Escape cast option commit: pay {3}{B} + exile 4 other cards from graveyard.
         _add_lands_and_mana(engine, self.db, "A", {"GENERIC": 3, "B": 1})
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.pending_decision = None
         engine._grant_priority("A")
         engine._issue_priority("A")

@@ -86,6 +86,7 @@ from quorune.rules.partner_references import (
     unearthly_child_reveal_matches,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from engine_advance_support import set_phase_step
 
 
 def _trusted_beam_gate():
@@ -354,9 +355,7 @@ class RulesKwBeamMeUpTests(unittest.TestCase):
         keep_all(session)
         engine = session.engine
 
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
 
         scotty = _db_card(engine, self.db, SCOTTY_NAME, ref="kwbp-scotty", seat="A", zone="battlefield")
         ally = add_fixture_permanent(engine, self.db, seat="A", name="Grizzly Bears", ref="kwbp-ally")

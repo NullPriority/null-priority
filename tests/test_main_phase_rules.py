@@ -11,6 +11,7 @@ from quorune.model import CardInstance, StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
+from engine_advance_support import set_phase_step
 
 
 class MainPhaseRuleTests(unittest.TestCase):
@@ -266,9 +267,7 @@ class MainPhaseRuleTests(unittest.TestCase):
         )
         engine.state.cards[card.object_id] = card
         engine.state.players["A"].zones["hand"].append(card.object_id)
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        set_phase_step(engine, 'A')
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         engine.state.players["A"].land_plays_remaining = 1

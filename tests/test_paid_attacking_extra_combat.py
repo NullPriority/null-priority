@@ -15,8 +15,8 @@ from quorune.extra_combat_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
-from quorune.record import authoritative_state_hash
 from quorune.rules.paid_attacking_extra_combat import ATTACK_TRIGGER_DEPENDENCIES
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Hellkite Charger"
@@ -48,9 +48,7 @@ class PaidAttackingExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         self.assertIsNone(StateProjector(self.db, game.state)._decision("pilot:B"))
         command = {"action_id": "choose", "pay": pay}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_exact_paid_self_attack_shape_rejects_other_triggers_and_malformed_scope(self):

@@ -22,6 +22,7 @@ from quorune.replacement import (
     operation_to_dict,
 )
 from quorune.replacement.operations import ReplacementOperationError
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class DrawDiscardReplacementModelTests(unittest.TestCase):
@@ -170,9 +171,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNotNone(self.resolve(game))
         self._abundance_offer(game)
 
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "category": "land"}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", {"action_id": "choose", "category": "land"})
         self.assertNotIn(tail.ref, json.dumps(game.packet("pilot:A", full=True)["decision"]))
         game = self.replay(game, load=True)
         response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "category": "land"})
@@ -182,9 +181,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
         reveal = next(event for event in reversed(game.state.events) if event.code == "library.reveal")
         self.assertEqual([first.ref, second.ref, match.ref], [row["ref"] for row in reveal.details["cards"]])
 
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:A", {"action_id": "order", "order": [tail.ref, first.ref]}).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:A", {"action_id": "order", "order": [tail.ref, first.ref]})
         game = self.replay(game, load=True)
         response = game.act("pilot:A", {"action_id": "order", "order": [second.ref, first.ref]})
         self.assertTrue(response.ok, response.summary)
@@ -268,9 +265,7 @@ class DrawDiscardReplacementNativeTests(InheritedNativeFixture, unittest.TestCas
             options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             exile, = [row["id"] for row in options if "library-choice-move-exile" in row["id"]]
             command = {"action_id": "choose", "replacement": exile}
-            before = authoritative_state_hash(game.state)
-            self.assertFalse(game.act("pilot:B", command).ok)
-            self.assertEqual(before, authoritative_state_hash(game.state))
+            assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
             self.assertTrue(game.act("pilot:A", command).ok)
             self.assertEqual("exile", game.state.cards[match.object_id].zone)
             self.assertEqual("draw.library_bottom", game.state.pending_decision.kind)

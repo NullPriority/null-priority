@@ -16,12 +16,12 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.attack_batches import (
     ATTACKING_OPPONENT_TOKEN_CAPABILITY, ATTACKING_OPPONENT_TOKEN_FIELD,
     attacking_opponent_token_effects, qualified_attack_batch_runtime_dependencies,
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class AttachedPlayerAttackTokenShapeTests(unittest.TestCase):
@@ -79,9 +79,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers"
                    and game.state.pending_decision.actors == [seat])
         command = {"action_id": "attack", "attackers": {card.ref: target for card, target in assignments}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:D", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:D", command)
         result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def ready_attackers(self, session, seat, count):
@@ -158,9 +156,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             if choice:
                 self.assertEqual(["B"], self.resolve(session).actors)
                 command = {"action_id": "choose", "choice": choice}
-                before = authoritative_state_hash(session.state)
-                self.assertFalse(session.act("pilot:A", command).ok)
-                self.assertEqual(before, authoritative_state_hash(session.state))
+                assert_rejected_action_preserves_state_hash(self, session, "pilot:A", command)
                 self.assertTrue(session.act("pilot:B", command).ok)
             tokens = [c for c in session.state.cards.values() if c.is_token and c.zone == "battlefield"]
             self.assertEqual(int(choice == "apply"), len(tokens))
@@ -355,9 +351,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         triggers = [row["id"] for row in order["ctx"]["triggers"]]
         self.assertEqual(2, len(triggers))
         command = {"action_id": "order", "triggers": triggers}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(2, self.trigger_count(session, curse))
         self.cast(session, "D", destroy, [curse.ref])
@@ -392,9 +386,7 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
         self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.cards[gold.object_id].tapped)
         command = {"action_id": self.activation(session, "A", gold), "mana_output": {"U": 1}}
-        before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(session.state))
+        assert_rejected_action_preserves_state_hash(self, session, "pilot:B", command)
         result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, session.state.players["A"].mana_pool["U"])
         self.assertFalse(session.state.stack)

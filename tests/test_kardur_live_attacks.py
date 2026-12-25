@@ -16,6 +16,7 @@ from quorune.rules.temporary_attack_requirements import (
     LIVE_OPPONENT_ATTACK_CAPABILITY, LIVE_OPPONENT_ATTACK_THIS_TURN_CAPABILITY,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 CARD_NAME = "Kardur, Doomscourge"
 PROFILE = "commander_review"
@@ -237,9 +238,7 @@ class BidentLiveAttackTests(InheritedNativeFixture, unittest.TestCase):
         drawn = game.state.players["A"].zones["library"][-1]
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": "apply"}
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:B", command)
         accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIn(drawn, game.state.players["A"].zones["hand"])
         for seat in "BCD":
