@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
+from ..rules.p2_common import mana_value_from_cost
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_12 import (
     shared_resolve_state_cards,
@@ -70,7 +71,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_mana_value_from_cost, shared_resolve_mana_value
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
@@ -88,7 +89,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
 
 def _mana_value_from_cost(mana_cost: str) -> int:
     """Parse a Scryfall-style mana cost string into its mana value (CR 202.3)."""
-    return shared_mana_value_from_cost(mana_cost, skip_phyrexian_and_vars=True)
+    return mana_value_from_cost(mana_cost, hybrid_mode="skip_phyrexian_and_vars")
 
 
 def _library_top_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:

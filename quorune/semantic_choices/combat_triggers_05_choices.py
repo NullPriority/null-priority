@@ -92,7 +92,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import require_choice_version
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_oid,
     shared_unpack_continuation_actor,
     shared_validate_version_and_actor,

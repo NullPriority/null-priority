@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
-from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
+from .draw_replacements import draw_cards_batch
 from .semantic_runtime_helpers_12 import (
     shared_bind_versioned_actor_source,
     shared_player_stats,
@@ -765,16 +765,7 @@ def _move_card_to_owner_hand(sink: Any, card: Any) -> bool:
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> list[str]:
     """Draw up to ``count`` cards for ``player_seat`` and return drawn refs."""
-    return shared_draw_cards_via_move(
-        sink,
-        player_seat,
-        count,
-        move_fn=_move_card_to_owner_hand,
-        from_end=True,
-        card_lookup_fn=_card_by_object_id_or_ref,
-        return_refs_list=True,
-        break_on_falsy_move=True,
-    )  # type: ignore[return-value]
+    return list(draw_cards_batch(sink, player_seat, count))
 
 
 # ---------------------------------------------------------------------------

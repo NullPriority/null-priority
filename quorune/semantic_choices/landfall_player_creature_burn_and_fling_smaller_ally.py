@@ -42,7 +42,7 @@ from .semantic_choice_helpers_01 import (
     shared_optional_int as _optional_turn_sequence,
 )
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_target_resolution_flags
+from .model import shared_target_resolution_flags
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:

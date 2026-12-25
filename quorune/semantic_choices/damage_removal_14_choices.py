@@ -77,7 +77,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,

@@ -11,7 +11,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -787,26 +787,21 @@ def _move_card(
 ) -> bool:
     if not controller:
         return False
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination_zone,
-            owner_seat=_card_owner(card),
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
             controller=controller,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="always",
-            zto_include_exiling=False,
-            catch_dispatch=True,
-            remove_mode="old_ctrl_and_owner",
-            include_ref_on_remove=True,
-            set_controller=True,
-            reset_tapped=(destination_zone != "battlefield"),
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------

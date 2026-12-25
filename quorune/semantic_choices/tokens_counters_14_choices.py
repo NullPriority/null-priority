@@ -141,7 +141,7 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
 )
 from .model import capability_choice_context
 from .model import require_choice_version
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_unpack_continuation_player_candidates,
     shared_validate_version_and_actor,
 )

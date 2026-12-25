@@ -77,7 +77,7 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_validate_version_and_actor,
 )

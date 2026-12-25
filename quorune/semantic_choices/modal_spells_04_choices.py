@@ -46,7 +46,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_extract_mapping_scalar, shared_extract_validated_ref_list
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_HANDLER_ID,

@@ -79,7 +79,7 @@ from ..semantic_runtime.tokens_counters_claim_crossover_runtime import (
     legal_controlled_creatures,
     validate_and_pay_teamwork,
 )
-from .semantic_choice_helpers_03 import shared_actor_source_oid
+from .model import shared_actor_source_oid
 
 
 # === p2_b2_03_choices ===

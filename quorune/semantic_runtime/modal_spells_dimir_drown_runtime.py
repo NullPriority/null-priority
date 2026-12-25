@@ -19,10 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
@@ -90,7 +89,7 @@ from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_db_entry, require_card=True)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

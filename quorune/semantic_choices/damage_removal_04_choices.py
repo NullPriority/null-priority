@@ -71,7 +71,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_unpack_continuation_actor,
 )

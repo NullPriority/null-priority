@@ -76,7 +76,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_validated_ref_list,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_unpack_continuation_actor,
     shared_validate_version_and_actor,

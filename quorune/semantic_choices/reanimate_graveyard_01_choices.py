@@ -74,7 +74,7 @@ from .semantic_choice_helpers_01 import (
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------

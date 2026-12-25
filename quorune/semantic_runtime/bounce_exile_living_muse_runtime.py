@@ -25,10 +25,10 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered, shared_top_n_library_cards
+from .semantic_runtime_helpers_05 import shared_top_n_library_cards
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_12 import (
     shared_bind_versioned_actor_source,
@@ -99,7 +99,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "db", "ann", "card"), eff_catch=False, db_fn=lambda h: getattr(h, "card_db", None) or getattr(_resolve_state(h), "card_db", None), db_lookups=("by_oracle_id",), allow_mapping_entry=True, db_catch=False)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:

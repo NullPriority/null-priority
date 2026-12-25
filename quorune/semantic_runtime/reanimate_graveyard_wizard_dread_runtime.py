@@ -162,11 +162,20 @@ def _move_card_to_battlefield(
     card: Any,
     controller: str,
 ) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, "battlefield", controller=controller, tapped=False,
-        dispatch_order="zto_then_sink", zto_guard="sink_move_and_active_seats",
-        zto_include_tapped=True, sink_include_tapped=True,
-        remove_mode="old_ctrl_and_owner", reset_tapped=True, require_oid=True,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=False,
+        ),
     )
 
 
@@ -177,7 +186,7 @@ def _move_card_to_battlefield(
 from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations, shared_is_battlefield_creature
 
 

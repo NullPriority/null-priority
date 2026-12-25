@@ -17,10 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import card_has_semantic_capability
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
@@ -89,14 +88,8 @@ def _card_name(card: Any) -> str:
     return str(getattr(card, "printed_name", None) or getattr(card, "name", "") or "")
 
 
-def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, lookup_order=(("lookup", "name"),), name_fn=_card_name,
-    )
-
-
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_lookup_card_record)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_subtypes_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -155,7 +148,7 @@ def _move_card_to_zone(
 
 
 from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate, shared_lookup_card_record
+from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # ---------------------------------------------------------------------------

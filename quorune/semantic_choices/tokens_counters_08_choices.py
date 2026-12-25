@@ -82,8 +82,8 @@ from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
     reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_selected_max_one, shared_unpack_continuation_actor
+from .model import shared_validate_version_and_actor
+from .model import shared_selected_max_one, shared_unpack_continuation_actor
 
 
 # === p2_b2_18_choices ===

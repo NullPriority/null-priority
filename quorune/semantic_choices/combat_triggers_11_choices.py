@@ -131,7 +131,7 @@ from .model import choice_source_binding
 from .semantic_choice_helpers_01 import (
     shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
 )
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .model import shared_validate_version_and_actor
 
 
 # === p2_b2_41_choices ===

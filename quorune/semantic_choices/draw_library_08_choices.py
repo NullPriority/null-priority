@@ -101,7 +101,7 @@ from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     _resolve_snow_mana_spent,
     _top_library_refs,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_unpack_continuation_player_candidates,
 )

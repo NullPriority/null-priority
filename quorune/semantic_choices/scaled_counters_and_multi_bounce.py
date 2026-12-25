@@ -47,7 +47,7 @@ from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or
 
 
 from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
 
 
 @dataclass(frozen=True)

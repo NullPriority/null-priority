@@ -19,13 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
-    shared_card_type_parts_resolved,
-)
+from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_11 import shared_parse_int
 from .semantic_runtime_helpers_12 import (
     shared_player_stats,
@@ -101,7 +98,7 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("rec", "ann"), record_for_fn=_lookup_card_record, allow_mapping_entry=True, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_type_parts(

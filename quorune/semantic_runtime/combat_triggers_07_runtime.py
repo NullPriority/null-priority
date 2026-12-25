@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_card_type_set_query,
     shared_lookup_card_record,
@@ -704,26 +704,20 @@ def _is_cat_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_safe(sink: Any, card: Any, destination: str) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination,
-            owner_seat=_card_owner(card),
-            controller=None,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="omit",
-            zto_include_exiling=False,
-            catch_dispatch=True,
-            remove_mode="owner_only",
-            include_ref_on_remove=True,
-            set_controller=False,
-            reset_tapped=(destination != "battlefield"),
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _draw_cards_safe(sink: Any, seat: str, count: int) -> list[str]:

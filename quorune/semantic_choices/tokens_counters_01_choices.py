@@ -66,7 +66,7 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 
 # === p2_b4_06_choices ===
 from .semantic_choice_helpers_02 import shared_normalize_ref_list, shared_resolve_mana_spent
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .model import shared_validate_version_and_actor
 
 
 def _normalize_ref_list(raw: Any, field_label: str) -> tuple[str, ...]:

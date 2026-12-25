@@ -41,7 +41,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 def _extract_optional_str(response: Any, *keys: str) -> str | None:

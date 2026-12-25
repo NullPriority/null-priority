@@ -2,7 +2,7 @@
 title: "Tooling instructions"
 status: "current"
 authoritative_source: "scoped tooling contribution and verification policy"
-verified: "2026-12-01"
+verified: "2026-12-25"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
@@ -29,3 +29,6 @@ refresh hook for a clean detached tracking checkout. Keep source, database,
 upstream output and payload checks; a file's presence or timestamp is not reuse
 evidence. Checkpoint after completed owners and resume through their cache keys.
 Keep cache diagnostics and operational state under ignored storage, never Git.
+In multi-worker or campaign runs, run registered generation centrally once per
+frozen candidate in dependency order as described in
+[verification.md](../.agents/skills/null-priority-card-family-consolidation/references/verification.md).

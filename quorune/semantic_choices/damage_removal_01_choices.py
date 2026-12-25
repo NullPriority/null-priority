@@ -87,7 +87,7 @@ from .semantic_choice_helpers_01 import (
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_bind_continuation_source,
 )

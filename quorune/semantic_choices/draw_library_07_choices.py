@@ -128,7 +128,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys,
     shared_extract_strict_ref_tuple_for_keys,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_validate_version_and_actor,
 )

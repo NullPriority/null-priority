@@ -23,7 +23,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_02 import shared_extract_unique_str_refs
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
 
 
 def _extract_selected_refs(response: Any) -> tuple[str, ...]:

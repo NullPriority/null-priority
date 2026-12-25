@@ -8,7 +8,7 @@ from pathlib import Path
 import random
 import tempfile
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 from unittest.mock import patch
 
 from fixture_event_log import (
@@ -30,6 +30,44 @@ class FakeEventSink:
     def __init__(self, state: Any, card_db: Any = None) -> None:
         self.state = state
         self.card_db = card_db
+
+    def draw(self, seat: str, count: int = 1, *, reason: str = "") -> list[str]:
+        """Minimal test-double draw moving top library cards into ``hand``."""
+        from quorune.semantic_runtime.zone_move_intent import (
+            ZoneMoveRequest,
+            move_card_in_minimal_state,
+        )
+
+        players = getattr(self.state, "players", None)
+        if not isinstance(players, Mapping) or seat not in players:
+            return []
+        zones = getattr(players[seat], "zones", None)
+        if not isinstance(zones, Mapping):
+            return []
+        library = zones.get("library")
+        cards = getattr(self.state, "cards", None)
+        if not isinstance(library, list) or not isinstance(cards, Mapping):
+            return []
+        drawn: list[str] = []
+        for _ in range(count):
+            if not library:
+                break
+            oid = library[-1]
+            card = cards.get(oid)
+            if card is None:
+                break
+            move_card_in_minimal_state(
+                self,
+                card,
+                ZoneMoveRequest(
+                    object_id=oid,
+                    destination="hand",
+                    controller=seat,
+                    reason=reason,
+                ),
+            )
+            drawn.append(str(oid))
+        return drawn
 
 
 class CurrentStateEventSink(FakeEventSink):

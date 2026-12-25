@@ -36,7 +36,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_target_resolution_flags
+from .model import shared_target_resolution_flags
 
 
 # ---------------------------------------------------------------------------

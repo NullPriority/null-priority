@@ -59,7 +59,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
 
 
 @dataclass(frozen=True)

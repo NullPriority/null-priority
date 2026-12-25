@@ -11,7 +11,7 @@ from ..characteristic_evaluation import type_parts
 from ..tap_state import STUN_COUNTER_NAME
 from .context import card_has_semantic_capability
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
@@ -1089,24 +1089,20 @@ def _copy_spell_on_stack(
 
 
 def _move_card_to_battlefield_tapped(sink: Any, card: Any, controller: str) -> None:
-    shared_move_card_zone_dispatch(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
         sink,
         card,
-        "battlefield",
-        controller=controller,
-        tapped=True,
-        dispatch_order="zto_then_sink",
-        zto_guard="isinstance",
-        zto_controller_mode="always",
-        sink_controller_mode="always",
-        zto_include_exiling=False,
-        sink_include_tapped=True,
-        zto_include_tapped=True,
-        catch_dispatch=False,
-        remove_mode="owner_only",
-        set_tapped_value=True,
-        require_oid=True,
-        return_bool=False,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+            tapped=True,
+        ),
     )
 
 

@@ -98,7 +98,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_teamwork_declaration_from_cards
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .draw_replacements import draw_one_card
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
@@ -395,14 +395,8 @@ def _deal_damage_to_creature(sink: Any, target: Any, amount: int) -> None:
 
 
 def _draw_one_card(sink: Any, state: Any, seat: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink,
-        seat,
-        set_controller=False,
-        require_hand_list=True,
-        cast_ref_str=True,
-        state_override=state,
-    )
+    del state
+    return draw_one_card(sink, seat)
 
 
 def _execute_helicarrier_strike(

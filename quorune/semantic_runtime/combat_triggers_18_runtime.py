@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_11 import shared_extract_x_value
@@ -117,11 +117,19 @@ def _move_card_zone(
     *,
     owner_seat: str,
 ) -> None:
-    old_owner = str(getattr(card, "owner", owner_seat) or owner_seat)
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=old_owner, controller=old_owner,
-        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="owner_only", set_controller=False, catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            tapped=False if destination != "battlefield" else None,
+        ),
     )
 
 

@@ -88,7 +88,7 @@ from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 # === p2_b2_30_choices ===
 from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
-from .semantic_choice_helpers_03 import shared_require_version_actor_source
+from .model import shared_require_version_actor_source
 
 
 

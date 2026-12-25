@@ -126,18 +126,27 @@ from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_hand(sink: Any, card: Any, *, owner_seat: str | None = None) -> bool:
     """Move ``card`` to ``owner_seat``'s hand using ``ZoneTransitionOwner``."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     resolved_owner = _card_owner(card) if owner_seat is None else owner_seat
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=resolved_owner, controller=resolved_owner,
-        dispatch_order="zto_only", zto_guard="always", remove_mode="old_ctrl_and_owner",
-        include_ref_on_remove=True, dedup_append=True, reset_tapped=True,
-        require_oid=True, return_bool=True,
-    ))
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="hand",
+            controller=resolved_owner or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:

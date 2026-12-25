@@ -464,12 +464,20 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 def _move_card_to_battlefield(sink: Any, card: Any, controller: str) -> bool:
     """Move ``card`` to the battlefield under ``controller`` (lazily using ``ZoneTransitionOwner``)."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "battlefield", controller=controller,
-        dispatch_order="zto_then_sink", zto_guard="always",
-        remove_mode="all_players_all_zones", dedup_append=False,
-        require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +674,7 @@ def validate_teamwork_payment(
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # ---------------------------------------------------------------------------

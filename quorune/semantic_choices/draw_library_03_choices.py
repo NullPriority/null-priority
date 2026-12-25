@@ -80,7 +80,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_recursive_strict_refs,
     reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,
     shared_unpack_continuation_actor,

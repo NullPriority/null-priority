@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_draw_cards_list,
 )
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_12 import (
     shared_resolve_state_cards,
@@ -816,12 +816,19 @@ def _move_card_zone(
     controller: str,
     exiling_controller: str | None = None,
 ) -> None:
-    owner = str(getattr(card, "owner", None) or controller)
-    shared_move_card_zone_dispatch(
-        sink, card, destination, owner_seat=owner, controller=controller,
-        exiling_controller=exiling_controller, dispatch_order="zto_only",
-        zto_guard="sink_move_and_active_seats", catch_dispatch=False,
-        remove_mode="old_ctrl_and_owner", reset_tapped=(destination != "battlefield"),
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=controller or None,
+            exiling_controller=exiling_controller if destination == "exile" else None,
+            tapped=False if destination != "battlefield" else None,
+        ),
     )
 
 

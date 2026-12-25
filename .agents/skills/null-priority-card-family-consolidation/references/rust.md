@@ -48,6 +48,24 @@ profiling or verification is prohibited, keep the proposal unmeasured and defer
 the port, unless the change is an independently justified source consolidation
 within an already established native boundary.
 
+## Run a measured pilot first
+
+Before expanding a native migration across multiple families, run one bounded
+pilot on a single detached pure kernel with 2+ real callers:
+
+1. **Detached typed inputs:** Confirm inputs and outputs are detached typed
+   values with no Python callbacks, principal-visibility logic, or authoritative
+   mutation crossing the boundary.
+2. **Crossing overhead and baseline:** Record boundary-crossing count,
+   representative timing and allocation baselines, and the net line diff across
+   Python, Rust, bridges, specs, and tests before and after the pilot.
+3. **Independent parity:** Verify the pilot against an independent oracle (not
+   the implementation under test) covering edge bounds, error semantics, and
+   ordering.
+4. **Go/no-go abort criteria:** Abort and roll back to the existing Python or
+   Rust owner if crossing overhead negates the measured gain, net maintenance
+   cost grows without a clear reuse benefit, or any parity/ABI check regresses.
+
 ## Preserve the independent authorities
 
 Keep compiler recognition, capability admission and live rules legality distinct.

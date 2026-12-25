@@ -71,7 +71,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
 )
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import shared_actor_source_fallback
+from .model import shared_actor_source_fallback
 
 
 # === p2_b3_09_choices ===

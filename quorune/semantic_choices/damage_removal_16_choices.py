@@ -87,7 +87,7 @@ from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first
 
 
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
 )

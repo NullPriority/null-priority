@@ -77,7 +77,7 @@ P2_B7_19_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -169,25 +169,20 @@ def _move_card_to_exile(sink: Any, controller: str, card_oid: str) -> bool:
         return False
     if card.zone == "exile":
         return True
-    owner_seat = str(getattr(card, "owner", controller) or controller)
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            "exile",
-            owner_seat=owner_seat,
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
             controller=None,
-            exiling_controller=controller,
-            dispatch_order="zto_only",
-            zto_guard="active_seats",
-            zto_controller_mode="omit",
-            zto_include_exiling=True,
-            catch_dispatch=False,
-            remove_mode="all_players_all_zones",
-            set_controller=True,
-            return_bool=True,
-        )
-    )
+            exiling_controller=controller or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def legal_hand_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -16,13 +16,12 @@ from ..rules.p2_b1_w06 import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_12 import shared_require_version_flag
@@ -251,7 +250,7 @@ def _card_logical_id(card: Any) -> str:
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann_copy_overrides", "ann", "db"), db_attrs=("card_db", "db"), db_lookups=("lookup_by_oracle_id", "by_oracle_id", "lookup"), require_str=False)
+    return effective_type_line(host, card)
 
 
 def _card_keywords(host: Any, card: Any) -> set[str]:

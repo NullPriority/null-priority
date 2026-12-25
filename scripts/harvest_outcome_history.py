@@ -1567,7 +1567,7 @@ def _superseded_non_harvest_ids(
 
 def _non_harvest_transition_base(
     repository: Path, *, latest: Mapping[str, Any], durable: Mapping[str, Any],
-    rows: list[dict[str, Any]],
+    rows: list[dict[str, Any]], checkpoint_bundle: Path | None = None,
 ) -> Mapping[str, Any]:
     if _semantic_receipts_match(latest, durable, repository=repository):
         return durable
@@ -1583,8 +1583,23 @@ def _non_harvest_transition_base(
         raise HarvestOutcomeHistoryError("Durable non-harvest history is malformed")
     landed_ids = {_validate_non_harvest_content_entry(row)["transition_id"] for row in landed}
     head = _git(repository, "rev-parse", "HEAD").decode().strip()
+    paths = tuple(path for path, _compressed in _report_specs())
+    tracked = _git(repository, "ls-tree", "-r", "-z", "--name-only", head, "--", *paths)
+    tracked_paths = set(tracked.decode("utf-8").split("\0")) - {""}
+    if tracked_paths == set(paths):
+        checkpoint = _receipt(repository, head)
+    elif checkpoint_bundle is not None:
+        checkpoint = _durable_report_receipt(
+            repository, head, base_bundle=checkpoint_bundle,
+        )
+    else:
+        raise HarvestOutcomeHistoryError(
+            f"Non-harvest checkpoint reports for {head} are untracked "
+            "(storage: artifact); supply an exact-HEAD bundle to supersede "
+            "unpublished non-harvest proposals"
+        )
     superseded = _superseded_non_harvest_ids(rows, latest=latest, durable=durable,
-        checkpoint=_receipt(repository, head), landed_ids=landed_ids, repository=repository)
+        checkpoint=checkpoint, landed_ids=landed_ids, repository=repository)
     rows[:] = [row for row in rows if row["transition_id"] not in superseded]
     return durable
 

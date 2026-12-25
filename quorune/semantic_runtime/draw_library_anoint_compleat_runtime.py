@@ -134,7 +134,7 @@ def _move_card_to_exile(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_hand_diff(sink, seat)
+    return draw_one_card(sink, seat)
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_move_card_to_exile_zto,
 )
-from .semantic_runtime_helpers_08 import shared_draw_one_card_hand_diff
+from .draw_replacements import draw_one_card
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

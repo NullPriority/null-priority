@@ -166,7 +166,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_card_type_line_query,
     shared_is_creature_predicate,
@@ -252,12 +252,20 @@ def _append_granted_upkeep_text(oracle_text: str) -> str:
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=_card_owner(card), controller=_card_owner(card),
-        dispatch_order="zto_only", zto_guard="always", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
-        set_controller=False, reset_tapped=True, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
+    ).moved
 
 
 def _draw_cards_from_library(

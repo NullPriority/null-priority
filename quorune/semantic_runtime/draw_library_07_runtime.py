@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _ge
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import shared_shuffle_library
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 from .semantic_runtime_helpers_12 import (
     shared_bind_versioned_actor_source,
@@ -378,12 +378,21 @@ def _is_ally_creature(host_or_query: Any, card: Any) -> bool:
 
 def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
     """Move ``card`` from library or graveyard to ``owner_seat``'s hand."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="always",
-        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
-        reset_tapped=True, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="hand",
+            controller=owner_seat or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:

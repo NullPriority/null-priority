@@ -82,7 +82,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_fallback,
     shared_bind_continuation_source,
 )

@@ -96,8 +96,8 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
     shared_extract_optional_single_ref_recursive,
 )
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
+from .model import shared_bind_continuation_source
 
 
 # === p2_b4_53_choices ===

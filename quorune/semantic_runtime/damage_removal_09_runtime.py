@@ -20,7 +20,7 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 from .semantic_runtime_helpers_12 import (
     shared_resolve_state_cards,
@@ -537,11 +537,19 @@ def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
-    owner_seat = str(getattr(card, "owner", fallback_owner) or fallback_owner)
-    shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
-        remove_mode="old_ctrl_and_owner",
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            tapped=False,
+        ),
     )
 
 

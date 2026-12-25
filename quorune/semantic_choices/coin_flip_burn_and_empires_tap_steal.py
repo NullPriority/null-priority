@@ -38,7 +38,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
-from .semantic_choice_helpers_03 import shared_continuation_phase_controller_source
+from .model import shared_continuation_phase_controller_source
 
 
 # ---------------------------------------------------------------------------

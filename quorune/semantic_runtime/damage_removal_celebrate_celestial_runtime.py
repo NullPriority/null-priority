@@ -19,9 +19,8 @@ from dataclasses import dataclass
 import random
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_12 import (
     shared_require_version_flag,
     shared_resolve_state_player,
@@ -84,7 +83,7 @@ from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method, sha
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "chars", "ann", "card", "db"), db_fn=_resolve_db, db_oid_mode="direct", db_lookup_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:

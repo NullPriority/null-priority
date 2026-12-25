@@ -1,15 +1,23 @@
-"""Modular auto-discovery registry for ``quorune/compiler/p2_wire_*.py`` face handlers.
+"""Unified neutral auto-discovery registry for card-face lowering handlers.
 
-Downstream card-wiring modules can drop a new file named ``quorune/compiler/p2_wire_<slug>.py``
-without touching ``quorune/oracle_ir.py``. Each module declares handlers in one of two ways:
+Handles three ordered tiers in a single deterministic registry (preserving legacy
+``P2*`` names as direct aliases):
+
+1. Built-in static rule-module handlers (default compiler directory only).
+2. Auto-discovered ``quorune/compiler/p2_wire_*.py`` modules (excluding helper modules
+   listed in ``_EXCLUDED_MODULE_STEMS``), sorted by stem.
+3. Declarative JSON specs in ``quorune/compiler/p2_wire_specs/*.json``, sorted by stem.
+4. Manually registered handlers via ``register_face_handler`` / ``register_p2_face_handler``.
+
+Each Python wiring module declares handlers in one of two ways:
 
 1. Define a module-level ``P2_FACE_HANDLERS`` sequence (or mapping) whose entries are:
-   - ``P2FaceHandler(face_names, compile_fn, source=..., required_capabilities=...)``
+   - ``FaceHandler(face_names, compile_fn, source=..., required_capabilities=...)``
    - ``(face_names, compile_fn)``
    - ``(face_names, compile_fn, required_capabilities)``
    - ``{face_name_or_frozenset: compile_fn}`` (when ``P2_FACE_HANDLERS`` is a ``Mapping``)
 
-2. Or call ``register_p2_face_handler(face_names, compile_fn, *, source=..., required_capabilities=...)``
+2. Or call ``register_face_handler(face_names, compile_fn, *, source=..., required_capabilities=...)``
    at import time (also usable as a decorator).
 
 Every ``compile_fn`` receives::
@@ -23,7 +31,8 @@ Every ``compile_fn`` receives::
     ) -> tuple[OracleFaceIR, ...]
 
 Invariants:
-- Modules are discovered in deterministic sorted stem order (``p2_wire_*.py``).
+- Built-in handlers are prepended only for the default compiler directory, in explicit order.
+- Modules and JSON specs are discovered in deterministic sorted stem order.
 - Handlers within each module preserve declaration order.
 - Conflicting registrations claiming the same face name from different sources raise ``ValueError``.
 - Cards whose face names do not match any registered handler return ``faces`` immediately untouched.
@@ -48,6 +57,7 @@ from .ir_model import OracleFaceIR, SourceSpan, append_residual
 
 _COMPILER_DIR = Path(__file__).resolve().parent
 _MODULE_GLOB = "p2_wire_*.py"
+_EXCLUDED_MODULE_STEMS = frozenset({"p2_wire_helpers"})
 _SPECS_SUBDIR = "p2_wire_specs"
 _SPEC_GLOB = "*.json"
 _ATTR_NAME = "P2_FACE_HANDLERS"
@@ -186,10 +196,150 @@ _DirStamp = tuple[int, int] | None
 _FileStamp = tuple[str, int, int]
 _CacheFingerprint = tuple[_DirStamp, _DirStamp, tuple[_FileStamp, ...]]
 _FaceIndex = dict[str, tuple[P2FaceHandler, ...]]
-_CacheEntry = tuple[_CacheFingerprint, tuple[P2FaceHandler, ...], _FaceIndex]
+_SpecCapabilityIndex = dict[str, frozenset[str]]
+_CacheEntry = tuple[_CacheFingerprint, tuple[P2FaceHandler, ...], _FaceIndex, _SpecCapabilityIndex]
 
 _MANUAL_HANDLERS: list[P2FaceHandler] = []
 _DISCOVERED_CACHE: dict[Path, _CacheEntry] = {}
+_BUILTIN_FACE_HANDLERS_CACHE: tuple[P2FaceHandler, ...] | None = None
+
+
+def _compile_face_only(compile_fn: CompileFacesFn, target_face: str) -> CompileFacesFn:
+    """Restrict a per-face lowering function to a single named face."""
+
+    def _wrapped(
+        faces: tuple[OracleFaceIR, ...],
+        *,
+        material_line_for: Any,
+        capability_registry: Any,
+        capability_profile: str,
+    ) -> tuple[OracleFaceIR, ...]:
+        return tuple(
+            compile_fn(
+                (face,),
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )[0]
+            if face.face_name == target_face
+            else face
+            for face in faces
+        )
+
+    return _wrapped
+
+
+def _load_builtin_face_handlers() -> tuple[P2FaceHandler, ...]:
+    """Lazily load built-in rule-module face handlers in deterministic order."""
+    global _BUILTIN_FACE_HANDLERS_CACHE
+    if _BUILTIN_FACE_HANDLERS_CACHE is not None:
+        return _BUILTIN_FACE_HANDLERS_CACHE
+
+    from ..rules.bilbo_thief_in_the_night import (
+        DEPENDENCIES as BILBO_DEPS,
+        compile_bilbo_faces,
+    )
+    from ..rules.fblthp_lost_on_the_range import (
+        DEPENDENCIES as FBLTHP_DEPS,
+        compile_fblthp_faces,
+    )
+    from ..rules.invasion_of_gobakhan import (
+        BACK_NAME as GOBAKHAN_BACK,
+        END_STEP_DEPENDENCIES as GOBAKHAN_END_STEP_DEPS,
+        ETB_DEPENDENCIES as GOBAKHAN_ETB_DEPS,
+        FRONT_NAME as GOBAKHAN_FRONT,
+        compile_invasion_of_gobakhan_faces,
+    )
+    from ..rules.kellan_the_kid import (
+        DEPENDENCIES as KELLAN_DEPS,
+        compile_kellan_faces,
+    )
+    from ..rules.master_warcraft import (
+        DEPENDENCIES as MASTER_WARCRAFT_DEPS,
+        compile_master_warcraft_faces,
+    )
+    from ..rules.memory_vampire import (
+        DEPENDENCIES as MEMORY_VAMPIRE_DEPS,
+        compile_memory_vampire_faces,
+    )
+    from ..rules.possibility_storm import (
+        DEPENDENCIES as POSSIBILITY_STORM_DEPS,
+        compile_possibility_storm_faces,
+    )
+    from ..rules.share_the_spoils import (
+        DEPENDENCIES as SHARE_THE_SPOILS_DEPS,
+        compile_share_the_spoils_faces,
+    )
+
+    _BUILTIN_FACE_HANDLERS_CACHE = (
+        P2FaceHandler(
+            face_names=frozenset({"Bilbo, Thief in the Night"}),
+            compile_fn=compile_bilbo_faces,
+            source="builtin:bilbo_thief_in_the_night",
+            required_capabilities=BILBO_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Kellan, the Kid"}),
+            compile_fn=compile_kellan_faces,
+            source="builtin:kellan_the_kid",
+            required_capabilities=KELLAN_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Memory Vampire"}),
+            compile_fn=compile_memory_vampire_faces,
+            source="builtin:memory_vampire",
+            required_capabilities=MEMORY_VAMPIRE_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Share the Spoils"}),
+            compile_fn=compile_share_the_spoils_faces,
+            source="builtin:share_the_spoils",
+            required_capabilities=SHARE_THE_SPOILS_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Fblthp, Lost on the Range"}),
+            compile_fn=compile_fblthp_faces,
+            source="builtin:fblthp_lost_on_the_range",
+            required_capabilities=FBLTHP_DEPS,
+        ),
+        # Split paired DFC faces into independent entries so handler-level
+        # fail-closed capability gating never falsely blocks the other face.
+        P2FaceHandler(
+            face_names=frozenset({GOBAKHAN_FRONT}),
+            compile_fn=_compile_face_only(compile_invasion_of_gobakhan_faces, GOBAKHAN_FRONT),
+            source="builtin:invasion_of_gobakhan",
+            required_capabilities=GOBAKHAN_ETB_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({GOBAKHAN_BACK}),
+            compile_fn=_compile_face_only(compile_invasion_of_gobakhan_faces, GOBAKHAN_BACK),
+            source="builtin:invasion_of_gobakhan",
+            required_capabilities=GOBAKHAN_END_STEP_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Master Warcraft"}),
+            compile_fn=compile_master_warcraft_faces,
+            source="builtin:master_warcraft",
+            required_capabilities=MASTER_WARCRAFT_DEPS,
+        ),
+        P2FaceHandler(
+            face_names=frozenset({"Possibility Storm"}),
+            compile_fn=compile_possibility_storm_faces,
+            source="builtin:possibility_storm",
+            required_capabilities=POSSIBILITY_STORM_DEPS,
+        ),
+    )
+    return _BUILTIN_FACE_HANDLERS_CACHE
+
+
+def _build_spec_capability_index(spec_handlers: Sequence[P2FaceHandler]) -> _SpecCapabilityIndex:
+    buckets: dict[str, set[str]] = {}
+    for handler in spec_handlers:
+        if not handler.required_capabilities:
+            continue
+        for face_name in handler.face_names:
+            buckets.setdefault(face_name, set()).update(handler.required_capabilities)
+    return {face_name: frozenset(caps) for face_name, caps in buckets.items()}
 
 
 def _stat_stamp(path: str | Path) -> _DirStamp:
@@ -291,24 +441,29 @@ def _discover_with_index(
     search_dir: Path | None = None,
     *,
     refresh: bool = False,
-) -> tuple[tuple[P2FaceHandler, ...], _FaceIndex]:
+) -> tuple[tuple[P2FaceHandler, ...], _FaceIndex, _SpecCapabilityIndex]:
     target_dir = _COMPILER_DIR if search_dir is None else Path(search_dir).resolve()
     specs_dir = target_dir / _SPECS_SUBDIR
     dir_stamps = (_stat_stamp(target_dir), _stat_stamp(specs_dir))
 
     cached = None if refresh else _DISCOVERED_CACHE.get(target_dir)
     if cached is not None:
-        cached_fp, discovered, face_index = cached
+        cached_fp, discovered, face_index, spec_caps = cached
         if (
             cached_fp[0] == dir_stamps[0]
             and cached_fp[1] == dir_stamps[1]
             and _stamps_match(cached_fp[2])
         ):
-            return discovered, face_index
+            return discovered, face_index, spec_caps
 
     is_default_dir = target_dir == _COMPILER_DIR
     module_paths = (
-        tuple(sorted(target_dir.glob(_MODULE_GLOB), key=lambda p: p.stem))
+        tuple(
+            sorted(
+                (p for p in target_dir.glob(_MODULE_GLOB) if p.stem not in _EXCLUDED_MODULE_STEMS),
+                key=lambda p: p.stem,
+            )
+        )
         if dir_stamps[0] is not None
         else ()
     )
@@ -319,6 +474,8 @@ def _discover_with_index(
     )
 
     collected: list[P2FaceHandler] = []
+    if is_default_dir:
+        collected.extend(_load_builtin_face_handlers())
     prior_manual = len(_MANUAL_HANDLERS)
     for path in module_paths:
         module_start = len(_MANUAL_HANDLERS)
@@ -341,24 +498,49 @@ def _discover_with_index(
                 )
     if not is_default_dir and len(_MANUAL_HANDLERS) > prior_manual:
         del _MANUAL_HANDLERS[prior_manual:]
+    spec_handlers: tuple[P2FaceHandler, ...] = ()
     if spec_paths:
         from .p2_wire_specs import load_p2_wire_spec_handlers
 
-        collected.extend(
-            load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
-        )
+        spec_handlers = load_p2_wire_spec_handlers(specs_dir, existing_handlers=collected)
+        collected.extend(spec_handlers)
     discovered = _validate_no_collisions(collected)
     face_index = _build_face_index(discovered)
+    spec_caps = _build_spec_capability_index(spec_handlers)
     file_stamps = _file_stamps((*module_paths, *spec_paths))
     if file_stamps is not None:
         _DISCOVERED_CACHE[target_dir] = (
             (dir_stamps[0], dir_stamps[1], file_stamps),
             discovered,
             face_index,
+            spec_caps,
         )
     else:
         _DISCOVERED_CACHE.pop(target_dir, None)
-    return discovered, face_index
+    return discovered, face_index, spec_caps
+
+
+def lookup_spec_capabilities(
+    name: str,
+    *,
+    search_dir: Path | None = None,
+) -> frozenset[str]:
+    """Return declared capability dependencies for a card or face name from loaded JSON specs."""
+    if not isinstance(name, str) or not name:
+        return frozenset()
+    _, _, spec_caps = _discover_with_index(search_dir=search_dir)
+    direct = spec_caps.get(name)
+    if direct is not None:
+        return direct
+    if " // " in name:
+        merged: set[str] = set()
+        for part in name.split(" // "):
+            part_caps = spec_caps.get(part.strip())
+            if part_caps:
+                merged.update(part_caps)
+        if merged:
+            return frozenset(merged)
+    return frozenset()
 
 
 def discover_p2_face_handlers(
@@ -367,8 +549,8 @@ def discover_p2_face_handlers(
     refresh: bool = False,
     include_manual: bool = True,
 ) -> tuple[P2FaceHandler, ...]:
-    """Discover and return registered P2 face handlers in deterministic sorted-module order."""
-    discovered, _ = _discover_with_index(search_dir=search_dir, refresh=refresh)
+    """Discover and return registered face handlers in deterministic order."""
+    discovered, _, _ = _discover_with_index(search_dir=search_dir, refresh=refresh)
 
     if not include_manual or not _MANUAL_HANDLERS:
         return discovered
@@ -451,7 +633,7 @@ def dispatch_p2_face_handlers(
     Returns ``faces`` unchanged immediately when no registered handler matches any face name.
     """
     if handlers is None and not _MANUAL_HANDLERS:
-        active_handlers, face_index = _discover_with_index()
+        active_handlers, face_index, _ = _discover_with_index()
         if not active_handlers:
             return faces
         if len(faces) == 1:
@@ -499,11 +681,25 @@ def dispatch_p2_face_handlers(
     return current
 
 
+FaceHandler = P2FaceHandler
+register_face_handler = register_p2_face_handler
+clear_manual_face_handlers = clear_manual_p2_face_handlers
+reset_face_registry_cache = reset_p2_face_registry_cache
+discover_face_handlers = discover_p2_face_handlers
+dispatch_face_handlers = dispatch_p2_face_handlers
+
 __all__ = [
+    "FaceHandler",
     "P2FaceHandler",
+    "clear_manual_face_handlers",
     "clear_manual_p2_face_handlers",
+    "discover_face_handlers",
     "discover_p2_face_handlers",
+    "dispatch_face_handlers",
     "dispatch_p2_face_handlers",
+    "lookup_spec_capabilities",
+    "register_face_handler",
     "register_p2_face_handler",
+    "reset_face_registry_cache",
     "reset_p2_face_registry_cache",
 ]

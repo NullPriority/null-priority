@@ -100,7 +100,7 @@ from ..semantic_runtime.static_control_12_runtime import (
     validate_leos_guidance_targets,
 )
 from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_validate_version_and_actor,
 )

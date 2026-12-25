@@ -22,6 +22,7 @@ import re
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
@@ -117,7 +118,7 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    return shared_mana_value_from_cost(mana_cost)
+    return mana_value_from_cost(mana_cost)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -129,10 +130,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_with_cost_fallback,
-    shared_mana_value_from_cost,
-)
+from .semantic_runtime_helpers_06 import shared_card_mana_value_with_cost_fallback
 
 
 def _move_card(

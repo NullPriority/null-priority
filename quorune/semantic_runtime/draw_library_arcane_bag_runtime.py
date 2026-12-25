@@ -20,13 +20,12 @@ import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import StackItem
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_07 import shared_move_card_to_library_bottom
 from .semantic_runtime_helpers_09 import (
@@ -100,7 +99,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_oid_mode="direct", db_lookup_mode="direct")
+    return effective_type_line(host, card)
 
 
 def _card_mana_value(host: Any, card: Any) -> int:

@@ -60,7 +60,7 @@ from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
 from .semantic_choice_helpers_02 import shared_extract_str_pair_for_keys
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,
 )

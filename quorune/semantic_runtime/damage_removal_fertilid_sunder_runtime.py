@@ -114,7 +114,7 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .semantic_runtime_helpers_06 import shared_shuffle_library
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -303,13 +303,20 @@ P2_B6_39_INTENT_TYPES = (
 # ---------------------------------------------------------------------------
 
 def _move_card(sink: Any, card: Any, dest_zone: str, *, controller: str, tapped: bool = False) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, controller=controller, tapped=tapped,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        zto_include_tapped=(dest_zone == "battlefield"),
-        remove_mode="old_ctrl_else_scan",
-        set_tapped_value=(tapped if dest_zone == "battlefield" else False),
-        catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=controller or None,
+            tapped=bool(tapped) if dest_zone == "battlefield" else False,
+        ),
     )
 
 

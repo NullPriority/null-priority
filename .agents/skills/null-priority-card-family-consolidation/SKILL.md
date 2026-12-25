@@ -31,6 +31,8 @@ coordination does not authorize truncated behavior contracts.
 ## Start with the next card
 
 Use the [card implementation guide](../../../docs/extension/card-implementation.md).
+Every card—regardless of provider or queue—follows the single neutral route:
+`explain → compile → audit → card pieces → mechanic owner → verify`.
 Take one complete clause from the pinned card, find one working consumer and its
 compiler, choice or runtime owner, and follow that route to its focused witness.
 Extend or compose a supported contract. For a material difference, keep it explicit
@@ -52,9 +54,12 @@ checkpoints as you continue under the existing authorization.
    restriction applies to every worker, including preflight, imports, builds,
    generators and skill validation. Record future obligations without executing
    them. The skill creates no permanent exception.
-4. In a card campaign retain its P1/P2/P3 ordering. For a separately authorized
-   architecture session follow that scope. Priority labels are not semantic
-   owners and are not blanket rename targets.
+4. Treat legacy `P1`/`P2`/`P3` labels strictly as work-queue metadata, not
+   implementation categories or module boundaries. Legacy numbered or wave
+   buckets (such as `semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, or
+   `wNN`) are migration sources to be retired into mechanic-named owners, not
+   enduring ownership tiers or blanket rename targets. Keep this skill strictly
+   provider-neutral; do not maintain duplicated provider-specific copies.
 
 ## Run one coherent family through the hub
 

@@ -85,8 +85,8 @@ from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
 )
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_require_version_actor_source_turn_seq
+from .model import shared_bind_continuation_source
 
 
 # === p2_b3_08_choices ===

@@ -43,7 +43,7 @@ from .model import legal_refs_choice_context
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_object_selected as _extract_single_ref,
 )
-from .semantic_choice_helpers_03 import shared_actor_source_fallback
+from .model import shared_actor_source_fallback
 
 
 # ---------------------------------------------------------------------------

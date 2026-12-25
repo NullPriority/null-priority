@@ -80,7 +80,7 @@ from ..semantic_runtime.tokens_counters_16_runtime import (
     CrypticPursuitExileIntent,
     is_creature_row,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_selected_max_one,
     shared_unpack_continuation_player_candidates,
 )

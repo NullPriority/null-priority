@@ -94,7 +94,7 @@ from ..semantic_runtime.draw_library_10_runtime import (
     legal_masterminds_library_cards,
     legal_masterminds_outside_cards,
 )
-from .semantic_choice_helpers_03 import shared_unpack_continuation_player_candidates
+from .model import shared_unpack_continuation_player_candidates
 
 
 # === p2_b2_05_choices ===

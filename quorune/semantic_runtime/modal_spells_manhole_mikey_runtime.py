@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_type_parts_query
 
 # ---------------------------------------------------------------------------
@@ -129,20 +129,20 @@ from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
     """Move ``card`` to ``dest_zone`` under ``controller`` using ZoneTransitionOwner when available."""
-    shared_move_card_zone_dispatch(
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
         sink,
         card,
-        dest_zone,
-        controller=controller,
-        dispatch_order="zto_only",
-        zto_guard="sink_move_card",
-        zto_controller_mode="always",
-        zto_include_exiling=False,
-        catch_dispatch=False,
-        remove_mode="old_ctrl_else_scan",
-        dedup_append=False,
-        reset_tapped=(dest_zone != "battlefield"),
-        return_bool=False,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=controller or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
     )
 
 

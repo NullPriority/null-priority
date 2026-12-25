@@ -31,12 +31,10 @@ import re
 from typing import Any, Mapping
 
 from ..errors import GameRuleError
+from ..rules.p2_common import mana_value_from_cost
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_09 import shared_card_type_set_query
-from .semantic_runtime_helpers_10 import (
-    shared_find_card_by_ref,
-    shared_mana_value_from_cost,
-)
+from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -117,7 +115,7 @@ def card_is_artifact(host: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    return shared_mana_value_from_cost(mana_cost)
+    return mana_value_from_cost(mana_cost, variable_symbols=frozenset({"X"}))
 
 
 def card_mana_value(host: Any, card: Any) -> int:

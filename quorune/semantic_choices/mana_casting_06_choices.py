@@ -122,7 +122,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys
-from .semantic_choice_helpers_03 import shared_selected_max_one
+from .model import shared_selected_max_one
 
 
 # === p2_b1_25_choices ===

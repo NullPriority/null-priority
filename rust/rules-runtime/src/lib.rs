@@ -1305,7 +1305,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_canonical_wire::pack_cached_sealed_journal_prefix,
         module
     )?)?;
-    module.add("OBJECT_QUERY_ABI", 7)?;
+    module.add("OBJECT_QUERY_ABI", 8)?;
     module.add("OBSERVER_INTEREST_ABI", 1)?;
     module.add("PROJECTION_DELTA_ABI", 1)?;
     module.add(
@@ -1343,6 +1343,14 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         python::count_characteristic_matches,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::object_query_positions,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::object_query_count,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
@@ -1587,6 +1595,33 @@ mod python {
                 })
             })
             .count()
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, query, frozen_map_type=None))]
+    pub fn object_query_positions<'py>(
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        query: PyRef<'_, ObjectQueryPlan>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        object_query::query_positions_from_rows(rows, row_type, &query.0, frozen_map_type)
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plans, frozen_map_type=None))]
+    pub fn object_query_count<'py>(
+        rows: &Bound<'py, PyTuple>,
+        row_type: &Bound<'py, PyType>,
+        plans: &Bound<'py, PyTuple>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<usize> {
+        let mut refs = Vec::with_capacity(plans.len());
+        for item in plans.iter() {
+            refs.push(item.extract::<PyRef<'_, ObjectQueryPlan>>().ok()?);
+        }
+        let queries: Vec<&StaticQuery> = refs.iter().map(|plan| &plan.0).collect();
+        object_query::query_count_from_rows(rows, row_type, &queries, frozen_map_type)
     }
 
     #[pyfunction]

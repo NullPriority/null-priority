@@ -81,7 +81,7 @@ from ..semantic_runtime.tokens_counters_05_runtime import (
 # === p2_b5_38_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_bind_continuation_source,
 )

@@ -739,7 +739,7 @@ def _has_empty_controller_filter(spec: ObjectQuerySpec) -> bool:
     )
 
 
-def _query_objects_native(rows, spec):
+def _validate_native_query_spec(spec):
     if type(spec) is not ObjectQuerySpec or any(getattr(spec, name) != default for name, default in _OTHER_SPEC_FIELDS):
         return None
     if _has_empty_controller_filter(spec):
@@ -760,6 +760,7 @@ def _query_objects_native(rows, spec):
     if state is not None and (
         type(state) is not PermanentStatePredicateSpec or permanent_state_predicate_matches is not _STANDARD_STATE_OWNER
         or type(state.entered_this_turn) is not bool
+        or state.attacking_or_blocking is not None
         or state.face_down is not None and state.face_down is not True
         or any(value is not None and type(value) is not bool
                for value in (getattr(state, name) for name in _STATE_QUERY_FLAGS))
@@ -770,9 +771,16 @@ def _query_objects_native(rows, spec):
     if counters and (_state_query_owner.permanent_counter_total is not _STANDARD_TOTAL_COUNTER_OWNER
                      or _state_query_owner._counter_kind_amount is not _STANDARD_NAMED_COUNTER_OWNER):
         return None
-    need_keywords = bool(spec.keywords_all or spec.keywords_none)
+    return bool(spec.keywords_all or spec.keywords_none), state is not None, counters
+
+
+def _query_objects_native(rows, spec):
+    validated = _validate_native_query_spec(spec)
+    if validated is None:
+        return None
+    need_keywords, need_state, need_counters = validated
     try:
-        table = read_native_object_table(rows, need_keywords, state is not None, counters,
+        table = read_native_object_table(rows, need_keywords, need_state, need_counters,
                                          lambda keywords, flags, counts: _native_object_table(rows, keywords, flags, counts))
         if table is None:
             return None
@@ -780,6 +788,48 @@ def _query_objects_native(rows, spec):
     except (TypeError, ValueError, UnicodeError, OverflowError):
         return None
     return tuple(rows[index] for index in indices)
+
+
+def _query_objects_direct_native(rows, spec):
+    validated = _validate_native_query_spec(spec)
+    if validated is None:
+        return None
+    need_keywords, need_state, need_counters = validated
+    if need_keywords:
+        return None
+    try:
+        rows_tuple = rows if type(rows) is tuple else tuple(rows)
+        plan = _native_query_plan(spec)
+        frozen_type = FrozenMap if (need_state or need_counters) else None
+        indices = _quorune_rules_native.object_query_positions(
+            rows_tuple, ObjectQueryResult, plan, frozen_type,
+        )
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return None
+    return None if indices is None else tuple(rows_tuple[index] for index in indices)
+
+
+def _count_objects_direct_native(rows, specs):
+    if not specs:
+        return 0
+    need_frozen = False
+    plans = []
+    for spec in specs:
+        validated = _validate_native_query_spec(spec)
+        if validated is None:
+            return None
+        need_keywords, need_state, need_counters = validated
+        if need_keywords:
+            return None
+        need_frozen = need_frozen or need_state or need_counters
+        plans.append(_native_query_plan(spec))
+    try:
+        rows_tuple = rows if type(rows) is tuple else tuple(rows)
+        return _quorune_rules_native.object_query_count(
+            rows_tuple, ObjectQueryResult, tuple(plans), FrozenMap if need_frozen else None,
+        )
+    except (TypeError, ValueError, UnicodeError, OverflowError):
+        return None
 
 
 def _supports_native_numeric(numeric) -> bool:
@@ -834,9 +884,43 @@ def query_objects(
         result = _query_objects_native(rows, spec)
         if result is None:
             result = _query_numeric_creatures_native(rows, spec)
+        if result is None:
+            result = _query_objects_direct_native(rows, spec)
         if result is not None:
             return result
     return tuple(row for row in rows if object_matches_query(row, spec))
+
+
+def count_objects(
+    rows: Iterable[ObjectQueryResult],
+    spec: ObjectQuerySpec | ObjectDescription,
+) -> int:
+    """Count matching immutable rules facts without materializing a result tuple."""
+
+    if isinstance(spec, ObjectDescription):
+        rows = tuple(row for row in rows if spec.admits(row))
+        spec = spec.query
+
+    if (type(rows) in (list, tuple) and len(rows) >= 8
+            and standard_object_matchers_active()):
+        count = _count_objects_direct_native(rows, (spec,))
+        if count is not None:
+            return count
+    return sum(1 for row in rows if object_matches_query(row, spec))
+
+
+def count_matching_objects(
+    rows: Iterable[ObjectQueryResult],
+    specs: tuple[ObjectQuerySpec, ...],
+) -> int:
+    """Count each row once if any supported object query admits it."""
+
+    if (type(rows) in (list, tuple) and len(rows) >= 8
+            and standard_object_matchers_active()):
+        count = _count_objects_direct_native(rows, specs)
+        if count is not None:
+            return count
+    return sum(any(object_matches_query(row, spec) for spec in specs) for row in rows)
 
 
 def standard_object_matchers_active() -> bool:
@@ -1133,6 +1217,8 @@ __all__ = [
     "ObjectQueryResult",
     "ObjectQuerySpec",
     "exact_numeric_characteristic",
+    "count_matching_objects",
+    "count_objects",
     "object_matches_query",
     "object_query_result",
     "query_objects",

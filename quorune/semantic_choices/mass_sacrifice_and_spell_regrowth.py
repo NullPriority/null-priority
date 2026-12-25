@@ -43,7 +43,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_continuation_phase_controller_source,
 )

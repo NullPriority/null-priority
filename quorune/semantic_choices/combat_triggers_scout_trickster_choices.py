@@ -78,7 +78,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:

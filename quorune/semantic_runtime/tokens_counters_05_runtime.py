@@ -947,7 +947,7 @@ def _create_token(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_hand_diff(sink, seat, cast_str=True)
+    return draw_one_card(sink, seat)
 
 
 def _move_card_to_owner_hand(sink: Any, card: Any, actor: str) -> None:
@@ -1060,7 +1060,7 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
 from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
-from .semantic_runtime_helpers_08 import shared_draw_one_card_hand_diff
+from .draw_replacements import draw_one_card
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

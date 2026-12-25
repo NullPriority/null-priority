@@ -77,7 +77,7 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     legal_players_in_game,
 )
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_fallback,
     shared_unpack_continuation_actor,
     shared_validate_version_and_actor,

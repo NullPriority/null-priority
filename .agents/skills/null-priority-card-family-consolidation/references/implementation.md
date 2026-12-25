@@ -22,7 +22,10 @@ value types.
 
 Avoid card-name dispatch in generic owners, parallel registries, arbitrary
 callbacks, runtime Oracle parsing and broad helpers with independent flags.
-A growing set of unrelated switches is evidence to split the proposed family.
+Do not create new wave-, priority-, or numbered helper buckets
+(`semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, `wNN`). Consolidate broad
+switch-heavy functions into established mechanic-named owners. A growing set of
+unrelated switches is evidence to split the proposed family.
 
 ## Author the migration
 
@@ -34,9 +37,11 @@ A growing set of unrelated switches is evidence to split the proposed family.
 3. Migrate each consumer explicitly. Preserve source identities, template
    selection precedence, discovery order, handler/operation IDs and serialized
    fields unless the reviewed migration explicitly versions them.
-4. Remove the superseded implementation and redundant wrapper chain when its
-   callers and entry points are covered. Keep necessary compatibility readers;
-   do not describe retained old behavior as removed.
+4. Remove the superseded implementation, legacy numbered/wave bucket module, and
+   redundant wrapper chain only after accounting for public imports, registries,
+   dynamic discovery, monkeypatch targets, and historical records. Keep
+   necessary compatibility readers; do not describe retained old behavior as
+   removed.
 5. Update hand-maintained imports, ownership declarations, packaging and impact
    mappings. Identify registered generated outputs for the hub; do not fabricate
    them or edit their fingerprints.

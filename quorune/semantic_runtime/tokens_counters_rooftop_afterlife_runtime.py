@@ -73,7 +73,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .draw_replacements import draw_one_card
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -197,9 +197,7 @@ def _safe_log(sink: Any, actor: str, code: str, summary: str, details: dict[str,
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink, controller, dedup_hand=True, setdefault_library=True
-    )
+    return draw_one_card(sink, controller)
 
 
 # ---------------------------------------------------------------------------

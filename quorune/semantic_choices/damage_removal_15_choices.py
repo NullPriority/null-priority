@@ -114,7 +114,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
     reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_actor_source_turn_seq,
     shared_validate_version_and_actor,
 )

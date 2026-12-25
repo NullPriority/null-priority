@@ -130,7 +130,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _move_card_to_zone(
@@ -139,12 +139,22 @@ def _move_card_to_zone(
     destination_zone: str,
     controller: str,
 ) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or controller)
     dest_seat = controller if destination_zone != "hand" else owner
-    shared_move_card_zone_dispatch(
-        sink, card, destination_zone, owner_seat=owner, controller=dest_seat,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        remove_mode="old_ctrl_else_scan", catch_dispatch=False,
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination_zone,
+            controller=dest_seat or None,
+            tapped=False if destination_zone != "battlefield" else None,
+        ),
     )
     if destination_zone == "hand":
         card.marked_damage = 0

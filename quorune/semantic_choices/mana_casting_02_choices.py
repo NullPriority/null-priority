@@ -84,7 +84,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 # === p2_b5_36_choices ===

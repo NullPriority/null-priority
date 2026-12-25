@@ -38,7 +38,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .semantic_choice_helpers_02 import shared_extract_bool_tokens
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_target_resolution_flags
+from .model import shared_target_resolution_flags
 
 
 def _extract_turn_seq(mapping: Mapping[str, Any]) -> int | None:

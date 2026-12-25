@@ -1400,3 +1400,108 @@ def evaluate_card_characteristics(
             if not has_pt_definition:
                 project_live_stats(card.zone, rendered)
     return rendered
+
+
+def _coerce_type_line(value: Any) -> str:
+    return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def _extract_type_line(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, Mapping):
+        return _coerce_type_line(value.get("type_line"))
+    return _coerce_type_line(getattr(value, "type_line", None))
+
+
+def _resolve_card_db(host: Any) -> Any:
+    for attr in ("card_db", "db"):
+        db = getattr(host, attr, None)
+        if db is not None:
+            return db
+    for container_attr in ("engine", "state", "host"):
+        container = getattr(host, container_attr, None)
+        if container is None:
+            continue
+        for attr in ("card_db", "db"):
+            db = getattr(container, attr, None)
+            if db is not None:
+                return db
+    return None
+
+
+def printed_type_line(card_db: Any, card: Any) -> str:
+    """Return the printed/oracle type line for ``card`` without continuous layers.
+
+    Tokens never resolve unrelated ``card_db`` records by name collision. Only
+    ``KeyError`` (explicit missing-record lookup miss) is treated as absent.
+    """
+    if card is None:
+        return ""
+    for attr in ("card_record", "record", "printing"):
+        if tl := _extract_type_line(getattr(card, attr, None)):
+            return tl
+    if card_db is None or getattr(card, "is_token", False):
+        return ""
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        for method_name in ("by_oracle_id", "lookup_by_oracle_id", "get"):
+            lookup = getattr(card_db, method_name, None)
+            if callable(lookup):
+                try:
+                    rec = lookup(str(oracle_id))
+                except KeyError:
+                    rec = None
+                if rec is not None:
+                    return _extract_type_line(rec)
+    name = getattr(card, "printed_name", None)
+    if name:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                rec = lookup(str(name))
+            except KeyError:
+                rec = None
+            if tl := _extract_type_line(rec):
+                return tl
+    return ""
+
+
+def effective_type_line(host: Any, card: Any) -> str:
+    """Return the effective CR 613 type line for ``card``, respecting copy overlays.
+
+    Unexpected errors from ``host._effective_card_data`` or ``card_db`` lookups
+    propagate instead of silently falling back to stale printed data. Face-down
+    objects never fall back to front-face ``card_db`` records.
+    """
+    if card is None:
+        return ""
+    face_down = bool(getattr(card, "face_down", False))
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            if tl := _extract_type_line(data):
+                return tl
+            if face_down and "type_line" in data:
+                return ""
+    if isinstance(chars := getattr(card, "characteristics", None), Mapping):
+        if tl := _extract_type_line(chars):
+            return tl
+    if isinstance(ann := getattr(card, "annotations", None), Mapping):
+        for subkey in ("copy_overrides", "copy_overlay", "copied_characteristics"):
+            sub = ann.get(subkey)
+            if isinstance(sub, Mapping) and (tl := _extract_type_line(sub)):
+                return tl
+        for key in ("effective_type_line", "type_line"):
+            if tl := _coerce_type_line(ann.get(key)):
+                return tl
+    if tl := _coerce_type_line(getattr(card, "type_line", None)):
+        return tl
+    if face_down:
+        return ""
+    card_record_fn = getattr(host, "card_record", None)
+    if callable(card_record_fn):
+        if tl := _extract_type_line(card_record_fn(card)):
+            return tl
+    return printed_type_line(_resolve_card_db(host), card)

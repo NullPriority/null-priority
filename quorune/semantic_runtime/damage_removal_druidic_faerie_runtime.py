@@ -102,7 +102,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
     shared_is_battlefield_creature,
@@ -133,12 +133,22 @@ def _is_graveyard_card_of_type(
 
 
 def _move_card_zone(sink: Any, card: Any, dest_zone: str, actor: str) -> None:
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
     owner = str(getattr(card, "owner", None) or actor)
     dest_seat = actor if dest_zone == "battlefield" else owner
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, owner_seat=owner, controller=dest_seat,
-        dispatch_order="zto_only", zto_guard="sink_move_card",
-        remove_mode="old_ctrl_else_scan", reset_tapped=True, catch_dispatch=False,
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=dest_seat or None,
+            tapped=False,
+        ),
     )
 
 

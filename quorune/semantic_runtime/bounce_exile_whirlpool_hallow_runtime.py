@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..rules.p2_common import apnap_order
+from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
@@ -121,7 +121,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
-    return shared_mana_value_from_cost(mana_cost)
+    return mana_value_from_cost(mana_cost)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -143,7 +143,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_with_cost_fallback,
-    shared_mana_value_from_cost,
     shared_move_card_to_zone_zto_fallback,
     shared_move_card_zone_fallback_ext,
 )

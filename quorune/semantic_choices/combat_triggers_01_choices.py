@@ -29,7 +29,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_CAPABILITY,
@@ -59,7 +59,7 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
     legal_nontoken_artifacts_or_enchantments,
     legal_opponent_creatures,
 )
-from .semantic_choice_helpers_03 import shared_selected_max_one
+from .model import shared_selected_max_one
 
 
 # === p2_b2_07_choices ===

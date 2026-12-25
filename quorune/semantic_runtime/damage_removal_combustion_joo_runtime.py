@@ -128,17 +128,27 @@ def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_effective_card_data_query
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` from its current zone to its owner's graveyard (lazily using ``ZoneTransitionOwner``)."""
-    return bool(shared_move_card_zone_dispatch(
-        sink, card, "graveyard", owner_seat=_card_owner(card), controller=_card_owner(card),
-        dispatch_order="zto_then_sink", zto_guard="always", remove_mode="all_players_all_zones",
-        dedup_append=False, require_oid=True, return_bool=True,
-    ))
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="graveyard",
+            controller=_card_owner(card) or None,
+            tapped=False,
+        ),
+    ).moved
 
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:

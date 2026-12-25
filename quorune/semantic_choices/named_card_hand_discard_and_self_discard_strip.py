@@ -48,7 +48,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
-from .semantic_choice_helpers_03 import shared_continuation_phase_controller_source
+from .model import shared_continuation_phase_controller_source
 
 
 def _extract_ref_tuple(payload: Mapping[str, Any], field_name: str) -> tuple[str, ...]:

@@ -120,17 +120,8 @@ def qualified_library_search_options(host, player, effect):
             continue
         options.append({"id": card.ref, "name": card.printed_name})
     if spec.stat_bound is not None:
-        # Library cards have no controller (CR 108.4/110.2), while the native
-        # helper's shared creature visitor currently casts controller to str
-        # even when selected_controller is None and zone is "library".
-        native_rows = tuple(
-            replace(row, controller=row.owner)
-            if row.zone == "library" and row.controller is None and type(row.owner) is str
-            else row
-            for row in stat_rows
-        )
         positions = native.numeric_creature_positions(
-            native_rows, ObjectQueryResult, None, _numeric_plan(spec.stat_bound), "library",
+            tuple(stat_rows), ObjectQueryResult, None, _numeric_plan(spec.stat_bound), "library",
         )
         if positions is None:
             raise GameRuleError("Invalid creature statistics in the resolving library search")

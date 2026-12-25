@@ -91,7 +91,7 @@ from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     tied_greatest_power_creatures,
 )
 from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
-from .semantic_choice_helpers_03 import shared_require_version_actor_source
+from .model import shared_require_version_actor_source
 
 
 # === p2_b4_34_choices ===

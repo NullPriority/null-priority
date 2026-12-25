@@ -61,41 +61,11 @@ def card_has_rules_name(card: Any, expected_name: str) -> bool:
     return str(name or "") == expected_name
 
 
-_SPEC_CAPABILITIES_BY_NAME: dict[str, frozenset[str]] | None = None
-
-
 def _spec_capabilities_for_name(name: str) -> frozenset[str]:
-    """Lazy declarative capability index loaded from ``p2_wire_specs/*.json``."""
-    global _SPEC_CAPABILITIES_BY_NAME
-    if _SPEC_CAPABILITIES_BY_NAME is None:
-        import json
-        from pathlib import Path
+    """Return declared spec capability dependencies via the shared face-handler registry."""
+    from ..compiler.p2_face_registry import lookup_spec_capabilities
 
-        specs_dir = Path(__file__).resolve().parent.parent / "compiler" / "p2_wire_specs"
-        index: dict[str, set[str]] = {}
-        if specs_dir.is_dir():
-            for jp in specs_dir.glob("*.json"):
-                try:
-                    doc = json.loads(jp.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
-                for handler in doc.get("handlers") or () if isinstance(doc, dict) else ():
-                    if not isinstance(handler, dict):
-                        continue
-                    card_name = handler.get("card_name")
-                    if not isinstance(card_name, str) or not card_name:
-                        continue
-                    for node in handler.get("nodes") or ():
-                        if not isinstance(node, dict):
-                            continue
-                        deps = node.get("capability_deps")
-                        if isinstance(deps, list):
-                            bucket = index.setdefault(card_name, set())
-                            for dep in deps:
-                                if isinstance(dep, str) and dep:
-                                    bucket.add(dep)
-        _SPEC_CAPABILITIES_BY_NAME = {k: frozenset(v) for k, v in index.items()}
-    return _SPEC_CAPABILITIES_BY_NAME.get(name, frozenset())
+    return lookup_spec_capabilities(name)
 
 
 def card_has_semantic_capability(

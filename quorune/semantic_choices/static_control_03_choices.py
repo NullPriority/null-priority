@@ -78,7 +78,7 @@ from ..semantic_runtime.static_control_02_runtime import (
     legal_team_up_defender_targets,
 )
 from .model import require_choice_version
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_require_version_actor_source_turn_seq,
     shared_selected_max_one,
     shared_validate_version_and_actor,

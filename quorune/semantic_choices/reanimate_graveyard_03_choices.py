@@ -93,7 +93,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_strict_choice_value,
     build_auto_prepare_with_source,
 )
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
     shared_validate_version_and_actor,

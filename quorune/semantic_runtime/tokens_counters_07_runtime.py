@@ -28,7 +28,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_12 import (
     shared_bind_item_controller,
     shared_bind_versioned_actor_source,
@@ -644,28 +644,22 @@ def _move_card_safe(
     controller: str | None = None,
 ) -> bool:
     """Move ``card`` to ``destination`` via ZoneTransitionOwner with fallback."""
+    if card is None:
+        return False
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
     bf_controller = controller if destination == "battlefield" else None
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination,
-            owner_seat=_card_owner(card),
-            controller=bf_controller,
-            dispatch_order="zto_only",
-            zto_guard="always",
-            zto_controller_mode="battlefield_only",
-            zto_include_exiling=False,
-            catch_dispatch=True,
-            remove_mode="owner_only",
-            include_ref_on_remove=True,
-            set_controller=(bf_controller is not None),
-            only_set_controller_on_battlefield=True,
-            reset_tapped=(destination != "battlefield"),
-            require_oid=True,
-            return_bool=True,
-        )
-    )
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=bf_controller or None,
+            tapped=False if destination != "battlefield" else None,
+        ),
+    ).moved
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:

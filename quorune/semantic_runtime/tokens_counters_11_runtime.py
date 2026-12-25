@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousObjectIdentity, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     ResolutionEffectSource,
@@ -19,7 +19,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
-    shared_card_type_line_ordered,
     shared_card_type_parts_merged,
 )
 from .semantic_runtime_helpers_06 import shared_card_colors_query
@@ -643,7 +642,7 @@ P2_B3_42_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann", "db"), db_attrs=("card_db",), db_lookups=("by_oracle_id",), db_oid_mode="direct", db_catch=False)
+    return effective_type_line(host, card)
 
 
 def is_creature_card(host: Any, card: Any) -> bool:

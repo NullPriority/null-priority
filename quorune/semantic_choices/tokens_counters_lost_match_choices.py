@@ -43,7 +43,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------

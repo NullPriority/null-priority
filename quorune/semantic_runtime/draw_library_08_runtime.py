@@ -537,16 +537,9 @@ def _execute_netherese_focus_beam(
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    from .semantic_runtime_helpers_08 import shared_draw_one_card_move_fallback
+    from .draw_replacements import draw_one_card
 
-    return shared_draw_one_card_move_fallback(
-        sink,
-        actor,
-        from_end=True,
-        hand_diff=True,
-        move_kwargs={"controller": actor},
-        use_sink_state=True,
-    )
+    return draw_one_card(sink, actor)
 
 
 def _execute_netherese_perfect_illumination(

@@ -94,7 +94,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
+from .draw_replacements import draw_one_card
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
@@ -175,18 +175,7 @@ def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    return shared_draw_one_card_direct_pop(
-        sink,
-        actor,
-        from_end=True,
-        draw_cards_return_mode="lib_before_ref",
-        dedup_hand=True,
-        setdefault_hand=True,
-        set_controller=True,
-        mark_empty_attr=True,
-        return_mode="str_card_ref_or_oid",
-        library_fn=_player_library,
-    )
+    return draw_one_card(sink, actor)
 
 
 # ---------------------------------------------------------------------------

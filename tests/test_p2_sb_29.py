@@ -39,6 +39,8 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from quorune.semantic_choices import default_semantic_choice_registry
+from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.bounce_exile_03_runtime import CYBERSHIP_EFFECT_PREFIX
 from quorune.semantic_runtime.bounce_exile_01_runtime import (
     LAST_NIGHT_NAME,
@@ -91,6 +93,15 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_registry=default_reg,
         promote_predicate=_is_sb29_program,
     )
+    engine = session.engine
+    engine.capability_registry = trusted_reg
+    engine.semantic_handlers = default_semantic_handler_registry()
+    engine.semantic_choices = default_semantic_choice_registry()
+    # Position engine in seat A's precombat main phase.
+    engine.state.active_player = "A"
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+    engine.state.phase_index = 3
     return session, trusted_reg
 
 

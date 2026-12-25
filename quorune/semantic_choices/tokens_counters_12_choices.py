@@ -98,8 +98,8 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_bool_strict, shared_extract_unique_str_refs
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .model import shared_validate_version_and_actor
+from .model import shared_bind_continuation_source
 
 
 # === p2_b3_36_choices ===

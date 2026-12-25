@@ -68,7 +68,7 @@ from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
 from .semantic_choice_helpers_01 import (
     shared_extract_coerced_ref_tuple_for_keys, shared_extract_optional_ref_for_keys,
 )
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 # === p2_b2_14_choices ===

@@ -78,7 +78,7 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     _resolve_x_value,
 )
 from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
     shared_require_version_actor_source,

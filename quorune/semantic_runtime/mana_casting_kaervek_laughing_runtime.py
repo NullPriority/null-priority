@@ -137,17 +137,26 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_colors_extended
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
-    owner = str(getattr(card, "owner", None) or exiling_controller)
-    shared_move_card_zone_dispatch(
-        sink, card, "exile", owner_seat=owner, controller=exiling_controller,
-        exiling_controller=exiling_controller, dispatch_order="zto_then_sink",
-        zto_guard="isinstance", zto_controller_mode="omit", sink_controller_mode="always",
-        catch_type_error_only=True, remove_mode="owner_only", set_controller=False, require_oid=True,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination="exile",
+            controller=None,
+            exiling_controller=exiling_controller or None,
+            tapped=False,
+        ),
     )
 
 

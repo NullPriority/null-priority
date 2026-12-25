@@ -21,9 +21,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
@@ -78,7 +77,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 
 
 def _card_type_line(host: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host, card, steps=("eff", "ann"), eff_catch=False)
+    return effective_type_line(host, card)
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:

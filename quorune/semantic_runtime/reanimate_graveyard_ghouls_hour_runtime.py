@@ -35,7 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import (
     ContinuousEffectDuration,
     ContinuousOperation,
@@ -47,7 +47,6 @@ from ..continuous_effect_state import (
 )
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
@@ -98,7 +97,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_re
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "rec"), eff_catch=False, record_for_fn=_card_record)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

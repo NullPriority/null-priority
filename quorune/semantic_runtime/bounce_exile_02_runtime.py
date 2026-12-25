@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_next_token_object_id,
@@ -861,31 +861,19 @@ def _move_card_to_zone(
     target_controller = controller or str(
         getattr(card, "owner", None) or getattr(card, "controller", None) or ""
     )
-    if destination == "exile" and exiling_controller is not None:
-        zto = getattr(sink, "zone_transition_owner", None)
-        if zto is not None and callable(getattr(zto, "move_card", None)):
-            zto.move_card(
-                card.object_id,
-                destination,
-                controller=target_controller,
-                exiling_controller=exiling_controller,
-            )
-            return True
-    return bool(
-        shared_move_card_zone_dispatch(
-            sink,
-            card,
-            destination,
-            controller=target_controller,
-            dispatch_order="sink_only",
-            sink_controller_mode="always",
-            catch_dispatch=False,
-            remove_mode="old_ctrl_else_owner",
-            include_ref_on_remove=True,
-            set_controller=True,
-            return_bool=True,
-        )
-    )
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=destination,
+            controller=target_controller or None,
+            exiling_controller=exiling_controller if destination == "exile" else None,
+        ),
+    ).moved
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:

@@ -55,7 +55,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
-from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
+from .model import shared_require_version_actor_source_turn_seq
 
 
 # === p2_b4_28_choices ===

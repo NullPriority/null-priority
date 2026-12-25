@@ -95,7 +95,7 @@ from ..semantic_runtime.mana_casting_09_runtime import (
 )
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import reject_auto_continue_response
-from .semantic_choice_helpers_03 import shared_require_version_actor_source
+from .model import shared_require_version_actor_source
 
 
 # === p2_b2_45_choices ===

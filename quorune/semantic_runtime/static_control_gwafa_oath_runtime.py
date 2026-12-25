@@ -34,10 +34,8 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
-from .semantic_runtime_helpers_08 import (
-    shared_draw_one_card_move_fallback,
-    shared_log_event_dict_fallback,
-)
+from .draw_replacements import draw_one_card
+from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -182,16 +180,8 @@ def _move_card(
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str = "") -> str | None:
-    """Draw a single card for ``player`` using ``sink`` helpers or ``library[-1]``."""
-    return shared_draw_one_card_move_fallback(
-        sink,
-        player,
-        from_end=True,
-        try_draw_method=True,
-        draw_return_mode="seat",
-        catch_all_draw_errors=True,
-        move_fn=lambda s, c: _move_card(s, c, "hand", reason=reason),
-    )
+    """Draw a single card for ``player`` through the host draw contract."""
+    return draw_one_card(sink, player, reason=reason)
 
 
 def _is_gwafa_hazid(card: Any) -> bool:

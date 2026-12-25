@@ -100,8 +100,8 @@ from .semantic_choice_helpers_01 import (
     shared_extract_strict_ref_tuple_for_keys,
 )
 from .semantic_choice_helpers_02 import reject_auto_continue_response
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
-from .semantic_choice_helpers_03 import shared_unpack_continuation_actor
+from .model import shared_validate_version_and_actor
+from .model import shared_unpack_continuation_actor
 
 
 # === p2_b1_15_choices ===

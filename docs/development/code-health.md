@@ -2,7 +2,7 @@
 title: "Audit duplication and behavior ownership"
 status: "current"
 authoritative_source: "scripts/code_health_audit.py, tools/code-health/audit.json, and platform/architecture-policy.json"
-verified: "2026-12-23"
+verified: "2026-12-25"
 audience: "maintainers and coding agents"
 maintenance: "hand-maintained"
 ---
@@ -27,6 +27,10 @@ Start with [reusable rules pieces](../architecture/reusable-rules-pieces.md),
 [architecture policy](../../platform/architecture-policy.json), and
 [test-impact policy](../../platform/change-impact-policy.json). Inspect
 `spannercg.json` and any available graph's source revision before querying callers.
+Follow [graph freshness](../../AGENTS.md#graph-freshness) and the
+[SpannerCG reference](../../.agents/skills/null-priority-card-family-consolidation/references/spannercg.md)
+so selected source, checkout/candidate SHA, indexed full SHA, verification time,
+index-build time, and local deltas versus `HEAD` remain distinct.
 A configuration file does not establish that a graph is running or current.
 The bootstrap's temporary import graph supplies review candidates; existing
 architecture owners and guards remain authoritative.
@@ -231,8 +235,11 @@ per file; this union is not estimated removable source.
 
 Prefer candidates with repeated maintenance, unclear mutation ownership,
 conflicting behavior paths, cycles across a reviewed boundary, or direct benefit
-to the current mechanic wave. Rank within the campaign's P1, then P2, then P3
-order. Review the actual behavior and callers before proposing an abstraction.
+to the current mechanic wave. Rank by mechanic-owner impact (repeated
+maintenance cost, competing owners, consumer fan-out, and active wave
+relevance). Historical `P1`/`P2`/`P3` labels are strictly work-queue metadata,
+not implementation categories or module boundaries. Review the actual behavior
+and callers before proposing an abstraction.
 Choose the correct existing owner, record meaningful differences, and preserve
 independent Python/Rust oracles, validators and compatibility surfaces. A
 separately authorized consolidation session follows the current user's scope;

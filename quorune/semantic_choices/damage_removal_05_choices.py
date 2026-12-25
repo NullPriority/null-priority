@@ -66,7 +66,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
 )
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_01 import shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq, shared_selected_max_one
+from .model import shared_actor_source_turn_seq, shared_selected_max_one
 
 
 # === p2_b2_13_choices ===

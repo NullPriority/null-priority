@@ -2,7 +2,7 @@
 title: "Agent project instructions"
 status: "current"
 authoritative_source: "repository-wide agent boundaries and navigation"
-verified: "2026-12-23"
+verified: "2026-12-25"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
@@ -58,10 +58,18 @@ Apply these implementation principles to every card and rules change:
 2. Create a new typed owner only for a demonstrated missing contract. Record
    why current owners cannot express it; give shared changes one owner before
    dependent consumers expand. Keep reviewed card-specific overrides narrow.
+   Do not create wave-, priority-, or numbered helper buckets (such as
+   `semantic_runtime_helpers_NN`, `p2_wire_*`, `p2_b*`, or `wNN`); consolidate
+   broad switch-heavy functions into established mechanic-named owners and
+   retire legacy buckets as families consolidate.
 3. Reuse existing fixtures, builders and parameterized witnesses. Do not create
    per-card helper files, wrappers or copied tests merely to separate workers.
 4. Preserve every assigned ID, face and material clause. Unknown or unfinished
    behavior remains explicit; a status flag or one working ability cannot close it.
+   Every card follows the single neutral route
+   `explain -> compile -> audit -> card pieces -> mechanic owner -> verify`
+   regardless of provider or queue; `P1`/`P2`/`P3` are strictly work-queue
+   metadata, not implementation categories.
 
 For campaigns, submit exact changed paths/symbols, owner decisions, all card dispositions,
 shared registration intent, affected selectors and unresolved obligations.
@@ -95,12 +103,14 @@ with a bounded external shortlist rather than a new registry or deletion quota.
 
 ## Integration checkout and SpannerCG
 
-For Codex/OpenAI, Gemini or Claude card campaigns, read the single
+For card campaigns across any host or provider, read the single canonical
 [card throughput skill](.agents/skills/null-priority-card-throughput/SKILL.md)
-and only the selected host's provider reference. The main chat coordinates.
-Target twelve implementation workers with ownership batches of about thirty
-cards when capacity permits; support roles count separately. Use SpannerCG
-for ownership and impact, with source/index identities and local-delta checks.
+and the [card family consolidation skill](.agents/skills/null-priority-card-family-consolidation/SKILL.md).
+The main chat coordinates. Keep the card-implementation route provider-neutral;
+take worker-count and batch-size tuning from the active campaign plan or
+generated status rather than hardcoding counts here. Support roles count
+separately. Use SpannerCG for ownership and impact, with source/index
+identities and local-delta checks.
 
 Resolve the selected delivery branch and its live PR base separately. There
 may be at most one active campaign PR; private task branches share it. A

@@ -83,8 +83,8 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
 )
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
-from .semantic_choice_helpers_03 import shared_selected_max_one
+from .model import shared_actor_source_turn_seq
+from .model import shared_selected_max_one
 
 
 # === p2_b1_w02_choices ===

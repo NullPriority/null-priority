@@ -88,7 +88,7 @@ from .semantic_choice_helpers_02 import (
     shared_row_mana_value_with_cmc,
     reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .model import shared_actor_source_turn_seq
 
 
 # === p2_b2_04_choices ===

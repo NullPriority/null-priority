@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 import random
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from ..copiable_program_source import COPIABLE_ORACLE_FIELD
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import freeze_value, thaw_value
@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_12 import (
     shared_bind_actor_source,
     shared_resolve_state_player,
@@ -702,7 +701,7 @@ P2_B4_19_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card", "db"), db_attrs=("db",), db_lookups=("by_oracle_id",), db_oid_mode="direct")
+    return effective_type_line(host_or_query, card)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:

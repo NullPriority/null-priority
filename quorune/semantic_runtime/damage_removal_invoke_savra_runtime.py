@@ -145,7 +145,7 @@ def _card_has_color(
 
 
 from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
-from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:
@@ -260,10 +260,20 @@ def _other_players_apnap(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
-    shared_move_card_zone_dispatch(
-        sink, card, dest_zone, owner_seat=owner_seat, controller=owner_seat,
-        dispatch_order="zto_only", zto_guard="sink_move_and_active_seats",
-        remove_mode="owner_only", catch_dispatch=False,
+    if card is None:
+        return
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id=oid,
+            destination=dest_zone,
+            controller=owner_seat or None,
+            tapped=False if dest_zone != "battlefield" else None,
+        ),
     )
 
 

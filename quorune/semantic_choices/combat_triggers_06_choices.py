@@ -104,7 +104,7 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
 )
 from .model import capability_choice_context
 from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys
-from .semantic_choice_helpers_03 import (
+from .model import (
     shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
