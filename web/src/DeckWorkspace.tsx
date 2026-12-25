@@ -2,7 +2,7 @@ import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
 import { DeckTabs } from "./DeckTabs";
 import { type RefObject, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  api, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
+  api, errorMessage, type ArtworkCarryOutcome, type DeckBracket, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
   type ReviewRowTags, type SavedDeckPrimer, type SavedDeckWorkspace,
   type WorkspaceDeckCheck, type WorkspaceDeckOrigin, type WorkspaceDeckSave,
 } from "./api";
@@ -300,7 +300,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       if (controller.signal.aborted) return;
       setImportCheckError({
         snapshot: importCheck.snapshot,
-        message: caught instanceof Error ? caught.message : "Could not check rules coverage.",
+        message: errorMessage(caught, "Could not check rules coverage."),
       });
       setImportCheck(undefined);
     });
@@ -378,7 +378,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         } else if (revision?.id !== deck.id) navigate(savedDeckPath(deck.id), true);
       }
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not complete the deck action.");
+      setProblem(errorMessage(caught, "Could not complete the deck action."));
     } finally {
       running.current = false;
       setBusy(undefined);
@@ -393,7 +393,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     try {
       await onPlay(revision);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t create the table.");
+      setProblem(errorMessage(caught, "Couldn’t create the table."));
     } finally {
       running.current = false;
       setBusy(undefined);
@@ -431,7 +431,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       setPrimerVersion((value) => value + 1);
       setStatus(next.markdown ? "Primer saved." : "Primer cleared.");
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not save the primer.");
+      setProblem(errorMessage(caught, "Could not save the primer."));
     } finally {
       running.current = false;
       setPrimerSaving(false);
@@ -455,7 +455,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         setLeave(undefined);
         leave(savedDeckPath(deck.id));
       } catch (caught) {
-        setProblem(caught instanceof Error ? caught.message : "Could not save the deck.");
+        setProblem(errorMessage(caught, "Could not save the deck."));
       } finally {
         running.current = false;
         setBusy(undefined);
@@ -496,7 +496,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       await onRemove(revision);
       writeLocalDraft(localKey);
     } catch (caught) {
-      setRemovalError(caught instanceof Error ? caught.message : "Could not remove this saved deck.");
+      setRemovalError(errorMessage(caught, "Could not remove this saved deck."));
     } finally {
       running.current = false;
       setBusy(undefined);

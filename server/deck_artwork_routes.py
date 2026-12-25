@@ -56,7 +56,7 @@ from .deck_artwork_publication import (
 from .deck_tokens import artwork_deck_definition, saved_deck_artwork_faces
 from .openai_artwork_provider import ArtworkGenerationDeclined
 from .permissions import has_permission
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, private_json as _private
 from .store import StoreNotFound
 
 
@@ -393,10 +393,6 @@ def _reviewed_exact_symbols(body: ReviewRequest, face: PrintedCardFace) -> bool:
         and "".join(body.mana_symbols.split()) == portrait_mana_symbols(face)
         and "".join(body.rules_symbols.split()) == portrait_rules_symbols(face)
     )
-
-
-def _private(payload: dict, *, status: int = 200) -> JSONResponse:
-    return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
 
 
 def _register_batch_routes(

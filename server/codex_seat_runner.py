@@ -25,6 +25,7 @@ from quorune.util import stable_json
 from .codex_pilot_provider import PILOT_INSTRUCTIONS, CodexPilotProviderError, PilotConversation
 from .codex_seat_config import CodexCallReservation
 from .store import StoreConflict, StoreForbidden
+from .strict_json import reject_nonfinite_json, unique_json_object
 
 
 _logger = logging.getLogger(__name__)
@@ -375,17 +376,6 @@ def _response_schema() -> dict[str, Any]:
     }
 
 
-def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate JSON field")
-    return result
-
-
-def _reject_constant(value: str) -> None:
-    raise ValueError("nonfinite JSON number")
-
-
 def _require_fields(fields: list[Mapping[str, Any]], choices: Mapping[str, Any]) -> None:
     for field in fields:
         if field.get("required") and field["name"] not in choices and "default" not in field:
@@ -410,7 +400,7 @@ def _validate_response(
     try:
         if len(raw.encode("utf-8")) > _MAX_CHOICES_BYTES:
             raise _UnusableReply(_RetryFeedback.CHOICES)
-        choices = json.loads(raw, object_pairs_hook=_unique_json_object, parse_constant=_reject_constant)
+        choices = json.loads(raw, object_pairs_hook=unique_json_object, parse_constant=reject_nonfinite_json)
         # Reject overflowed numbers and invalid Unicode after decoding.
         json.dumps(choices, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (ValueError, RecursionError):

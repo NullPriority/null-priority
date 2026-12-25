@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorMessage } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { composeTransparentCard, type LetteringProofRows } from "./cardLettering";
 import { defaultOverartLettering, overartTrimInset, suggestOverartLettering } from "./overartGeometry";
@@ -58,7 +59,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
         originalPicture ? { file: originalPicture, placement: picturePlacement } : undefined,
         isOverartBlank ? underprint : undefined));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t make the card layers.");
+      setError(errorMessage(caught, "Couldn’t make the card layers."));
     } finally {
       setBusy(false);
     }
@@ -71,7 +72,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     try {
       await downloadPrintPortrait(result.image, title.trim() || face.name, true);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t make the print proof.");
+      setError(errorMessage(caught, "Couldn’t make the print proof."));
     } finally {
       setBusy(false);
     }
@@ -84,7 +85,7 @@ export function LayeredCardEditor({ face, currentArtwork, initialTitle, initialR
     try {
       await onReview(result.image, title.trim(), result.proof);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t import the card for text verification.");
+      setError(errorMessage(caught, "Couldn’t import the card for text verification."));
     } finally {
       setBusy(false);
     }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { readDeckArtworkRows } from "./deckArtworkWorkspace";
 import { readLook, saveLook } from "./tabletop/deckAppearance";
 import "./deck-import-match.css";
-import { api, deckProviderHint, deckProviderNames, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
+import { api, deckProviderHint, deckProviderNames, errorMessage, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels, deckEditorText } from "./DeckEditor";
 
@@ -136,7 +136,7 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         else setReview(incoming);
       }
     } catch (problem) {
-      if (active.current) setError(problem instanceof Error ? problem.message : "Could not review the import.");
+      if (active.current) setError(errorMessage(problem, "Could not review the import."));
     } finally {
       if (active.current) setBusy(false);
     }
@@ -159,7 +159,7 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
       if (file.size > 2_000_000) throw new Error("The deck file exceeds the supported import size.");
       setInput("text", await file.text());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not read the deck file.");
+      setError(errorMessage(caught, "Could not read the deck file."));
     } finally {
       setBusy(false);
     }
@@ -310,7 +310,7 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
       }
       onMatched({summary:result.deck,deck:result.definition,primer:original?.primer ?? null,card_details:incoming.card_details}, original?.summary.id ?? "");
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Unable to save this list.");
+      setProblem(errorMessage(error, "Unable to save this list."));
     } finally { setWorking(false); }
   }
 

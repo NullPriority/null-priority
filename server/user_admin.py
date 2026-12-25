@@ -13,7 +13,7 @@ from pydantic import Field
 from .site_controls import controls
 from .deck_artwork import erase_account_artwork
 from .permissions import PERMISSIONS, bootstrap_admin, effective_permissions, role_permissions
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json
 from .store import ServerStore, StoreForbidden, require_session, token_hash, utc_now
 
 
@@ -158,7 +158,6 @@ def my_permissions(
 
 def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)):
     from .admin_dashboard import dashboard
-    from fastapi.responses import JSONResponse
 
     store = runtime.store
     with store._connection() as db:
@@ -166,7 +165,7 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
             _require(db, store, guest["guest_id"], permission, request)
         data = dashboard(db, request.app.state.runtime.settings.game_root)
         data["controls"] = controls(db)
-    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+    return private_json(data)
 
 
 def admin_analytics(
@@ -174,7 +173,6 @@ def admin_analytics(
     guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
 ):
     from .admin_analytics import analytics, player_statistics
-    from fastapi.responses import JSONResponse
 
     with runtime.store._connection() as db:
         db.execute("BEGIN")
@@ -186,7 +184,7 @@ def admin_analytics(
             data = player_statistics(db, player).get(player)
             if data is None:
                 raise HTTPException(404, "Player not found")
-    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+    return private_json(data)
 
 
 async def site_controls(

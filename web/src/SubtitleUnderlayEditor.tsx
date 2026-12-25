@@ -26,7 +26,7 @@ export function SubtitleUnderlayEditor({ image, initialRow, subtitle }: { image:
 
   return <details className="deck-artwork-earlier">
     <summary>Restore artwork behind the subtitle</summary>
-    <p>Use your matching authorized source image. Quorune restores the artwork and places a transparent subtitle layer over it.</p>
+    <p>Use your matching authorized source image. Null Priority restores the artwork and places a transparent subtitle layer over it.</p>
     <label>Matching source image
       <input type="file" accept="image/png,image/jpeg" disabled={busy}
         onChange={event => { setFile(event.currentTarget.files?.[0]); setResult(undefined); }} />

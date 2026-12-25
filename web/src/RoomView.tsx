@@ -7,7 +7,7 @@ import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
 import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
-import { api, ApiError, type ImportVisibility, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type PreconSummary, type Room, type SavedDeck, type StartingPlayer } from "./api";
+import { api, ApiError, errorMessage, type ImportVisibility, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type PreconSummary, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { RoomSeats } from "./RoomSeats";
 import { worldFor, worldSetting, worlds } from "./tabletop/scene/worlds";
 import { useTableArrival } from "./tabletop/useTableArrival";
@@ -274,7 +274,7 @@ export function RoomView({
       }
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : "Couldn't open the saved list.");
+      setMessage(errorMessage(caught, "Couldn't open the saved list."));
     } finally {
       setBusy(false);
     }
@@ -299,7 +299,7 @@ export function RoomView({
       setVisualEditor(true);
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : "Couldn't import the public list.");
+      setMessage(errorMessage(caught, "Couldn't import the public list."));
     } finally {
       setBusy(false);
     }
@@ -428,7 +428,7 @@ export function RoomView({
       setMessage(decision === "permit_once" ? "The player can join this room once more." : "The player is banned from this room.");
     } catch (caught) {
       setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : "Couldn’t review that join request.");
+      setMessage(errorMessage(caught, "Couldn’t review that join request."));
     } finally {
       setBusy(false);
     }

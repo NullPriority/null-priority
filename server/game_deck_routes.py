@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.deck import DeckDefinition
 
+from .card_name_search import card_details
 from .deck_discovery import _public_printing
 from .request_auth import RequestRuntime, _guest, _runtime
 from .store import StoreForbidden
@@ -22,18 +23,12 @@ def _card_details(
     runtime: GameDeckRuntime, game_id: str, names: Iterable[str],
     card_summary: Callable[[CardRecord], dict[str, Any]],
 ) -> dict[str, Any]:
-    details: dict[str, Any] = {}
     try:
         database = runtime._database_for_game(game_id)
-        for name in dict.fromkeys(names):
-            try:
-                details[name] = card_summary(database.lookup(name, fuzzy=False))
-            except KeyError:
-                continue
+        return card_details(database, names, card_summary)
     except (OSError, ValueError, DatabaseError):
         # The frozen list is available even if the record or its catalog is not.
-        pass
-    return details
+        return {}
 
 
 def submitted_deck_display(

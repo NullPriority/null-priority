@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request, type DeckPrinting } from "./api";
+import { errorMessage, request, type DeckPrinting } from "./api";
 import { printingLabel } from "./CardSurface";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import type { SpectatorRequestStatus } from "./SpectatorAdmission";
@@ -42,7 +42,7 @@ function SharedCards({ gameId, requestId, seat, scope, onClose }: {
     } catch (error) {
       if (!signal.aborted) {
         setContent(undefined);
-        setProblem(error instanceof Error ? error.message : "Couldn’t load the shared cards.");
+        setProblem(errorMessage(error, "Couldn’t load the shared cards."));
       }
       throw error;
     }
@@ -89,7 +89,7 @@ export function SpectatorSharedZones({ gameId }: { gameId: string }) {
       if (!signal.aborted) {
         setSeats(undefined);
         setShown(undefined);
-        setProblem(error instanceof Error ? error.message : "Couldn’t check shared cards.");
+        setProblem(errorMessage(error, "Couldn’t check shared cards."));
       }
       throw error;
     }
@@ -106,7 +106,7 @@ export function SpectatorSharedZones({ gameId }: { gameId: string }) {
       setSeats((current) => current?.map((row) => row.seat === seat ? { ...row, [scope]: permission } : row));
       refresh();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : `Couldn’t request this ${scope}.`);
+      setProblem(errorMessage(error, `Couldn’t request this ${scope}.`));
     } finally {
       setBusy(false);
     }
@@ -154,7 +154,7 @@ export function PlayerShareRequests({ gameId }: { gameId: string }) {
       const { requests: current } = await request<{ requests: OwnerRequest[] }>(sharePath(gameId) + "/owner", { signal });
       if (!signal.aborted && revision === changes.current) setRequests(current);
     } catch (error) {
-      if (!signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load sharing requests.");
+      if (!signal.aborted) setProblem(errorMessage(error, "Couldn’t load sharing requests."));
       throw error;
     }
   });
@@ -170,7 +170,7 @@ export function PlayerShareRequests({ gameId }: { gameId: string }) {
       setRequests((current) => current?.flatMap((row) => row.id !== id ? [row]
         : status === "approved" ? [{ ...row, status }] : []));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t review this sharing request.");
+      setProblem(errorMessage(error, "Couldn’t review this sharing request."));
     } finally {
       setBusy(false);
       refresh();

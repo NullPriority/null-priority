@@ -157,16 +157,25 @@ async function requestDeckAdvice<T>(purpose: "review" | "primer", draft: CodexDe
     : response as T;
 }
 
+export function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string, revokeDelayMs = 1000): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs);
+}
+
 export async function downloadDeckArtworkArchive(path: string) {
   const response = await fetch(path, { credentials: "include", cache: "no-store", headers: { "X-Commander-Tab": browserTabId() } });
   if (!response.ok) throw new ApiError("Could not download this deck’s artwork.", response.status, null);
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = /filename="?(deck-artwork-[0-9a-f]{32}\.zip)/i.exec(response.headers.get("content-disposition") ?? "")?.[1]
+  const filename = /filename="?(deck-artwork-[0-9a-f]{32}\.zip)/i.exec(response.headers.get("content-disposition") ?? "")?.[1]
     ?? "deck-artwork.zip";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  triggerBlobDownload(await response.blob(), filename, 30_000);
 }
 
 export type ClipAudience = "self" | "table" | "public_preview";

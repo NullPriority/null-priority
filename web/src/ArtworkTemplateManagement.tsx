@@ -1,6 +1,6 @@
 import { ArtworkBatchReview } from "./ArtworkBatchReview";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { request, requestImage } from "./api";
+import { errorMessage, request, requestImage, triggerBlobDownload } from "./api";
 import ArtworkTemplateEditor from "./ArtworkTemplateEditor";
 import {
   ArtworkTemplateGrid, ArtworkTemplateImage, ArtworkTemplateSearch, matchesTemplate, type TemplateCollection,
@@ -27,12 +27,7 @@ function downloadTemplates(presets: readonly Preset[], rows: ReadonlyMap<string,
     };
   });
   const file = new Blob([JSON.stringify({ schema_version: 1, templates }, null, 2) + "\n"], {type:"application/json"});
-  const href = URL.createObjectURL(file);
-  const download = document.createElement("a");
-  download.href = href;
-  download.download = presets.length === 1 ? presets[0].id + ".json" : "artwork-templates.json";
-  download.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
+  triggerBlobDownload(file, presets.length === 1 ? presets[0].id + ".json" : "artwork-templates.json");
 }
 
 const statusChoices = [
@@ -133,7 +128,7 @@ export default function ArtworkTemplateManagement() {
         setRun(result.run);
         setAvailable(result.generation_available);
       } catch (caught) {
-        if (!control.signal.aborted && !active) setError(caught instanceof Error ? caught.message : "Couldn’t load templates.");
+        if (!control.signal.aborted && !active) setError(errorMessage(caught, "Couldn’t load templates."));
       } finally {
         if (!control.signal.aborted && active) timer = setTimeout(refresh, 1500);
       }
@@ -170,7 +165,7 @@ export default function ArtworkTemplateManagement() {
       setShowcase(selected);
       setBulkAction("showcase");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load showcase templates.");
+      setError(errorMessage(cause, "Could not load showcase templates."));
     } finally { setDispatching(false); }
   }
 
@@ -200,7 +195,7 @@ export default function ArtworkTemplateManagement() {
         setFilter("all");
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t update the draft queue.");
+      setError(errorMessage(caught, "Couldn’t update the draft queue."));
     } finally {
       writing.current = false;
       setDispatching(false);
@@ -224,7 +219,7 @@ export default function ArtworkTemplateManagement() {
       setFilter("all");
       setNotice("All drafts discarded.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t discard the drafts.");
+      setError(errorMessage(caught, "Couldn’t discard the drafts."));
     } finally {
       writing.current = false;
       setDispatching(false);
@@ -252,7 +247,7 @@ export default function ArtworkTemplateManagement() {
       setRows(current => new Map([...(current ?? []), ...result.templates.map(row => [row.template, row] as const)]));
       setNotice(result.templates.length + " previews published.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t approve the drafts.");
+      setError(errorMessage(caught, "Couldn’t approve the drafts."));
     } finally {
       writing.current = false;
       setDispatching(false);
