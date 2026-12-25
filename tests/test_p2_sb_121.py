@@ -42,7 +42,7 @@ from quorune.semantic_runtime.combat_triggers_10_runtime import (
     bind_p2_b4_01_effect,
     is_eligible_donal_spell,
 )
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, place_card_instance
 
 
 def _make_deck(name: str, commander_name: str, filler_names: list[str]) -> DeckDefinition:
@@ -69,29 +69,15 @@ def _spawn_card(engine: CommanderEngine, owner: str, card_name: str, zone: str =
     assert rec is not None, f"Card not found in DB: {card_name}"
     oid = f"test-{rec.name.lower().replace(' ', '-')}-{engine._next_ref('T')}"
     card = engine._create_card_instance(
-        rec,
-        owner=owner,
-        controller=owner,
-        zone=zone,
+        rec, owner=owner, controller=owner, zone=zone,
     ) if hasattr(engine, "_create_card_instance") else None
     if card is None:
-        from quorune.model import CardInstance
-
-        ref = engine._next_ref("O")
-        card = CardInstance(
-            object_id=oid,
-            ref=ref,
-            oracle_id=rec.oracle_id,
-            printed_name=rec.name,
-            owner=owner,
-            controller=owner,
-            zone=zone,
-            marked_damage=0,
+        card = place_card_instance(
+            engine, object_id=oid, ref=engine._next_ref("O"), oracle_id=rec.oracle_id,
+            printed_name=rec.name, owner=owner, controller=owner, zone=zone,
             annotations={"type_line": rec.type_line, "keywords": list(rec.keywords or ())},
+            zone_owner_mode="owner", zone_storage="if_present",
         )
-        engine.state.cards[card.object_id] = card
-        if zone in engine.state.players[owner].zones:
-            engine.state.players[owner].zones[zone].append(card.object_id)
     return card
 
 

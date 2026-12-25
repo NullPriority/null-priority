@@ -16,7 +16,7 @@ from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine, GameConfig
-from quorune.model import CardInstance, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_02_choices import (
@@ -50,6 +50,7 @@ from quorune.semantic_runtime.tokens_counters_casey_donatello_runtime import (
     bind_p2_b5_38_effect,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 
 class _DummySink:
@@ -63,26 +64,7 @@ class _DummySink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    return GameState(
-        game_id="test_p2_sb_218",
-        config=GameConfig(seed=1),
-        players=players,
-        cards={},
-        deck_names={seat: seat for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        priority_player=seats[0],
-        phase="main1",
-        step="main1",
-        turn_sequence=1,
-    )
+    return make_basic_state('test_p2_sb_218', seats=seats, active_player=seats[0], seed=1, phase='main1', step='main1', priority_player=seats[0], deck_names={seat: seat for seat in seats})
 
 
 def _add_card(

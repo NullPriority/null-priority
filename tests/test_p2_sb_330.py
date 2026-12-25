@@ -13,7 +13,7 @@ import random
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -32,6 +32,7 @@ from quorune.semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state
 
 THASSAS_INTERVENTION_OID = "f7c89d03-606e-4284-90dd-64b1fbebfb4d"
 GROWTH_CYCLE_OID = "ec714e79-10ec-43ea-a0ff-f8c9083fe015"
@@ -62,22 +63,7 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            p.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-330",
-        config=GameConfig(),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-330', active_player=None, seed=None, turn_sequence=None, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

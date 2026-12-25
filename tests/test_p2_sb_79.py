@@ -62,7 +62,7 @@ from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
     is_basic_land_card,
     tally_caradhras_votes,
 )
-from session_fixture_support import make_filler_deck as _make_deck
+from session_fixture_support import make_filler_deck as _make_deck, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_19.json"
@@ -90,17 +90,11 @@ def _spawn_card(
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
     oid = engine._stable_runtime_id("card", ref)
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=owner,
-        zone=zone,
-        tapped=tapped,
+    card = place_card_instance(
+        engine, object_id=oid, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=owner, zone=zone, tapped=tapped,
+        zone_owner_mode="owner", zone_storage="non_stack",
     )
-    engine.state.cards[oid] = card
     if zone == "stack":
         engine.state.stack.append(
             StackItem(
@@ -113,8 +107,6 @@ def _spawn_card(
                 source_object_id=oid,
             )
         )
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
     return card
 
 

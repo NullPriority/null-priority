@@ -31,6 +31,7 @@ from quorune.library_order_model import (
     LibraryArrivalOrder,
 )
 from quorune.model import CardInstance
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_runtime.action_permissions import (
     LibraryTopVisibility,
     finish_special_action_visibility,
@@ -61,21 +62,11 @@ def _make_card(
     revealed_to: list[str] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=f"oracle-{object_id}",
-        printed_name=f"Card {object_id}",
-        owner=owner,
-        controller=owner if controller is None else controller,
-        zone=zone,
-        object_kind="card",
-        zone_change_counter=zone_change_counter,
-        zone_timestamp=zone_timestamp,
-        face_down=face_down,
-        known_to=list(known_to or []),
-        revealed_to=list(revealed_to or []),
-        annotations=dict(annotations or {}),
+    return build_card_instance(
+        object_id, object_id, f"oracle-{object_id}", f"Card {object_id}", owner,
+        controller=controller, zone=zone, object_kind="card",
+        zone_change_counter=zone_change_counter, zone_timestamp=zone_timestamp,
+        face_down=face_down, known_to=known_to or [], revealed_to=revealed_to or [], annotations=annotations,
     )
 
 

@@ -34,7 +34,7 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import build_registered_semantics, create_direct_state_engine
+from session_fixture_support import build_registered_semantics, create_direct_state_engine, place_card_instance
 
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_sb_02.json"
 
@@ -98,24 +98,14 @@ def _put_on_battlefield(
     suffix: str = "1",
 ) -> CardInstance:
     rec = engine.card_db.lookup(card_name)
-    ctrl = controller or owner
     oid = f"{owner}-{card_name.lower().replace(' ', '-').replace(':', '').replace(',', '')}-{suffix}"
-    card = CardInstance(
-        object_id=oid,
-        ref=oid,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone="battlefield",
-        zone_change_counter=1,
-        counters=dict(counters or {}),
-        marked_damage=damage,
+    return place_card_instance(
+        engine, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=controller, zone="battlefield", zone_change_counter=1,
+        counters=dict(counters or {}), marked_damage=damage,
+        entered_turn=engine.state.turn_sequence,
+        zone_owner_mode="controller", zone_storage="setdefault",
     )
-    card.entered_battlefield_turn_sequence = engine.state.turn_sequence
-    engine.state.cards[oid] = card
-    engine.state.players[ctrl].zones.setdefault("battlefield", []).append(oid)
-    return card
 
 
 def _put_in_library(

@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
+from .semantic_runtime_helpers_10 import shared_card_mana_value
 
 
 # === p2_b2_13_runtime ===
@@ -104,16 +105,11 @@ def _card_is_land(host: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    data = host._effective_card_data(card)
-    raw_cost = data.get("mana_cost")
-    if isinstance(raw_cost, str) and raw_cost.strip():
-        return mana_value_from_cost(raw_cost, hybrid_max=True)
-    raw_mv = data.get("mana_value")
-    if type(raw_mv) is int:
-        return max(0, raw_mv)
-    if type(raw_mv) is float:
-        return max(0, int(raw_mv))
-    return 0
+    return int(shared_card_mana_value(
+        host, card, sources=("eff_cost", "eff_mv"),
+        mv_from_cost_fn=mana_value_from_cost, hybrid_max=True,
+        exact_int_float_type=True, clamp_nonneg=True,
+    ))
 
 
 def _spell_damage_source_snapshot(host: Any, item: Any, fallback_name: str) -> Any:

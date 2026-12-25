@@ -30,7 +30,10 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_effective_card_data_query,
 )
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .semantic_runtime_helpers_10 import (
+    shared_ensure_stats_list,
+    shared_numeric_power,
+)
 
 
 # === p2_b3_01_runtime ===
@@ -675,25 +678,10 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        try:
-            return int(stat_fn(card.object_id, "power"))
-        except Exception:
-            pass
-    annotations = getattr(card, "annotations", None)
-    ann_map = annotations if isinstance(annotations, Mapping) else {}
-    if ann_map.get("earthbent"):
-        base = _parse_optional_int(ann_map.get("base_power"))
-        if base is None:
-            base = 0
-    else:
-        data = _effective_card_data(host_or_query, card)
-        base = _parse_optional_int(data.get("power")) or 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return shared_numeric_power(
+        host_or_query, card, effective_card_data_fn=_effective_card_data,
+        parse_int_fn=_parse_optional_int, earthbent_ann_base=True,
+    )
 
 
 

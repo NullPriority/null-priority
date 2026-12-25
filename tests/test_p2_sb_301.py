@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 TAINTED_INDULGENCE_OID = "6944092f-22c6-4b65-840d-8c1b70883127"
 TAKE_TO_THE_STREETS_OID = "b3606b80-8d1b-4417-8902-a7ccf6b97cbb"
@@ -70,26 +71,7 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 3,
 ) -> GameState:
-    players = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        for z in ("battlefield", "hand", "graveyard", "exile", "library", "stack"):
-            ps.zones.setdefault(z, [])
-        players[seat] = ps
-    state = GameState(
-        game_id="test-p2-sb-301",
-        config=GameConfig(seed=301),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-301', seats=seats, active_player=active_player, seed=301, turn_sequence=turn_sequence, zones=('stack',))
 
 
 def _add_card(

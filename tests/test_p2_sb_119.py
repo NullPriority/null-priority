@@ -54,7 +54,7 @@ from quorune.semantic_runtime.draw_library_09_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -98,28 +98,16 @@ def _put_card_in_zone(
     power: str | None = None,
     toughness: str | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    oid = f"obj_{ref}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        is_token=is_token,
-        annotations={
-            "type_line": type_line,
-            "is_token": is_token,
-            **({"power": power} if power is not None else {}),
-            **({"toughness": toughness} if toughness is not None else {}),
-        },
+    ann = {
+        "type_line": type_line, "is_token": is_token,
+        **({"power": power} if power is not None else {}),
+        **({"toughness": toughness} if toughness is not None else {}),
+    }
+    return place_card_instance(
+        engine, object_id=f"obj_{ref}", ref=ref, oracle_id=oracle_id, printed_name=name,
+        owner=owner, controller=controller, zone=zone, is_token=is_token, annotations=ann,
+        zone_owner_mode="bf_controller", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    target_seat = ctrl if zone == "battlefield" else owner
-    engine.state.players[target_seat].zones[zone].append(oid)
-    return card
 
 
 class TestP2SB119(unittest.TestCase):

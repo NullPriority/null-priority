@@ -15,14 +15,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.face_up_effect_model import TURN_FACE_UP_EVENT
-from quorune.model import (
-    CardInstance,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import (
     CREATION_INTENT_TYPES,
@@ -44,6 +37,7 @@ from quorune.semantic_runtime.damage_removal_witnesses_projektor_runtime import 
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_20.json"
@@ -181,21 +175,7 @@ class _FakeSink:
 def _make_state(
     seats: tuple[str, ...] = ("p1", "p2", "p3"),
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for pstate in players.values():
-        for z in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            pstate.zones.setdefault(z, [])
-    return GameState(
-        game_id="test-p2-sb-260",
-        config=GameConfig(seed=260),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-260', seats=seats, active_player=None, seed=260, turn_sequence=None, zones=('stack',))
 
 
 def _add_card(

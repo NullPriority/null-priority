@@ -508,6 +508,96 @@ def make_gamestate_card_sink(
     return SimpleNamespace(**sink_kwargs)
 
 
+def build_card_instance(
+    object_id: str,
+    ref: str,
+    oracle_id: str,
+    printed_name: str,
+    owner: str,
+    *,
+    controller: str | None = None,
+    zone: str = "battlefield",
+    marked_damage: int = 0,
+    tapped: bool = False,
+    phased_out: bool = False,
+    renowned: bool = False,
+    is_token: bool = False,
+    face_down: bool = False,
+    attached_to: str | None = None,
+    attachments: Sequence[str] | None = None,
+    object_kind: str | None = None,
+    zone_change_counter: int | None = None,
+    zone_timestamp: int | None = None,
+    known_to: Sequence[str] | None = None,
+    revealed_to: Sequence[str] | None = None,
+    counters: dict[str, int] | None = None,
+    annotations: dict[str, Any] | None = None,
+    type_line: str | None = None,
+    power: str | int | None = None,
+    toughness: str | int | None = None,
+    loyalty: str | None = None,
+    mana_cost: str | None = None,
+    mana_value: int | None = None,
+    keywords: Sequence[str] | None = None,
+    colors: Sequence[str] | None = None,
+    ann_phased_out: bool = False,
+    ann_mode: Literal["update", "setdefault"] = "update",
+) -> CardInstance:
+    ann = dict(annotations) if annotations else {}
+    entries: tuple[tuple[str, Any], ...] = (
+        ("type_line", type_line),
+        ("power", power),
+        ("toughness", toughness),
+        ("loyalty", loyalty),
+        ("mana_cost", mana_cost),
+        ("mana_value", mana_value),
+        ("keywords", list(keywords) if keywords is not None else None),
+        ("colors", list(colors) if colors is not None else None),
+    )
+    for key, val in entries:
+        if val is None:
+            continue
+        if ann_mode == "setdefault":
+            ann.setdefault(key, val)
+        else:
+            ann[key] = val
+    if ann_phased_out:
+        ann["phased_out"] = True
+
+    card_kwargs: dict[str, Any] = {
+        "object_id": object_id,
+        "ref": ref,
+        "oracle_id": oracle_id,
+        "printed_name": printed_name,
+        "owner": owner,
+        "controller": owner if controller is None else controller,
+        "zone": zone,
+        "marked_damage": marked_damage,
+        "annotations": ann,
+        "tapped": tapped,
+        "phased_out": phased_out,
+        "renowned": renowned,
+        "is_token": is_token,
+        "face_down": face_down,
+        "attached_to": attached_to,
+    }
+    if attachments is not None:
+        card_kwargs["attachments"] = list(attachments)
+    if object_kind is not None:
+        card_kwargs["object_kind"] = object_kind
+    if zone_change_counter is not None:
+        card_kwargs["zone_change_counter"] = zone_change_counter
+    if zone_timestamp is not None:
+        card_kwargs["zone_timestamp"] = zone_timestamp
+    if known_to is not None:
+        card_kwargs["known_to"] = list(known_to)
+    if revealed_to is not None:
+        card_kwargs["revealed_to"] = list(revealed_to)
+    if counters is not None:
+        card_kwargs["counters"] = dict(counters)
+    return CardInstance(**card_kwargs)
+
+
 def make_engine_card_adder(
     attach_card: Callable[..., CardInstance],
 ) -> Callable[..., CardInstance]:

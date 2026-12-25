@@ -8,7 +8,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -38,6 +38,7 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
 from session_fixture_support import open_recovery_db as _open_recovery_db
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
+from runtime_assertion_support import make_basic_state
 
 
 class _FakeHost:
@@ -58,21 +59,7 @@ class _FakeHost:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), *, life: int = 40, turn_number: int = 1) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True, life=life) for seat in seats}
-    state = GameState(
-        game_id="test-upkeep-discard-gambit",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = turn_number
-    return state
+    return make_basic_state('test-upkeep-discard-gambit', seats=seats, active_player=seats[0], seed=None, turn_sequence=turn_number, life=life)
 
 
 def _add_card(

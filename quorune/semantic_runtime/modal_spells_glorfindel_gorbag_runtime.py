@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -184,37 +185,14 @@ def _move_to_graveyard(sink: Any, card: Any) -> bool:
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw a single card for ``controller`` and return its ref if drawn."""
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        draw_fn(controller, 1)
-        state = _resolve_state(sink)
-        pstate = (getattr(state, "players", None) or {}).get(controller)
-        if pstate is not None:
-            hand = (getattr(pstate, "zones", None) or {}).get("hand") or []
-            if hand:
-                card = _card_by_object_id_or_ref(sink, hand[-1])
-                return str(getattr(card, "ref", hand[-1])) if card is not None else str(hand[-1])
-        return None
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        return None
-    oid = library.pop(0)
-    hand = zones.setdefault("hand", [])
-    if isinstance(hand, list) and oid not in hand:
-        hand.append(oid)
-    card = _card_by_object_id_or_ref(sink, oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = controller
-        return str(getattr(card, "ref", oid))
-    return str(oid)
+    return shared_draw_one_card_via_draw_cards_or_pop(
+        sink,
+        controller,
+        dedup_hand=True,
+        cast_ref_str=True,
+        hand_last_on_draw_cards=True,
+        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
+    )
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

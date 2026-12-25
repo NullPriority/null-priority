@@ -13,6 +13,7 @@ import unittest
 from typing import Any
 
 from quorune.model import CardInstance, Event, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_14_choices import (
@@ -57,22 +58,11 @@ def _make_card(
     tapped: bool = False,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    ann: dict[str, Any] = {"type_line": type_line}
-    if annotations:
-        ann.update(annotations)
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller if controller is not None else owner,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage, tapped=tapped,
+        annotations={"type_line": type_line, **(annotations or {})},
     )
-    card.tapped = tapped
-    return card
 
 
 def _make_state(

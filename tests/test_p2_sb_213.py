@@ -47,6 +47,7 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_stack_item as _build_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_33.json"
@@ -115,14 +116,10 @@ def _stack_item(
     label: str,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
-        ref=f"stack_{source_object_id}",
-        stack_id=str(source_object_id),
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=str(source_object_id),
-        context=dict(context or {}),
+    return _build_stack_item(
+        ref=f"stack_{source_object_id}", stack_id=str(source_object_id),
+        label=label, kind="spell", controller=controller,
+        source_object_id=str(source_object_id), context=dict(context or {}),
     )
 
 

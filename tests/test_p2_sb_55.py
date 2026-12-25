@@ -62,6 +62,7 @@ from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
     resolve_bygone_marvels_spell_item,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,14 +72,7 @@ _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB55 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=20261220)
-    return CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    return create_uniform_commander_engine(db, deck_name="P2 SB55 Test", seats=seats, seed=20261220)
 
 
 def _attach_card(

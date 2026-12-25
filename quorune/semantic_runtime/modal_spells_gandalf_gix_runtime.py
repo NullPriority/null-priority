@@ -32,6 +32,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -217,33 +218,18 @@ def _move_card_to_zone(
     *,
     to_top: bool = False,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or dest_player)
-    old_owner = str(getattr(card, "owner", "") or dest_player)
-    players = getattr(state, "players", {}) or {}
-
-    for pseat in (old_controller, old_owner, dest_player):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-
-    card.zone = dest_zone
-    card.controller = dest_player if dest_zone == "battlefield" else old_owner
-    if dest_zone != "battlefield":
-        card.tapped = False
-
-    target_player = players.get(dest_player)
-    if target_player is not None:
-        zone_list = target_player.zones.setdefault(dest_zone, [])
-        if oid in zone_list:
-            zone_list.remove(oid)
-        if to_top:
-            zone_list.insert(0, oid)
-        else:
-            zone_list.append(oid)
+    shared_move_card_to_zone_positioned(
+        sink,
+        card,
+        dest_zone,
+        controller=dest_player,
+        insert_at_front=to_top,
+        dispatch_sink=False,
+        public_zones_to_owner=False,
+        remove_mode="seats_all_occurrences",
+        set_controller_mode="bf_else_owner",
+        reset_tapped_outside_bf=True,
+    )
 
 
 def _move_card_via_engine_or_state(

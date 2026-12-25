@@ -13,7 +13,7 @@ import random
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -33,6 +33,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 RAKDOSS_RETURN_OID = "52d1d575-3e7f-4df1-8c89-aee0cac03aca"
 DOVINS_DISMISSAL_OID = "6db5f1a7-4cd8-42e2-a5d8-1603206ad0cc"
@@ -62,22 +63,7 @@ class _FakeSink:
 
 
 def _make_state() -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for zone in ("library", "hand", "battlefield", "graveyard", "exile", "stack"):
-            p.zones.setdefault(zone, [])
-    return GameState(
-        game_id="test-p2-sb-338",
-        config=GameConfig(),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-338', active_player=None, seed=None, turn_sequence=None, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

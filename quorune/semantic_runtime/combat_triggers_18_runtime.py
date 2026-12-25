@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
+from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
 # === p2_b7_01_runtime ===
@@ -125,16 +126,10 @@ def _move_card_zone(
 # ---------------------------------------------------------------------------
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and getattr(card, "zone", None) == "hand"
-        and str(getattr(card, "owner", getattr(card, "controller", "")) or "") == controller
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_hand_cards(
+        host_or_query, controller, resolve_state_fn=_resolve_state,
+        source="scan", owner_fallback_controller=True,
+    )
 
 
 def distinct_graveyard_mana_values(

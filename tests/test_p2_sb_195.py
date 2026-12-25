@@ -35,7 +35,7 @@ from quorune.semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     P2_B5_15_OPS,
     bind_p2_b5_15_effect,
 )
-from tests.engine_card_fixture_support import make_namespace_card_sink
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_card_sink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_15.json"
@@ -57,23 +57,10 @@ def _make_card(
     tapped: bool = False,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    if type_line:
-        ann["type_line"] = type_line
-    if mana_value:
-        ann["mana_value"] = mana_value
-    if power:
-        ann["power"] = power
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        tapped=tapped,
-        annotations=ann,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, tapped=tapped, annotations=annotations,
+        type_line=type_line or None, mana_value=mana_value or None, power=power or None,
     )
 
 

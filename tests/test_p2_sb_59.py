@@ -64,7 +64,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.turn_history_model import TurnHistoryEvent
-from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from session_fixture_support import build_registered_semantics, create_uniform_commander_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_51.json"
@@ -123,20 +123,11 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name or "Island")
     assert rec is not None, f"Card not found: name={name!r}, oracle_id={oracle_id!r}"
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        zone_change_counter=1,
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=controller, zone=zone, zone_change_counter=1,
+        zone_owner_mode="bf_controller", zone_storage="strict",
     )
-    engine.state.cards[card.object_id] = card
-    engine.state.players[ctrl if zone == "battlefield" else owner].zones[zone].append(card.object_id)
-    return card
 
 
 def _record_history(

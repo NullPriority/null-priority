@@ -54,7 +54,7 @@ from quorune.semantic_runtime.static_control_twelfth_valeyard_runtime import (
     valeyard_extra_vote_bonus,
     valeyard_vote_counts,
 )
-from session_fixture_support import create_deck_spec_engine
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_63.json"
@@ -81,18 +81,11 @@ def _put_on_battlefield(
     seat: str,
     phased_out: bool = False,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=object_id,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
-        phased_out=phased_out,
+    return place_card_instance(
+        engine, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=printed_name,
+        owner=seat, controller=seat, zone="battlefield", phased_out=phased_out,
+        zone_storage="none",
     )
-    engine.state.cards[object_id] = card
-    return card
 
 
 def _fake_query(active_seats: tuple[str, ...] = ("A", "B")) -> SimpleNamespace:

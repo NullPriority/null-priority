@@ -1,8 +1,11 @@
 """Exact compiler wiring, fail-closed, and Scryfall ruling tests for p2-trample-men."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
-from capability_registry_support import registry_without_caps
+from capability_registry_support import (
+    build_cap_entry,
+    registry_without_caps,
+    upsert_capability_entries_registry,
+)
 
 import json
 import os
@@ -208,10 +211,7 @@ EXPECTED_RULINGS_COUNTS: dict[str, int] = {
 
 
 def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    caps: list[dict[str, object]] = raw["capabilities"]
-    by_id = {entry["id"]: entry for entry in caps}
-
+    entries: list[dict[str, object]] = []
     for _, cap_id, _, deps, _, _, _ in CARD_SPECS:
         external_deps = [d for d in deps if d != cap_id]
         profiles = (
@@ -219,68 +219,48 @@ def _registry_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:
             if cap_id == CAP_CRIMSON_HONOR_GUARD
             else ["traditional", "commander_duel", "commander_review"]
         )
-        if cap_id in by_id:
-            entry = by_id[cap_id]
-            entry["status"] = "trusted"
-            entry["blockers"] = []
-            entry["dependencies"] = external_deps
-            entry["supported_profiles"] = profiles
-        else:
-            caps.append(
-                {
-                    "id": cap_id,
-                    "version": 1,
-                    "status": "trusted",
-                    "applicability": {
-                        "summary": f"P2 wire handler for {cap_id}.",
-                        "inputs": ["pinned catalog oracle text"],
-                        "outputs": ["exact typed Oracle IR node"],
-                        "exclusions": ["unmatched face text or missing capability"],
-                    },
-                    "official_rules": ["603.2"],
-                    "supported_profiles": profiles,
-                    "dependencies": external_deps,
-                    "implementation_components": [
-                        "quorune.compiler.p2_wire_trample_menace.P2_FACE_HANDLERS",
-                    ],
-                    "dependency_fail_closed_status": "passed",
-                    "dependency_fail_closed_rationale": (
-                        "Fails closed in test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed."
-                    ),
-                    "implementation_mutation_status": "killed",
-                    "implementation_mutation_rationale": "Fails closed on mismatched text or missing capability.",
-                    "required_evidence": [
-                        "positive",
-                        "negative",
-                        "interaction",
-                        "multiplayer",
-                        "privacy",
-                        "replay",
-                    ],
-                    "positive_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "negative_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "interaction_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "multiplayer_tests": [
-                        "test_p2_wire_trample_menace_crimson_honor_guard_and_vincent_rulings"
-                    ],
-                    "privacy_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "replay_tests": [
-                        "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
-                    ],
-                    "blockers": [],
-                }
+        entries.append(
+            build_cap_entry(
+                cap_id=cap_id,
+                official_rules=["603.2"],
+                dependencies=external_deps,
+                supported_profiles=profiles,
+                summary=f"P2 wire handler for {cap_id}.",
+                inputs=["pinned catalog oracle text"],
+                outputs=["exact typed Oracle IR node"],
+                exclusions=["unmatched face text or missing capability"],
+                implementation_components=[
+                    "quorune.compiler.p2_wire_trample_menace.P2_FACE_HANDLERS",
+                ],
+                dependency_fail_closed_rationale=(
+                    "Fails closed in test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed."
+                ),
+                implementation_mutation_rationale="Fails closed on mismatched text or missing capability.",
+                positive_tests=[
+                    "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
+                ],
+                negative_tests=[
+                    "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
+                ],
+                interaction_tests=[
+                    "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
+                ],
+                multiplayer_tests=[
+                    "test_p2_wire_trample_menace_crimson_honor_guard_and_vincent_rulings"
+                ],
+                privacy_tests=[
+                    "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
+                ],
+                replay_tests=[
+                    "test_p2_wire_trample_menace_all_cards_compile_exact_and_fail_closed"
+                ],
             )
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+        )
+    return upsert_capability_entries_registry(
+        entries,
+        registry_path=REGISTRY_PATH,
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:

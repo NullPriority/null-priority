@@ -21,6 +21,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -134,16 +135,9 @@ def _make_card(
     oracle_id: str = "00000000-0000-0000-0000-000000000000",
     printed_name: str = "Test Card",
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, oracle_id, printed_name, owner, controller=controller, zone=zone,
     )
-    return card
 
 
 class TestP2Sb125(unittest.TestCase):

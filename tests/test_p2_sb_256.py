@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import (
@@ -41,6 +41,7 @@ from quorune.semantic_runtime.general_effects_curator_deepfathom_runtime import 
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 CURATOR_ORACLE_ID = "0e636c98-67c7-4f02-b909-5d43e276fa41"
 DEEPFATHOM_ORACLE_ID = "0c0d6c7e-a7cc-49e0-bf84-3fc33dd10b90"
@@ -72,24 +73,7 @@ class _FakeSink:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for z in ("library", "hand", "battlefield", "graveyard", "exile", "stack", "command"):
-            p.zones.setdefault(z, [])
-    state = GameState(
-        game_id="test_p2_sb_256",
-        config=GameConfig(seed=42),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test_p2_sb_256', active_player=None, turn_sequence=turn_sequence, zones=('stack',), deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

@@ -33,7 +33,10 @@ from typing import Any, Mapping, Sequence
 from ..errors import GameRuleError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_09 import shared_card_type_set_query
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_10 import (
+    shared_find_card_by_ref,
+    shared_mana_value_from_cost,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -114,22 +117,7 @@ def card_is_artifact(host: Any, card: Any) -> bool:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(str(mana_cost)):
-        sym = token.strip().upper()
-        if not sym or sym == "X":
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            nums = [int(p) for p in parts if p.isdigit()]
-            total += max(nums) if nums else 1
-        else:
-            total += 1
-    return total
+    return shared_mana_value_from_cost(mana_cost)
 
 
 def card_mana_value(host: Any, card: Any) -> int:

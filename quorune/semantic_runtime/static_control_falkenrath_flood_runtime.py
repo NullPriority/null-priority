@@ -22,6 +22,7 @@ from ..entity_models import Event
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_10 import shared_host_card_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -77,18 +78,10 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
-    fn = getattr(host, "card_record", None)
-    if callable(fn):
-        try:
-            return fn(card)
-        except Exception:
-            return None
-    db = getattr(host, "db", None)
-    if db is not None and callable(getattr(db, "lookup", None)):
-        name = getattr(card, "printed_name", None)
-        if isinstance(name, str) and name:
-            return db.lookup(name)
-    return None
+    return shared_host_card_record(
+        host, card, db_attrs=("db",), lookup_order=(("lookup", "printed_name"),),
+        catch_all=False, return_none_on_host_error=True,
+    )
 
 
 def _card_type_line(host: Any, card: Any) -> str:

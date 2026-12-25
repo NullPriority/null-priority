@@ -39,6 +39,7 @@ from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,22 +125,9 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _mana_value_from_cost(mana_cost: str | None) -> int:
-    if not mana_cost:
-        return 0
-    total = 0
-    for symbol in _MANA_SYMBOL_RE.findall(str(mana_cost)):
-        sym = symbol.strip().upper()
-        if not sym or sym in {"X", "Y", "Z"}:
-            continue
-        if sym.isdigit():
-            total += int(sym)
-        elif "/" in sym:
-            parts = sym.split("/")
-            numeric = next((int(p) for p in parts if p.isdigit()), None)
-            total += numeric if numeric is not None else 1
-        else:
-            total += 1
-    return total
+    return shared_mana_value_from_cost(
+        mana_cost, zero_symbols=frozenset({"X", "Y", "Z"}), hybrid_take_max=False,
+    )
 
 
 def _card_mana_value(host: Any, card: Any) -> int:

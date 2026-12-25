@@ -34,7 +34,7 @@ from quorune.semantic_runtime.reanimate_graveyard_03_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import make_gamestate_card_sink
+from tests.engine_card_fixture_support import build_card_instance, make_gamestate_card_sink
 
 WIZARDS_SPELLBOOK_OID = "740fe41a-16bb-4c97-a03c-f678f15a0a0c"
 OBLIVIONS_HUNGER_OID = "517be4da-9aa0-4a83-a559-962df0450f2c"
@@ -56,23 +56,10 @@ def _make_card(
     type_line: str = "",
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ann: dict[str, object] = {}
-    if type_line:
-        ann["type_line"] = type_line
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        str(object_id), ref, oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line or None, counters=counters or None,
     )
-    if counters:
-        card.counters.update(counters)
-    return card
 
 
 def _make_sink(

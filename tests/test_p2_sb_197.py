@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.combat_triggers_scout_trickster_choices import (
@@ -56,22 +57,10 @@ def _make_card(
     type_line: str = "Creature — Human",
     keywords: tuple[str, ...] = (),
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=f"ref_{object_id}",
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "keywords": list(keywords),
-        },
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
+    return build_card_instance(
+        str(object_id), f"ref_{object_id}", oracle_id, printed_name, owner,
+        controller=controller, zone=zone, type_line=type_line, keywords=keywords,
     )
-    return card
 
 
 def _make_host(

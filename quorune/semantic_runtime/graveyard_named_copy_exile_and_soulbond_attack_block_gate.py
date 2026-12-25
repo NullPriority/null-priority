@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
     shared_is_creature_predicate,
@@ -323,19 +324,20 @@ def _shuffle_library_deterministic(host: Any, state: Any, player_id: str, source
     pstate = (getattr(state, "players", None) or {}).get(player_id)
     if pstate is None:
         return
-    zones = getattr(pstate, "zones", None) or {}
-    library = zones.get("library")
-    if not isinstance(library, list):
+    if not shared_shuffle_library_in_place(
+        host,
+        player_id,
+        seed_fn=lambda _s, lib: int.from_bytes(
+            hashlib.sha256(
+                f"{player_id}:{source_ref}:{len(lib)}:{','.join(str(x) for x in lib)}".encode("utf-8")
+            ).digest()[:8],
+            "big",
+        ),
+        pstate_override=pstate,
+        skip_if_len_le_one=True,
+        rng_order="sink",
+    ):
         return
-    if len(library) > 1:
-        host_rng = getattr(host, "rng", None)
-        if host_rng is not None and hasattr(host_rng, "shuffle"):
-            host_rng.shuffle(library)
-        else:
-            seed_material = f"{player_id}:{source_ref}:{len(library)}:{','.join(str(x) for x in library)}"
-            digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-            seed_int = int.from_bytes(digest[:8], "big")
-            random.Random(seed_int).shuffle(library)
     stats = getattr(pstate, "stats", None)
     if not isinstance(stats, dict):
         stats = {}

@@ -6,15 +6,7 @@ from pathlib import Path
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import (
-    CardInstance,
-    CombatState,
-    Event,
-    GameConfig,
-    GameState,
-    PlayerState,
-    StackItem,
-)
+from quorune.model import CardInstance, CombatState, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -38,6 +30,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_44.json"
@@ -67,25 +60,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats
-    }
-    state = GameState(
-        game_id="test_p2_sb_224",
-        config=GameConfig(seed=224),
-        players=players,
-        cards={},
-        turn_order=list(seats),
-        active_player=seats[0],
-        deck_names={seat: f"deck_{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.phase = "combat"
-    state.step = "declare_blockers"
-    state.turn_sequence = 3
-    return state
+    return make_basic_state('test_p2_sb_224', seats=seats, active_player=seats[0], seed=224, turn_sequence=3, phase='combat', step='declare_blockers', deck_names={seat: f'deck_{seat}' for seat in seats}, commander_empty_tuple=True)
 
 
 def _add_card(

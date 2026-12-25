@@ -620,3 +620,36 @@ def build_registry_from_entries(
             reg.mark_evidence_verified(fp)
     return reg
 
+
+def upsert_capability_entries_registry(
+    entries: Iterable[dict[str, Any]],
+    *,
+    registry_path: Path | str = DEFAULT_CAPABILITY_REGISTRY,
+    update_fields: Iterable[str] = ("status", "blockers", "dependencies", "supported_profiles"),
+    evidence_fingerprint: str | None = None,
+    owns_document: bool = False,
+) -> CapabilityRegistry:
+    """Update specified fields on existing entries and append new capability entries."""
+    raw = read_capability_registry_document(Path(registry_path))
+    caps = raw["capabilities"]
+    by_id = {entry["id"]: entry for entry in caps}
+    fields = tuple(update_fields)
+    for candidate in entries:
+        cid = candidate["id"]
+        if cid in by_id:
+            existing = by_id[cid]
+            for field in fields:
+                if field in candidate:
+                    existing[field] = candidate[field]
+        else:
+            caps.append(candidate)
+            by_id[cid] = candidate
+    reg = CapabilityRegistry(raw, _owns_document=owns_document)
+    reg.mark_evidence_verified(
+        evidence_fingerprint
+        if evidence_fingerprint is not None
+        else load_default_capability_registry().evidence_fingerprint
+    )
+    return reg
+
+

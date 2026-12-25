@@ -30,6 +30,7 @@ from quorune.semantic_runtime.permanent_goad_control import (
     PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN,
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
+from tests.engine_card_fixture_support import build_card_instance
 
 
 LIFE_OF_THE_PARTY_ORACLE_ID = "b2d1f87b-a11f-43eb-8b89-b48945320d73"
@@ -55,15 +56,9 @@ def _make_card(
     is_token: bool = False,
     zone: str = "battlefield",
 ) -> CardInstance:
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=LIFE_OF_THE_PARTY_ORACLE_ID,
-        printed_name=LIFE_OF_THE_PARTY_NAME,
-        owner=controller,
-        controller=controller,
-        zone=zone,
-        is_token=is_token,
+    return build_card_instance(
+        object_id, ref, LIFE_OF_THE_PARTY_ORACLE_ID, LIFE_OF_THE_PARTY_NAME, controller,
+        controller=controller, zone=zone, is_token=is_token,
     )
 
 

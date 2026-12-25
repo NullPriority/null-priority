@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_18_runtime import (
@@ -25,6 +25,7 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
     bind_p2_b7_15_effect,
 )
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 STARNHEIM_OID = "495ebe60-f0e5-4f0f-9d99-b2c64c95dbf4"
 STONEBINDER_OID = "87266dec-ac03-4f21-b235-67c14c3024db"
@@ -48,24 +49,7 @@ class _DummyHost:
 
 
 def _make_state(turn_sequence: int = 1, active_player: str = "p1") -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    state = GameState(
-        game_id="test-p2-sb-315",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    state.active_player = active_player
-    return state
+    return make_basic_state('test-p2-sb-315', active_player=active_player, seed=None, turn_sequence=turn_sequence, deck_names={'p1': 'd1', 'p2': 'd2'})
 
 
 def _add_card(

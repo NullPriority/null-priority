@@ -11,7 +11,7 @@ from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -53,6 +53,7 @@ import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from stack_item_support import make_stack_item
+from runtime_assertion_support import make_basic_state
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -92,24 +93,7 @@ def _make_state(
     *,
     life: int = 40,
 ) -> GameState:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True, life=life)
-        for seat in seats
-    }
-    state = GameState(
-        game_id="test-spell-regrow-enchant-burn",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = seats[0]
-    state.turn_sequence = 2
-    return state
+    return make_basic_state('test-spell-regrow-enchant-burn', seats=seats, active_player=seats[0], seed=None, turn_sequence=2, life=life)
 
 
 def _add_card(

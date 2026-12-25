@@ -63,7 +63,7 @@ from quorune.semantic_runtime.mana_casting_03_runtime import (
 )
 from quorune.zone_object_state import turn_card_face_up
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import create_deck_spec_engine
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,25 +101,13 @@ def _spawn_card(
     tapped: bool = False,
 ) -> CardInstance:
     rec = db.lookup(name)
-    ctrl = controller or owner
     oid = object_id or f"{owner}-{name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
-    card = CardInstance(
-        object_id=oid,
-        ref=oid,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        tapped=tapped,
+    return place_card_instance(
+        engine, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
+        owner=owner, controller=controller, zone=zone, tapped=tapped,
         zone_timestamp=engine._next_zone_timestamp(),
+        zone_owner_mode="bf_controller", zone_storage="if_present",
     )
-    engine.state.cards[card.object_id] = card
-    if zone in engine.state.players[owner].zones and zone != "battlefield":
-        engine.state.players[owner].zones[zone].append(card.object_id)
-    elif zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(card.object_id)
-    return card
 
 
 def _push_resolving_stack_item(

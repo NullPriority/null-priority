@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -33,6 +33,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 TRISKAIDEKAPHOBIA_OID = "d5b131c7-29d4-4745-95e3-70bdf9bf54b3"
 TAWNOSS_TINKERING_OID = "bd101a9b-4c1e-44c8-b9ef-cd79c4d28f36"
@@ -56,32 +57,7 @@ def _make_state(
     lives: dict[str, int] | None = None,
     active_player: str = "p1",
 ) -> GameState:
-    players = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.zones.setdefault("battlefield", [])
-        ps.zones.setdefault("hand", [])
-        ps.zones.setdefault("graveyard", [])
-        ps.zones.setdefault("exile", [])
-        ps.zones.setdefault("library", [])
-        ps.zones.setdefault("stack", [])
-        if lives and seat in lives:
-            ps.life = lives[seat]
-        players[seat] = ps
-    state = GameState(
-        game_id="test-p2-sb-294",
-        config=GameConfig(seed=294),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return make_basic_state('test-p2-sb-294', seats=seats, active_player=active_player, seed=294, lives=lives, zones=('stack',))
 
 
 def _add_card(

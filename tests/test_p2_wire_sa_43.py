@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -46,7 +45,10 @@ from quorune.rules.p2_sa_43 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from capability_registry_support import build_wired_capability_registry
+from capability_registry_support import (
+    build_wired_capability_registry,
+    registry_without_cap_transitive,
+)
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -85,27 +87,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         tuple(c for c in EXPLORATION_BROODSHIP_CAPS if c != EXPLORATION_BROODSHIP_CAPABILITY),
     ),
 )
-
-
-def _strip_cap_and_dependents(caps: list[dict[str, object]], cap_id: str) -> list[dict[str, object]]:
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in caps:
-            eid = str(entry["id"])
-            if eid not in removed and removed.intersection(entry.get("dependencies", ())):  # type: ignore[arg-type]
-                removed.add(eid)
-                changed = True
-    return [entry for entry in caps if str(entry["id"]) not in removed]
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = _strip_cap_and_dependents(list(raw["capabilities"]), cap_id)
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
 
 
 def _registry_with_fragment_caps(*, status: str='trusted') -> CapabilityRegistry:
@@ -178,7 +159,7 @@ class P2WireSa43Tests(unittest.TestCase):
             card = self.db.lookup(card_name)
             ir_missing = compile_oracle_card(
                 card,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", msg=card_name)

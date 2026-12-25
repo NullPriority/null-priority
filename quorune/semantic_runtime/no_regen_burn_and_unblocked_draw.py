@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_logical_incarnation_613ac2d5 as _logical_incarnation,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -219,18 +220,12 @@ def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return all legal 'any target' refs (players, battlefield creatures,
     planeswalkers, and battles) in deterministic order.
     """
-    out: list[str] = list(_player_seats(host_or_query))
-    for card in _iter_battlefield_cards(host_or_query):
-        ref = _card_ref_of(card)
-        if not ref:
-            continue
-        if classify_any_target(host_or_query, ref) in {
-            "creature",
-            "planeswalker",
-            "battle",
-        }:
-            out.append(ref)
-    return tuple(dict.fromkeys(out))
+    return shared_legal_any_target_refs(
+        host_or_query, seats_fn=_player_seats, cards_fn=_iter_battlefield_cards,
+        card_filter_fn=lambda hq, c: bool(_card_ref_of(c))
+        and classify_any_target(hq, _card_ref_of(c)) in {"creature", "planeswalker", "battle"},
+        ref_fn=_card_ref_of, dedup_preserve_order=True,
+    )
 
 
 # ---------------------------------------------------------------------------

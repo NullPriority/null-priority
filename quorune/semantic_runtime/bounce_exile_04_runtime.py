@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_06 import (
     shared_draw_cards_list,
 )
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
 # === p2_b2_09_runtime ===
@@ -851,18 +852,9 @@ def legal_controlled_lands(host_or_query: Any, controller: str) -> tuple[str, ..
 
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    hand = pstate.zones.get("hand") or []
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in hand:
-        card = cards.get(oid)
-        if card is not None and getattr(card, "ref", None):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_hand_cards(
+        host_or_query, controller, resolve_state_fn=_resolve_state,
+    )
 
 
 def latest_spark_exile_record(

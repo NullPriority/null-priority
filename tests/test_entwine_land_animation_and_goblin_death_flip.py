@@ -53,6 +53,7 @@ from quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip impor
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 class _FakeHost:
@@ -109,17 +110,10 @@ def _add_card(
 
 
 def _stack_item(ref: str, name: str, controller: str, context: dict[str, Any] | None = None) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="spell",
-        controller=controller,
-        label=name,
-        card_object_id=ref,
-        source_object_id=ref,
-        targets=(),
-        context=dict(context or {}),
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="spell", controller=controller,
+        label=name, card_object_id=ref, source_object_id=ref,
+        targets=(), context=dict(context or {}), mana_spent_counts=None,
     )
 
 

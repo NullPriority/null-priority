@@ -29,7 +29,10 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
-from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
+from .semantic_runtime_helpers_08 import (
+    shared_draw_one_card_zto_top,
+    shared_next_token_object_id_from_len,
+)
 
 
 # === p2_b4_44_runtime ===
@@ -169,41 +172,13 @@ def _sacrifice_card_safe(sink: Any, card: Any, *, controller: str) -> bool:
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card for ``seat``, returning its object_id or None if library is empty."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return None
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, dict):
-        return None
-    library = zones.get("library")
-    if not isinstance(library, list) or not library:
-        stats = getattr(pstate, "stats", None)
-        if isinstance(stats, dict):
-            stats["empty_library_draw_attempted"] = True
-        return None
-
-    top_id = library.pop(0)
-    card = (getattr(state, "cards", None) or {}).get(top_id)
-    if card is not None:
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            owner = ZoneTransitionOwner(sink)
-            # Put card back briefly so ZoneTransitionOwner handles removal cleanly.
-            library.insert(0, top_id)
-            owner.move_card(top_id, "hand", controller=seat)
-            return str(top_id)
-        except Exception:
-            if top_id in library:
-                library.remove(top_id)
-            card.zone = "hand"
-            card.controller = seat
-    hand = zones.get("hand")
-    if isinstance(hand, list) and top_id not in hand:
-        hand.append(top_id)
-    return str(top_id)
+    return shared_draw_one_card_zto_top(
+        sink,
+        seat,
+        return_mode="object_id",
+        from_front=True,
+        mark_empty_stat=True,
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------

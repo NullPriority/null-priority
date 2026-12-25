@@ -41,6 +41,7 @@ from quorune.semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_own_nonland_targets,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_seeded_engine
 
 
 def _build_deck(name: str, commander: str, fillers: list[str]) -> DeckDefinition:
@@ -57,12 +58,7 @@ def _make_engine(seed: int = 49) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
     d1 = _build_deck("P1", "Capricious Efreet", ["Mountain"] * 99)
     d2 = _build_deck("P2", "Cruel Ultimatum", ["Swamp"] * 99)
-    return CommanderEngine.create(
-        db,
-        {"p1": d1, "p2": d2},
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
+    return create_seeded_engine(db, {"p1": d1, "p2": d2}, seed=seed, first_player="p1")
 
 
 def _place_card(

@@ -19,7 +19,10 @@ from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_is_on_battlefield_in_state,
 )
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
+from .semantic_runtime_helpers_10 import (
+    shared_card_mana_value,
+    shared_is_permanent_card,
+)
 
 
 # === p2_b2_31_runtime ===
@@ -614,41 +617,11 @@ def _card_type_line(host_or_sink: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_sink: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "mana_value" in ann:
-        val = ann.get("mana_value")
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    mv = getattr(card, "mana_value", None)
-    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-        return int(mv)
-    db = getattr(host_or_sink, "db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    if db is not None and oracle_id:
-        for lookup_name in ("by_oracle_id", "lookup_by_oracle_id"):
-            fn = getattr(db, lookup_name, None)
-            if callable(fn):
-                try:
-                    rec = fn(oracle_id)
-                    if rec is not None:
-                        rec_mv = getattr(rec, "mana_value", None)
-                        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-                            return int(rec_mv)
-                        rec_cost = getattr(rec, "mana_cost", None)
-                        if isinstance(rec_cost, str) and rec_cost.strip():
-                            return mana_value_from_cost(rec_cost)
-                except Exception:
-                    pass
-    cost = getattr(card, "mana_cost", None)
-    if isinstance(cost, str) and cost.strip():
-        return mana_value_from_cost(cost)
-    if isinstance(ann, Mapping):
-        ann_cost = ann.get("mana_cost")
-        if isinstance(ann_cost, str) and ann_cost.strip():
-            return mana_value_from_cost(ann_cost)
-    return 0
+    return int(shared_card_mana_value(
+        host_or_sink, card,
+        sources=("ann_mv", "card_mv", "db_by_oid", "card_cost", "ann_cost"),
+        mv_from_cost_fn=mana_value_from_cost, require_int_float=True,
+    ))
 
 
 def _is_permanent_card(host_or_sink: Any, card: Any) -> bool:

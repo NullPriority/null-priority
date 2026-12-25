@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.combat_triggers_10_choices import (
     MaeveInsidiousSingerChoiceHandler,
@@ -43,6 +43,7 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_56.json"
@@ -88,26 +89,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3"), turn_sequence: int = 1) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("stack", [])
-    state = GameState(
-        game_id="test-p2-sb-296",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-296', seats=seats, active_player=None, turn_sequence=turn_sequence, zones=('stack',))
 
 
 def _add_card(

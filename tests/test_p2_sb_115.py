@@ -47,6 +47,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.engine_card_fixture_support import place_state_card
+from session_fixture_support import create_uniform_commander_engine
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_55.json"
@@ -54,19 +55,7 @@ _WIRE_SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3
 
 def _make_engine(seed: int = 115) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB115 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {"p1": deck, "p2": deck}
-    engine = CommanderEngine.create(
-        db,
-        decks,
-        first_player="p1",
-        config=GameConfig(seed=seed),
-    )
-    return db, engine
+    return db, create_uniform_commander_engine(db, deck_name="P2 SB115 Test", seats=("p1", "p2"), seed=seed)
 
 
 def _place_card(

@@ -42,7 +42,7 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
     queue_kindred_charge_end_step_triggers,
 )
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, place_card_instance
 
 # Real pinned DB oracle_ids
 OID_PLAINS = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
@@ -91,25 +91,12 @@ def _add_card(
     annotations: dict | None = None,
     temporary_keywords: list[str] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        owner=owner, controller=controller, zone=zone, annotations=annotations,
+        temporary_keywords=temporary_keywords, zone_owner_mode="controller",
+        zone_storage="bf_only", dedup_zone=True,
     )
-    if temporary_keywords:
-        card.temporary_keywords = list(temporary_keywords)
-    engine.state.cards[object_id] = card
-    if zone == "battlefield":
-        bf = engine.state.players[card.controller].zones.get("battlefield")
-        if bf is not None and object_id not in bf:
-            bf.append(object_id)
-    return card
 
 
 def _ctx(engine: CommanderEngine, actor: str, *, continuation_effect=None):

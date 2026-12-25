@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -36,6 +36,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from runtime_assertion_support import make_basic_state
 
 VENOM_CONNOISSEUR_OID = "03ebc100-68ac-4d53-adc2-d537212f7d31"
 BURN_THE_ACCURSED_OID = "b5aae42b-3fde-4f10-b85e-882c528badef"
@@ -73,32 +74,7 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 1,
 ) -> GameState:
-    players = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.zones.setdefault("battlefield", [])
-        ps.zones.setdefault("hand", [])
-        ps.zones.setdefault("graveyard", [])
-        ps.zones.setdefault("exile", [])
-        ps.zones.setdefault("library", [])
-        ps.zones.setdefault("stack", [])
-        if lives and seat in lives:
-            ps.life = lives[seat]
-        players[seat] = ps
-    state = GameState(
-        game_id="test-p2-sb-302",
-        config=GameConfig(seed=302),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = turn_sequence
-    return state
+    return make_basic_state('test-p2-sb-302', seats=seats, active_player=active_player, seed=302, turn_sequence=turn_sequence, lives=lives, zones=('stack',))
 
 
 def _add_card(

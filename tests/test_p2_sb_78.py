@@ -38,7 +38,7 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     trap_trespassers_recorded_ballots,
 )
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_18.json"
@@ -73,23 +73,11 @@ def _spawn_card(
     ref: str,
 ) -> CardInstance:
     record = engine.card_db.lookup(name)
-    ctrl = controller or owner
-    oid = f"obj-{ref}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
+    return place_card_instance(
+        engine, object_id=f"obj-{ref}", ref=ref, oracle_id=record.oracle_id, printed_name=record.name,
+        owner=owner, controller=controller, zone=zone,
+        zone_owner_mode="bf_controller", zone_storage="strict",
     )
-    engine.state.cards[oid] = card
-    if zone == "battlefield":
-        engine.state.players[ctrl].zones["battlefield"].append(oid)
-    else:
-        engine.state.players[owner].zones[zone].append(oid)
-    return card
 
 
 def _make_fake_query(engine: CommanderEngine, seats: tuple[str, ...]):

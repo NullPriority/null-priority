@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 # === p2_b3_31_runtime ===
@@ -692,24 +693,10 @@ def _card_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
-    db = getattr(host, "db", None)
-    if db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if oid:
-        try:
-            rec = db.by_oracle_id(oid)
-            if rec is not None:
-                return rec
-        except Exception:
-            pass
-    name = getattr(card, "printed_name", None)
-    if name:
-        try:
-            return db.lookup(name)
-        except Exception:
-            pass
-    return None
+    return shared_lookup_card_record(
+        host, card, db_attrs=("db",),
+        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "printed_name")),
+    )
 
 
 def _get_seed(sink: Any) -> Any:

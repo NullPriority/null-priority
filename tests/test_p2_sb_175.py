@@ -13,6 +13,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
 from quorune.model import CardInstance, PlayerState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_03_choices import (
@@ -57,19 +58,10 @@ def _make_card(
     marked_damage: int = 0,
     annotations: dict | None = None,
 ) -> CardInstance:
-    anns = {"type_line": type_line, "colors": list(colors)}
-    if annotations:
-        anns.update(annotations)
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=marked_damage,
-        annotations=anns,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, marked_damage=marked_damage,
+        annotations={"type_line": type_line, "colors": list(colors), **(annotations or {})},
     )
 
 

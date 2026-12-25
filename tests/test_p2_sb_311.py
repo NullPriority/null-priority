@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.rules.die_roll_occurrence import plan_fixed_die_roll
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -24,6 +24,7 @@ from quorune.semantic_runtime.damage_removal_farideh_flunk_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state
 
 _FARIDEH_OID = "927d74c4-afe0-4856-9a02-c3fca9535c2f"
 _FLUNK_OID = "5cd99378-e8e2-43fe-80fc-13d680746a4a"
@@ -44,27 +45,7 @@ class _FakeSink:
 
 
 def _make_state(seed: int = 1, seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:
-    players = {}
-    for seat in seats:
-        ps = PlayerState(seat=seat, name=seat, in_game=True)
-        ps.life = 40
-        ps.zones.setdefault("battlefield", [])
-        ps.zones.setdefault("hand", [])
-        ps.zones.setdefault("stack", [])
-        ps.zones.setdefault("graveyard", [])
-        players[seat] = ps
-    cfg = GameConfig(seed=seed)
-    return GameState(
-        game_id="test-p2-sb-311",
-        config=cfg,
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: "deck" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-311', seats=seats, active_player=None, seed=seed, turn_sequence=None, life=40, zones=('stack',), deck_names={seat: 'deck' for seat in seats}, commander_empty_tuple=True)
 
 
 def _add_card(

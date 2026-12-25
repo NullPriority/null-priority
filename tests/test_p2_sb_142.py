@@ -40,6 +40,7 @@ from quorune.semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     ruxa_pt_bonus_for_creature,
     strip_reminder_text,
 )
+from session_fixture_support import place_card_instance
 
 
 class _DummyContext:
@@ -90,31 +91,14 @@ def _add_card(
     keywords: tuple[str, ...] = (),
     extra_annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    ann = {
-        "type_line": type_line,
-        "oracle_text": oracle_text,
-        "keywords": list(keywords),
-    }
+    ann = {"type_line": type_line, "oracle_text": oracle_text, "keywords": list(keywords)}
     if extra_annotations:
         ann.update(extra_annotations)
-    card = CardInstance(
-        object_id=str(object_id),
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone=zone,
-        marked_damage=0,
-        annotations=ann,
+    return place_card_instance(
+        engine, object_id=str(object_id), ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        owner=owner, controller=controller, zone=zone, annotations=ann,
+        zone_owner_mode="gy_hand_lib_owner", zone_storage="non_stack", dedup_zone=True,
     )
-    engine.state.cards[card.object_id] = card
-    if zone != "stack":
-        zone_list = engine.state.players[owner if zone in ("graveyard", "hand", "library") else ctrl].zones[zone]
-        if card.object_id not in zone_list:
-            zone_list.append(card.object_id)
-    return card
 
 
 class TestP2Sb142(unittest.TestCase):

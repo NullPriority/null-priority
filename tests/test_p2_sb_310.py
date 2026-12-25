@@ -12,7 +12,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import _load_spec_file
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -34,6 +34,7 @@ from quorune.semantic_runtime.draw_library_emergent_exponential_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from runtime_assertion_support import make_basic_state
 
 EMERGENT_SEQUENCE_OID = "dc859ce2-a267-481f-80d5-2cc38935baa0"
 EXPONENTIAL_GROWTH_OID = "18616f70-e30c-4ff7-b62a-55939a96ca1b"
@@ -68,26 +69,7 @@ def _make_state(
     turn_sequence: int = 3,
     seats: tuple[str, ...] = ("p1", "p2"),
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    for p in players.values():
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("exile", [])
-        p.zones.setdefault("stack", [])
-    return GameState(
-        game_id="test-p2-sb-310",
-        config=GameConfig(),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        current_turn=seats[0],
-        last_normal_turn_player=seats[0],
-        turn_sequence=turn_sequence,
-    )
+    return make_basic_state('test-p2-sb-310', seats=seats, active_player=None, seed=None, turn_sequence=turn_sequence, zones=('stack',), commander_empty_tuple=True, current_turn=seats[0], last_normal_turn_player=seats[0])
 
 
 def _add_card(

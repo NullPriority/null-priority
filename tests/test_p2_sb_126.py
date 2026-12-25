@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -110,25 +111,11 @@ def _make_card(
     toughness: str = "2",
     oracle_id: str = "00000000-0000-0000-0000-000000000001",
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=controller,
-        controller=controller,
-        marked_damage=0,
-        annotations={
-            "type_line": type_line,
-            "power": power,
-            "toughness": toughness,
-        },
-        zone=zone,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, controller,
+        controller=controller, zone=zone, tapped=tapped, counters=counters or {},
+        type_line=type_line, power=power, toughness=toughness,
     )
-    card.tapped = tapped
-    card.counters = dict(counters or {})
-    card.phased_out = False
-    return card
 
 
 class TestP2Sb126(unittest.TestCase):

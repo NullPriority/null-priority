@@ -25,7 +25,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .semantic_runtime_helpers_08 import (
+    shared_draw_cards_from_library,
+    shared_shuffle_library_in_place,
+)
 
 
 # === p2_b2_05_runtime ===
@@ -930,29 +933,13 @@ def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return 0
-    zones = getattr(pstate, "zones", None) or {}
-    cards = getattr(state, "cards", None) or {}
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return 0
-    drawn = 0
-    for _ in range(count):
-        if not library:
-            break
-        top_oid = library.pop(0)
-        card = cards.get(top_oid)
-        if card is not None:
-            card.zone = "hand"
-        _add_to_player_zone(pstate, "hand", top_oid)
-        drawn += 1
-    return drawn
+    return shared_draw_cards_from_library(
+        sink,
+        seat,
+        count,
+        set_controller=False,
+        add_to_hand_fn=_add_to_player_zone,
+    )  # type: ignore[return-value]
 
 
 def _execute_test_of_talents_exile(

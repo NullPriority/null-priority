@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, GameState, StackItem, TurnHistory
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, ScalarChoice, SemanticChoiceError
@@ -55,27 +56,11 @@ def _make_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ann = dict(annotations or {})
-    ann.setdefault("type_line", type_line)
-    if power is not None:
-        ann.setdefault("power", power)
-    if toughness is not None:
-        ann.setdefault("toughness", toughness)
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner,
-        controller=controller or owner,
+    return build_card_instance(
+        object_id, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, tapped=tapped, counters=counters or None,
+        type_line=type_line, power=power, toughness=toughness, annotations=annotations, ann_mode="setdefault",
     )
-    card.tapped = tapped
-    if counters:
-        card.counters = dict(counters)
-    return card
 
 
 def _make_state(cards: list[CardInstance], *, active: str = "seat_a") -> GameState:

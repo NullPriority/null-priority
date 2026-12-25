@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameState, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -91,27 +92,11 @@ def _make_card(
     mana_value: int | None = None,
     phased_out: bool = False,
 ) -> CardInstance:
-    ann: dict = {"type_line": type_line}
-    if power is not None:
-        ann["power"] = power
-    if toughness is not None:
-        ann["toughness"] = toughness
-    if mana_value is not None:
-        ann["mana_value"] = mana_value
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        marked_damage=0,
-        annotations=ann,
-        zone=zone,
-        owner=owner or controller,
-        controller=controller,
+    return build_card_instance(
+        oid, ref, oracle_id, name, owner or controller,
+        controller=controller, zone=zone, type_line=type_line,
+        power=power, toughness=toughness, mana_value=mana_value, phased_out=phased_out,
     )
-    if phased_out:
-        card.phased_out = True
-    return card
 
 
 def _make_stack_item(

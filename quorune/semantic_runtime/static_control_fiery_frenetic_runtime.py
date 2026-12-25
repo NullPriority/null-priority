@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -331,24 +332,14 @@ def _deal_opponent_damage(
 
 
 def _draw_cards(sink: Any, actor: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    player = sink.state.players.get(actor)
-    if player is None:
-        return 0
-    drawn = 0
-    for _ in range(count):
-        lib = player.zones.get("library")
-        if not lib:
-            break
-        top_oid = lib[0]
-        card = sink.state.cards.get(top_oid)
-        if card is None:
-            lib.pop(0)
-            continue
-        _move_card_safely(sink, card, "hand", controller=actor, reason=FIERY_GAMBIT_NAME)
-        drawn += 1
-    return drawn
+    return shared_draw_cards_via_move(
+        sink,
+        actor,
+        count,
+        move_fn=lambda s, c: _move_card_safely(s, c, "hand", controller=actor, reason=FIERY_GAMBIT_NAME),
+        from_end=False,
+        resolve_state=False,
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------

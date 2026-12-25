@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_or_id
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .semantic_runtime_helpers_10 import shared_effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,32 +111,11 @@ UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES: tuple[type[Any],
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    tl = _card_type_line(host_or_query, card)
-    if tl:
-        return tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    return ""
+    return shared_effective_type_line(
+        host_or_query, card, sources=("host_eff", "tl_fn", "rec", "ann"),
+        type_line_fn=_card_type_line, record_for_fn=_card_record_for,
+        require_strip=True, catch_all=True,
+    )
 
 
 def _card_type_parts(

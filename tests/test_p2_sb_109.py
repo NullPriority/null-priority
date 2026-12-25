@@ -54,7 +54,7 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     execute_p2_b3_49_intent,
 )
 from tests.engine_card_fixture_support import place_state_card
-from session_fixture_support import create_seeded_engine
+from session_fixture_support import create_seeded_engine, make_deck
 
 
 class _DummyContinuation:
@@ -63,14 +63,7 @@ class _DummyContinuation:
 
 
 def _make_deck(name: str, commander: str, filler: str = "Island") -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        commanders=(commander,),
-        entries=(
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(filler, 99, "mainboard"),
-        ),
-    )
+    return make_deck(name, commander, [(filler, 99)])
 
 
 def _create_engine(db: CardDatabase) -> CommanderEngine:

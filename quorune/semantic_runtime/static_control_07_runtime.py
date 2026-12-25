@@ -15,7 +15,10 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .semantic_runtime_helpers_08 import (
+    shared_draw_cards_from_library,
+    shared_emit_log_event,
+)
 
 
 # === p2_b2_36_runtime ===
@@ -904,28 +907,15 @@ def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> lis
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:
-    if count <= 0:
-        return 0
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(player_seat, count)
-            return count
-        except Exception:
-            pass
-    player = sink.state.players.get(player_seat)
-    if player is None:
-        return 0
-    drawn = 0
-    library = player.zones.get("library", [])
-    hand = player.zones.get("hand", [])
-    for _ in range(count):
-        if not library:
-            break
-        oid = library.pop(0)
-        hand.append(oid)
-        drawn += 1
-    return drawn
+    return shared_draw_cards_from_library(
+        sink,
+        player_seat,
+        count,
+        try_sink_draw_cards=True,
+        resolve_state=False,
+        set_zone=False,
+        set_controller=False,
+    )  # type: ignore[return-value]
 
 
 def _deal_damage_to_player(

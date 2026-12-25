@@ -70,7 +70,7 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     resolve_familys_favor_combat_damage,
     trigger_identity_thief_end_step_returns,
 )
-from session_fixture_support import create_uniform_commander_engine
+from session_fixture_support import create_uniform_commander_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,26 +103,12 @@ def _place_on_battlefield(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        owner=owner,
-        controller=ctrl,
-        zone="battlefield",
-        is_token=is_token,
-        attacking=attacking,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        counters=dict(counters or {}),
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
+        owner=owner, controller=controller, zone="battlefield", is_token=is_token,
+        attacking=attacking, annotations=annotations, counters=dict(counters or {}),
+        zone_owner_mode="controller", zone_storage="setdefault", dedup_zone=True,
     )
-    engine.state.cards[object_id] = card
-    bf = engine.state.players[ctrl].zones.setdefault("battlefield", [])
-    if object_id not in bf:
-        bf.append(object_id)
-    return card
 
 
 class TestP2SB106(unittest.TestCase):

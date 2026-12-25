@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -33,6 +33,7 @@ from quorune.semantic_runtime.draw_library_10_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from runtime_assertion_support import make_basic_state
 
 OID_AETHER_GUST = "ecf1e378-d6bc-4ee0-800e-eb8a955d781f"
 OID_MASTERMINDS = "6aec5b1f-cea6-4ec3-9759-e4544da8c52b"
@@ -49,29 +50,7 @@ WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / 
 
 
 def _make_state() -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="p1", in_game=True),
-        "p2": PlayerState(seat="p2", name="p2", in_game=True),
-    }
-    for p in players.values():
-        p.zones.setdefault("battlefield", [])
-        p.zones.setdefault("hand", [])
-        p.zones.setdefault("library", [])
-        p.zones.setdefault("graveyard", [])
-        p.zones.setdefault("exile", [])
-        p.zones.setdefault("stack", [])
-        p.zones.setdefault("outside", [])
-    return GameState(
-        game_id="test-p2-sb-305",
-        config=GameConfig(),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "D1", "p2": "D2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
+    return make_basic_state('test-p2-sb-305', active_player=None, seed=None, turn_sequence=None, zones=('stack',), deck_names={'p1': 'D1', 'p2': 'D2'}, commander_empty_tuple=True)
 
 
 def _add_card(

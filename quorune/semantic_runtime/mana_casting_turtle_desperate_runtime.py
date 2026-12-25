@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from .semantic_runtime_helpers_10 import shared_numeric_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,20 +112,10 @@ from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        try:
-            return int(stat_fn(card.object_id, "power"))
-        except Exception:
-            pass
-    data = _effective_card_data(host_or_query, card)
-    annotations = getattr(card, "annotations", None) or {}
-    base_override = _parse_optional_int(annotations.get("base_power_override"))
-    base = base_override if base_override is not None else (_parse_optional_int(data.get("power")) or 0)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return shared_numeric_power(
+        host_or_query, card, effective_card_data_fn=_effective_card_data,
+        parse_int_fn=_parse_optional_int, check_base_power_override=True,
+    )
 
 
 def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:

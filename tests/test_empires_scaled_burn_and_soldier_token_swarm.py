@@ -21,6 +21,7 @@ from typing import Any
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
+from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.empires_scaled_burn_and_soldier_token_swarm import (
     EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
     ScepterOfEmpiresBurnChoiceHandler,
@@ -158,16 +159,9 @@ def _make_card(
     phased_out: bool = False,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    return CardInstance(
-        object_id=ref,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        phased_out=phased_out,
-        counters=dict(counters or {}),
+    return build_card_instance(
+        ref, ref, oracle_id, name, owner,
+        controller=controller, zone=zone, phased_out=phased_out, counters=counters or {},
     )
 
 

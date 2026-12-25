@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
 )
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_10 import shared_card_power
 
 
 # === p2_b2_24_runtime ===
@@ -693,40 +694,10 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    base: int | None = None
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        raw = annotations.get("power")
-        if isinstance(raw, int) and not isinstance(raw, bool):
-            base = raw
-        elif isinstance(raw, str):
-            try:
-                base = int(raw)
-            except ValueError:
-                base = None
-    if base is None:
-        entry = _card_db_entry(host_or_query, card)
-        if entry is not None:
-            raw = getattr(entry, "power", None)
-            if raw is None and isinstance(entry, Mapping):
-                raw = entry.get("power")
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str):
-                try:
-                    base = int(raw)
-                except ValueError:
-                    base = None
-    power = base if base is not None else 0
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        plus = counters.get("+1/+1", 0)
-        minus = counters.get("-1/-1", 0)
-        if isinstance(plus, int) and not isinstance(plus, bool):
-            power += plus
-        if isinstance(minus, int) and not isinstance(minus, bool):
-            power -= minus
-    return max(0, power)
+    return int(shared_card_power(
+        host_or_query, card, db_entry_fn=_card_db_entry,
+        check_mapping_entry=True, add_counters=True, clamp_nonneg=True, missing=0,
+    ) or 0)
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:

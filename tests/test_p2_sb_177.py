@@ -40,6 +40,7 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
     join_forces_turn_order,
     legal_targets_for_death_mutation,
 )
+from session_fixture_support import make_deck
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_57.json"
@@ -47,14 +48,7 @@ FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_177.
 
 
 def _make_deck(name: str, commander_name: str, filler_name: str = "Plains") -> DeckDefinition:
-    return DeckDefinition(
-        name=name,
-        entries=(
-            DeckEntry(commander_name, 1, "commander"),
-            DeckEntry(filler_name, 99, "mainboard"),
-        ),
-        commanders=(commander_name,),
-    )
+    return make_deck(name, commander_name, [(filler_name, 99)])
 
 
 class TestP2Sb177(unittest.TestCase):

@@ -52,7 +52,7 @@ from quorune.semantic_runtime.damage_removal_celebrate_celestial_runtime import 
     distinct_powers_controlled,
     execute_p2_b4_07_intent,
 )
-from session_fixture_support import create_deck_spec_engine
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 
 def _make_deck(commander: str = "Kellan, the Fae-Blooded", name: str = "Test Deck") -> DeckDefinition:
@@ -93,22 +93,12 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name}"
-    oid = f"obj_p2sb127_{suffix}"
-    ref = f"ref_p2sb127_{suffix}"
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=rec.oracle_id,
-        printed_name=rec.name,
-        owner=owner,
-        controller=controller or owner,
-        zone=zone,
-        tapped=tapped,
-        counters=dict(counters or {}),
+    return place_card_instance(
+        engine, object_id=f"obj_p2sb127_{suffix}", ref=f"ref_p2sb127_{suffix}",
+        oracle_id=rec.oracle_id, printed_name=rec.name, owner=owner, controller=controller,
+        zone=zone, tapped=tapped, counters=dict(counters or {}),
+        zone_owner_mode="owner", zone_storage="setdefault",
     )
-    engine.state.cards[oid] = card
-    engine.state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
 
 
 def _clear_battlefield(engine: CommanderEngine) -> None:

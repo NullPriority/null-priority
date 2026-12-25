@@ -40,6 +40,7 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
     validate_attachment_choices,
 )
 from tests.capability_registry_support import registry_appending_fragment
+from tests.engine_card_fixture_support import build_card_instance
 
 GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 
@@ -107,20 +108,11 @@ def _make_card(
     attached_to: str | None = None,
     attachments: list[str] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=f"oid-{ref}",
-        printed_name=ref,
-        owner=owner,
-        controller=controller,
-        zone=zone,
-        phased_out=phased_out,
-        attached_to=attached_to,
-        attachments=list(attachments or []),
-        annotations={"type_line": type_line},
+    return build_card_instance(
+        oid, ref, f"oid-{ref}", ref, owner,
+        controller=controller, zone=zone, phased_out=phased_out,
+        attached_to=attached_to, attachments=attachments or [], type_line=type_line,
     )
-    return card
 
 
 def _make_host(cards: dict[str, CardInstance]) -> SimpleNamespace:

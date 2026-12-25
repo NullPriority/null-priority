@@ -70,7 +70,7 @@ from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     sigardian_zealot_eligible_creatures,
 )
 from quorune.semantics import SemanticRegistry
-from session_fixture_support import create_deck_spec_engine
+from session_fixture_support import create_deck_spec_engine, place_card_instance
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -145,22 +145,11 @@ def _place_on_battlefield(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    ctrl = controller or owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=name,
-        owner=owner,
-        controller=ctrl,
-        zone="battlefield",
-        annotations=dict(annotations or {}),
+    return place_card_instance(
+        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
+        owner=owner, controller=controller, zone="battlefield", annotations=annotations,
+        zone_owner_mode="controller", zone_storage="strict", dedup_zone=True,
     )
-    engine.state.cards[object_id] = card
-    bf = engine.state.players[ctrl].zones["battlefield"]
-    if object_id not in bf:
-        bf.append(object_id)
-    return card
 
 
 def _place_in_zone(

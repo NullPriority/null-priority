@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_10 import shared_numeric_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,27 +117,11 @@ from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _
 
 
 def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
-    if card is None:
-        return fallback
-    stat_fn = getattr(host_or_query, "_numeric_stat", None)
-    if callable(stat_fn):
-        try:
-            return int(stat_fn(card.object_id, "power"))
-        except Exception:
-            pass
-    eff_fn = getattr(host_or_query, "effective_power", None)
-    if callable(eff_fn):
-        try:
-            return int(eff_fn(card.object_id))
-        except Exception:
-            pass
-    data = _effective_card_data(host_or_query, card)
-    parsed = _parse_optional_int(data.get("power"))
-    base = fallback if parsed is None else parsed
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return shared_numeric_power(
+        host_or_query, card, effective_card_data_fn=_effective_card_data,
+        parse_int_fn=_parse_optional_int, fallback=fallback,
+        guard_none_card=True, check_effective_power_method=True,
+    )
 
 
 
