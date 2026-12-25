@@ -55,6 +55,7 @@ from quorune.rules.token_creation_capability_shapes import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -63,15 +64,7 @@ REGISTRY = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "fixed-token-production.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE,
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "fixed-token-production.sqlite3", ('scryfall-exact-lists.json', FIXTURE))
 
 
 def compiler_record(

@@ -97,17 +97,16 @@ from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targ
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    return []
+    return shared_iter_state_cards_mapping_only(host_or_query, resolve_state_fn=_resolve_state)
 
 
 from .semantic_runtime_helpers_04 import (
     shared_is_legal_creature_target as _shared_is_legal_creature_target,
 )
-from .semantic_runtime_helpers_05 import shared_legal_creature_target_refs
+from .semantic_runtime_helpers_05 import (
+    shared_iter_state_cards_mapping_only,
+    shared_legal_creature_target_refs,
+)
 
 
 def is_legal_creature_target(

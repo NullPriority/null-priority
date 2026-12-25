@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { arrivalStyles, entries, useArrivalAppearance } from "./arrivalAppearance";
+import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import { useMeridianDeviceOptions } from "./renderingOptions";
 import { milestones, progress, ranks, readLook, saveLook, type DeckLook } from "./deckAppearance";
 import { allowed, families, slots, styleFor, themes } from "./motion/effectLibrary";
@@ -51,7 +52,7 @@ function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close
   const [problem, report] = useState(false);
   const device = useMeridianDeviceOptions(guest);
   const defaults = useArrivalAppearance();
-  const [systemReduced, reduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [systemReduced, reduced] = useState(() => prefersReducedMotion(window));
   const reduce = systemReduced || !device.motion;
   const figure = look.figure ?? inherited.figure ?? "keeper";
   const entry = look.entry ?? inherited.entry ?? defaults.style;
@@ -71,7 +72,7 @@ function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close
   useEffect(() => {
     const node = dialog.current;
     node?.showModal();
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(window);
     const change = () => { reduced(media.matches); play(undefined); };
     media.addEventListener("change", change);
     return () => { media.removeEventListener("change", change); node?.close(); };

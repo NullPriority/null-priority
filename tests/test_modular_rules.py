@@ -45,7 +45,7 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_choices.modular import ModularCounterTransferHandler
 from quorune.semantic_runtime.sunburst import SunburstValue
 from quorune.semantics import VALID_EFFECT_OPERATIONS
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -54,17 +54,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "modular.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "modular-cards.json",
-            ROOT / "tests" / "fixtures" / "modular-synthetic-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "modular.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'modular-cards.json', 'modular-synthetic-cards.json'))
 
 
 class ModularCompilerTests(unittest.TestCase):

@@ -3,6 +3,7 @@ import type { BoardLayout } from "../scene/boardLayout";
 import type { BoardMotion } from "./planCues";
 import { consecutiveMotion, departedRef, recentPublicEvents } from "./planCues";
 import { changedBattlefieldTaps } from "./planTapMotion";
+import { reducedMotionQuery } from "../../reducedMotion";
 import { equipmentPath, attachmentLifts, type Origin } from "./equipmentPath";
 import { reflowStarts } from "./reflowStarts";
 import { clashClearance, publicClashes } from "./combatClash";
@@ -34,7 +35,7 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
       return;
     }
     const start = performance.now();
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(window);
     if (document.hidden || media.matches || (old.motion.view !== motion.view &&
         motion.view.receivedAt != null && start - motion.view.receivedAt > 400)) {
       setHold(undefined);

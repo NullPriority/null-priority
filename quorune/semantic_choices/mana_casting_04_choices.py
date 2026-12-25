@@ -658,36 +658,18 @@ P2_B3_39_CHOICE_HANDLERS: tuple[Any, ...] = (
 # === p2_b5_11_choices ===
 from .semantic_choice_helpers_01 import (
     shared_extract_first_stripped_ref_decline_first as _extract_single_ref,
+    shared_extract_first_stripped_ref_for_keys,
+    shared_extract_single_ref_for_keys,
 )
 
 
 def _extract_single_player(response: Any, field_name: str = "target_player") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_player(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        for key in (
-            field_name,
-            "target_player",
-            "player",
-            "seat",
-            "chosen_player",
-            "selected_player",
-        ):
-            if key in response:
-                return _extract_single_player(response[key], field_name)
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_first_stripped_ref_for_keys(
+        response,
+        field_name,
+        ("target_player", "player", "seat", "chosen_player", "selected_player"),
+        (),
+        decline_first=True,
     )
 
 
@@ -1030,24 +1012,14 @@ P2_B5_11_CHOICE_HANDLERS = (
 
 # === p2_b7_26_choices ===
 def _extract_single_string(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        if len(response) == 0:
-            return ""
-        raise SemanticChoiceError(
-            f"Expected single string for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice", "target"):
-            if key in response:
-                return _extract_single_string(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "refs", "value", "choice", "target"),
+        allow_none=True,
+        allow_empty_list=True,
+        list_error="Expected single string for '{field}', got {response!r}",
+        error_template="Expected string response for '{field}', got {type}",
     )
 
 

@@ -40,24 +40,11 @@ from quorune.rules.casting.zone_cost_commit import (
 )
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import make_duel_session as _make_duel_session
 
 
 def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
-        db,
-        {"A": zimone, "B": mishra},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
-    )
-    keep_all(session)
-    session.engine.permissions.invalidate_current()
-    session.engine.state.pending_decision = None
-    return session
+    return _make_duel_session(db, {"A": zimone, "B": mishra}, seed)
 
 
 def _simple_card_proposal(engine, seat: str):

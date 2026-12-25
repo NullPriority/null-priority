@@ -6,6 +6,9 @@ from collections.abc import Mapping
 
 from ..event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_COPY_CONTEXT, event_spell_copy_effect
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import (
+    opponent_instant_or_sorcery_condition as _shared_opponent_instant_or_sorcery_condition,
+)
 from .event_spell_copy import decode_event_spell_copy_source
 
 
@@ -14,10 +17,7 @@ _RESULT_DEPENDENCIES = (OPPONENT_CAST_COPY_PAYMENT_CAPABILITY, EVENT_SPELL_COPY_
 
 
 def opponent_instant_or_sorcery_condition():
-    return {"all": [
-        {"field": "controller", "op": "ne", "value": "$source.controller"},
-        {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
-    ]}
+    return _shared_opponent_instant_or_sorcery_condition()
 
 
 def optional_cast_copy_result():

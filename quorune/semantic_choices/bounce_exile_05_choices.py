@@ -89,6 +89,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_strict_choice_value
 
 
 # === p2_b3_51_choices ===
@@ -241,21 +242,12 @@ def _normalize_str_map(raw: Any) -> dict[str, str]:
 
 
 def _extract_choice_value(answer: Any, field_name: str) -> str:
-    if isinstance(answer, Mapping):
-        val = answer.get(field_name)
-    else:
-        val = answer
-    if isinstance(val, (list, tuple)):
-        if len(val) != 1:
-            raise SemanticChoiceError(
-                f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {field_name}"
-            )
-        val = val[0]
-    if type(val) is not str or not val:
-        raise SemanticChoiceError(
-            f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {field_name}: {answer!r}"
-        )
-    return val
+    return shared_extract_strict_choice_value(
+        answer,
+        field_name,
+        len_error=f"{ZNDRSPLTS_JUDGMENT_NAME} requires exactly 1 choice for {{field}}",
+        invalid_error=f"{ZNDRSPLTS_JUDGMENT_NAME} invalid answer for {{field}}: {{answer!r}}",
+    )
 
 
 @dataclass(frozen=True, slots=True)

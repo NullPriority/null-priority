@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { CardArtworkThumbnail } from "../CardSurface";
 import { list, record } from "../choices";
 import type { JsonValue, LegalAction } from "../generated/protocol";
+import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import type { ProjectedView } from "../protocol";
 import type { MoveFeedback } from "../GameMenu";
 import { stage } from "./motion/tableau";
@@ -37,7 +38,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
   function begin(action: LegalAction) {
     if (!enabled || !view?.principal.startsWith("pilot:") || typeof action.card !== "string"
       || (action.action !== "cast" && action.action !== "play_land")) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = reducedMotionQuery(window);
     const seat = view.principal.slice(6);
     const hand = list(record(record(view.state.players)[seat]).hand);
     const card = hand.map(record).find(row => row.id === action.card);
@@ -102,7 +103,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
   }, [enabled, view, draft, submitting, receipt]);
 
   function remember(source: string, targets: readonly string[]) {
-    if (!enabled || !view?.principal.startsWith("pilot:") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!enabled || !view?.principal.startsWith("pilot:") || prefersReducedMotion(window)) return;
     const seat = view.principal.slice("pilot:".length);
     const hand = list(record(record(view.state.players)[seat]).hand);
     const card = record(hand.find(item => record(item).id === source));

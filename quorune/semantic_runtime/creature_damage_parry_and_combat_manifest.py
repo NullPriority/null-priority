@@ -56,6 +56,10 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
+from .semantic_runtime_helpers_05 import (
+    shared_card_primary_types,
+    shared_iter_state_cards_mapping_only,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -94,17 +98,7 @@ CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_primary_types(host_or_query: Any, card: Any) -> set[str]:
-    if card is None:
-        return set()
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return set()
-    types: set[str] = set()
-    for line in str(tl).split("//"):
-        left = line.partition("\u2014")[0].partition("--")[0]
-        card_types, _subtypes, _supertypes = type_parts(left)
-        types.update(card_types)
-    return types
+    return shared_card_primary_types(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -115,11 +109,7 @@ from .semantic_runtime_helpers_04 import shared_has_targeting_block as _has_targ
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None)
-    if isinstance(cards, Mapping):
-        return list(cards.values())
-    return []
+    return shared_iter_state_cards_mapping_only(host_or_query, resolve_state_fn=_resolve_state)
 
 
 def is_legal_creature_target(

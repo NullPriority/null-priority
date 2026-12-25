@@ -84,6 +84,7 @@ from ..semantic_runtime.tokens_counters_03_runtime import (
     normalize_counter_removals,
 )
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 
 # === p2_b2_30_choices ===
@@ -737,23 +738,11 @@ P2_B4_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_30_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "target_ref", "object_ref", "return_ref"):
-            val = response.get(key)
-            if val is not None and str(val):
-                return str(val)
-        for key in ("selected_refs", "target_refs", "refs"):
-            val = response.get(key)
-            if isinstance(val, (list, tuple)) and val:
-                return str(val[0])
-        return ""
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response else ""
-    if isinstance(response, str):
-        return response
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_single_ref(
+        response,
+        (field_name, "selected_ref", "target_ref", "object_ref", "return_ref"),
+        check_str_nonempty=True,
+    )
 
 
 # ---------------------------------------------------------------------------

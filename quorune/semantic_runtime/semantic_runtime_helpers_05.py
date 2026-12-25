@@ -1,7 +1,7 @@
 """Shared parameterized cleanup, targetability, zone-read, power, and log helpers for semantic_runtime."""
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
@@ -581,3 +581,448 @@ def shared_current_combat_id(
     if isinstance(combat_index, int) and not isinstance(combat_index, bool):
         return f"t{turn_seq}-c{combat_index}"
     return f"t{turn_seq}-{phase}"
+
+
+def shared_next_state_seq(state: Any, attr: str) -> int:
+    """Increment and return a per-state integer sequence stored under ``attr``."""
+    seq = int(getattr(state, attr, 0) or 0) + 1
+    try:
+        setattr(state, attr, seq)
+    except Exception:
+        pass
+    return seq
+
+
+def shared_require_source_identity_for_item(
+    host: Any,
+    item: Any,
+    *,
+    label: str,
+) -> tuple[str, str, str]:
+    """Return ``(source_oid, logical_oid, ref)`` for ``item``, raising ``ValueError`` if missing."""
+    source_oid = getattr(item, "source_object_id", None)
+    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
+    if type(source_oid) is not str or not source_oid:
+        source_ref = ctx.get("source")
+        if isinstance(source_ref, str) and source_ref:
+            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
+            if found is not None:
+                source_oid = found.object_id
+    if type(source_oid) is not str or not source_oid:
+        raise ValueError(f"{label} trigger requires a source object identity")
+    card = host.state.cards.get(source_oid)
+    logical = (
+        getattr(item, "source_logical_object_id", None)
+        or ctx.get("source_logical_object_id")
+        or (card.logical_object_id if card is not None else None)
+    )
+    ref = card.ref if card is not None else (ctx.get("source") or source_oid)
+    if type(logical) is not str or not logical:
+        raise ValueError(f"{label} trigger requires a source logical identity")
+    return source_oid, logical, str(ref)
+
+
+def shared_validate_tap_replicate_fact(
+    fact: Any,
+    *,
+    label: str,
+    kind: str,
+) -> dict[str, Any]:
+    """Validate a tap-untapped-permanent replicate payment fact mapping."""
+    if not isinstance(fact, Mapping):
+        raise ValueError(f"{label} replicate fact must be a mapping")
+    if fact.get("schema_version") != 1 or fact.get("kind") != kind:
+        raise ValueError(f"{label} replicate fact schema or kind mismatch")
+    count = fact.get("count")
+    if type(count) is not int or count < 0:
+        raise ValueError(f"{label} replicate count must be a non-negative integer")
+    tapped_oids = tuple(fact.get("tapped_object_ids") or ())
+    tapped_refs = tuple(fact.get("tapped_refs") or ())
+    tapped_logical_ids = tuple(fact.get("tapped_logical_ids") or ())
+    if (
+        len(tapped_oids) != count
+        or len(tapped_refs) != count
+        or len(tapped_logical_ids) != count
+        or len(set(tapped_oids)) != count
+    ):
+        raise ValueError(f"{label} replicate tapped identities do not match count")
+    return {
+        "schema_version": 1,
+        "kind": kind,
+        "count": count,
+        "tapped_object_ids": tapped_oids,
+        "tapped_refs": tapped_refs,
+        "tapped_logical_ids": tapped_logical_ids,
+    }
+
+
+def shared_resolve_target_ref_from_effect_or_item(
+    effect: Mapping[str, Any],
+    item: Any,
+    *,
+    top_keys: Sequence[str],
+    target_map_keys: Sequence[str],
+    search_ctx_target_maps: bool = False,
+) -> str:
+    """Resolve the first non-empty target ref string from ``effect`` or ``item.context``."""
+    for key in top_keys:
+        raw = effect.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    targets = effect.get("targets")
+    if isinstance(targets, (list, tuple)) and targets:
+        first = targets[0]
+        if isinstance(first, str) and first.strip():
+            return first.strip()
+        if isinstance(first, Mapping):
+            for key in target_map_keys:
+                val = first.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        for key in top_keys:
+            raw = context.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        ctx_targets = context.get("targets")
+        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
+            first = ctx_targets[0]
+            if isinstance(first, str) and first.strip():
+                return first.strip()
+            if search_ctx_target_maps and isinstance(first, Mapping):
+                for key in target_map_keys:
+                    val = first.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+    return ""
+
+
+def shared_tally_two_way_votes(
+    ballots: Sequence[tuple[str, str]],
+    choices: tuple[str, str],
+    *,
+    label: str,
+) -> dict[str, int]:
+    """Count two-option votes from ordered ``(seat, choice)`` pairs."""
+    counts = {choices[0]: 0, choices[1]: 0}
+    for _seat, choice in ballots:
+        key = str(choice).casefold()
+        if key not in counts:
+            raise ValueError(f"Invalid {label} vote choice: {choice!r}")
+        counts[key] += 1
+    return counts
+
+
+def shared_plan_single_d20_roll(
+    host_or_query: Any,
+    *,
+    actor: str,
+    source_ref: str,
+    stack_ref: str = "",
+    key_prefix: str,
+    resolve_state_fn: Callable[[Any], Any],
+    turn_sequence_fn: Callable[[Any], int],
+    game_seed_fn: Callable[[Any], Any],
+    plan_die_roll_fn: Callable[..., Any],
+) -> Any:
+    """Deterministically plan a single d20 roll occurrence keyed by ``key_prefix``."""
+    state = resolve_state_fn(host_or_query)
+    turn_seq = turn_sequence_fn(state)
+    seed = game_seed_fn(host_or_query)
+    instruction_key = f"{key_prefix}:{source_ref}:{turn_seq}:{stack_ref}"
+    return plan_die_roll_fn(
+        20,
+        seed=seed,
+        instruction_key=instruction_key,
+        seat=actor,
+        rolls=1,
+        ignore_lowest=0,
+    )
+
+
+def shared_roll_fixed_die_result(
+    host_or_query: Any,
+    sides: int,
+    *,
+    seat: str,
+    source_ref: str,
+    ordinal: int = 1,
+    key_prefix: str,
+    resolve_state_fn: Callable[[Any], Any],
+    turn_sequence_fn: Callable[[Any], int],
+    turn_seed_fn: Callable[[Any], Any],
+    plan_die_roll_fn: Callable[..., Any],
+) -> int:
+    """Plan a deterministic ``sides``-sided die roll and return ``occurrence.single_result``."""
+    state = resolve_state_fn(host_or_query)
+    turn_seq = turn_sequence_fn(state)
+    instruction_key = f"{key_prefix}:{source_ref}:t{turn_seq}:r{ordinal}"
+    occurrence = plan_die_roll_fn(
+        sides,
+        seed=turn_seed_fn(state),
+        instruction_key=instruction_key,
+        seat=seat,
+    )
+    return occurrence.single_result
+
+
+def shared_iter_state_cards_mapping_only(
+    host_or_query: Any,
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+) -> list[Any]:
+    """Return ``list(state.cards.values())`` when ``state.cards`` is a ``Mapping``."""
+    state = resolve_state_fn(host_or_query)
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    return []
+
+
+def shared_card_types_and_subtypes_lower_frozen(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Return lowercased ``(types, subtypes)`` frozensets directly from ``card_type_line_fn``."""
+    tl = card_type_line_fn(host_or_query, card)
+    if not tl:
+        return frozenset(), frozenset()
+    types, subtypes, _ = type_parts_fn(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+    )
+
+
+def shared_card_types_casefold_frozen(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> frozenset[str]:
+    """Return casefolded card type frozenset directly from ``card_type_line_fn``."""
+    tl = card_type_line_fn(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _subtypes, _supertypes = type_parts_fn(tl)
+    return frozenset(t.casefold() for t in types)
+
+
+def shared_card_types_with_added_lower_frozen(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> frozenset[str]:
+    """Return lowercased card type frozenset including ``annotations.added_types``."""
+    types_found: set[str] = set()
+    tl = card_type_line_fn(host_or_query, card)
+    if tl:
+        types, _, _ = type_parts_fn(tl)
+        types_found.update(t.lower() for t in types)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)):
+            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
+    return frozenset(types_found)
+
+
+def shared_card_primary_types(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> set[str]:
+    """Return primary card types across split ``//`` type lines."""
+    if card is None:
+        return set()
+    tl = card_type_line_fn(host_or_query, card)
+    if not tl:
+        return set()
+    types: set[str] = set()
+    for line in str(tl).split("//"):
+        left = line.partition("\u2014")[0].partition("--")[0]
+        card_types, _subtypes, _supertypes = type_parts_fn(left)
+        types.update(card_types)
+    return types
+
+
+def shared_is_card_type_or_annotation_flag(
+    host_or_query: Any,
+    card: Any,
+    card_type: str,
+    ann_key: str,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> bool:
+    """Return True if ``card_type`` is in ``type_parts(tl)[0]`` or ``card.annotations[ann_key] is True``."""
+    tl = card_type_line_fn(host_or_query, card)
+    if tl and card_type in type_parts_fn(tl)[0]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping) and annotations.get(ann_key) is True:
+        return True
+    return False
+
+
+def shared_is_zone_card_matching_type(
+    host_or_query: Any,
+    card: Any | None,
+    zone: str,
+    card_type: str,
+    *,
+    card_types_and_subtypes_fn: Callable[[Any, Any], tuple[Any, Any]],
+) -> bool:
+    """Return True iff ``card`` is in ``zone`` and has ``card_type``."""
+    if card is None or getattr(card, "zone", None) != zone:
+        return False
+    types, _ = card_types_and_subtypes_fn(host_or_query, card)
+    return card_type in types
+
+
+def shared_is_legal_battlefield_creature_by_fn(
+    sink: Any,
+    card: Any,
+    *,
+    card_is_creature_fn: Callable[[Any, Any], bool],
+) -> bool:
+    """Return True iff ``card`` is on the battlefield and matches ``card_is_creature_fn``."""
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return card_is_creature_fn(sink, card)
+
+
+def shared_is_creature_on_battlefield_unphased(
+    host_or_query: Any,
+    card: Any,
+    *,
+    card_type_parts_fn: Callable[[Any, Any], tuple[Any, Any, Any]],
+) -> bool:
+    """Return True iff ``card`` is a non-phased-out creature on the battlefield."""
+    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
+        return False
+    if bool(getattr(card, "phased_out", False)):
+        return False
+    types, _subtypes, _supertypes = card_type_parts_fn(host_or_query, card)
+    return "creature" in types
+
+
+def shared_current_turn_sequence_default_zero(
+    host_or_query: Any,
+    fallback: int | None = None,
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+) -> int:
+    """Return explicit ``fallback`` or state's ``turn_sequence``/``turn_number``, defaulting to ``0``."""
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = resolve_state_fn(host_or_query)
+    if state is None:
+        return 0
+    for attr in ("turn_sequence", "turn_number"):
+        value = getattr(state, attr, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return 0
+
+
+def shared_can_pay_generic_mana(
+    host_or_query: Any,
+    seat: str,
+    amount: int,
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+) -> bool:
+    """Return True if ``seat`` currently has at least ``amount`` spendable mana in pool."""
+    if amount <= 0:
+        return True
+    state = resolve_state_fn(host_or_query)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..util import normalize_mana_bundle, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    return spendable_total(pool) >= amount
+
+
+def shared_legal_opponent_seats_sorted(
+    host_or_query: Any,
+    controller: str,
+    *,
+    resolve_state_fn: Callable[[Any], Any],
+) -> tuple[str, ...]:
+    """Return sorted seats of in-game opponents of ``controller``."""
+    state = resolve_state_fn(host_or_query)
+    players = getattr(state, "players", None) or {}
+    result: list[str] = []
+    for seat, pstate in players.items():
+        if seat == controller:
+            continue
+        if bool(getattr(pstate, "in_game", True)):
+            result.append(str(seat))
+    return tuple(sorted(result))
+
+
+def shared_legal_battlefield_creatures_for_relation(
+    host_or_query: Any,
+    controller: str,
+    *,
+    match_controller: bool,
+    resolve_state_fn: Callable[[Any], Any],
+    is_battlefield_creature_fn: Callable[[Any, Any], bool],
+) -> tuple[str, ...]:
+    """Return sorted unique refs of battlefield creatures controlled by or not by ``controller``."""
+    state = resolve_state_fn(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if ((getattr(card, "controller", None) == controller) == match_controller)
+        and getattr(card, "ref", None)
+        and is_battlefield_creature_fn(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
+
+
+def shared_is_graveyard_creature_owned_by(
+    host_or_query: Any,
+    card: Any,
+    owner: str,
+    *,
+    card_owner_fn: Callable[[Any], Any],
+    is_creature_card_fn: Callable[[Any, Any], bool],
+) -> bool:
+    """Return True iff ``card`` is a creature card in ``owner``'s graveyard."""
+    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
+        return False
+    if card_owner_fn(card) != owner:
+        return False
+    return is_creature_card_fn(host_or_query, card)
+
+
+def shared_is_card_in_player_graveyard(
+    host_or_query: Any,
+    card: Any,
+    owner: str,
+    *,
+    card_owner_fn: Callable[[Any], Any],
+    in_graveyard_fn: Callable[[Any], bool],
+) -> bool:
+    """Return True iff ``card`` is owned by ``owner`` and in the graveyard."""
+    if card is None or not owner:
+        return False
+    if card_owner_fn(card) != owner:
+        return False
+    return in_graveyard_fn(card)

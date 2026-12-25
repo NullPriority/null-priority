@@ -44,20 +44,13 @@ from quorune.stack_counter import (
 )
 from quorune.stack_resolution import trusted_generic_empty_resolution
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import bound_native_database_setup
 from native_database_fixture import finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "stack-counter-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "stack-counter-rules.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackCounterRuleTests(unittest.TestCase):

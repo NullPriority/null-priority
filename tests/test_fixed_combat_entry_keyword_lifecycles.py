@@ -69,7 +69,7 @@ from quorune.trigger_processing import (
     schedule_delayed_trigger,
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -106,17 +106,7 @@ def token_multiplier_record(oracle_text: str, suffix: int) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-combat-entry-keyword-lifecycles.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "fixed-typed-event-trigger-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-combat-entry-keyword-lifecycles.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-typed-event-trigger-cards.json', FIXTURE_PATH))
 
 
 class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):

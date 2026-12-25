@@ -21,6 +21,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
+from .semantic_runtime_helpers_05 import shared_can_pay_generic_mana
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -217,16 +218,7 @@ def opponent_stack_item_refs(
 
 def can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     """Return True if ``seat`` currently has at least ``amount`` spendable mana in pool."""
-    if amount <= 0:
-        return True
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..util import normalize_mana_bundle, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    return spendable_total(pool) >= amount
+    return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
 
 
 from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana

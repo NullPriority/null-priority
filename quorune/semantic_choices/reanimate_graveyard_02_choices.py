@@ -83,6 +83,7 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
 )
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
+from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
 
 
 # === p2_b3_35_choices ===
@@ -852,18 +853,13 @@ P2_B4_21_CHOICE_HANDLERS = (
 
 # === p2_b5_28_choices ===
 def _extract_first_ref(response: Any, *keys: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response and response[0] else None
-    if isinstance(response, Mapping):
-        for key in (*keys, "selected_ref", "object_ref", "target_ref", "selected_refs"):
-            if key in response:
-                return _extract_first_ref(response[key])
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response,
+        keys,
+        fallback_keys=("selected_ref", "object_ref", "target_ref", "selected_refs"),
+        first_elem_only=True,
+        drop_keys_on_recurse=True,
+    )
 
 
 def _extract_bool(response: Any, key: str, default: bool = False) -> bool:

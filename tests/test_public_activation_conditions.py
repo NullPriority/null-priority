@@ -53,6 +53,7 @@ from quorune.rules.activation.proposal import (
 )
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
@@ -95,16 +96,7 @@ def condition_record(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "public-activation-conditions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "public-activation-conditions.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', FIXTURE_PATH))
 
 
 class PublicActivationConditionCompilerTests(unittest.TestCase):

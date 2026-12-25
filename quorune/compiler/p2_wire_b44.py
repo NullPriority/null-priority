@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import normalize_line
@@ -58,11 +58,6 @@ def _make_gated_node(
     override_text: str | None = None,
     override_span: SourceSpan | None = None,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        dependencies,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
     span = (
         override_span
         if override_span is not None
@@ -73,29 +68,23 @@ def _make_gated_node(
         if override_text is not None
         else face.oracle_text[span.start : span.end]
     )
-    blocked = (
-        gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason=reason,
-        )
-    )
-    return OracleNode(
+    return build_gated_triggered_node(
         node_id=node.node_id,
-        kind=kind,
-        text=text,
+        line=text,
         span=span,
+        dependencies=dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
         active_zone=active_zone,
         event=event,
         event_condition=event_condition,
         lowerable=False,
-        exact=not blocked,
+        reason=reason,
         template_id=template_id,
         effects=(effect,),
         mechanics=mechanics,
-        residual_ids=blocked,
-        **gate.node_capabilities(),
+        runtime_coverage=(),
     )
 
 

@@ -1,4 +1,5 @@
 import { creatureArm, secondary } from "./species.ts";
+import { ease } from "../atlas/ease.ts";
 import { Euler, Quaternion, Vector3, type Group } from "three";
 import type { Figure, Preset } from "../../motion/figureCatalog";
 import type { Arm } from "./body";
@@ -19,10 +20,6 @@ const temper:Record<Figure,[weight:number, tilt:number, ease:number, lead:number
   owl:[1.04,1.22,1.17,1],lynx:[1.03,.96,1.08,-1],fox:[1.1,1.14,1.17,1],sprout:[1.18,1.28,1.26,1],
 };
 const tau=2*Math.PI;
-const ease=(t:number)=>{
-  const f=Math.max(0,Math.min(t,1));
-  return f*f*(3-2*f);
-};
 const rise=(t:number,a:number,b:number,c:number,d:number)=>ease((t-a)/(b-a))*ease((d-t)/(d-c));
 const beat=(t:number,a:number,b:number)=>Math.sin(Math.PI*Math.max(0,Math.min(1,(t-a)/(b-a))))**2;
 // Both elbows hang by the ribs. Small differences in shoulder sweep and

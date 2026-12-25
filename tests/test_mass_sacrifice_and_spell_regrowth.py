@@ -38,6 +38,7 @@ from quorune.semantic_runtime.mass_sacrifice_and_spell_regrowth import (
     legal_other_non_eldrazi_creature_refs,
 )
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -63,21 +64,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 7,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-mass-sac-regrow",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-mass-sac-regrow", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(

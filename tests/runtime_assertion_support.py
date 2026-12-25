@@ -1,0 +1,177 @@
+"""Shared runtime state, session, priority, and assertion helpers for test modules."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from quorune.model import GameConfig, GameState, PlayerState, TurnHistory
+from quorune.rules.action_proposals import thaw_json
+
+if TYPE_CHECKING:
+    from quorune.engine import CommanderEngine
+    from quorune.session import CommanderSession
+
+
+def make_basic_state(
+    game_id: str,
+    *,
+    seats: tuple[str, ...] = ("p1", "p2"),
+    active_player: str = "p1",
+    seed: int = 42,
+    turn_sequence: int = 1,
+) -> GameState:
+    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
+    state = GameState(
+        game_id=game_id,
+        config=GameConfig(seed=seed),
+        players=players,
+        turn_order=list(seats),
+        cards={},
+        deck_names={seat: f"deck-{seat}" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
+        current_turn=None,
+        last_normal_turn_player=None,
+    )
+    state.active_player = active_player
+    state.turn_sequence = turn_sequence
+    return state
+
+
+def make_history_state(
+    game_id: str,
+    *,
+    seats: tuple[str, ...] = ("p1", "p2"),
+    seed: int = 1,
+    turn_seq: int = 1,
+    phase: str | None = None,
+    step: str | None = None,
+) -> GameState:
+    players = {}
+    for seat in seats:
+        player = PlayerState(seat=seat, name=seat, in_game=True)
+        player.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = player
+    extra: dict[str, Any] = {}
+    if phase is not None:
+        extra["phase"] = phase
+    if step is not None:
+        extra["step"] = step
+    return GameState(
+        game_id=game_id,
+        config=GameConfig(seed=seed),
+        players=players,
+        cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seats},
+        commander_oracle_ids={seat: [] for seat in seats},
+        turn_order=list(seats),
+        current_turn=None,
+        last_normal_turn_player=None,
+        active_player=seats[0],
+        turn_sequence=turn_seq,
+        stack=[],
+        events=[],
+        annotations=[],
+        turn_history=TurnHistory(schema_version=1),
+        **extra,
+    )
+
+
+def find_program_key(
+    engine: CommanderEngine,
+    oracle_id: str,
+    op: str,
+    *,
+    error_template: str = "Missing semantic program for {oracle_id} op={op}",
+) -> str:
+    for prog in engine.semantics.programs_for_oracle(oracle_id):
+        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
+            return prog.key
+    raise AssertionError(error_template.format(oracle_id=oracle_id, op=op))
+
+
+def refresh_priority(session: CommanderSession, seat: str) -> None:
+    eng = session.engine
+    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
+        eng.permissions.close_decision()
+        eng.state.pending_decision = None
+    eng.state.priority_player = seat
+    eng._issue_priority(seat)
+
+
+def legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
+    dec = session.state.pending_decision
+    payload = dec.payload_by_actor[seat]
+    if "choice_schema" in payload:
+        return list(payload["choice_schema"]["legal_refs"])
+    if "legal_actions" in payload and payload["legal_actions"]:
+        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
+    if "choice" in payload and "legal_refs" in payload["choice"]:
+        return list(payload["choice"]["legal_refs"])
+    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
+
+
+def enqueued_triggers(engine: Any, semantic_key: str) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for item in engine.state.stack:
+        if item.semantic_key == semantic_key:
+            found.append(item.to_dict())
+    for batch in getattr(engine.state, "pending_trigger_batches", ()):
+        for group in getattr(batch, "groups", ()):
+            for row in getattr(group, "items", ()):
+                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
+                if tpl.get("semantic_key") == semantic_key:
+                    found.append(tpl)
+    return found
+
+
+def make_duel_session(
+    db: Any,
+    decks: Mapping[str, Any],
+    seed: int,
+    *,
+    first_player: str = "A",
+    profile: str | None = "commander_duel",
+    auto_pass_empty_priority: bool = False,
+    main_phase: bool = False,
+    clear_stack: bool = False,
+) -> CommanderSession:
+    from quorune import CommanderSession
+
+    try:
+        from common import keep_all
+    except ImportError:
+        from tests.common import keep_all
+
+    config_kwargs: dict[str, Any] = {
+        "seed": seed,
+        "auto_pass_empty_priority": auto_pass_empty_priority,
+    }
+    if profile is not None:
+        config_kwargs["profile"] = profile
+    session = CommanderSession.create(
+        db,
+        dict(decks),
+        first_player=first_player,
+        seed=seed,
+        config=GameConfig(**config_kwargs),
+    )
+    keep_all(session)
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    if main_phase:
+        engine.state.active_player = first_player
+        engine.state.priority_player = first_player
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+    if clear_stack:
+        engine.state.stack.clear()
+    return session

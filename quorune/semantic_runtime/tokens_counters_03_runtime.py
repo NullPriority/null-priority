@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 
 
 # === p2_b1_18_runtime ===
@@ -597,11 +598,7 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "planeswalker" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_battle(host_or_query: Any, card: Any) -> bool:

@@ -73,8 +73,12 @@ from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     legal_cards_for_widespread_panic,
     ordered_opponents_for_tempt_with_reflections,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .semantic_choice_helpers_01 import (
+    shared_extract_bool_for_keys,
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+)
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
 
 
 # === p2_b2_18_choices ===
@@ -896,41 +900,26 @@ from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _res
 
 
 def _extract_yes_no(response: Any) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in ("yes", "true", "accept", "1"):
-            return True
-        if val in ("no", "false", "decline", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in ("accept", "accepted", "value", "choice", "decision"):
-            if key in response:
-                return _extract_yes_no(response[key])
-    raise SemanticChoiceError(f"Unsupported yes/no choice response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response,
+        ("accept", "accepted", "value", "choice", "decision"),
+        true_tokens=("yes", "true", "accept", "1"),
+        false_tokens=("no", "false", "decline", "0"),
+        error_template="Unsupported yes/no choice response: {response!r}",
+    )
 
 
 def _extract_required_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "chosen_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_required_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Missing required ref response: {response!r}")
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("selected_refs", "target_refs", "refs", "chosen_ref", "object_ref", "selected_ref"),
+        allow_none=False,
+        allow_empty_list=False,
+        require_nonempty=True,
+        first_nonempty_list=True,
+        error_template="Missing required ref response: {response!r}",
+    )
 
 
 # ---------------------------------------------------------------------------

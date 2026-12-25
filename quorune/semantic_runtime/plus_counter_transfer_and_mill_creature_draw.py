@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import (
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -105,11 +106,7 @@ PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_INTENT_TYPES: tuple[type[Any], ...]
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(t.casefold() for t in types)
+    return shared_card_types_casefold_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:

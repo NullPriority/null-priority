@@ -88,6 +88,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_02 import (
+    shared_extract_nonempty_str_for_keys,
+    shared_extract_normalized_mode_for_keys,
+)
 
 
 # === p2_b4_08_choices ===
@@ -422,7 +426,10 @@ P2_B4_08_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 
 # === p2_b5_26_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .semantic_choice_helpers_01 import (
+    shared_extract_bool_for_keys,
+    shared_extract_str_tuple_recursive as _extract_str_tuple,
+)
 from .model import choice_source_binding
 
 
@@ -885,51 +892,39 @@ P2_B5_26_CHOICE_HANDLERS = (
 
 # === p2_b7_40_choices ===
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (INVOKE_THE_FIREMIND_MODE_DRAW, "draw", "0", "mode_0"):
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        if n in (INVOKE_THE_FIREMIND_MODE_DRAW, "draw", "0", "mode_0"):
             return INVOKE_THE_FIREMIND_MODE_DRAW
-        if norm in (INVOKE_THE_FIREMIND_MODE_DAMAGE, "damage", "deal_damage", "1", "mode_1"):
+        if n in (INVOKE_THE_FIREMIND_MODE_DAMAGE, "damage", "deal_damage", "1", "mode_1"):
             return INVOKE_THE_FIREMIND_MODE_DAMAGE
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice", "selected"):
-            if key in response:
-                return _extract_mode(response.get(key))
-    raise SemanticChoiceError(
-        f"Expected mode '{INVOKE_THE_FIREMIND_MODE_DRAW}' or "
-        f"'{INVOKE_THE_FIREMIND_MODE_DAMAGE}', got {response!r}"
+        return None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        error_template=f"Expected mode '{INVOKE_THE_FIREMIND_MODE_DRAW}' or '{INVOKE_THE_FIREMIND_MODE_DAMAGE}', got {{response!r}}",
     )
 
 
 def _extract_string(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response.strip():
-        return response.strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected", "ref"):
-            if key in response:
-                val = response.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    raise SemanticChoiceError(
-        f"Expected nonempty string for '{field_name}', got {response!r}"
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        (field_name, "value", "choice", "selected", "ref"),
+        strip=True,
+        field_name=field_name,
     )
 
 
 def _extract_yes_no(response: Any, field_name: str, *, true_token: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (true_token, "yes", "true", "1", "pay", "gain"):
-            return True
-        if norm in ("decline", "no", "false", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_yes_no(response.get(key), field_name, true_token=true_token)
-    raise SemanticChoiceError(
-        f"Expected '{true_token}'/'decline' choice for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response,
+        (field_name, "value", "choice", "selected"),
+        true_tokens=(true_token, "yes", "true", "1", "pay", "gain"),
+        false_tokens=("decline", "no", "false", "0"),
+        error_template=f"Expected '{true_token}'/'decline' choice for '{{field}}', got {{response!r}}",
+        field_name=field_name,
     )
 
 

@@ -1,12 +1,9 @@
 import {Group, InstancedMesh, Mesh, Object3D, Vector3, type MeshStandardMaterial} from "three";
 import {Sculpt, gold, ink, shine, sides, tau, type V} from "../characters/sculpt";
 import type {LivingCue} from "./livingTypes";
+import { ease } from "./ease";
 
 const {abs,sin,cos,min,max,PI}=Math;
-const ease=(u:number)=>{
-  const t=min(1,max(0,u));
-  return t*t*(3-2*t);
-};
 type Garden = "grove"|"maple"|"sakura"|"hive"|"rose"|"fen"|"dune";
 
 // A single repeated piece for each habitat. Local +Z is forward on flying

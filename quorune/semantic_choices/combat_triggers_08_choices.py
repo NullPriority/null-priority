@@ -95,6 +95,7 @@ from ..semantic_runtime.combat_triggers_mass_cavalcade_runtime import (
     _resolve_attacker_card,
     _resolve_x_value,
 )
+from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 
 
 # === p2_b2_31_choices ===
@@ -266,14 +267,9 @@ P2_B2_31_CHOICE_HANDLERS = (EtchingsSacrificeChoiceHandler(),)
 
 # === p2_b3_46_choices ===
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if v)
-    raise SemanticChoiceError(f"Choice field {field_name!r} must be a ref string or sequence")
+    return shared_extract_validated_ref_list(
+        response, field_name, bad_payload_error="Choice field {field!r} must be a ref string or sequence"
+    )
 
 
 # ---------------------------------------------------------------------------

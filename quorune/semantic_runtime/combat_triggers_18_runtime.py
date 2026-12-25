@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 
 
 # === p2_b7_01_runtime ===
@@ -485,17 +486,11 @@ P2_B7_35_OPS: frozenset[str] = frozenset(
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any | None) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
 
 
 def _is_battlefield_planeswalker(host_or_query: Any, card: Any | None) -> bool:
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "planeswalker" in types
+    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "planeswalker", card_types_and_subtypes_fn=_card_types_and_subtypes)
 
 
 def _is_battlefield_battle(host_or_query: Any, card: Any | None) -> bool:

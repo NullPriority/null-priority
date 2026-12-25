@@ -26,8 +26,6 @@ def _creature_growth_cast_node(*, node_id, line, material_line, span, card_name,
     from ..rules.spell_cast_events import (
         CREATURE_GROWTH_CAST_CAPABILITIES, creature_growth_cast_condition, creature_growth_cast_effects,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     if not (match["source"].casefold() == "this creature" or SourceReferenceSpec(card_name).matches(match["source"])):
         return None
@@ -52,8 +50,6 @@ def _paid_counter_combat_node(*, node_id, line, material_line, span,
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.departing_x_reflexive import COUNTER_DEPENDENCIES, COUNTER_MECHANIC, COUNTER_VERSION, instruction
     from ..rules.temporary_attack_requirements import created_token_combat_attack_condition
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     from .gated_node import build_gated_triggered_node
     return build_gated_triggered_node(
@@ -82,8 +78,6 @@ def _created_token_combat_attack_node(*, node_id, line, material_line, span,
     from ..temporary_attack_requirement_model import (
         CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
     from .token_templates import fixed_token_creation_effect_template
 
     if attacks_without_haste:
@@ -125,8 +119,6 @@ def _entry_number_cast_node(*, node_id, line, material_line, span,
         ENTRY_NUMBER_CAST_CAPABILITIES, ENTRY_NUMBER_CAST_TEMPLATE, entry_number_cast_condition,
         entry_number_cast_effects,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     from .gated_node import build_gated_triggered_node
     return build_gated_triggered_node(
@@ -146,8 +138,6 @@ def _noncombat_opponent_draw_node(*, node_id, line, material_line, span, capabil
         NONCOMBAT_OPPONENT_DRAW_DEPENDENCIES, noncombat_opponent_draw_condition, noncombat_opponent_draw_effect,
     )
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     if not native.matches_noncombat_opponent_damage_draw(" ".join(material_line.casefold().split())):
         return None
@@ -170,8 +160,6 @@ def _affected_player_damage_multiplier_node(*, node_id, line, material_line, spa
     from ..replacement.immutable import thaw_value
     from ..rules.source_references import SourceReferenceSpec
     from ..target_combat_damage_multiplier_model import AFFECTED_PLAYER_MULTIPLIER_DEPENDENCIES, received_player_multiplier_instruction
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     subject = native.source_damage_multiplier_subject(" ".join(material_line.split()))
     if subject is None or not (subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject)):
@@ -215,8 +203,6 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
         DEPENDENCIES, TEMPLATE, artifact_counter_choice_effect, artifact_counter_choice_schema,
     )
     from ..rules.temporary_attack_requirements import created_token_combat_attack_condition
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     from .gated_node import build_gated_triggered_node
     return build_gated_triggered_node(
@@ -236,8 +222,6 @@ def _subtype_entry_result(*, node_id, line, material_line, span, card_name,
     from ..rules import p2_sa_12 as owner
     from ..rules.colored_hand_reveals import colored_reveal_result_dependencies
     from ..rules.source_references import SourceReferenceSpec
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     source = rf"(?:This creature|{SourceReferenceSpec(card_name).regex_pattern})"
     if re.fullmatch(
@@ -452,8 +436,6 @@ def _modified_aura_cast_node(*, node_id, line, material_line, span, capability_r
         return None
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.modified_aura_cast import DEPENDENCIES, modified_aura_cast_condition, modified_aura_cast_effect
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     from .gated_node import build_gated_triggered_node
     return build_gated_triggered_node(
@@ -537,8 +519,6 @@ def _most_life_attack_unblockable_node(*, node_id, line, material_line, span,
     from ..rules.attacked_player_life import ATTACKED_PLAYER_LIFE_CAPABILITY, MOST_LIFE_ATTACK_FIELD
     from ..rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
     from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     restriction = temporary_declaration_restriction("unblockable")
     effect = {
@@ -588,8 +568,7 @@ def _first_time_target_node(*, node_id, line, material_line, span,
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY, TARGET_ANNOUNCEMENT_EVENT
     from ..rules.trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY, TriggerLimitSpec
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
 
     if body == "counter that spell or ability.":
         template_id = "first-time-targeted-counter-stack-v1"
@@ -611,22 +590,17 @@ def _first_time_target_node(*, node_id, line, material_line, span,
         "trigger.placement.apnap",
         *result_caps,
     )
-    gate = explicit_capabilities_gate(
-        needs, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="First-time target trigger requires target announcement, once-per-turn limit, and fixed result",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=needs, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
         event=TARGET_ANNOUNCEMENT_EVENT,
         event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
-        lowerable=True, exact=not blocked, template_id=template_id, effects=(effect,),
+        reason="First-time target trigger requires target announcement, once-per-turn limit, and fixed result",
+        template_id=template_id, effects=(effect,),
         trigger_limit=TriggerLimitSpec().to_dict(),
         mechanics=("cr-603-handling-triggered-abilities", *result_mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 
@@ -756,8 +730,6 @@ def _base_power_zero_combat_token_node(*, node_id, line, material_line, span,
     from ..scalar_effect_amount_model import (
         SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
     from .token_templates import fixed_token_creation_effect_template
 
     token = fixed_token_creation_effect_template(match.group("creation").rstrip(" ,") + ".")
@@ -817,9 +789,7 @@ def _cast_entry_graveyard_subtype_nonlegendary_copy_node(
         source_entry_cast_condition, source_entry_cast_runtime_coverage,
     )
     from ..token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
-    from .dependency_gate import explicit_capabilities_gate
     from .fixed_numbers import fixed_number
-    from .ir_model import OracleNode
 
     ref = SourceReferenceSpec(card_name)
     enter_ref = match.group("enter_ref")
@@ -886,9 +856,7 @@ def _entrant_conditional_exile_node(
         LinkedExileReturnSpec,
     )
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
-    from .dependency_gate import explicit_capabilities_gate
     from .fixed_numbers import fixed_number
-    from .ir_model import OracleNode
 
     src_text = match.group("source")
     if source_self_permanent_type(src_text) is None and not SourceReferenceSpec(card_name).matches(src_text):
@@ -948,8 +916,6 @@ def _first_x_spell_copy_node(
     )
     from ..rules.fixed_effect_clause_shapes import FIXED_OPTIONAL_EFFECT_CAPABILITY, FIXED_OPTIONAL_EFFECT_MECHANIC
     from ..rules.spell_cast_events import FIRST_X_COST_SPELL_FIELD
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
 
     condition = {"field": FIRST_X_COST_SPELL_FIELD, "op": "eq", "value": True}
     effect = {"op": "offer_optional_effect", "player": "$controller", "effects": [event_spell_copy_effect()]}

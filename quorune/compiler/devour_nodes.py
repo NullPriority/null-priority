@@ -10,8 +10,8 @@ from ..rules.source_references import SourceReferenceSpec
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
 from .descriptor_template_common import descriptor_envelope
-from .gated_node import build_gated_static_node
-from .ir_model import OracleNode, SourceSpan
+from .gated_node import build_gated_static_node, build_gated_triggered_node
+from .ir_model import SourceSpan
 
 
 def _parts(material):
@@ -94,9 +94,10 @@ def _devour_result_node(*, node_id, line, span, card_name, trusted_mechanics,
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=schema,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=required)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Devour entry results require the committed original sacrifice count and fixed instruction",)
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=not ids,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, gate=gate, residuals=residuals,
+        event="permanent.enter.self",
+        reason="Devour entry results require the committed original sacrifice count and fixed instruction",
         template_id="committed-devour-entry-result-v1", effects=effects, target_schema=schema,
-        mechanics=mechanics, residual_ids=ids, **gate.node_capabilities(),)
+        mechanics=mechanics, runtime_coverage=(),
+    )

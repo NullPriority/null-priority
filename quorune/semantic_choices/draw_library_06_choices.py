@@ -63,7 +63,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
+from .semantic_choice_helpers_01 import (
+    shared_extract_coerced_ref_tuple_for_keys,
+    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
+)
 from ..semantic_runtime.draw_library_08_runtime import (
     MANA_COLORS,
     SPECTRAL_SEARCHLIGHT_CAPABILITY,
@@ -98,6 +101,7 @@ from ..semantic_runtime.draw_library_doomsday_doorman_runtime import (
     legal_doomsday_pool,
 )
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_nonempty_str_for_keys
 
 
 # === p2_b4_11_choices ===
@@ -733,22 +737,13 @@ P2_B4_15_CHOICE_HANDLERS = (
 
 # === p2_b4_23_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            val = response[field_name]
-        elif "choice" in response:
-            val = response["choice"]
-        elif "value" in response:
-            val = response["value"]
-        else:
-            val = None
-    elif isinstance(response, str):
-        val = response
-    else:
-        val = None
-    if not isinstance(val, str) or not val:
-        raise SemanticChoiceError(f"Expected non-empty string for {field_name}; got {response!r}")
-    return val
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        (field_name, "choice", "value"),
+        first_present_key=True,
+        error_template="Expected non-empty string for {field}; got {response!r}",
+        field_name=field_name,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1007,27 +1002,11 @@ P2_B4_23_CHOICE_HANDLERS = (
 
 # === p2_b5_27_choices ===
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "chosen_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("selected_refs", "chosen_refs", "target_refs", "refs", "target_ref", "object_ref", "selected_ref"),
+    )
 
 
 # ---------------------------------------------------------------------------

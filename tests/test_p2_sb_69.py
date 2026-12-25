@@ -63,6 +63,7 @@ from quorune.semantic_runtime.damage_removal_04_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import find_program_key as _shared_find_program_key
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -200,10 +201,10 @@ def _attach_card(
 
 
 def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
-    for prog in engine.semantics.programs_for_oracle(oracle_id):
-        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
-            return prog.key
-    raise AssertionError(f"No compiled semantic program for {oracle_id} with op={op}")
+    return _shared_find_program_key(
+        engine, oracle_id, op,
+        error_template="No compiled semantic program for {oracle_id} with op={op}",
+    )
 
 
 def _push_spell(

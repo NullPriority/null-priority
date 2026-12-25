@@ -81,6 +81,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     legal_hand_cards_for_actor,
 )
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 
 
 # === p2_b1_w02_choices ===
@@ -637,14 +638,9 @@ def _has_future_type_candidates(
 
 
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(r) for r in raw if isinstance(r, str) and r)
-    raise SemanticChoiceError(f"Invalid selection payload for {field_name}")
+    return shared_extract_validated_ref_list(
+        response, field_name, seq_mode="str_only", bad_payload_error="Invalid selection payload for {field}"
+    )
 
 
 @dataclass(frozen=True, slots=True)

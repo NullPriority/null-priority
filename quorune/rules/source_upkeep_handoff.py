@@ -16,6 +16,10 @@ from ..delayed_object_model import (
 from ..goad_instruction import GOAD_CAPABILITY
 from ..replacement.immutable import FrozenMap
 from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
+from .condition_schema_common import (
+    opponent_step_condition,
+    source_logical_id_combat_damage_condition,
+)
 from .effect_shape_walkers import nested_effects
 
 
@@ -37,10 +41,7 @@ SOURCE_UPKEEP_HANDOFF_DEPENDENCIES = (
 
 
 def source_upkeep_handoff_condition() -> dict:
-    return {"all": [
-        {"field": "step", "op": "eq", "value": "upkeep"},
-        {"field": "player", "op": "ne", "value": "$source.controller"},
-    ]}
+    return opponent_step_condition("upkeep")
 
 
 def source_upkeep_handoff_effect() -> dict:
@@ -116,11 +117,7 @@ def _delayed_source_conversion_runtime_dependencies(program):
                     and effect.get("schema_version") == DELAYED_SOURCE_CONVERT_VERSION)
     if not effects:
         return ()
-    condition = FrozenMap({"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
-    ]})
+    condition = FrozenMap(source_logical_id_combat_damage_condition())
     if (tuple(FrozenMap(effect) for effect in effects) != (FrozenMap(delayed_source_convert_effect()),)
             or tuple(program.effects) != effects or program.handlers or program.target_schema is not None
             or program.cost_schema is not None or program.trigger_limit is not None

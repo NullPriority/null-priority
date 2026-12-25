@@ -32,7 +32,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -50,15 +50,7 @@ def current_capabilities() -> CapabilityRegistry:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-nonrepeating-modal.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-nonrepeating-modal.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class FixedNonrepeatingModalCompilerTests(unittest.TestCase):

@@ -53,7 +53,7 @@ from quorune.trigger_processing import (
     collect_trigger_items,
     enqueue_trigger_batch,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -141,17 +141,7 @@ def record(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-suspend.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "suspend-cards.json",
-            ROOT / "tests" / "fixtures" / "static-player-restriction-cards.json",
-            ROOT / "tests" / "fixtures" / "baleful-mastery-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-suspend.sqlite3", ('scryfall-exact-lists.json', 'suspend-cards.json', 'static-player-restriction-cards.json', 'baleful-mastery-cards.json'))
 
 
 class SuspendCompilerTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 import { acquireAudio, releaseAudio } from "./output";
+import { reducedMotionQuery } from "../../reducedMotion";
 import { useEffect, useRef, type RefObject } from "react";
 import type { World } from "../scene/worlds";
 import type { BoardMotion } from "../motion/planCues";
@@ -48,7 +49,7 @@ function listen(field: HTMLElement | null) {
     activeVolley?.cancel();
     activeVolley = undefined;
   }
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const reduced = reducedMotionQuery(window);
 
   const contacts = contactQueue(field, cue => {
     if (!rack || !online || !pageActive || context?.state !== "running" || !getMix()[cue.bus]) return;

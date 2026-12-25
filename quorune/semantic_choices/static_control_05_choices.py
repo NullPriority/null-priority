@@ -93,6 +93,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 # === p2_b3_58_choices ===
@@ -505,17 +506,16 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        val = response.strip().lower()
-        if val in GO_NUTS_MODES:
-            return val
-    if isinstance(response, Mapping):
-        for key in ("mode", "choice", "value"):
-            if key in response and isinstance(response[key], str):
-                val = response[key].strip().lower()
-                if val in GO_NUTS_MODES:
-                    return val
-    raise SemanticChoiceError(f"Unsupported mode response for {GO_NUTS_NAME}: {response!r}")
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        return n if n in GO_NUTS_MODES else None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "choice", "value"),
+        _norm,
+        require_str_in_mapping=True,
+        error_template=f"Unsupported mode response for {GO_NUTS_NAME}: {{response!r}}",
+    )
 
 
 # ---------------------------------------------------------------------------

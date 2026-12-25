@@ -34,20 +34,12 @@ from quorune.semantic_runtime.permanent_exile_handlers import (
     ExilePermanentHandler,
 )
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "permanent-exile.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-exile-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "permanent-exile.sqlite3", ('scryfall-exact-lists.json', 'targeted-exile-cards.json'))
 
 
 class PermanentExileRuleTests(unittest.TestCase):

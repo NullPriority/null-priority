@@ -12,6 +12,10 @@ from ..compiler.optional_effect_templates import (
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .airbend import CAST_CAPABILITY, AirbendBatch
+from .condition_schema_common import (
+    controller_spell_number_condition,
+    opponent_player_target_schema,
+)
 
 
 # --- Chapter I: Starting with you, each player chooses up to one permanent MV >= 3 from opponents of controller; exile them. ---
@@ -59,12 +63,7 @@ def yangchen_ch1_dependencies(effects: object, target_schema: object) -> tuple[s
 
 
 def yangchen_ch2_target_schema() -> dict[str, object]:
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "player_relation": "opponent",
-        "count": 1,
-    }
+    return opponent_player_target_schema()
 
 
 def yangchen_ch2_effect() -> dict[str, object]:
@@ -108,12 +107,7 @@ def yangchen_ch2_program_dependencies(program: object) -> tuple[str, ...]:
 
 
 def second_spell_event_condition() -> dict[str, object]:
-    return {
-        "all": [
-            {"field": "controller", "op": "eq", "value": "$source.controller"},
-            {"field": "caster_spell_number", "op": "eq", "value": 2},
-        ]
-    }
+    return controller_spell_number_condition(2)
 
 
 def airbend_other_nonland_schema() -> dict[str, object]:

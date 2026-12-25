@@ -80,23 +80,23 @@ from .model import automatic_preparation, intent_completion
 
 
 # === p2_b5_42_choices ===
-from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .semantic_choice_helpers_01 import (
+    shared_extract_str_tuple_recursive as _extract_str_tuple,
+    shared_extract_strict_ref_tuple_for_keys,
+)
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
     if isinstance(response, Mapping):
         for key in field_names:
             if key in response:
                 val = response[key]
                 return str(val) if val else None
         return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(response, field_names, allow_list=False)
 
 
 def _extract_counters_mapping(response: Any) -> dict[str, int] | None:
@@ -982,23 +982,14 @@ P2_B5_42_CHOICE_HANDLERS = (
 
 # === p2_b7_36_choices ===
 def _extract_discard_refs(response: Any) -> tuple[str, ...]:
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for entry in response:
-            if not isinstance(entry, str) or not entry:
-                raise SemanticChoiceError(
-                    f"Expected card ref string in discard selection for '{JAGGED_POPPET_NAME}', got {entry!r}"
-                )
-            out.append(entry)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in ("discard_refs", "refs", "selected_refs", "value", "choice"):
-            if key in response:
-                return _extract_discard_refs(response[key])
-    raise SemanticChoiceError(
-        f"Expected discard refs for '{JAGGED_POPPET_NAME}', got {response!r}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response,
+        "discard_refs",
+        ("refs", "selected_refs", "value", "choice"),
+        allow_none=False,
+        reject_empty=True,
+        entry_error=f"Expected card ref string in discard selection for '{JAGGED_POPPET_NAME}', got {{entry!r}}",
+        error_template=f"Expected discard refs for '{JAGGED_POPPET_NAME}', got {{response!r}}",
     )
 
 

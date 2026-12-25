@@ -8,6 +8,7 @@ import re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import combat_player_damage_condition
 from .effect_shape_walkers import nested_effects
 from .event_outcome_shapes import PLAYER_LOSS_CAPABILITY
 from .source_references import SourceReferenceSpec
@@ -39,13 +40,7 @@ DEPENDENCIES = (
 def event_condition() -> dict:
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {
-        "all": [
-            {"field": "target_kind", "op": "eq", "value": "player"},
-            {"field": "combat", "op": "truthy", "value": True},
-            source_damage_incarnation_condition(),
-        ],
-    }
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def instruction() -> dict:

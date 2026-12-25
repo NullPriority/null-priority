@@ -62,6 +62,7 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
     build_teamwork_declaration,
     validate_teamwork_payment,
 )
+from runtime_assertion_support import make_history_state as _make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_25.json"
@@ -79,35 +80,7 @@ class _FakeSink:
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:
-    players = {}
-    for seat in seats:
-        p = PlayerState(seat=seat, name=seat, in_game=True)
-        p.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        players[seat] = p
-    return GameState(
-        game_id="test-p2-sb-205",
-        config=GameConfig(seed=1),
-        players=players,
-        cards={},
-        deck_names={seat: f"{seat}-deck" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
-        active_player=seats[0],
-        turn_sequence=turn_seq,
-        stack=[],
-        events=[],
-        annotations=[],
-        turn_history=TurnHistory(schema_version=1),
-    )
+    return _make_history_state("test-p2-sb-205", seats=seats, turn_seq=turn_seq, seed=1)
 
 
 def _add_card(

@@ -15,6 +15,10 @@ from ..event_player_result_values import (
 from ..public_history_query_model import public_history_query_value
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import (
+    combat_player_damage_condition,
+    opponent_instant_or_sorcery_condition,
+)
 from .effect_shape_walkers import nested_effects
 from .death_controller_opponents import (
     death_opponent_node_capabilities, death_opponents_program_dependencies, uses_death_opponent_results,
@@ -340,11 +344,7 @@ def _closed_draw_damage_has_recipient(item, effect):
 def damaged_player_artifact_treasure_condition():
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        source_damage_incarnation_condition(),
-    ]}
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def _exact_artifact_treasure_effect(effect):
@@ -1183,10 +1183,7 @@ def _source_combat_player_scope(condition):
 
 
 def opponent_spell_action_condition():
-    return {"all": [
-        {"field": "controller", "op": "ne", "value": "$source.controller"},
-        {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
-    ]}
+    return opponent_instant_or_sorcery_condition()
 
 
 def _occurrence_player_reference_is_closed(event,condition,coverage,player):

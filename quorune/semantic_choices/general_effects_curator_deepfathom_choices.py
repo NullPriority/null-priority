@@ -57,16 +57,16 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "decision", "placement", "copy_target_ref"):
-            if key in response:
-                return _extract_scalar_str(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported scalar response for {field_name}: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("value", "choice", "decision", "placement", "copy_target_ref"),
+        recursive=True,
+    )
 
 
 @dataclass(frozen=True)

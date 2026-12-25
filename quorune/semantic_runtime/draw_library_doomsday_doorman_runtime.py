@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -286,11 +287,7 @@ def bind_p2_b5_27_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    return _card_is_creature(sink, card)
+    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
 
 
 def _execute_doomsday(sink: Any, intent: DoomsdayIntent) -> tuple[str, dict[str, Any]]:

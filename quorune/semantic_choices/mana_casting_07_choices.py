@@ -55,22 +55,12 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_from_field
 
 
 # === p2_b3_17_choices ===
 def _extract_optional_ref(response: Mapping[str, Any], field_name: str = "selected_ref") -> str | None:
-    raw = response.get(field_name)
-    if raw is None:
-        return None
-    if isinstance(raw, (list, tuple)):
-        if not raw:
-            return None
-        if len(raw) != 1 or not isinstance(raw[0], str) or not raw[0]:
-            raise SemanticChoiceError(f"Expected 0 or 1 card ref for {field_name!r}, got {raw!r}")
-        return raw[0]
-    if isinstance(raw, str):
-        return raw or None
-    raise SemanticChoiceError(f"Expected string, list, or None for {field_name!r}, got {raw!r}")
+    return shared_extract_optional_single_ref_from_field(response, field_name)
 
 
 @dataclass(frozen=True, slots=True)

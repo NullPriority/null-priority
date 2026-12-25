@@ -31,22 +31,12 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticRegistry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-return-to-hand.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "targeted-return-to-hand-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-return-to-hand.sqlite3", ('scryfall-exact-lists.json', 'targeted-return-to-hand-cards.json'))
 
 
 class NumericOwnedGraveyardReturnRuntimeTests(unittest.TestCase):

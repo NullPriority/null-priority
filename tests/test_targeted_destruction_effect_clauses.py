@@ -34,19 +34,11 @@ from quorune.rules.destruction_regeneration_capability_shapes import OWNED_TARGE
 from quorune.semantics import SemanticRegistry
 from quorune.targets import owned_permanent_target_schema
 from test_controller_creature_keyword_absence import register_card
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-destruction.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-destruction-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-destruction.sqlite3", ('scryfall-exact-lists.json', 'targeted-destruction-cards.json'))
 
 
 class TargetedDestructionTemplateTests(unittest.TestCase):

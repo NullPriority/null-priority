@@ -14,8 +14,8 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
     from ..rules.controlled_combat_monarch import (
         TEMPLATE, controlled_combat_monarch_dependencies, controlled_combat_monarch_instruction, token_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+    from .gated_node import build_gated_spell_node
+    from .ir_model import OracleFaceIR, SourceSpan
 
     text_rows = [" ".join(row[1].split()) for row in material_rows]
     if len(text_rows) != 2 or not native.DamageEventBindings.native_controlled_combat_monarch_spell_text(*text_rows):
@@ -25,15 +25,14 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
         return None
     start, end = material_rows[0][2], material_rows[-1][2]
     span = SourceSpan(start.start, end.end, start.line)
-    gate = explicit_capabilities_gate(controlled_combat_monarch_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=oracle_text, span=span,
-        reason="The delayed monarch result needs the original token spell and simultaneous combat batch",)
-    node = OracleNode(
-        node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span, active_zone="stack", event="resolve",
-        lowerable=True, exact=not blocked, template_id=TEMPLATE,
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1", line=oracle_text, span=span,
+        dependencies=controlled_combat_monarch_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+        reason="The delayed monarch result needs the original token spell and simultaneous combat batch",
+        template_id=TEMPLATE,
         effects=(*effects, controlled_combat_monarch_instruction()), mechanics=mechanics,
-        residual_ids=blocked, **gate.node_capabilities(),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals))
 

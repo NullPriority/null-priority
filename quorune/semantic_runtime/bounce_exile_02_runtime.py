@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 
 
 # === p2_b2_33_runtime ===
@@ -99,26 +100,7 @@ _MANA_KEYS = ("W", "U", "B", "R", "G", "C", "GENERIC")
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    source_oid = getattr(item, "source_object_id", None)
-    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
-    if type(source_oid) is not str or not source_oid:
-        source_ref = ctx.get("source")
-        if isinstance(source_ref, str) and source_ref:
-            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
-            if found is not None:
-                source_oid = found.object_id
-    if type(source_oid) is not str or not source_oid:
-        raise ValueError("p2-b2-33 trigger requires a source object identity")
-    card = host.state.cards.get(source_oid)
-    logical = (
-        getattr(item, "source_logical_object_id", None)
-        or ctx.get("source_logical_object_id")
-        or (card.logical_object_id if card is not None else None)
-    )
-    ref = card.ref if card is not None else (ctx.get("source") or source_oid)
-    if type(logical) is not str or not logical:
-        raise ValueError("p2-b2-33 trigger requires a source logical identity")
-    return source_oid, logical, str(ref)
+    return shared_require_source_identity_for_item(host, item, label="p2-b2-33")
 
 
 def _mana_pairs_from_mapping(raw: Mapping[str, Any] | None) -> tuple[tuple[str, int], ...]:

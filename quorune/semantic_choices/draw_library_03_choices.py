@@ -77,6 +77,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
 
 
 # === p2_b3_05_choices ===
@@ -904,27 +905,16 @@ P2_B3_52_CHOICE_HANDLERS = (
 
 # === p2_b4_45_choices ===
 def _extract_refs_list(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "chosen_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_refs_list(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ()
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("target_refs", "selected_refs", "chosen_refs", "refs"),
+        allow_none=True,
+        allow_str=True,
+        strict_elements=False,
+        check_decline_flags=True,
+        return_empty_on_miss=True,
+        error_template="Unsupported choice response: {type}",
     )
 
 

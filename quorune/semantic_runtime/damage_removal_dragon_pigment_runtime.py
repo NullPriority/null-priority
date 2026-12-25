@@ -24,6 +24,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,14 +91,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset()
-    types, subtypes, _ = type_parts(tl)
-    return (
-        frozenset(t.lower() for t in types),
-        frozenset(s.lower() for s in subtypes),
-    )
+    return shared_card_types_and_subtypes_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:

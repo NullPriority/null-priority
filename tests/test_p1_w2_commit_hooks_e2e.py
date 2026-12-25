@@ -61,6 +61,7 @@ from quorune.rules.unbound_flourishing import (
 )
 from native_database_fixture import native_database_teardown
 from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
+from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -88,27 +89,14 @@ def _make_deck(name: str) -> DeckDefinition:
 
 
 def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
+    session = _make_duel_session(
         db,
         {"A": _make_deck("P124-A"), "B": _make_deck("P124-B")},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    _install_pinned_db_lookup(engine, db)
+    _install_pinned_db_lookup(session.engine, db)
     return session
 
 
@@ -142,20 +130,6 @@ def _place_card(
     if zone != "stack":
         engine.state.players[seat].zones[zone].append(oid)
     return card
-
-
-def _enqueued_triggers(engine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
 
 
 def _storm_triggers(engine):

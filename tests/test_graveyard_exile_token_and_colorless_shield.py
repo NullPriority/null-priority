@@ -49,6 +49,7 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
     legal_graveyard_creature_refs,
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 
 FRAGMENT_PATH = (
@@ -76,21 +77,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 11,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-gy-token-colorless-shield",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-gy-token-colorless-shield", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(

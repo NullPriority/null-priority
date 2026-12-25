@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from .semantic_runtime_helpers_05 import shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,12 +93,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 def _next_timestamp(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_53_ts", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_53_ts", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_53_ts")
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref

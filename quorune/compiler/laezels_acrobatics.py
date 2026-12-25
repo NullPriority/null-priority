@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from ..rules.laezels_acrobatics import DEPENDENCIES, MECHANIC, effect_spec
 from . import regex_working_set as re
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_spell_node
+from .ir_model import OracleFaceIR, SourceSpan
 
 
 _ROWS = (
@@ -31,39 +31,26 @@ def compile_laezels_acrobatics_face(
         return None
     span = SourceSpan(material_rows[0][2].start, material_rows[-1][2].end, material_rows[0][2].line)
     text = oracle_text[span.start:span.end]
-    gate = explicit_capabilities_gate(
-        DEPENDENCIES,
+    node = build_gated_spell_node(
+        node_id=f"{face_id}:n1",
+        line=text,
+        span=span,
+        dependencies=DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals,
-        text=text,
-        span=span,
+        residuals=residuals,
         reason=(
             "Mass self-creature exile with a d20 double-blink table requires "
             "capability authority for delayed owner-controlled returns."
         ),
-    )
-    node = OracleNode(
-        node_id=f"{face_id}:n1",
-        kind="spell_ability",
-        text=text,
-        span=span,
-        active_zone="stack",
-        event="resolve",
-        lowerable=True,
-        exact=not blocked,
         template_id="d20-mass-self-exile-return-table-v1",
         effects=(effect_spec(),),
         mechanics=(MECHANIC, "cr-400-7-new-object", "cr-603-7-delayed-triggers", "cr-706-rolling-a-die"),
-        residual_ids=blocked,
-        **gate.node_capabilities(),
     )
     return OracleFaceIR(
         face_id=face_id,
         face_name=face_name,
         oracle_text=oracle_text,
         nodes=(node,),
-        residuals=tuple(residuals) if blocked else (),
+        residuals=tuple(residuals) if node.residual_ids else (),
     )

@@ -71,18 +71,16 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import (
+    shared_extract_bool_strict,
+    shared_extract_nonempty_str_for_keys,
+    shared_extract_validated_ref_list,
+)
 
 
 # === p2_b3_47_choices ===
 def _extract_selected_refs(response: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = response.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        return (raw,) if raw else ()
-    if isinstance(raw, (list, tuple)):
-        return tuple(str(v) for v in raw if isinstance(v, str) and v)
-    raise SemanticChoiceError(f"Invalid selection payload for {field_name!r}: {raw!r}")
+    return shared_extract_validated_ref_list(response, field_name, seq_mode="str_only")
 
 
 # ---------------------------------------------------------------------------
@@ -830,34 +828,26 @@ from .model import legal_refs_choice_context
 
 
 def _extract_chosen_name(response: Any) -> str:
-    if isinstance(response, str):
-        name = response.strip()
-        if not name:
-            raise SemanticChoiceError(f"{PREDICT_NAME} requires a nonempty card name")
-        return name
-    if isinstance(response, Mapping):
-        for key in ("chosen_name", "card_name", "name", "value"):
-            if key in response and response[key] is not None:
-                return _extract_chosen_name(response[key])
-    raise SemanticChoiceError(f"{PREDICT_NAME} requires a nonempty card name")
+    return shared_extract_nonempty_str_for_keys(
+        response,
+        ("chosen_name", "card_name", "name", "value"),
+        strip=True,
+        recursive=True,
+        skip_none_in_mapping=True,
+        error_template=f"{PREDICT_NAME} requires a nonempty card name",
+    )
 
 
 def _extract_pay_bool(response: Any) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        low = response.strip().lower()
-        if low in ("pay", "yes", "true", "1"):
-            return True
-        if low in ("decline", "no", "false", "0", "skip"):
-            return False
-    if isinstance(response, Mapping):
-        for key in ("pay_mana", "pay", "value", "choice"):
-            if key in response:
-                return _extract_pay_bool(response[key])
-        if response.get("decline") is True or response.get("skip") is True:
-            return False
-    raise SemanticChoiceError(f"Unsupported payment response: {type(response).__name__}")
+    return shared_extract_bool_strict(
+        response,
+        ("pay_mana", "pay", "value", "choice"),
+        recursive=True,
+        true_tokens=("pay", "yes", "true", "1"),
+        false_tokens=("decline", "no", "false", "0", "skip"),
+        check_decline_flags=True,
+        error_template="Unsupported payment response: {type}",
+    )
 
 
 # ---------------------------------------------------------------------------

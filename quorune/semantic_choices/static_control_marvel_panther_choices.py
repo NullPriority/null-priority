@@ -40,24 +40,11 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
 
 
 def _extract_optional_str(response: Any, *keys: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in keys:
-            if key in response:
-                return _extract_optional_str(response[key], *keys)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(response, keys)
 
 
 # ---------------------------------------------------------------------------

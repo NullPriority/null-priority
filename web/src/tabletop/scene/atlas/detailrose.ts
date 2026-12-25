@@ -1,6 +1,7 @@
 import {Vector3} from "three";
 import {Sculpt, brass, enamel, gold, joint, metal, shine, sides, tau, type V} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import { ease as smooth } from "./ease";
 
 const {sin,cos,PI}=Math;
 const lead=metal("#342547");
@@ -105,11 +106,6 @@ function bee(stage:Sculpt){
   });
   stage.close();
   return (beat:number)=>wings.forEach((wing,i)=>wing.rotation.z=sides[i]*beat);
-}
-
-function smooth(x:number){
-  const u=Math.max(0,Math.min(1,x));
-  return u*u*(3-2*u);
 }
 
 export function enrich(set:LivingSet):void {

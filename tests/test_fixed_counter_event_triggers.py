@@ -105,6 +105,7 @@ from quorune.tap_state import dispatch_tapped_cost_group, set_permanent_tapped, 
 from quorune.rules.tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
 from types import SimpleNamespace
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -121,26 +122,7 @@ FIXED_TYPED_EVENT_TEMPLATE_IDS = set(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-event-triggers.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "damage-result-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-event-trigger-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-typed-event-trigger-cards.json",
-            ROOT / "tests" / "fixtures" / "typecycling-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-event-triggers.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'damage-result-cards.json', 'fixed-counter-event-trigger-cards.json', 'fixed-typed-event-trigger-cards.json', 'typecycling-cards.json', 'kicker-rules-cards.json'))
 
 
 class FixedCounterEventTriggerCompilerTests(unittest.TestCase):

@@ -42,8 +42,9 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_flat_str_for_keys,
+    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
+    shared_extract_single_ref_for_keys,
 )
 from ..semantic_runtime.tokens_counters_16_runtime import (
     AXGARD_ARTISAN_CAPABILITY,
@@ -101,6 +102,7 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
 
 # === p2_b2_23_choices ===
 from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_charnel_candidates
+from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,17 +209,9 @@ class CharnelSerenadeReanimateChoiceHandler:
 
 # === p2_b4_27_choices ===
 def _extract_selected_player(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_opponent", "player", "seat", "selected_player"):
-            val = response.get(key)
-            if isinstance(val, str) and val:
-                return val
-        return ""
-    if isinstance(response, str):
-        return response
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported player choice response: {type(response).__name__}")
+    return shared_extract_flat_str_choice(
+        response, (field_name, "target_opponent", "player", "seat", "selected_player")
+    )
 
 
 def _normalize_draw_choices(raw: Any) -> tuple[tuple[str, bool], ...]:
@@ -869,16 +863,11 @@ P2_B6_37_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_33_choices ===
 def _extract_selected_ref(response: Any, field_name: str, card_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "refs", "value", "choice"):
-            if key in response:
-                return _extract_selected_ref(response[key], field_name, card_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{card_name}' ({field_name}), got {response!r}"
+    return shared_extract_single_ref_for_keys(
+        response,
+        field_name,
+        ("ref", "refs", "value", "choice"),
+        error_template=f"Expected single object ref for '{card_name}' ({{field}}), got {{response!r}}",
     )
 
 

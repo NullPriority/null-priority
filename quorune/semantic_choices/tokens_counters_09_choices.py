@@ -95,7 +95,9 @@ from ..semantic_runtime.tokens_counters_unseal_elrond_runtime import (
 )
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import (
-    shared_extract_selected_refs_for_keys, shared_extract_strict_ref_tuple_for_keys,
+    shared_extract_bool_for_keys,
+    shared_extract_selected_refs_for_keys,
+    shared_extract_strict_ref_tuple_for_keys,
 )
 
 
@@ -974,20 +976,13 @@ def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
 
 
 def _extract_yes_no(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in ("yes", "true", "draw", "accept"):
-            return True
-        if norm in ("no", "false", "decline", "skip"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "draw", "accept", "value", "choice"):
-            if key in response:
-                return _extract_yes_no(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported yes/no response: {type(response).__name__}"
+    return shared_extract_bool_for_keys(
+        response,
+        (field_name, "draw", "accept", "value", "choice"),
+        true_tokens=("yes", "true", "draw", "accept"),
+        false_tokens=("no", "false", "decline", "skip"),
+        error_template="Unsupported yes/no response: {type}",
+        field_name=field_name,
     )
 
 

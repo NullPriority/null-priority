@@ -2,13 +2,12 @@ import { Color, Group, Mesh, Vector3, Vector4 } from "three";
 import { Sculpt, enamel, gold, shine, sides, tau, type V } from "../characters/sculpt";
 import { perspectiveDistance, perspectiveBounds, pitch, placementFace, type BoardLayout, type Size } from "../boardLayout";
 import type { FoxTrail } from "./FoxTrail";
+import { clamp, ease as smooth } from "./motionMath";
 
 const fur="#d65824", copper="#e9752d", rust="#97361f", sable="#281922", pearl="#fff0d1";
 const ember=shine("#ffbd46",.94);
 const up:V=[0,1,0], down=new Vector3(0,-1,0);
 const {sin,cos,PI}=Math;
-const clamp=(x:number)=>Math.max(0,Math.min(1,x));
-const smooth=(x:number)=>clamp(x)**2*(3-2*clamp(x));
 const bump=(x:number,w:number)=>Math.exp(-((x/w)**2));
 
 // Long back, narrow waist, dark stockings. Keep the ivory bib, brush and

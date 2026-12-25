@@ -34,6 +34,7 @@ from quorune.semantic_runtime.static_control_15_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 PRISMARI_APPRENTICE_OID = "0d60ffba-9904-442e-8d4a-a6b1b50a38eb"
 RESOLUTE_STRIKE_OID = "563e9574-3f60-4558-88cb-aaf97caa7515"
@@ -67,21 +68,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 42,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-314",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-p2-sb-314", seats=seats, active_player=active_player, seed=seed)
 
 
 def _make_stack_item(

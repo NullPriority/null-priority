@@ -49,7 +49,7 @@ from quorune.semantic_runtime.zone_replacement_model import (
     ZoneReplacementError,
 )
 from quorune.turn_history import opponent_was_dealt_damage_this_turn
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -58,16 +58,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "bloodthirst.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "bloodthirst-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "bloodthirst.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'bloodthirst-cards.json'))
 
 
 class BloodthirstCompilerAndModelTests(unittest.TestCase):

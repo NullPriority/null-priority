@@ -8,13 +8,11 @@ from quorune.model import CardInstance, CombatState
 from quorune.oracle_ir import register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 FIXTURE_PATH = ROOT / 'tests' / 'fixtures' / 'fixed-combat-entry-keyword-lifecycle-cards.json'
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / 'fixed-combat-entry-keyword-lifecycles.sqlite3'
-    build_fixture_database([ROOT / 'tests' / 'fixtures' / 'scryfall-exact-lists.json', ROOT / 'tests' / 'fixtures' / 'counter-replacement-cards.json', ROOT / 'tests' / 'fixtures' / 'fixed-typed-event-trigger-cards.json', FIXTURE_PATH], database)
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-combat-entry-keyword-lifecycles.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-typed-event-trigger-cards.json', FIXTURE_PATH))
 
 class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 

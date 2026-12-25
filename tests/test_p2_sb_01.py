@@ -68,6 +68,7 @@ from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
+from runtime_assertion_support import legal_refs as _legal_refs
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -189,18 +190,6 @@ def _add_synthetic(
     )
     engine._p2_sb01_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone)
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
 
 
 def _fixture_database(cls: type[unittest.TestCase]) -> CardDatabase:

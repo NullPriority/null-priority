@@ -26,7 +26,11 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_creature_toughness
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_temporary_toughness_delta
+from .semantic_runtime_helpers_05 import (
+    shared_is_graveyard_creature_owned_by,
+    shared_iter_card_refs_for_seat_sorted,
+    shared_temporary_toughness_delta,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -126,11 +130,7 @@ def is_graveyard_creature_owned_by(
     card: Any,
     owner: str,
 ) -> bool:
-    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
-        return False
-    if _card_owner(card) != owner:
-        return False
-    return is_creature_card(host_or_query, card)
+    return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
 
 
 from .semantic_runtime_helpers_04 import (

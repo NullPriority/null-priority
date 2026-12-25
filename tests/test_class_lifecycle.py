@@ -36,6 +36,7 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
 from tests.capability_registry_support import load_trusted_registry
 
@@ -105,15 +106,7 @@ REPLACEMENT_CLASS_TEXT = (
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "class-lifecycle.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "class-lifecycle.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class ClassLifecycleCompilerTests(unittest.TestCase):

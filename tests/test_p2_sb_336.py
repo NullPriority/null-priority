@@ -31,6 +31,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 BURNING_TREE_SHAMAN_OID = "8593e899-8e6f-4d40-96ab-98788b3d9486"
 JAGGED_POPPET_OID = "4beec1a6-a9c6-471f-b6fa-c754a42ad227"
@@ -64,21 +65,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 42,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-336",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-p2-sb-336", seats=seats, active_player=active_player, seed=seed)
 
 
 def _make_stack_item(

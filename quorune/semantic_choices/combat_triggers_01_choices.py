@@ -459,44 +459,30 @@ P2_B3_25_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 
 # === p2_b5_06_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_coerced_ref_tuple_for_keys,
+    shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+    shared_extract_scalar_for_keys,
+)
 from .model import legal_refs_choice_context
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            s = str(item) if item is not None else ""
-            if s and s not in out:
-                out.append(s)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "source_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response,
+        field_name,
+        ("source_refs", "selected_refs", "target_refs", "refs"),
+        dedup=True,
+    )
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("mode", "value", "choice", "selected"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported mode response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        "mode",
+        ("value", "choice", "selected"),
+        error_template="Unsupported mode response: {type}",
+    )
 
 
 # ---------------------------------------------------------------------------

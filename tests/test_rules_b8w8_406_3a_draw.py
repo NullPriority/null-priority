@@ -41,24 +41,11 @@ from quorune.zone_object_state import (
     mark_library_card_exiled_face_down,
 )
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import make_duel_session as _make_duel_session
 
 
 def _make_duel(db, mishra, zimone, seed: int) -> CommanderSession:
-    session = CommanderSession.create(
-        db,
-        {"A": zimone, "B": mishra},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
-    )
-    keep_all(session)
-    session.engine.permissions.invalidate_current()
-    session.engine.state.pending_decision = None
-    return session
+    return _make_duel_session(db, {"A": zimone, "B": mishra}, seed)
 
 
 def _fund_mana_cost(pool: dict[str, int], mana_cost: str) -> None:

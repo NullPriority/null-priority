@@ -24,6 +24,10 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
+from .semantic_runtime_helpers_05 import (
+    shared_is_card_type_or_annotation_flag,
+    shared_next_state_seq,
+)
 
 
 # === p2_b3_21_runtime ===
@@ -725,12 +729,7 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _next_token_seq(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_57_tok_seq", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_57_tok_seq", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_57_tok_seq")
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
@@ -895,13 +894,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:

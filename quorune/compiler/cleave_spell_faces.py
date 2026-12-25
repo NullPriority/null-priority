@@ -8,7 +8,7 @@ from typing import NamedTuple
 from ..continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
 from ..model import CardInstance, StackItem
 from . import regex_working_set as re
-from .ir_model import OracleNode, append_residual
+from .gated_node import build_residual_keyword_node
 from .paired_spell_faces import paired_spell_face
 from ..cleave_model import FixedManaCleaveSpec
 from ..spell_text_variants import SpellTextVariantKind, spell_body_fingerprint
@@ -19,11 +19,11 @@ _COST = re.compile(r'^Cleave (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)\.?$', re
 
 
 def residual_cleave_keyword_node(*, node_id, line, span, residuals, **unused):
-    rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
+    return build_residual_keyword_node(
+        node_id=node_id, line=line, span=span, residuals=residuals,
         reason='Cleave requires one fixed price and two independently closed bracket-derived spell bodies',
-        blockers=('unsupported brackets, prices, source forms or incomplete paired bodies',))
-    return OracleNode(node_id=node_id, kind='keyword_ability', text=line, span=span,
-        active_zone='all', event='unresolved', lowerable=False, exact=False, residual_ids=(rid,))
+        blockers=('unsupported brackets, prices, source forms or incomplete paired bodies',),
+    )
 
 
 class CleaveTextChange(NamedTuple):

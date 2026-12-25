@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_04 import (
     shared_card_type_line_ann_rec,
     shared_ensure_annotations_list_bucket,
 )
+from .semantic_runtime_helpers_05 import shared_legal_battlefield_creatures_for_relation
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -219,29 +220,11 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=True, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=False, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def legal_controlled_armies(host_or_query: Any, controller: str) -> tuple[str, ...]:

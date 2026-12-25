@@ -65,6 +65,7 @@ from quorune.semantic_choices.intent_replacement import (
 )
 from quorune.semantic_runtime.intents import CreateTokenIntent
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -87,16 +88,7 @@ TEMPLATE_IDS = {
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-keyword-event-effects.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-keyword-event-effects.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', FIXTURE_PATH))
 
 
 class ExploitRuntimeTests(unittest.TestCase):

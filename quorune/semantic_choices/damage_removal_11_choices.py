@@ -77,6 +77,7 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
     _resolve_target_ref,
     _resolve_x_value,
 )
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 # === p2_b4_07_choices ===
@@ -906,20 +907,16 @@ from .model import require_choice_version
 
 
 def _extract_search_mode(response: Any) -> str:
-    if response is None:
-        return "decline"
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in _SEARCH_MODES:
-            return norm
-        if norm in ("no", "none", "false", "0"):
-            return "decline"
-    if isinstance(response, Mapping):
-        for key in ("search_mode", "mode", "value", "choice", "selected"):
-            if key in response:
-                return _extract_search_mode(response.get(key))
-    raise SemanticChoiceError(
-        f"Expected search_mode in {_SEARCH_MODES}, got {response!r}"
+    def _norm(v: str) -> str | None:
+        n = v.strip().lower()
+        return n if n in _SEARCH_MODES else ("decline" if n in ("no", "none", "false", "0") else None)
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("search_mode", "mode", "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        allow_none_result="decline",
+        error_template=f"Expected search_mode in {_SEARCH_MODES}, got {{response!r}}",
     )
 
 

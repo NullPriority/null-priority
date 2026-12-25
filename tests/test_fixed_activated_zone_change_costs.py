@@ -36,6 +36,7 @@ from quorune.rules.activation.commit import (
 from quorune.rules.activation_costs import activation_choice_candidates
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
@@ -79,21 +80,7 @@ def fixture_card(
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-activated-zone-change-costs.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-keyword-activations.json",
-            FIXTURE_PATH,
-            PREDICATE_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-activated-zone-change-costs.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-counter-keyword-activations.json', FIXTURE_PATH, PREDICATE_FIXTURE_PATH))
 
 
 class ActivationCostChoiceWireTests(unittest.TestCase):

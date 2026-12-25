@@ -10,6 +10,7 @@ from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CAPABILITY, EventDam
 from ..object_predicate import ObjectQuerySpec
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec
 from ..replacement.immutable import thaw_value
+from .condition_schema_common import controller_contains_any_condition
 
 ENTRY_FLYING_HASTE_VARIANT = "controlled_flying_entry_haste"
 ENTRY_COUNTER_HASTE_VARIANT = "other_controlled_nontoken_entry_counter_haste"
@@ -77,13 +78,13 @@ def entry_counter_haste_runtime_dependencies(program):
 
 
 def controlled_flying_entry_condition():
-    return {"all": [dict(_CONTROLLER), {"field": "keywords", "op": "contains_any", "value": ["flying"]}]}
+    return controller_contains_any_condition("keywords", ["flying"])
 
 
 def controlled_subtype_entry_condition(subtype):
     if subtype is None or canonical_creature_subtype(subtype) != subtype:
         raise ValueError("Controlled entry requires a canonical subtype")
-    return {"all": [dict(_CONTROLLER), {"field": "subtypes", "op": "contains_any", "value": [subtype]}]}
+    return controller_contains_any_condition("subtypes", [subtype])
 
 
 def source_or_controlled_subtype_entry_condition(subtype):

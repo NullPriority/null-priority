@@ -1,5 +1,6 @@
 // A card always lands top edge first. Durations are visual only and never
 // participate in match commands or rules progression.
+import { clamp, ease as smooth } from "../scene/atlas/motionMath";
 export const windupLength = 210;
 export const contactArrival = 464;
 export const contactPress = 82;
@@ -27,8 +28,6 @@ export function cardContactEdge(
   const edge = Math.min(halfWidth / Math.abs(dx), halfLength / Math.abs(dz), 1);
   return [center[0] + dx * edge, center[1], center[2] + dz * edge];
 }
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
-const smooth = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 export function contactRecoil(age: number) {
   const elapsed = age - contactArrival;
   if (elapsed < 0 || age >= contactLength) return 0;

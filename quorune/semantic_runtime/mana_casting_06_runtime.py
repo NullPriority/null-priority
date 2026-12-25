@@ -26,7 +26,10 @@ from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_05 import (
+    shared_is_card_type_or_annotation_flag,
+    shared_zone_seat_matching_refs,
+)
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
@@ -669,13 +672,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "artifact" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_artifact") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "artifact", "is_artifact", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 

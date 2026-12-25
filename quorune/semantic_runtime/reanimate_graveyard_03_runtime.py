@@ -24,7 +24,10 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_parse_int_or_none
+from .semantic_runtime_helpers_05 import (
+    shared_parse_int_or_none,
+    shared_plan_single_d20_roll,
+)
 
 
 # === p2_b7_16_runtime ===
@@ -164,19 +167,10 @@ def wizards_spellbook_roll(
     stack_ref: str = "",
 ) -> FixedDieRollOccurrence:
     """Deterministically roll a single d20 for Wizard's Spellbook."""
-    state = _resolve_state(host_or_query)
-    turn_seq = _current_turn_sequence(state)
-    seed = _game_seed(host_or_query)
-    instruction_key = (
-        f"p2_b7_16:wizards_spellbook:{source_ref}:{turn_seq}:{stack_ref}"
-    )
-    return plan_fixed_die_roll(
-        20,
-        seed=seed,
-        instruction_key=instruction_key,
-        seat=actor,
-        rolls=1,
-        ignore_lowest=0,
+    return shared_plan_single_d20_roll(
+        host_or_query, actor=actor, source_ref=source_ref, stack_ref=stack_ref,
+        key_prefix="p2_b7_16:wizards_spellbook", resolve_state_fn=_resolve_state,
+        turn_sequence_fn=_current_turn_sequence, game_seed_fn=_game_seed, plan_die_roll_fn=plan_fixed_die_roll,
     )
 
 

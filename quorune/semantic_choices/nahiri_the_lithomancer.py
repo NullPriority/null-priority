@@ -30,6 +30,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_from_field
 
 
 def _extract_optional_single_ref(
@@ -38,23 +39,12 @@ def _extract_optional_single_ref(
     *,
     label: str,
 ) -> str | None:
-    if not isinstance(response, Mapping):
-        raise SemanticChoiceError(f"{label}: expected response mapping")
-    raw = response.get(field_name)
-    if raw is None:
-        return None
-    if isinstance(raw, str):
-        return raw if raw else None
-    if isinstance(raw, (list, tuple)):
-        if len(raw) == 0:
-            return None
-        if len(raw) != 1 or not isinstance(raw[0], str) or not raw[0]:
-            raise SemanticChoiceError(
-                f"{label}: expected zero or one object ref for {field_name!r}, got {raw!r}"
-            )
-        return raw[0]
-    raise SemanticChoiceError(
-        f"{label}: invalid value for {field_name!r}: {raw!r}"
+    return shared_extract_optional_single_ref_from_field(
+        response,
+        field_name,
+        non_mapping_error=f"{label}: expected response mapping",
+        bad_list_error=f"{label}: expected zero or one object ref for {{field!r}}, got {{raw!r}}",
+        bad_type_error=f"{label}: invalid value for {{field!r}}: {{raw!r}}",
     )
 
 

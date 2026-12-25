@@ -50,17 +50,13 @@ from quorune.semantic_runtime.counter_removal_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-removal.sqlite3"
-    build_fixture_database(
-        [ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json"],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-removal.sqlite3", ('scryfall-exact-lists.json',))
 
 
 def source_counter_removal_record(text: str) -> CardRecord:

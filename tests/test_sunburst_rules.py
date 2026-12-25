@@ -46,7 +46,7 @@ from quorune.semantic_runtime.zone_replacements import (
     capture_zone_change_replacement_snapshot,
     prepare_zone_change_replacement_snapshot,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -55,18 +55,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "sunburst.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "sunburst-cards.json",
-            ROOT / "tests" / "fixtures" / "casting-payment-keywords-cards.json",
-            ROOT / "tests" / "fixtures" / "kicker-rules-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "sunburst.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'sunburst-cards.json', 'casting-payment-keywords-cards.json', 'kicker-rules-cards.json'))
 
 
 class SunburstCompilerAndModelTests(unittest.TestCase):

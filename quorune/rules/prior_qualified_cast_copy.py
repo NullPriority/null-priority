@@ -6,6 +6,7 @@ from ..event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_CO
 from .event_spell_copy_source import EventSpellCopySource
 from ..public_history_query_model import PublicHistoryQuerySpec
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import controller_contains_any_condition
 from .effect_shape_walkers import nested_effects
 
 
@@ -21,10 +22,7 @@ PRIOR_CAST_COPY_DEPENDENCIES = (
 
 
 def prior_cast_copy_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "types", "op": "contains_any", "value": ["instant", "sorcery"]},
-    ]}
+    return controller_contains_any_condition("types", ["instant", "sorcery"])
 
 
 def prior_cast_copy_instruction():

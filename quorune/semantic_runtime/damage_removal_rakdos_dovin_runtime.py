@@ -22,6 +22,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import (
+    shared_card_has_type_via_parts,
+    shared_resolve_target_ref_from_effect_or_item,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,48 +112,19 @@ from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "planeswalker" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "planeswalker", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_player", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "seat", "player", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_player", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-            if isinstance(first, Mapping):
-                for key in ("ref", "target_ref", "seat", "player", "object_id"):
-                    val = first.get(key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target_player", "target"),
+        target_map_keys=("ref", "target_ref", "seat", "player", "object_id"),
+        search_ctx_target_maps=True,
+    )
 
 
 def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

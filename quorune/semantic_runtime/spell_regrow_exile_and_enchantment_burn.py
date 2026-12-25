@@ -26,6 +26,10 @@ from .semantic_runtime_helpers_02 import (
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_05 import (
+    shared_card_types_casefold_frozen,
+    shared_is_card_in_player_graveyard,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,11 +107,7 @@ SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_INTENT_TYPES: tuple[type[Any], ...] = (
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(t.casefold() for t in types)
+    return shared_card_types_casefold_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def is_instant_card(host_or_query: Any, card: Any) -> bool:
@@ -141,11 +141,7 @@ def _is_card_in_player_graveyard(
     card: Any,
     owner: str,
 ) -> bool:
-    if card is None or not owner:
-        return False
-    if _card_owner(card) != owner:
-        return False
-    return _in_graveyard(card)
+    return shared_is_card_in_player_graveyard(host_or_query, card, owner, card_owner_fn=_card_owner, in_graveyard_fn=_in_graveyard)
 
 
 def legal_pull_from_the_deep_targets(

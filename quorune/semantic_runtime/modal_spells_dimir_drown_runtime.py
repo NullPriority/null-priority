@@ -106,11 +106,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "land" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "land", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_sorcery_card(host_or_query: Any, card: Any) -> bool:
@@ -212,32 +208,11 @@ def _resolve_dimir_charm_mode(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_spell_ref", "target_creature_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "stack_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_spell_ref", "target_creature_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target_spell_ref", "target_creature_ref", "target"),
+        target_map_keys=("ref", "target_ref", "stack_ref", "object_id"),
+    )
 
 
 def _resolve_target_player(effect: Mapping[str, Any], item: Any, default_seat: str) -> str:
@@ -309,7 +284,11 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _m
 
 
 from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
-from .semantic_runtime_helpers_05 import shared_parse_int_or_none
+from .semantic_runtime_helpers_05 import (
+    shared_card_has_type_via_parts,
+    shared_parse_int_or_none,
+    shared_resolve_target_ref_from_effect_or_item,
+)
 
 
 def _count_lands_in_graveyard(host_or_query: Any, seat: str) -> int:

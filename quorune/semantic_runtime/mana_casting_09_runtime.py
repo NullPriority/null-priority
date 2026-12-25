@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _e
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
 
 
 # === p2_b5_57_runtime ===
@@ -802,15 +803,7 @@ def resolve_x_value(
 
 def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted seats of in-game opponents of ``controller``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    result: list[str] = []
-    for seat, pstate in players.items():
-        if seat == controller:
-            continue
-        if bool(getattr(pstate, "in_game", True)):
-            result.append(str(seat))
-    return tuple(sorted(result))
+    return shared_legal_opponent_seats_sorted(host_or_query, controller, resolve_state_fn=_resolve_state)
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:

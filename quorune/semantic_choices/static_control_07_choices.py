@@ -90,6 +90,7 @@ from ..semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
 )
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 # === p2_b3_31_choices ===
@@ -891,17 +892,15 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 
 
 def _extract_mode(response: Any) -> str:
-    if isinstance(response, str):
-        val = response.strip()
-        if val in MISTER_HYDE_MODES:
-            return val
-    if isinstance(response, Mapping):
-        for key in ("mode", "choice", "value", "selected"):
-            if key in response:
-                val = str(response[key]).strip()
-                if val in MISTER_HYDE_MODES:
-                    return val
-    raise SemanticChoiceError(f"Unsupported Mister Hyde mode response: {response!r}")
+    def _norm(v: Any) -> str | None:
+        n = str(v).strip()
+        return n if n in MISTER_HYDE_MODES else None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("mode", "choice", "value", "selected"),
+        _norm,
+        error_template="Unsupported Mister Hyde mode response: {response!r}",
+    )
 
 
 # ---------------------------------------------------------------------------

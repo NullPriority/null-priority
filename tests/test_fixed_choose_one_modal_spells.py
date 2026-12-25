@@ -26,7 +26,7 @@ from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -79,15 +79,7 @@ REAL_MODAL_CARDS = {
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-choose-one-modal.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-choose-one-modal-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-choose-one-modal.sqlite3", ('scryfall-exact-lists.json', 'fixed-choose-one-modal-cards.json'))
 
 
 class FixedChooseOneModalCompilerTests(unittest.TestCase):

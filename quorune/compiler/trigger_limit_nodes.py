@@ -14,7 +14,8 @@ from ..rules.trigger_limits import (TriggerLimitSpec,trigger_limit_capabilities,
     supported_optional_result_limit, supported_trigger_limit_subscriptions)
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..dungeon_progress import DUNGEON_VENTURE_FIELD
-from .dependency_gate import dependency_gate, explicit_capabilities_gate
+from .dependency_gate import dependency_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleNode, append_residual
 
 _LIMIT = re.compile(r"(?P<body>.+) This ability triggers only once each turn\.", re.IGNORECASE)
@@ -45,19 +46,19 @@ def _limited_life_gain_counter_node(line, material_line, arguments):
     if not native_optional_life_gain_counter_set_text(normalized):
         return None
     limit = TriggerLimitSpec(LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, kind=OPTIONAL_RESULT_LIMIT_KIND).to_dict()
-    gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
-        capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
-    span = arguments["span"]
-    residual_ids = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
-        reason="The optional counter result requires its life-gain amount and once-per-turn usage",)
-    return OracleNode(
-        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event="life.gained", event_condition=CONDITION,
-        effects=(optional_life_counters_effect(),), trigger_limit=limit, lowerable=True, exact=not residual_ids,
-        template_id="fixed-optional-life-gain-counter-set-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=arguments["node_id"], line=line, span=arguments["span"],
+        dependencies=trigger_limit_capabilities(limit),
+        capability_registry=arguments["capability_registry"],
+        capability_profile=arguments["capability_profile"],
+        residuals=arguments["residuals"],
+        event="life.gained", event_condition=CONDITION,
+        effects=(optional_life_counters_effect(),), trigger_limit=limit,
+        reason="The optional counter result requires its life-gain amount and once-per-turn usage",
+        template_id="fixed-optional-life-gain-counter-set-v1",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-life-gain", "cr-122-counters",
                    "fixed-optional-effect-choice", "scalar-effect-amount"),
-        residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 
@@ -73,19 +74,19 @@ def _limited_mill_token_node(line, material_line, arguments):
     from ..rules.trigger_limits import MILL_OPTIONAL_TOKEN_LIMIT_VERSION
 
     limit = TriggerLimitSpec(MILL_OPTIONAL_TOKEN_LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND).to_dict()
-    gate = explicit_capabilities_gate(trigger_limit_capabilities(limit),
-        capability_registry=arguments["capability_registry"], capability_profile=arguments["capability_profile"])
-    span = arguments["span"]
-    pending = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
-        reason="The optional tokens require the sealed Mill total and once-per-turn result authority",)
-    return OracleNode(
-        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=MILL_EVENT, event_condition=committed_mill_trigger_condition(),
-        effects=(committed_mill_optional_token_effect(),), trigger_limit=limit, lowerable=True, exact=not pending,
-        template_id=MILL_OPTIONAL_TOKEN_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    return build_gated_triggered_node(
+        node_id=arguments["node_id"], line=line, span=arguments["span"],
+        dependencies=trigger_limit_capabilities(limit),
+        capability_registry=arguments["capability_registry"],
+        capability_profile=arguments["capability_profile"],
+        residuals=arguments["residuals"],
+        event=MILL_EVENT, event_condition=committed_mill_trigger_condition(),
+        effects=(committed_mill_optional_token_effect(),), trigger_limit=limit,
+        reason="The optional tokens require the sealed Mill total and once-per-turn result authority",
+        template_id=MILL_OPTIONAL_TOKEN_TEMPLATE,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", "fixed-token-production",
                    "fixed-optional-effect-choice", MILL_MECHANIC),
-        residual_ids=pending, **gate.node_capabilities(),
     )
 
 
@@ -209,40 +210,38 @@ def _graveyard_entry_copy_trigger(line, body, arguments):
     gate = dependency_gate(mechanics=(), effects=effects, target_schema=None,
         trusted_mechanics=arguments["trusted_mechanics"], capability_registry=arguments["capability_registry"],
         capability_profile=arguments["capability_profile"], explicit_capabilities=GRAVEYARD_COPY_DEPS)
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line,
-            span=arguments["span"], reason="Grouped entry copying requires its complete typed trigger",
-            blockers=gate.blockers),)
-    return OracleNode(node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"],
-        active_zone="battlefield", event="permanent.enter", lowerable=True, exact=not gate.blockers,
+    return build_gated_triggered_node(
+        node_id=arguments["node_id"], line=line, span=arguments["span"], gate=gate,
+        residuals=arguments["residuals"],
+        event="permanent.enter",
+        reason="Grouped entry copying requires its complete typed trigger",
         template_id="grouped-graveyard-creature-entry-copy-v1", effects=effects,
         event_condition=graveyard_copy_condition(), trigger_limit=TriggerLimitSpec().to_dict(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=residual_ids, **gate.node_capabilities(),)
+        exact_uses_blockers=True,
+    )
 
 
 def _graveyard_departure_draw_node(line, body, arguments):
     from _quorune_rules_native import native_own_turn_graveyard_departure_draw
     from ..rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     from ..rules.grouped_graveyard_departure import DEPARTURE_DRAW_COVERAGE, DEPARTURE_DRAW_DEPENDENCIES, DEPARTURE_DRAW_TEMPLATE
-    from .dependency_gate import explicit_capabilities_gate
 
     parsed = native_own_turn_graveyard_departure_draw(body, re)
     if parsed is None:
         return None
     condition, effect = parsed
-    gate = explicit_capabilities_gate(DEPARTURE_DRAW_DEPENDENCIES, capability_registry=arguments["capability_registry"],
-                                     capability_profile=arguments["capability_profile"])
-    residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=arguments["span"],
+    return build_gated_triggered_node(
+        node_id=arguments["node_id"], line=line, span=arguments["span"],
+        dependencies=DEPARTURE_DRAW_DEPENDENCIES,
+        capability_registry=arguments["capability_registry"],
+        capability_profile=arguments["capability_profile"],
+        residuals=arguments["residuals"],
+        event=GRAVEYARD_DEPARTURE_LOOKBACK_EVENT,
         reason="Own-turn graveyard departure draw requires the public lookback, use-limit and private draw owners",
-        blockers=gate.blockers),) if gate.blockers else ()
-    return OracleNode(
-        node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"], active_zone="battlefield",
-        event=GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, lowerable=True, exact=not gate.blockers,
         template_id=DEPARTURE_DRAW_TEMPLATE, effects=(effect,), event_condition=condition,
         trigger_limit=TriggerLimitSpec().to_dict(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", DEPARTURE_DRAW_COVERAGE),
         mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
-        residual_ids=residual_ids, **gate.node_capabilities(),
+        exact_uses_blockers=True,
     )

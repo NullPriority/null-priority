@@ -15,6 +15,7 @@ import { clashKick, clashPose } from "../motion/combatClash";
 import { pacing } from "../motion/effectLibrary";
 import type { Act } from "../motion/useResolution";
 import { fracturePaths } from "./fracturePaths";
+import { clamp, ease as soft } from "./atlas/motionMath";
 import { SweepFront } from "./SweepFront";
 import { ResolutionCards, spellApproach, type Leases } from "./ResolutionCards";
 import { pitch, sceneArtworkKey } from "./boardLayout";
@@ -25,8 +26,6 @@ const noise = (i: number) => {
   const n = Math.sin(i * 13.782 + 9.71) * 43900.21;
   return n - Math.floor(n);
 };
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const soft = (t: number) => clamp(t) ** 2 * (3 - 2 * clamp(t));
 const inert = () => {};
 const budget = 1100;
 export function ResolutionEffects({ acts, textures, cards }: { acts: Act[]; textures: Leases; cards: Map<string, Object3D> }) {
