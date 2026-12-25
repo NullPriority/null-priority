@@ -135,10 +135,10 @@ class RevealUntilSelectionOwnerTests(unittest.TestCase):
         from common import ROOT
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         source = replace(query_record('Reveal cards from the top of your library until you reveal a nonland card, '
             'then put all cards revealed this way into your hand.'),type_line='Sorcery',power=None,toughness=None)
         control = replace(source,oracle_text='Draw a card.')
@@ -157,9 +157,7 @@ class RevealUntilSelectionOwnerTests(unittest.TestCase):
             raw = deepcopy(baseline)
             next(row for row in raw['capabilities'] if row['id']==dependency).update(
                 status='blocked',blockers=['Focused reveal-until authority withdrawal'])
-            blocked = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=discovered)
-            blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+            blocked = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=blocked,
                 capability_profile='commander_review').status)
             self.assertEqual('exact',compile_oracle_card(control,capability_registry=blocked,

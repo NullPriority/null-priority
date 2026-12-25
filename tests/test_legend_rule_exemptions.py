@@ -270,10 +270,8 @@ class LegendRuleExemptionCompilerTests(unittest.TestCase):
         from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, ability_fragment_from_dict
         from quorune.legend_rule_model import LEGEND_RULE_CAPABILITY, LEGEND_RULE_HANDLER
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
 
         text = 'The "legend rule" doesn\'t apply to tokens you control.'
         registry = load_default_capability_registry()
@@ -293,11 +291,7 @@ class LegendRuleExemptionCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == LEGEND_RULE_CAPABILITY).update(
             status='blocked', blockers=['Current legend authority withdrawn'])
-        blocked = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        blocked.mark_evidence_verified(validate_capability_evidence_index(index, registry=blocked))
+        blocked = build_verified_capability_registry(raw)
         rejected = compile_oracle_card(self.record(text), capability_registry=blocked,
                                       capability_profile='commander_review')
         self.assertTrue(rejected.material_residuals)

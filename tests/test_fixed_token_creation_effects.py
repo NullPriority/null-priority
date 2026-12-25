@@ -4480,14 +4480,12 @@ class AuthoredTargetedTokenNativeTests(AuthoredTargetedTokenNativeFixture,unitte
 class AuthoredTargetedTokenWithdrawalTests(AuthoredTargetedTokenNativeFixture,unittest.TestCase):
     def test_genuine_verified_definition_target_and_intrinsic_owner_withdrawals_keep_unrelated_controls(self):
         from copy import deepcopy
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
-        baseline=CapabilityRegistry(raw)
-        baseline_index=build_index(registry_value=raw,declaration_source=doc,discovered_test_ids=known)
-        baseline.mark_evidence_verified(validate_capability_evidence_index(baseline_index,registry=baseline))
+        baseline = build_verified_capability_registry(raw, declaration_source=doc, discovered_test_ids=known)
         baseline_dependencies={}
         for name in ('The Sentry, Golden Guardian','Hansk, Slayer Zealot'):
             original=compile_oracle_card(self.db.lookup(name),capability_registry=baseline,capability_profile='commander_review')
@@ -4495,8 +4493,7 @@ class AuthoredTargetedTokenWithdrawalTests(AuthoredTargetedTokenNativeFixture,un
             baseline_dependencies[name]=tuple(sorted({capability for face in original.faces for node in face.nodes for capability in node.capability_dependencies}))
         for cap in ('token.creation.fixed_definition','target.revalidate_resolution','token.creation.typed_ability_definition','combat.declaration.typed_components'):
             value=deepcopy(raw);next(row for row in value['capabilities'] if row['id']==cap).update(status='blocked',blockers=['Authored token or necessary intrinsic owner withdrawn'])
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));self.assertTrue(registry.evidence_fingerprint)
+            registry = build_verified_capability_registry(value, declaration_source=doc, discovered_test_ids=known);self.assertTrue(registry.evidence_fingerprint)
             for name in ('The Sentry, Golden Guardian','Hansk, Slayer Zealot'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 required=name=='The Sentry, Golden Guardian' or cap in ('token.creation.fixed_definition','target.revalidate_resolution')
@@ -4970,16 +4967,14 @@ class EnchantedCopyNativeTests(EnchantedCopyNativeFixture,unittest.TestCase):
 class EnchantedCopyWithdrawalTests(EnchantedCopyNativeFixture,unittest.TestCase):
     def test_genuine_verified_fine_and_reference_parent_withdrawals_block_both_full_originals(self):
         from copy import deepcopy
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         doc=read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            r=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=doc,discovered_test_ids=known)
-            r.mark_evidence_verified(validate_capability_evidence_index(index,registry=r));return r
+            r = build_verified_capability_registry(value, declaration_source=doc, discovered_test_ids=known);return r
         baseline=verified(raw);cards=[self.db.lookup(name) for name in
             ("Followed Footsteps","Mirrorhall Mimic // Ghastly Mimicry")]
         dependencies={}
@@ -5239,9 +5234,9 @@ class EventReferentCopyWithdrawalTests(EventReferentCopyNativeFixture, unittest.
     def test_genuinely_verified_copy_and_event_withdrawals_block_complete_original(self):
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(CAPABILITY_REGISTRY_PATH)
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -5249,9 +5244,7 @@ class EventReferentCopyWithdrawalTests(EventReferentCopyNativeFixture, unittest.
         card = self.db.lookup("Miirym, Sentinel Wyrm")
 
         def registry_with_verified_index(value):
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=tests)
             return registry
 
         def binding(record, registry):

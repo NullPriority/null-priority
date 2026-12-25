@@ -281,20 +281,15 @@ class PermanentControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_genuine_exchange_withdrawal_keeps_existing_control_acquisition(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         registry_doc = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in registry_doc["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped two-permanent exchange withdrawal"],
         )
-        registry = CapabilityRegistry(registry_doc)
-        index = build_index(registry_value=registry_doc, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(registry_doc, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

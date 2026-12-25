@@ -373,18 +373,14 @@ class BandingRuntimeTests(unittest.TestCase):
             with self.assertRaises(AssertionError):mutant.test_blocking_a_band_triggers_once_for_blocker_and_per_matching_creature()
 
     def test_verified_banding_withdrawal_is_residual_and_quality_bands_remain_unsupported(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         from test_bound_effect_programs import record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in raw['capabilities'] if r['id']==CAPABILITY)
         row.update(status='blocked',blockers=['withdrawn ordinary Banding owner'],dependency_fail_closed_status='not_run')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         for name in NAMES:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name)

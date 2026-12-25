@@ -94,18 +94,15 @@ class RecipientResultCompilerTests(unittest.TestCase):
             optional()
 
     def test_verified_result_owner_withdrawal_keeps_ordinary_draw_and_optional_counter_boundary(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         decl = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner, text in (('resolution.event_object.fixed_result', 'When enchanted creature is dealt damage, destroy it.'), ('permanent.destroy.regeneration_prohibition', "Whenever a creature is dealt damage, destroy it. It can't be regenerated."), ('counter.producer.optional_fixed_event_trigger', 'Whenever this creature is dealt damage, you may put a +1/+1 counter on it.')):
             raw = deepcopy(original)
             next((r for r in raw['capabilities'] if r['id'] == owner)).update(status='blocked', blockers=['result owner withdrawn'])
-            registry = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw, declaration_source=decl, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=decl, discovered_test_ids=known)
             self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Insect' if 'counter' in text else 'Enchantment — Aura'), capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(record('Draw a card.', 'Sorcery'), capability_registry=registry).status)

@@ -197,10 +197,9 @@ class ChosenTypeSourceCounterAnthemTests(InheritedNativeFixture, unittest.TestCa
             self.assertFalse(bound["strict_capability_ready"], bound)
 
     def test_genuine_chosen_source_counter_authority_withdrawal_retains_unscaled_banner(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -208,9 +207,7 @@ class ChosenTypeSourceCounterAnthemTests(InheritedNativeFixture, unittest.TestCa
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == CHOSEN_SOURCE_COUNTER_ANTHEM_CAPABILITY).update(
             status="blocked", blockers=["Scoped chosen source counter anthem authority withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((CHOSEN_SOURCE_COUNTER_ANTHEM_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CHOSEN_SOURCE_COUNTER_ANTHEM_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

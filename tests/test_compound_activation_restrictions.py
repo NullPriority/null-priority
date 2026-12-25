@@ -393,15 +393,12 @@ class CompoundActivationRestrictionTests(unittest.TestCase):
             self.private_replay(s,private)
 
     def test_verified_withdrawals_and_fresh_composition_usage_omissions_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in [(ONCE,'Thought Shucker'),(HISTORY,'Hall of Oracles')]:
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn compound activation authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);blocks=[b for n in ir.material_residuals for b in n.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blocks),blocks);self.assertFalse(any('evidence_index:unverified' in b for b in blocks))

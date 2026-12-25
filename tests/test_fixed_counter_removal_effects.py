@@ -137,10 +137,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
 
     def test_all_named_source_shape_and_dependency_withdrawal_fail_closed(self):
         from quorune.rules.counter_removal_capabilities import all_counter_removal_node_capabilities
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         effect = {'op': 'remove_all_counters', 'schema_version': 2, 'counter': '-1/-1',
                   'card': '$source.zone_object', 'source': '$source'}
         expected = ('counter.removal.all_effect', 'counter.removal.all_named_source_effect')
@@ -155,11 +152,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.all_named_source_effect').update(
             status='blocked', blockers=['Named-kind selector authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir = compile_oracle_card(source_counter_removal_record(
             'At the beginning of your end step, remove all +1/+1 counters from this creature.'),
             capability_registry=registry, capability_profile='commander_review')
@@ -220,10 +213,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
             profile='commander_review')['strict_capability_ready'])
 
     def test_source_counter_removal_parser_and_dependency_mutations_fail_closed(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         text = 'Whenever you cast a blue spell, remove a -1/-1 counter from this creature.'
         with patch('quorune.compiler.counter_removal_templates.fixed_source_counter_removal_effect_template', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(source_counter_removal_record(text),
@@ -231,11 +221,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.fixed_source_effect').update(
             status='blocked', blockers=['Source-incarnation authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir = compile_oracle_card(source_counter_removal_record(text),
             capability_registry=registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)

@@ -244,20 +244,15 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_copy_set_withdrawal_keeps_the_existing_single_copy(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped temporary creature copy set withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -394,20 +389,15 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_verified_copy_set_withdrawal_blocks_nanogene_and_keeps_ordinary_growth(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped entire current creature copy set withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn(f"status:{CAPABILITY}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

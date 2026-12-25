@@ -262,19 +262,12 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
         self.assertEqual(CrewPowerBonusSpec(2), ability_fragment_from_dict(handler["fragment"]))
 
     def test_fixed_crew_bonus_withdrawal_rejects_only_dependent_clause(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         crew = next(row for row in raw["capabilities"] if row["id"] == "activation.crew.fixed_power")
         crew.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = "This creature crews Vehicles as though its power were 2 greater."
         affected = compile_oracle_card(query_record(text), capability_registry=registry,
             capability_profile="commander_review")
@@ -305,19 +298,12 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
             registry.lower({**handler, "fragment": ability_fragment_to_dict(CrewPowerBonusSpec(2))}, None)
 
     def test_combined_power_bonus_preserves_crew_only_when_saddle_owner_is_withdrawn(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         saddle = next(row for row in raw["capabilities"] if row["id"] == "activation.saddle.fixed_power")
         saddle.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         combined = compile_oracle_card(query_record(COMBINED_POWER_BONUS), capability_registry=registry,
             capability_profile="commander_review")
         crew_only = compile_oracle_card(query_record(COMBINED_POWER_BONUS.replace("saddles Mounts and ", "")),

@@ -405,14 +405,13 @@ class ModalEventCompilerTests(unittest.TestCase):
         self.assertEqual((),fixed_modal_capability_dependencies(effects=node.effects,target_schema=broken,mechanics=node.mechanics))
 
     def test_verified_child_or_event_owner_withdrawal_rejects_the_complete_modal_trigger(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in (MODAL,'trigger.event.normalized_public_action','zone.draw.library_to_hand'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['independent branch/event authority withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=decl, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record(TEXT),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('You gain 1 life.'),type_line='Sorcery'),capability_registry=registry).status)
 

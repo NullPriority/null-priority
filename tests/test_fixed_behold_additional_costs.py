@@ -246,16 +246,11 @@ class FixedBeholdCostCompilerTests(unittest.TestCase):
                 self.assertTrue(bound['strict_capability_ready'],(card.name,bound['blockers']));self.assertEqual('capability_closed',bound['trust_basis'])
 
     def test_verified_behold_capability_withdrawal_blocks_originals_and_keeps_old_reveal(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_granted_skulk import record
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==BEHOLD_ADDITIONAL_COST_CAPABILITY).update(status='blocked',blockers=['Behold casting cost owner withdrawn'])
-        registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in NAMES:self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status)
         old='As an additional cost to cast this spell, reveal a Merfolk card from your hand or pay {3}.\nDraw a card.'
         self.assertEqual('exact',compile_oracle_card(record(old,'Sorcery'),capability_registry=registry,capability_profile='commander_review').status)

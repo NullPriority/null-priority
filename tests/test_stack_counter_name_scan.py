@@ -37,9 +37,7 @@ class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
     )
 
     def test_original_compiler_and_withdrawal_keep_a_closed_target_and_result(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         card = self.db.by_oracle_id(ORACLE_ID)
 
@@ -65,13 +63,7 @@ class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == NAME_SCAN_CAPABILITY).update(
             status="blocked", blockers=["Withdraw the different-name scan producer"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_with(registry).status)
 
     def test_distinct_names_use_all_names_and_named_nonland_requirement(self):

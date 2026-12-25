@@ -204,10 +204,9 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
             self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_chosen_type_library_withdrawal_preserves_the_independent_fixed_selector(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -215,9 +214,7 @@ class ChosenTypeLibrarySelectionTests(InheritedNativeFixture, unittest.TestCase)
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == CHOSEN_TYPE_LIBRARY_SELECTION_CAPABILITY).update(
             status="blocked", blockers=["Scoped source chosen creature library authority withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((CHOSEN_TYPE_LIBRARY_SELECTION_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CHOSEN_TYPE_LIBRARY_SELECTION_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

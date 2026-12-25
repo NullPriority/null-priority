@@ -101,19 +101,16 @@ class AllBlockerRequirementCompilerTests(unittest.TestCase):
             (CAPABILITY,'combat.declaration.typed_components','continuous.characteristics.fixed_public_state'))
 
     def verified_withdrawal(self,text,owners,*,type_line='Creature — Human'):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for omitted in (*owners,'variant.monarch.designate'):
             value=deepcopy(raw)
             next(r for r in value['capabilities'] if r['id']==omitted).update(status='blocked',blockers=['all-blocker owner withdrawn'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             ir=compile_oracle_card(replace(query_record(text),type_line=type_line),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(omitted=='variant.monarch.designate',ir.status=='exact',omitted)
 

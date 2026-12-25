@@ -411,11 +411,10 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.semantics import SemanticRegistry
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -423,9 +422,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         originals = [self.db.lookup(name) for name in ("Empyreal Voyager", "Peema Trailblazer")]
 
         def registry_with_verified_index(value):
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             return registry
 
         def admitted(record, registry):

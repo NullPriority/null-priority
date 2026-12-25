@@ -55,17 +55,15 @@ class StateQualifiedZoneCompilerTests(unittest.TestCase):
     def test_verified_state_and_zone_owner_withdrawals_keep_plain_entry_draw(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing in ('trigger.event.state_qualified_zone_change','trigger.event.qualified_zone_change'):
             changed=json.loads(json.dumps(raw))
             next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Sealed zone state owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever an equipped creature you control dies, draw a card.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(query_record('When this creature enters, draw a card.'),capability_registry=registry).status)
 
@@ -91,17 +89,15 @@ class StateQualifiedDamageCompilerTests(unittest.TestCase):
     def test_verified_damage_state_and_damage_owner_withdrawals_keep_plain_damage(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing in ('trigger.event.state_qualified_damage','trigger.event.qualified_damage_singular'):
             changed=json.loads(json.dumps(raw))
             next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Sealed damage state owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever a modified creature you control deals combat damage to a player, draw a card.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(query_record('Whenever this creature deals combat damage to a player, draw a card.'),capability_registry=registry).status)
 

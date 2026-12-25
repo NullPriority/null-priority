@@ -81,13 +81,10 @@ class VariableSubsetDiscardDrawCompilerTests(unittest.TestCase):
         self.assertEqual((),discard_result_node_capabilities(effects=({**effect,'draw_offset':True},),target_schema=None,mechanic_ids=('variable-subset-discard-draw',)))
 
     def test_verified_variable_owner_withdrawal_retains_fixed_subset_and_plain_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['variable owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,expected in (('Discard any number of cards, then draw that many cards plus one.',False),('Discard up to two cards, then draw that many cards.',True),('Draw a card.',True)):
             self.assertEqual(expected,compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status=='exact')
 

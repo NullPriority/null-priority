@@ -395,16 +395,13 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
                 replace(record, oracle_text=text), capability_registry=self.registry, capability_profile="commander_review",
             ).status)
 
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == EXILED_TARGET_SEARCH_CAPABILITY).update(
             status="blocked", blockers=["Combined entry authority withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(
-            ROOT / "platform/capability-evidence-declarations.json"), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(
             record, capability_registry=registry, capability_profile="commander_review",
         ).status)

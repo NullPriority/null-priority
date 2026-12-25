@@ -57,14 +57,10 @@ class SourceCounterCastValueCompilerTests(unittest.TestCase):
         result=bind_semantic_program_runtime(altered,capability_registry=self.registry,profile='commander_review');self.assertFalse(result['strict']);self.assertTrue(any(CAPABILITY in b for b in result['blockers']))
 
     def test_genuine_source_counter_owner_withdrawal_keeps_unrelated_complete_spells(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['counter comparison owner withdrawn'])
-        reg=CapabilityRegistry(raw);idx=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        reg.mark_evidence_verified(validate_capability_evidence_index(idx,registry=reg))
+        reg = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Chalice of the Void'),capability_registry=reg,capability_profile='commander_review').status)
         for name in ('Memnite','Raise the Alarm'):
             self.assertEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=reg,capability_profile='commander_review').status)

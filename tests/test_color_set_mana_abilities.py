@@ -1107,10 +1107,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_commander_spend_scry_withdrawal(self):
         from quorune.mana_spend_rules import COMMANDER_SPEND_SCRY_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         original = self.db.lookup("Study Hall", fuzzy=False)
         profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -1122,11 +1119,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander spend Scry withdrawal"])
-        withdrawn = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        withdrawn.mark_evidence_verified(validate_capability_evidence_index(index, registry=withdrawn))
+        withdrawn = build_verified_capability_registry(raw)
         result = compile_oracle_card(original, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertTrue(result.faces[0].nodes[0].exact)
         self.assertTrue(any(f"status:{COMMANDER_SPEND_SCRY_CAPABILITY}:blocked" in blocker

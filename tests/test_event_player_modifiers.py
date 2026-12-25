@@ -367,10 +367,9 @@ class EventPlayerModifierNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_genuinely_verified_event_set_and_canonical_modifier_withdrawals_block_full_source(self):
         from copy import deepcopy
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
@@ -379,8 +378,7 @@ class EventPlayerModifierNativeTests(InheritedNativeFixture,unittest.TestCase):
         base='continuous.resolution.fixed_characteristics_until_end_of_turn'
         for missing in (EVENT_PLAYER_SET_CAPABILITY,base):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Modifier owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
             for name,expected in (('Silumgar, the Drifting Death',False),('Infest',missing!=base),('Grizzly Bears',True)):
                 card=self.db.lookup(name);semantics=SemanticRegistry()
                 register_generated_programs(self.db,semantics,(card,),capability_registry=registry,capability_profile='commander_review',

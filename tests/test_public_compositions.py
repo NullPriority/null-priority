@@ -84,14 +84,13 @@ class PublicCompositionCompilerTests(unittest.TestCase):
         with patch.object(owner,'_graveyard_card_query',side_effect=intersection),self.assertRaises(AssertionError):witness()
 
     def test_verified_owner_withdrawals_preserve_unrelated_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');d=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap,text in ((GRANT,'Enchanted artifact has "At the beginning of your upkeep, you lose 2 life."'),(MOVE,'Return all instant and sorcery cards from your graveyard to your hand.')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['public composition owner withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=d,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=d, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
 

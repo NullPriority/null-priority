@@ -290,19 +290,16 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
         self.assertIn('capability:undeclared_runtime_dependency:' + CONDITION_CAPABILITY, binding['blockers'])
 
     def test_verified_condition_and_decayed_withdrawals_require_complete_jadar(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
 
         def verified(rows):
-            registry = CapabilityRegistry(rows)
-            index = build_index(registry_value=rows, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(rows, declaration_source=declarations, discovered_test_ids=discovered)
             return registry
 
         original, response, independent = JADAR, 'Rotten Reunion', 'Grizzly Bears'

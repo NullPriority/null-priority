@@ -284,16 +284,14 @@ class ModalActivationAdmissionTests(unittest.TestCase):
         self.private_replay(game, private)
 
     def test_verified_ordered_and_mode_dependency_withdrawal_rejects_source(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         declaration=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap,name in ((CLOSED,'Insidious Fungus'),(MODAL,'Cankerbloom')):
             raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(c for c in raw['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn modal scope authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declaration,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declaration, discovered_test_ids=known)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)

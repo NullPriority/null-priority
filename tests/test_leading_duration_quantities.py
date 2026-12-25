@@ -46,10 +46,8 @@ class LeadingDurationQuantityCompilerTests(unittest.TestCase):
         from common import ROOT
         from test_public_query_effect_amounts import query_amount_record, _NoRulingsDatabase
         from quorune.card_programs import compile_card_program,bind_card_program_runtime
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         record=query_amount_record('Until end of turn, target creature gets +1/+1 for each creature you control and gains trample.',suffix=365211100)
         registry=load_default_capability_registry()
         program=compile_card_program(_NoRulingsDatabase(),record,capability_registry=registry,
@@ -59,10 +57,7 @@ class LeadingDurationQuantityCompilerTests(unittest.TestCase):
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         cap='quantity_expression.public_query_effect_amount'
         next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['quantity producer withdrawn'])
-        blocked=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+        blocked = build_verified_capability_registry(raw)
         with self.assertRaisesRegex(ValueError,'cannot be promoted to trusted'):
             compile_card_program(_NoRulingsDatabase(),record,capability_registry=blocked,
                 capability_profile='commander_review',trust_level='trusted')

@@ -71,16 +71,10 @@ class FixedSubsetDiscardDrawCompilerTests(unittest.TestCase):
                 handler.prepare({'op':'discard_draw_up_to','schema_version':2,'maximum':2,**altered},context)
 
     def test_verified_subset_owner_withdrawal_preserves_independent_controller_draw(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['subset owner withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(
-            ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,expected in (('Discard up to two cards, then draw that many cards.',False),('Draw a card.',True)):
             ir=compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry)
             self.assertEqual(expected,ir.status=='exact')

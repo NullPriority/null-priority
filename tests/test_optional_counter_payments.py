@@ -73,10 +73,9 @@ class OptionalCounterPaymentCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
 
     def test_verified_cost_and_counter_withdrawal_preserve_unrelated_results(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declaration = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
@@ -85,9 +84,7 @@ class OptionalCounterPaymentCompilerTests(unittest.TestCase):
             value = deepcopy(raw)
             next(row for row in value['capabilities'] if row['id']==omitted).update(
                 status='blocked', blockers=['tested result/payment owner withdrawal'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declaration, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declaration, discovered_test_ids=discovered)
             text = 'Whenever this creature attacks, you may sacrifice another creature. If you do, put a +1/+1 counter on this creature.'
             ir = compile_oracle_card(query_record(text), capability_registry=registry)
             self.assertEqual(omitted=='variant.monarch.designate', ir.status=='exact')

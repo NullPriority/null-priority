@@ -382,10 +382,10 @@ class TypedTriggerParticipationOwnerTests(unittest.TestCase):
         from common import ROOT
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.semantics import SemanticProgram
         registry=load_default_capability_registry();raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
@@ -397,8 +397,7 @@ class TypedTriggerParticipationOwnerTests(unittest.TestCase):
             source=query_record(text)
             self.assertEqual('exact',compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review').status)
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==capability).update(status='blocked',blockers=['Participation authority withdrawn'])
-            blocked=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=discovered)
-            blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+            blocked = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=blocked,capability_profile='commander_review').status)
             self.assertEqual('exact',compile_oracle_card(control,capability_registry=blocked,capability_profile='commander_review').status)
             descriptor=static_trigger_multiplier_handler(text)[1]

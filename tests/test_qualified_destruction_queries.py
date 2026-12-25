@@ -78,10 +78,9 @@ class QualifiedDestructionCompilerTests(unittest.TestCase):
     def test_descriptor_owned_withdrawal_rejects_qualified_selection_and_keeps_plain_destroy(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.rules.capabilities import capability_dependencies_for_node
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
@@ -92,8 +91,7 @@ class QualifiedDestructionCompilerTests(unittest.TestCase):
         self.assertIn('permanent.destroy.qualified_fixed_set',typed_result_amount_runtime_dependencies(template.effects[0]))
         self.assertIn('state_query.permanent.negative_color',typed_result_amount_runtime_dependencies(template.effects[0]))
         next(c for c in raw['capabilities'] if c['id']=='permanent.destroy.qualified_fixed_set').update(status='blocked',blockers=['Qualified set authority withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
         for text,expected in (('Destroy all nonwhite creatures.',False),('Destroy all creatures.',True)):
             ir=compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(expected,ir.status=='exact')

@@ -107,19 +107,13 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         self.assertEqual(raw, source.to_dict())
 
     def test_event_permanent_spell_copy_requires_verified_physical_face_dependency(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         record=query_record('Whenever you cast a creature spell, copy it.')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='token.creation.defined_transforming').update(
             status='blocked',blockers=['Physical spell-copy faces withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
         control=replace(query_record('Draw a card.'),type_line='Instant')
         self.assertEqual('exact',compile_oracle_card(control,capability_registry=registry).status)
@@ -287,18 +281,14 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         result=resolve_event_spell_copy_source(host,{'stack':'S1','copy_source':placed.context[KEY]});self.assertTrue(result.departed);self.assertEqual(['D'],result.item().targets)
 
     def test_qualified_cast_copy_forms_and_verified_withdrawal_preserve_targeted_copy(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         registry=load_default_capability_registry()
         text='Whenever you cast an instant or sorcery spell, copy that spell. You may choose new targets for the copy.'
         self.assertEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
         permanent='Whenever you cast a creature spell, copy it.'
         self.assertEqual('exact',compile_oracle_card(query_record(permanent),capability_registry=registry).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['event spell reference withdrawn'])
-        changed=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        changed.mark_evidence_verified(validate_capability_evidence_index(index,registry=changed))
+        changed = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=changed).status)
         control=replace(query_record('Copy target instant or sorcery spell. You may choose new targets for the copy.'),type_line='Instant')
         self.assertEqual('exact',compile_oracle_card(control,capability_registry=changed).status)
@@ -1395,11 +1385,9 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         self.replay(game, load=True)
 
     def test_verified_permanent_copy_exception_withdrawal_preserves_ordinary_cast_copies(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.stack_spell_copy_model import PERMANENT_SPELL_COPY_CAPABILITY
-        from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
         capability = PERMANENT_SPELL_COPY_CAPABILITY
@@ -1408,10 +1396,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped permanent spell copy exception withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((capability,), profile="commander_review")
         self.assertIn(f"status:{capability}:blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))
@@ -1772,12 +1757,11 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.oracle_ir import register_generated_programs
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.token_creation_capability_shapes import CAST_PERMANENT_TOKEN_COPY_CAPABILITY
         from quorune.semantics import SemanticRegistry
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         profile = "commander_review"
         card = self.db.lookup("Osgood, Operation Double", fuzzy=False)
@@ -1809,9 +1793,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
                 next(row for row in blocked["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Test withdrawal of the actual owner"],
                 )
-                registry = CapabilityRegistry(blocked)
-                index = build_index(registry_value=blocked, declaration_source=declarations, discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(blocked, declaration_source=declarations, discovered_test_ids=discovered)
                 self.assertFalse(binding(registry)["strict_capability_ready"])
                 self.assertEqual("exact", compile_oracle_card(
                     targeted_control, capability_registry=registry, capability_profile=profile,

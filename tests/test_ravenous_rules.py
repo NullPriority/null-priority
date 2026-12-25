@@ -15,15 +15,10 @@ class RavenousCompilerTests(unittest.TestCase):
     def test_verified_ravenous_withdrawal_rejects_both_components_and_keeps_plain_x_entry(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Ravenous compound contract withdrawn'])
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,keywords,expected in ((TEXT,('Ravenous',),False),('This creature enters with X +1/+1 counters on it.',(),True)):
             ir=compile_oracle_card(replace(query_record(text),mana_cost='{X}{G}',type_line='Creature — Beast',keywords=keywords),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(expected,ir.status=='exact')

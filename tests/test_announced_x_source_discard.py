@@ -131,19 +131,16 @@ class HandDiscardActivationXCompilerTests(unittest.TestCase):
 
     def test_verified_withdrawal_keeps_old_hand_and_battlefield_costs_and_concrete_target_owners_distinct(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for missing in (CAP, 'resolution.effect.fixed_homogeneous_target_set'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['owner withdrawn'])
-            registry = CapabilityRegistry(changed)
-            index = build_index(registry_value=changed, declaration_source=declarations, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
             for name in NAMES:
                 ir = compile_oracle_card(self.db.lookup(name), capability_registry=registry, capability_profile='commander_review')
                 self.assertEqual('exact' if missing != CAP else 'partial', ir.status, ir.material_residuals)

@@ -297,15 +297,10 @@ class RecipientControlCompilerTests(unittest.TestCase):
         self.assertEqual((),capability_dependencies_for_node(effects=node.effects,target_schema=schema,mechanic_ids=node.mechanics))
 
     def test_verified_recipient_withdrawal_rejects_gifts_but_keeps_classic_acquisition(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='continuous.control.fixed_recipient').update(status='blocked',blockers=['Withheld recipient contract'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(records.card_record('Target player gains control of target permanent you control.'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(records.card_record('Gain control of target creature.'),capability_registry=registry).status)
 

@@ -300,18 +300,15 @@ class KeywordSacrificeBindingTests(KeywordSacrificeNativeFixture,unittest.TestCa
         import json
         from copy import deepcopy
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('activation.selected_zone_change.fixed_keyword','activation.selected_zone_change.fixed'):
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn selected keyword cost authority'])
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=document,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=document, discovered_test_ids=known)
             for name in ('Flamewright','Portcullis Vine'):
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 self.assertNotEqual('exact',ir.status,(cap,name))

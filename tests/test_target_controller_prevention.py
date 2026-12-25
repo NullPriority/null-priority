@@ -102,17 +102,10 @@ class TargetControllerPreventionCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(record(body), capability_registry=registry).status)
 
     def test_withdrawing_bound_player_authority_fails_closed_without_withdrawing_ordinary_prevention(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['player owner withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = 'Prevent all combat damage that would be dealt this turn by creatures target opponent controls.'
         self.assertNotEqual('exact', compile_oracle_card(record(text), capability_registry=registry).status)
         self.assertEqual('exact', compile_oracle_card(record('Prevent all combat damage that would be dealt this turn.'),

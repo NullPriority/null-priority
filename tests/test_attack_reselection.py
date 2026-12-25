@@ -95,9 +95,7 @@ class ReselectionTests(unittest.TestCase):
         self.replay(game)
 
     def test_reselection_withdrawal_and_mutation(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         card = self.db.lookup("Misleading Signpost")
         def compile_card(record, registry):
@@ -111,11 +109,7 @@ class ReselectionTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == "combat.attack.defender")
         row.update(status="blocked", blockers=["withdrawn for reselection"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_card(card, registry).status)
 
 

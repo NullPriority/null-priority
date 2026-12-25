@@ -136,10 +136,9 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
     def test_skull_withdrawal(self):
         from quorune.rules.opponent_graveyard_return import DEPENDENCIES
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         record = self.db.by_oracle_id(self.oracle)
         exact = compile_oracle_card(record, capability_registry=self.registry,
@@ -157,10 +156,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
                 row = next(item for item in changed["capabilities"] if item["id"] == cap)
                 row.update(status="blocked", blockers=["Withdrawn graveyard return dependency"],
                            dependency_fail_closed_status="not_run")
-                withheld = CapabilityRegistry(changed)
-                index = build_index(registry_value=changed, declaration_source=declarations,
-                                    discovered_test_ids=known)
-                withheld.mark_evidence_verified(validate_capability_evidence_index(index, registry=withheld))
+                withheld = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
                 denied = compile_oracle_card(record, capability_registry=withheld,
                                              capability_profile="commander_review")
                 self.assertNotEqual("exact", denied.status, (record.name, cap))

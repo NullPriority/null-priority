@@ -52,12 +52,8 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):WholeHandDiscardHandler().lower({**base,**change},context)
         data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in data['capabilities'] if r['id']=='zone.discard.whole_hand').update(status='blocked',blockers=['Whole-hand authority withdrawn'])
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
-        registry=CapabilityRegistry(data)
-        index=build_index(registry_value=data,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        from capability_evidence_support import build_verified_capability_registry
+        registry = build_verified_capability_registry(data)
         ir=compile_oracle_card(replace(query_record('Discard your hand.'),type_line='Sorcery'),capability_registry=registry)
         self.assertNotEqual('exact',ir.status)
 

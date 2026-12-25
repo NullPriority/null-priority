@@ -140,10 +140,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
         from unittest.mock import patch
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.compiler.reanimation_templates import FIXED_NON_DRAGON_REANIMATION_CAPABILITY
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from test_controller_creature_keyword_absence import register_card
 
         card = self.db.lookup(JUNJI, fuzzy=False)
@@ -188,11 +185,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
         raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == FIXED_NON_DRAGON_REANIMATION_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold non-Dragon graveyard selection"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry, capability_profile=profile).status)
         from quorune.compiler import reanimation_templates
         original = reanimation_templates._quality_fields
