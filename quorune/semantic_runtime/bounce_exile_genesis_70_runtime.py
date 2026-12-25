@@ -235,7 +235,7 @@ def _move_card(
 
 def _shuffle_library(sink: Any, seat: str) -> int:
     """Shuffle ``seat``'s library deterministically when RNG is available."""
-    return int(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"p2-b5-04:{getattr(getattr(st, 'config', None), 'seed', 0) or 0}:{_current_turn_sequence(st)}:{seat}:{len(lib)}", return_mode="int", check_zones_dict=True))
+    return shuffle_library_count(sink, seat, seed_fn=lambda _sk, st, lib: f"p2-b5-04:{getattr(getattr(st, 'config', None), 'seed', 0) or 0}:{_current_turn_sequence(st)}:{seat}:{len(lib)}")
 
 
 # ---------------------------------------------------------------------------
@@ -259,7 +259,7 @@ def genesis_in_owner_graveyard(
 from .semantic_runtime_helpers_04 import (
     shared_legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner,
 )
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library_count
 
 
 def legal_graveyard_creatures_for_player(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:

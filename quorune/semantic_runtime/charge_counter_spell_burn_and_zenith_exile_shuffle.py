@@ -11,6 +11,8 @@ import random
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .context import SemanticNodeError, shared_bind_controller_source
 from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .semantic_runtime_helpers_05 import (
@@ -18,10 +20,8 @@ from .semantic_runtime_helpers_05 import (
     shared_player_state_direct as _player_state,
 )
 from .semantic_runtime_helpers_01 import (
-    shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker,
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
-    shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_game_seed_2e1c8756 as _game_seed,
     shared_is_in_game_player_22edccac as _is_in_game_player,

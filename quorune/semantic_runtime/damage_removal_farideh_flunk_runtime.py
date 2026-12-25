@@ -21,7 +21,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
-from .semantic_runtime_helpers_09 import shared_card_type_parts_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -75,7 +74,11 @@ from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, use_frozenset=True, lowercase=False)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset(), frozenset(), frozenset()
+    types, subtypes, supertypes = type_parts(tl)
+    return frozenset(types), frozenset(subtypes), frozenset(supertypes)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

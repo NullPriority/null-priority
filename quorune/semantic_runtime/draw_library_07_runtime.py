@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
@@ -397,7 +397,7 @@ def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
     """Deterministically shuffle ``seat``'s library (CR 701.20)."""
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True))
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, _lib: int((getattr(getattr(st, 'config', None), 'seed', 0) if getattr(st, 'config', None) is not None else 0) or 0) + _current_turn_sequence(st) * 9973 + len(getattr(st, 'events', None) or ()) * 31 + hash(seat) % 997, rng_source="sink", check_zones_dict=True)
 
 
 def _card_in_player_zone(state: Any, card: Any, seat: str, zone: str) -> bool:

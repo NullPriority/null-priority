@@ -169,7 +169,7 @@ def _ensure_card_annotations(card: Any) -> dict[str, Any]:
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
 def _attach_equipment(state: Any, equipment: Any, target: Any) -> None:

@@ -27,7 +27,7 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import shared_card_type_parts_query
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b2_29_runtime ===
@@ -109,11 +109,14 @@ def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[st
             frozenset(str(x).casefold() for x in supertypes),
         )
     data_fn = getattr(host, "_effective_card_data", None)
-    return shared_card_type_parts_query(
-        host,
-        card,
-        type_line_fn=lambda _h, c: str((data_fn(c) or {}).get("type_line") or "") if callable(data_fn) else "",
-        use_frozenset=True,
+    tl = str((data_fn(card) or {}).get("type_line") or "") if callable(data_fn) else ""
+    if not tl:
+        return frozenset(), frozenset(), frozenset()
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(str(x).casefold() for x in types),
+        frozenset(str(x).casefold() for x in subtypes),
+        frozenset(str(x).casefold() for x in supertypes),
     )
 
 

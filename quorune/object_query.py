@@ -1201,11 +1201,71 @@ def characteristic_matches_isolated(
     return True
 
 
+def controlled_creature_refs(
+    host_or_query: Any,
+    controller: str,
+    *,
+    is_creature_fn: Any = None,
+    is_creature_row_fn: Any = None,
+    is_on_battlefield_fn: Any = None,
+    iter_cards_fn: Any = None,
+    controller_fn: Any = None,
+    use_query_objects: bool = False,
+    query_filter_controller: bool = False,
+    query_fallback_oid: bool = False,
+    pass_host_to_on_battlefield: bool = False,
+    dedup: bool = False,
+    sort_refs: bool = False,
+    cast_ref_str: bool = False,
+) -> tuple[str, ...]:
+    """Return refs of battlefield creatures controlled by ``controller``."""
+    refs: list[str] = []
+    if use_query_objects and hasattr(host_or_query, "objects"):
+        for row in host_or_query.objects(zones=("battlefield",), controller=controller):
+            if query_filter_controller and getattr(row, "controller", None) != controller:
+                continue
+            if is_creature_row_fn is not None and not is_creature_row_fn(row):
+                continue
+            ref = getattr(row, "ref", None) or (getattr(row, "object_id", None) if query_fallback_oid else None)
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+        return tuple(refs)
+    if iter_cards_fn is not None:
+        cards: Any = iter_cards_fn(host_or_query)
+    else:
+        state = getattr(host_or_query, "state", None)
+        if state is None:
+            return ()
+        cards = state.cards.values()
+    seen: set[str] = set()
+    for card in cards:
+        ref_raw = getattr(card, "ref", None)
+        ref = str(ref_raw or "") if cast_ref_str else ref_raw
+        if not isinstance(ref, str) or not ref or (dedup and ref in seen):
+            continue
+        if is_on_battlefield_fn is not None:
+            on_bf = is_on_battlefield_fn(host_or_query, card) if pass_host_to_on_battlefield else is_on_battlefield_fn(card)
+            if not on_bf:
+                continue
+        card_ctrl = controller_fn(card) if controller_fn is not None else getattr(card, "controller", None)
+        if card_ctrl != controller:
+            continue
+        if is_creature_fn is not None and not is_creature_fn(host_or_query, card):
+            continue
+        if dedup:
+            seen.add(ref)
+        refs.append(ref)
+    if sort_refs:
+        refs.sort()
+    return tuple(refs)
+
+
 __all__ = [
     "CANONICAL_CHARACTERISTIC_NAMES",
     "CharacteristicProjection",
     "CharacteristicProjectionSpec",
     "characteristic_matches_isolated",
+    "controlled_creature_refs",
     "project_object_characteristics",
     "contextual_you",
     "variant_controller",

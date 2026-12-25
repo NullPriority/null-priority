@@ -764,9 +764,9 @@ def _controlled_creature_fixed_counter(version):
     if version not in (OPTIONAL_TWO_COUNTERS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
                        CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION):
         return None
-    from _quorune_rules_native import native_controlled_creature_fixed_counter
+    from ..native_rules import native
 
-    return native_controlled_creature_fixed_counter(version)
+    return native.native_controlled_creature_fixed_counter(version)
 
 
 def _owned_public_object_followup(continuation, query, actor, selected, rows):

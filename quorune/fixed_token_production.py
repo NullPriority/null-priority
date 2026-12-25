@@ -162,7 +162,8 @@ def named_mana_life_token(name: str) -> dict[str, Any]:
 
 
 def named_three_mana_token_name(effect_text: str) -> str | None:
-    from _quorune_rules_native import native_named_three_mana_token_name
+    from .native_rules import native
+    native_named_three_mana_token_name = native.native_named_three_mana_token_name
 
     return native_named_three_mana_token_name(" ".join(effect_text.split()), re)
 

@@ -193,7 +193,6 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_08 import (
-    shared_draw_one_card_top_via_move,
     shared_log_event_custom_id,
 )
 
@@ -593,17 +592,26 @@ def _execute_channeled_force_additional_cost(
 
 
 def _draw_one_card(sink: Any, player_id: str) -> str | None:
-    return shared_draw_one_card_top_via_move(
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return None
+    library = pstate.zones.get("library")
+    if not isinstance(library, list) or not library:
+        return None
+    oid = library[-1]
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is None:
+        return None
+    _move_card_zone(
         sink,
-        player_id,
-        lambda s, card: _move_card_zone(
-            s,
-            card,
-            "hand",
-            owner_seat=player_id,
-            controller_seat=player_id,
-        ),
+        card,
+        "hand",
+        owner_seat=player_id,
+        controller_seat=player_id,
     )
+    return str(card.ref)
 
 
 def _execute_channeled_force_resolve(

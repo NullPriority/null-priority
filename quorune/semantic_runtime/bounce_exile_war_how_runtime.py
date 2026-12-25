@@ -38,10 +38,9 @@ from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan, ShuffleLibraryIntent
 from .zone_move_intent import ZoneMoveIntent
-from ..characteristic_evaluation import effective_type_line
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
-    shared_card_type_parts_query,
     shared_is_targetable_by,
 )
 
@@ -113,7 +112,8 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _effective_types(host: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host, card, type_line_fn=_card_type_line, drop_supertypes=True)[0]
+    tl = _card_type_line(host, card)
+    return {str(x).casefold() for x in type_parts(tl)[0]} if tl else set()
 
 
 def _effective_keywords(host: Any, card: Any) -> set[str]:

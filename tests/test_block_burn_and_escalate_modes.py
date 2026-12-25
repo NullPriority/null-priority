@@ -45,7 +45,7 @@ from quorune.semantic_runtime.block_burn_and_escalate_modes import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only
 from capability_registry_support import registry_appending_fragment
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from fake_runtime_support import ConfigurableEventSink
@@ -96,14 +96,23 @@ def _add_card(
     ann: dict = {"type_line": type_line, "tapped": tapped}
     if attacking:
         ann["attacking"] = True
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        tapped=tapped, attacking=attacking, set_tapped_after=True, set_attacking_after=True,
-        key_by="ref", zone_owner_mode="controller",
-        zone_storage="attr_if_present" if zone == "battlefield" else "none",
-        dedup_zone=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
     )
+    card.tapped = tapped
+    if attacking:
+        card.attacking = True
+    if zone == 'battlefield':
+        return place_attr_zone_card(state, card, seat=card.controller, dedup=True, key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _cloned_registry_with_fragment() -> CapabilityRegistry:

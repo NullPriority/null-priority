@@ -119,7 +119,7 @@ def _is_spider_card(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event

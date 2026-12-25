@@ -84,7 +84,7 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
     create_uniform_commander_session,
 )
@@ -125,7 +125,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     default_reg = load_default_capability_registry()
     trusted_reg = _cloned_registry_with_sb08_trusted()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB08 Test",

@@ -105,7 +105,7 @@ from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_r
 
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
 def melee_pump_amount(opponents_attacked_this_combat: int) -> int:
@@ -354,7 +354,7 @@ def _player_order(state: Any, actor: str) -> tuple[str, ...]:
 
 def controlled_creature_refs(query: Any, player_id: str) -> tuple[str, ...]:
     """Return sorted refs of creatures on the battlefield controlled by ``player_id``."""
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         query,
         player_id,
         is_creature_row_fn=is_creature_row,

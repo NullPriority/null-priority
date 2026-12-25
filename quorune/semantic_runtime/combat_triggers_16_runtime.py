@@ -21,7 +21,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .draw_replacements import draw_one_card
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_set_query,
     shared_lookup_card_record,
 )
 
@@ -109,10 +108,24 @@ def _card_subtypes(host: Any, card: Any) -> set[str]:
 
 def _card_is_creature(host: Any, card: Any) -> bool:
     """Return True if a battlefield permanent is currently a creature."""
-    rec_fn = lambda h, c: shared_lookup_card_record(
-        h, c, skip_tokens=True, lookup_order=(("lookup", "name"),)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query):
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return "creature" in {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("types")
+        if raw:
+            return "creature" in {str(v).casefold() for v in raw if v}
+        tl = str(chars.get("type_line") or "")
+        if tl:
+            return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
+    rec = shared_lookup_card_record(
+        host, card, skip_tokens=True, lookup_order=(("lookup", "name"),)
     )
-    return "creature" in shared_card_type_set_query(host, card, kind="types", record_for_fn=rec_fn)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 
 
 def controller_controls_food(host: Any, controller: str) -> bool:

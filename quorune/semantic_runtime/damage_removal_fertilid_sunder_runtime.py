@@ -114,7 +114,7 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -322,7 +322,7 @@ def _move_card(sink: Any, card: Any, dest_zone: str, *, controller: str, tapped:
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{getattr(st, 'turn_sequence', 0)}:{seat}:shuffle:{len(lib)}", check_shuffle_callable=True))
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"{getattr(getattr(st, 'config', None), 'seed', 0)}:{getattr(st, 'turn_sequence', 0)}:{seat}:shuffle:{len(lib)}", check_shuffle_callable=True)
 
 
 def _next_incubator_seq(state: Any, controller: str) -> int:

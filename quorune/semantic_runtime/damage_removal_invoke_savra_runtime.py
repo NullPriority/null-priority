@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
-    shared_card_type_parts_query,
     shared_lookup_card_record,
 )
 
@@ -101,7 +100,8 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
+    tl = _card_type_line(host_or_query, card)
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

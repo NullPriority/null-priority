@@ -517,12 +517,12 @@ def _complete_creature_type_result(continuation, response, query):
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
     if scope is ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
-        from _quorune_rules_native import native_target_player_chosen_type_results
+        from ..native_rules import native
 
         player = effect["target_player"]
         _require_creature_type_target(query, continuation.stack_ref, player)
         predicate = scope.battlefield_query(subtype, actor=player)
-        results = native_target_player_chosen_type_results(query, predicate, player)
+        results = native.native_target_player_chosen_type_results(query, predicate, player)
         return intent_completion(intent=chosen, prepend_effects=tuple(FrozenMap(row) for row in results))
     if scope is ChosenCreatureTypeResult.OTHER_CONTROLLED_PERMANENT_PROTECTION:
         from .chosen_type_protection import complete_chosen_type_protection

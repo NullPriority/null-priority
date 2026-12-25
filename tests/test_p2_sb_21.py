@@ -67,7 +67,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_discovery import additional_trigger_count
 from quorune.zone_transitions import ZoneTransitionOwner
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -103,7 +103,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     morph_records = [db.lookup("Daru Lancer"), db.lookup("Glacial Stalker")]
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS] + morph_records
     morph_oids = {r.oracle_id for r in morph_records}
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB21 Test",

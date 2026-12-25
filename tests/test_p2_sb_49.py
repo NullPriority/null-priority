@@ -63,7 +63,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 from engine_advance_support import resolve_stack_until_choice_or_empty
@@ -88,7 +88,7 @@ def _build_session(
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB49 Test",

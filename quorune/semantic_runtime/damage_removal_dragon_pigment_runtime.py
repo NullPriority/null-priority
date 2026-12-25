@@ -348,7 +348,7 @@ P2_B6_04_INTENT_TYPES = (
 # Intent execution
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .semantic_runtime_helpers_09 import (
     shared_effective_int_stat_with_riders,
     shared_card_printed_power,

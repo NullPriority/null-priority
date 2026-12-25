@@ -85,7 +85,7 @@ P2_B2_30_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
-from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
+from .library_shuffle import shuffle_library_with_method
 
 
 def _effective_type_info(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -762,7 +762,7 @@ def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    return shared_shuffle_library_with_method(
+    return shuffle_library_with_method(
         sink,
         player_id,
         reason,

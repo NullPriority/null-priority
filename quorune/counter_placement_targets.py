@@ -114,7 +114,8 @@ def controlled_creature_counter_choice_dependencies(
     data = thaw_value(value)
     version = data.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD)
     if version == OPTIONAL_TWO_COUNTERS_VERSION:
-        from _quorune_rules_native import native_turn_result_fields
+        from .native_rules import native
+        native_turn_result_fields = native.native_turn_result_fields
 
         if not native_turn_result_fields((data,), {}, (optional_two_counters_choice(),), {}):
             raise ValueError("Optional double counters require the original controlled creature selector")

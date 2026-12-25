@@ -38,7 +38,7 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -84,10 +84,17 @@ def _add_card(
     ann = dict(annotations or {})
     if type_line and "type_line" not in ann:
         ann["type_line"] = type_line
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, annotations=ann,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=ann,
     )
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(ref: str, controller: str, context: dict | None = None) -> StackItem:

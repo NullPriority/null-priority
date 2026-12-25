@@ -1,7 +1,7 @@
 """Public counted reveal using existing owned zone and random-bottom intents."""
 from dataclasses import dataclass
 from collections.abc import Mapping
-from _quorune_rules_native import native_counted_reveal_state, native_reveal_until_count
+from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_matches_query
 from ..replacement.immutable import FrozenMap
@@ -35,7 +35,7 @@ def _snapshot(query, actor):
 
 
 def _state(effect, actor):
-    decoded = native_counted_reveal_state(effect, actor)
+    decoded = native.native_counted_reveal_state(effect, actor)
     if decoded is None:
         raise SemanticChoiceError('Counted reveal lost its controller, count or sealed partition')
     phase, selected = decoded
@@ -74,7 +74,7 @@ class CastXCreatureRevealHandler:
                 return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Zero cards are revealed.')
             rows = _snapshot(context.query, actor)
             flags = [object_matches_query(row, _QUERY) for row in rows]
-            matching, rest = native_reveal_until_count(flags, effect['stop_count'])
+            matching, rest = native.native_reveal_until_count(flags, effect['stop_count'])
             indices = sorted((*matching, *rest))
             prefix = tuple(rows[index] for index in indices)
             if not prefix:

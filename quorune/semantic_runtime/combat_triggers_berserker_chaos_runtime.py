@@ -32,8 +32,8 @@ from ..continuous_effect_state import (
 from ..declaration_fragments import DeclarationRequirementTemplate
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError, shared_require_version_flag
+from ..characteristic_evaluation import effective_type_line
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
     shared_legal_battlefield_creatures,
 )
 
@@ -159,7 +159,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_query(host_or_query, card, sources=("eff", "ann", "db_either"), check_lookup=True)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

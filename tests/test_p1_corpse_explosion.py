@@ -170,7 +170,6 @@ class P1CorpseExplosionTests(unittest.TestCase):
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         assert_matches_pinned_if_available(
             self,
-            self.db,
             self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )

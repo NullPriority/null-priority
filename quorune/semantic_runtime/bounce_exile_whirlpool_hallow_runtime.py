@@ -133,7 +133,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_counters_dict_dac18e34 as _ensure_counters_dict
+from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event

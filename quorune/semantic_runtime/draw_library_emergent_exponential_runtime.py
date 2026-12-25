@@ -156,7 +156,7 @@ def _ensure_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .library_shuffle import shuffle_library_in_place
 
 
 def _move_card_to_battlefield_tapped(
@@ -194,7 +194,7 @@ def _move_card_to_battlefield_tapped(
 
 
 def _shuffle_library(sink: Any, controller: str) -> None:
-    shared_shuffle_library_in_place(
+    shuffle_library_in_place(
         sink,
         controller,
         skip_if_len_le_one=True,

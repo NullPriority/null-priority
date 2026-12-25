@@ -121,7 +121,7 @@ def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import shared_card_name_query
 
 
@@ -204,7 +204,7 @@ def _matching_dovin_refs(
 
 
 def _shuffle_library(sink: Any, controller: str, *, context: str) -> bool:
-    return bool(shared_shuffle_library(sink, controller, seed_fn=lambda sk, _st, lib: f"p2_b7_38:{controller}:{context}:{len(lib)}:{_current_turn_sequence(sk)}", rng_source="sink", require_random_instance=True))
+    return shuffle_library(sink, controller, seed_fn=lambda sk, _st, lib: f"p2_b7_38:{controller}:{context}:{len(lib)}:{_current_turn_sequence(sk)}", rng_source="sink", require_random_instance=True)
 
 
 def _apply_damage_to_planeswalker(card: Any, amount: int) -> int:

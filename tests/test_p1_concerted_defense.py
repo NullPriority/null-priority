@@ -141,7 +141,6 @@ class P1ConcertedDefenseTests(unittest.TestCase):
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         assert_matches_pinned_if_available(
             self,
-            self.db,
             self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
@@ -166,7 +165,7 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "cd", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
+        return put_named_card(session, "cd", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _assert_state_roundtrip(self, session) -> None:
         assert_state_dict_roundtrip_hash(self, session)
@@ -189,9 +188,9 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         )
         engine = session.engine
         for idx, record in enumerate(a_creatures):
-            put_named_card(self.db, session, "cd", record, owner="A", zone="battlefield", ref=f"a-{idx}-{seed}")
+            put_named_card(session, "cd", record, owner="A", zone="battlefield", ref=f"a-{idx}-{seed}")
         for idx, record in enumerate(b_creatures):
-            put_named_card(self.db, session, "cd", record, owner="B", zone="battlefield", ref=f"b-{idx}-{seed}")
+            put_named_card(session, "cd", record, owner="B", zone="battlefield", ref=f"b-{idx}-{seed}")
         div = self._put_card(session, "Divination", owner="B", zone="hand", ref=f"div-{seed}")
         cd = self._put_card(session, "Concerted Defense", owner="A", zone="hand", ref=f"cd-{seed}")
         b_hand_before = len(engine.state.players["B"].zones["hand"]) - 1

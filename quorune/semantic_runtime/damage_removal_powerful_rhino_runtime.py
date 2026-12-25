@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..native_rules import native
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
@@ -288,9 +289,8 @@ def compute_rhinos_rampage_excess(
     opp_marked = int(getattr(opp, "marked_damage", 0) or 0)
     opp_deathtouch_marked = bool(getattr(opp, "deathtouch_damage", False))
     own_has_deathtouch = "deathtouch" in _card_keywords_lower(host_or_query, own)
-    from _quorune_rules_native import committed_lethal_excess
 
-    excess = committed_lethal_excess(
+    excess = native.committed_lethal_excess(
         own_power,
         (opp_toughness, opp_marked, opp_deathtouch_marked),
         None,
@@ -483,9 +483,8 @@ def _execute_rhinos_rampage(
             opp.marked_damage = opp_marked_before + own_power
             if own_has_dt:
                 opp.deathtouch_damage = True
-            from _quorune_rules_native import committed_lethal_excess
 
-            raw_excess = committed_lethal_excess(
+            raw_excess = native.committed_lethal_excess(
                 own_power,
                 (opp_toughness, opp_marked_before, opp_dt_before),
                 None,

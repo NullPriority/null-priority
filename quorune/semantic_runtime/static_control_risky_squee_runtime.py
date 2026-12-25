@@ -112,7 +112,7 @@ def _turn_sequence(host: Any) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -133,7 +133,7 @@ def _participants_for_coin(sink: Any, actor: str) -> tuple[str, ...]:
 
 
 def controlled_creature_refs(host: Any, controller: str) -> tuple[str, ...]:
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         host,
         controller,
         is_creature_fn=is_creature_card,

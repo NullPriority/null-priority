@@ -97,7 +97,8 @@ def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
         return {"op": "set_public_tap_state", "tapped": False,
                 EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": 14, untap.value: True}}
     if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER:
-        from _quorune_rules_native import native_first_equipped_combat_effect
+        from .native_rules import native
+        native_first_equipped_combat_effect = native.native_first_equipped_combat_effect
 
         return native_first_equipped_combat_effect()
     if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ALL_ATTACKERS:
@@ -199,7 +200,8 @@ def modified_attack_extra_combat_condition():
 
 
 def equipped_first_combat_condition():
-    from _quorune_rules_native import native_first_equipped_combat_condition
+    from .native_rules import native
+    native_first_equipped_combat_condition = native.native_first_equipped_combat_condition
 
     return native_first_equipped_combat_condition()
 
@@ -215,7 +217,8 @@ def uses_equipped_first_combat(effect):
 
 
 def first_combat_phase_holds(state):
-    from _quorune_rules_native import native_first_combat_phase
+    from .native_rules import native
+    native_first_combat_phase = native.native_first_combat_phase
 
     history = state.turn_history
     if history is None:
@@ -228,7 +231,8 @@ def equipped_first_combat_program_dependencies(program):
     if (not EQUIPPED_FIRST_COMBAT_CAPABILITIES.intersection(program.capability_dependencies)
             and not any(uses_equipped_first_combat(effect) for effect in program.effects)):
         return ()
-    from _quorune_rules_native import native_first_equipped_combat_condition_closed
+    from .native_rules import native
+    native_first_equipped_combat_condition_closed = native.native_first_equipped_combat_condition_closed
     from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .replacement.immutable import thaw_value
 
@@ -271,7 +275,8 @@ def decode_extra_combat_effect(
     if _uses_combat_untap_result(value, EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_VERSION, all_attackers.value):
         return _decode_immediate_combat_untap(value, followup, all_attackers, all_attackers.value)
     if uses_equipped_first_combat(value):
-        from _quorune_rules_native import native_first_equipped_combat_effect_closed
+        from .native_rules import native
+        native_first_equipped_combat_effect_closed = native.native_first_equipped_combat_effect_closed
         from .replacement.immutable import freeze_value, thaw_value
 
         if not native_first_equipped_combat_effect_closed(thaw_value(freeze_value(value))):

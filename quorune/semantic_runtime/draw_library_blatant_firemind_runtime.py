@@ -166,7 +166,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library_count
 
 
 def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
@@ -191,16 +191,11 @@ def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:
         digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
         return int.from_bytes(digest[:8], "big")
 
-    return int(
-        shared_shuffle_library(
-            sink,
-            player_id,
-            seed_fn=_seed,
-            return_mode="int",
-            rng_source="state",
-            check_zones_dict=True,
-        )
-        or 0
+    return shuffle_library_count(
+        sink,
+        player_id,
+        seed_fn=_seed,
+        rng_source="state",
     )
 
 

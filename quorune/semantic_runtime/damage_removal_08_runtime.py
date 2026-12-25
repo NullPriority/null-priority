@@ -20,7 +20,7 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_card_is_creature_7c9639e3 as _card_is_creature
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
+from .library_shuffle import shuffle_player_library as _shuffle_player_library
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent

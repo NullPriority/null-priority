@@ -9,7 +9,8 @@ object is still present.  It contains no game-state access or Oracle text.
 
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Protocol, Sequence
-from _quorune_rules_native import RelativePowerRules
+from .native_rules import native
+RelativePowerRules = native.RelativePowerRules
 
 
 class RelativePowerTargetError(ValueError):

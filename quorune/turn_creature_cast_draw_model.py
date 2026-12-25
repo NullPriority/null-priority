@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from _quorune_rules_native import (
-    native_same_turn_draw_effect, native_same_turn_draw_mode, native_same_turn_draw_trigger_scope,
-)
+from .native_rules import native
+native_same_turn_draw_effect = native.native_same_turn_draw_effect
+native_same_turn_draw_mode = native.native_same_turn_draw_mode
+native_same_turn_draw_trigger_scope = native.native_same_turn_draw_trigger_scope
 
 TURN_CREATURE_CAST_DRAW_FIELD = "turn_creature_cast_draw"
 TURN_CREATURE_CAST_DRAW_LABEL = "Draw a card when you cast a creature spell this turn"

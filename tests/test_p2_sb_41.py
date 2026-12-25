@@ -71,7 +71,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from runtime_assertion_support import refresh_priority as _refresh_priority
@@ -97,7 +97,7 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB41 Test",

@@ -639,7 +639,8 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop, shared_emit_log_event
+from .draw_replacements import draw_one_card
+from .semantic_runtime_helpers_08 import shared_emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -735,14 +736,7 @@ def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = N
 
 
 def _draw_one_card(sink: Any, actor: str, reason: str) -> str | None:
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink,
-        actor,
-        reason=reason,
-        try_draw_card_fallback=True,
-        from_end=True,
-        resolve_state=False,
-    )
+    return draw_one_card(sink, actor, reason=reason)
 
 
 def _emit_event(

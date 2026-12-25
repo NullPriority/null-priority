@@ -142,6 +142,53 @@ class CounterStatePlan:
         )
 
 
+def ensure_card_counters_dict(card: Any) -> dict[str, int]:
+    """Return ``card.counters`` as a mutable ``dict[str, int]``.
+
+    Preserves ``dict`` instances in place. When ``card.counters`` is another
+    ``Mapping``, copies it into a new ``dict[str, int]`` coercing keys to
+    ``str`` and values with ``int(v)`` and stores it back on ``card.counters``.
+    Otherwise assigns and returns a fresh empty ``dict``.
+    """
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    new_counters: dict[str, int] = {}
+    if isinstance(counters, Mapping):
+        for k, v in counters.items():
+            new_counters[str(k)] = int(v)
+    setattr(card, "counters", new_counters)
+    return new_counters
+
+
+def remove_planeswalker_loyalty_unprevented(target: Any, amount: int) -> int:
+    """Remove ``amount`` loyalty from a planeswalker without prevention or events.
+
+    Non-preventable loyalty-loss helper for legacy semantic runtime callers
+    that intentionally bypass ``resolve_damage_batch`` (no prevention effects,
+    replacement shields, or event emission). New damage effects should route
+    through ``resolve_damage_batch`` instead.
+    """
+    if amount <= 0:
+        return 0
+    counters = getattr(target, "counters", None)
+    if isinstance(counters, dict) and "loyalty" in counters:
+        current = int(counters.get("loyalty", 0) or 0)
+        new_val = max(0, current - amount)
+        counters["loyalty"] = new_val
+        return current - new_val
+    loyalty = getattr(target, "loyalty", None)
+    if isinstance(loyalty, int) and not isinstance(loyalty, bool):
+        new_val = max(0, loyalty - amount)
+        target.loyalty = new_val
+        return loyalty - new_val
+    if counters is None:
+        counters = {}
+        setattr(target, "counters", counters)
+    counters["loyalty"] = 0
+    return amount
+
+
 def ticket_debit(seat: str, amount: int) -> CounterChange:
     """CR 107.17a. Include the payer's ticket cost in the caller's exact payment batch."""
     if type(amount) is not int or amount <= 0:

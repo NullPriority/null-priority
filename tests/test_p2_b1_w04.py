@@ -12,7 +12,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.p2_b1_w04 import (
+from quorune.rules.p2_rad_sagas_counters import (
     FAMILY_CARDS,
     create_showdown_delayed_trigger,
     danny_pink_grants_ability,

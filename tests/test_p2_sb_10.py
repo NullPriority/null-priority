@@ -85,7 +85,7 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -129,7 +129,7 @@ def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession,
         SYNTH_ATTACK_OP,
         "p2_b1_15_rex_brain_exile_activations",
     }
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB10 Test",

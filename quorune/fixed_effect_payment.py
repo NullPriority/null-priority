@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import FixedEffectPaymentContracts, FixedEffectPaymentModel
+from .native_rules import native
+FixedEffectPaymentContracts = native.FixedEffectPaymentContracts
+FixedEffectPaymentModel = native.FixedEffectPaymentModel
 from typing import Any, Mapping
 
 from .object_predicate import ObjectQuerySpec, object_query_capabilities

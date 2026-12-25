@@ -45,9 +45,9 @@ from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _a
 from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
 from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
-    shared_shuffle_library,
 )
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
@@ -712,7 +712,7 @@ def _move_card_safely(
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda sk, st, _lib: int(getattr(st, "seed", 0) or 0) + _current_turn_sequence(sk), rng_source="state", require_random_instance=True, sink_method_fallback=True, zones_mapping_check=True))
+    return shuffle_library(sink, seat, seed_fn=lambda sk, st, _lib: int(getattr(st, "seed", 0) or 0) + _current_turn_sequence(sk), rng_source="state", require_random_instance=True, sink_method_fallback=True, zones_mapping_check=True)
 
 
 

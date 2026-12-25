@@ -112,7 +112,7 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return shared_card_colors_from_ann_or_db(host_or_query, card, normalize_fn=_normalize_colors, check_color_key=True)
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .query_effect_amounts import resolve_x_value as _resolve_x_value
 from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
-from _quorune_rules_native import native_cast_x_nonland_eligible
+from ..native_rules import native
 from ..rules.cast_x_nonland import OPERATION as SINGLE
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..rules.announced_permanent_reveal import (
@@ -54,7 +54,7 @@ def _snapshot(query, actor, count):
 def _eligible(rows, count, operation=OPERATION):
     if operation == SINGLE:
         return tuple(row.ref for row in rows
-                     if native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
+                     if native.native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
     return tuple(row.ref for row in rows if PERMANENT_TYPES.intersection(row.types) and row.mana_value <= count)
 
 

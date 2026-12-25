@@ -28,7 +28,6 @@ from ..combat import resolve_defending_player as _combat_resolve_defending_playe
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_parts_query,
     shared_effective_card_data_query,
     shared_card_has_type,
 )
@@ -93,7 +92,15 @@ P2_B3_01_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_types(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
-    return shared_card_type_parts_query(host, card, type_line_fn=lambda h, c: str(h._effective_card_data(c).get("type_line") or ""))
+    tl = str(host._effective_card_data(card).get("type_line") or "")
+    if not tl:
+        return set(), set(), set()
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        {str(x).casefold() for x in types},
+        {str(x).casefold() for x in subtypes},
+        {str(x).casefold() for x in supertypes},
+    )
 
 
 def is_battlefield_creature(host: Any, card: Any) -> bool:

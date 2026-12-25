@@ -134,9 +134,9 @@ def _represented_effect(
     if operation == OPTIONAL_EFFECT_OPERATION:
         raise SemanticChoiceError("Optional effects cannot nest")
     if operation == "reanimate":
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
 
-        if EventPlayerTargets.bound_optional_reanimation(effect, actor):
+        if native.EventPlayerTargets.bound_optional_reanimation(effect, actor):
             return
     if _represented_linked_result(effect):
         return

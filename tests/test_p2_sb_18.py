@@ -62,7 +62,7 @@ from session_fixture_support import (
     resolve_until_choice_or_clear as _resolve_until_choice_or_idle,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
-from tests.session_fixture_support import build_promoted_uniform_session
+from tests.session_fixture_support import build_predicate_promoted_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_18.json"
@@ -79,7 +79,7 @@ def _is_sb18_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 1801) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB18 Test",

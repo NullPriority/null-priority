@@ -295,9 +295,9 @@ def compute_flame_spill_split(
     source_card = _card_by_object_id_or_ref(host_or_query, source_ref)
     source_has_dt = "deathtouch" in _card_keywords_lower(host_or_query, source_card)
 
-    from _quorune_rules_native import committed_lethal_excess
+    from ..native_rules import native
 
-    raw_excess = committed_lethal_excess(
+    raw_excess = native.committed_lethal_excess(
         total_damage,
         (toughness, marked_before, dt_before),
         None,

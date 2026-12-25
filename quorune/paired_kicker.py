@@ -76,7 +76,8 @@ class PairedManaKickerSpec:
         return cls(tuple(value["prices"]), value["schema_version"])
 
     def cast_cost_options(self):
-        from _quorune_rules_native import paired_kicker_extra_costs
+        from .native_rules import native
+        paired_kicker_extra_costs = native.paired_kicker_extra_costs
 
         if self.schema_version == 2:
             try:

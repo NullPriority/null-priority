@@ -15,8 +15,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_parts_query,
     shared_is_creature_predicate,
     shared_lookup_card_record,
     shared_legal_zone_card_refs,
@@ -113,7 +113,8 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_type_parts_query(host_or_query, card, type_line_fn=_card_type_line, lowercase=False, drop_supertypes=True)[0]
+    tl = _card_type_line(host_or_query, card)
+    return set(type_parts(tl)[0]) if tl else set()
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

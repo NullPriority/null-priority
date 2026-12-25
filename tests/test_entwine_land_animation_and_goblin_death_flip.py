@@ -50,7 +50,7 @@ from quorune.semantic_runtime.entwine_land_animation_and_goblin_death_flip impor
     is_land_animated_by_rude_awakening,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, place_card_only, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item as _build_stack_item
 from stub_state_support import MappingFixtureHost as _FakeHost
@@ -85,12 +85,21 @@ def _add_card(
 ) -> CardInstance:
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    return place_state_card(
-        state, object_id=ref, ref=ref, oracle_id=f"oid-{ref}", printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
-        key_by="ref", zone_owner_mode="bf_controller",
-        zone_storage="attr_if_present" if zone in ("library", "graveyard", "battlefield") else "none",
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=f'oid-{ref}',
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
+        tapped=tapped,
     )
+    if zone in ('library', 'graveyard', 'battlefield'):
+        return place_attr_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), key_by='ref')
+    else:
+        return place_card_only(state, card, key_by='ref')
 
 
 def _stack_item(ref: str, name: str, controller: str, context: dict[str, Any] | None = None) -> StackItem:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import (
@@ -752,16 +753,17 @@ P2_B4_16_INTENT_TYPES: tuple[type, ...] = (
 # Stack effect binder
 # ---------------------------------------------------------------------------
 
-def bind_p2_b4_16_effect(
-    host: Any,
-    item: Any,
-    raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B4_16_OPS:
-        return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_16_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
-    return bound
+bind_p2_b4_16_effect = make_op_guarded_host_effect_binder(
+    P2_B4_16_OPS,
+    lambda host, item, raw_effect, op: shared_bind_versioned_actor_source(
+        host,
+        item,
+        raw_effect,
+        version_key="p2_b4_16_version",
+        op=op,
+        bind_fn=shared_bind_item_card_actor_source_ref,
+    ),
+)
 
 
 # ---------------------------------------------------------------------------

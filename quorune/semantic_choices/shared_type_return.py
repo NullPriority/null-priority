@@ -1,6 +1,6 @@
 from functools import partial
 
-from _quorune_rules_native import FixedPaymentChoice
+from ..native_rules import native
 
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from ..object_predicate import ObjectQuerySpec
@@ -25,7 +25,7 @@ def _price(effect, actor, query, *, resumed):
         raise SemanticChoiceError("The original permanent card is no longer eligible")
     price = FixedEffectPaymentSpec("sacrifice", predicate=ObjectQuerySpec(
         zones=("battlefield",), controller=actor))
-    return price, partial(FixedPaymentChoice.shares_card_type, target.types), target
+    return price, partial(native.FixedPaymentChoice.shares_card_type, target.types), target
 
 
 def prepare_shared_return(effect, context):

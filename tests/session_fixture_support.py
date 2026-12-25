@@ -704,67 +704,144 @@ def create_uniform_commander_session(
     return session
 
 
-def build_promoted_uniform_session(
+def register_and_promote_records(
     db: CardDatabase,
     records: Sequence[object],
     *,
-    deck_name: str,
-    seed: int = 1,
-    commander: str = "Isamaru, Hound of Konda",
-    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
-    seats: Sequence[str] = ("A", "B", "C", "D"),
-    first_player: str | None = None,
-    capability_registry: object | None = None,
+    capability_registry: object,
+    promote_predicate: Callable[[object], bool],
     capability_profile: str = "commander_review",
     trust_level: str | None = "provisional",
-    promote_exact_trigger_programs: bool = False,
-    promote_exact_effect_programs: bool = False,
-    promote_exact_runtime_handlers: bool = False,
-    promote_exact_capability_declarations: bool = False,
-    promote_all_provisional: bool = False,
-    promote_predicate: Callable[[object], bool] | None = None,
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
     promote_provenance_updater: Callable[[object, dict[str, object]], dict[str, object]] | None = None,
     promote_default_tests: list[str] | None = None,
-    pre_promote: Callable[[SemanticRegistry], None] | None = None,
     preserve_none_closure: bool = False,
-    pass_trust_keys: bool = True,
-    extra_trust_keys: Sequence[str] = (),
-    opening_mode: str = "keep_mulligans",
-    max_opening_steps: int = 16,
-) -> CommanderSession:
-    sem, target_keys = build_registered_semantics(
+) -> tuple[SemanticRegistry, set[str]]:
+    return build_registered_semantics(
         db,
         records,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
         trust_level=trust_level,
-        promote_exact_trigger_programs=promote_exact_trigger_programs,
-        promote_exact_effect_programs=promote_exact_effect_programs,
-        promote_exact_runtime_handlers=promote_exact_runtime_handlers,
-        promote_exact_capability_declarations=promote_exact_capability_declarations,
-        promote_all_provisional=promote_all_provisional,
         promote_predicate=promote_predicate,
         promote_provenance_updater=promote_provenance_updater,
         promote_default_tests=promote_default_tests,
         pre_promote=pre_promote,
         preserve_none_closure=preserve_none_closure,
     )
-    trust_keys: set[str] | None = None
-    if pass_trust_keys:
-        trust_keys = set(target_keys)
-        trust_keys.update(extra_trust_keys)
+
+
+def register_exact_semantics(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    capability_registry: object,
+    capability_profile: str = "commander_review",
+    trust_level: str | None = "provisional",
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
+) -> SemanticRegistry:
+    sem, _ = build_registered_semantics(
+        db,
+        records,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        trust_level=trust_level,
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_exact_runtime_handlers=True,
+        promote_exact_capability_declarations=True,
+        pre_promote=pre_promote,
+    )
+    return sem
+
+
+def build_predicate_promoted_session(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    deck_name: str,
+    seed: int = 1,
+    capability_registry: object,
+    promote_predicate: Callable[[object], bool],
+    opening_mode: str = "keep_mulligans",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    seats: Sequence[str] = ("A", "B", "C", "D"),
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
+    extra_trust_keys: Sequence[str] = (),
+) -> CommanderSession:
+    sem, target_keys = register_and_promote_records(
+        db,
+        records,
+        capability_registry=capability_registry,
+        promote_predicate=promote_predicate,
+        pre_promote=pre_promote,
+    )
+    trust_keys = set(target_keys)
+    trust_keys.update(extra_trust_keys)
     return create_uniform_commander_session(
         db,
         deck_name=deck_name,
-        commander=commander,
         fillers=fillers,
         seats=seats,
         seed=seed,
-        first_player=first_player,
         semantics=sem,
         trust_keys=trust_keys,
         opening_mode=opening_mode,
-        max_opening_steps=max_opening_steps,
+    )
+
+
+def build_exact_promoted_session(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    deck_name: str,
+    seed: int = 1,
+    capability_registry: object,
+    opening_mode: str = "keep_mulligans",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    trust_level: str | None = "provisional",
+    pre_promote: Callable[[SemanticRegistry], None] | None = None,
+) -> CommanderSession:
+    sem = register_exact_semantics(
+        db,
+        records,
+        capability_registry=capability_registry,
+        trust_level=trust_level,
+        pre_promote=pre_promote,
+    )
+    return create_uniform_commander_session(
+        db,
+        deck_name=deck_name,
+        fillers=fillers,
+        seed=seed,
+        semantics=sem,
+        trust_keys=None,
+        opening_mode=opening_mode,
+    )
+
+
+def build_unpromoted_uniform_session(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    deck_name: str,
+    seed: int = 1,
+    capability_registry: object,
+    opening_mode: str = "none",
+) -> CommanderSession:
+    sem, _ = build_registered_semantics(
+        db,
+        records,
+        capability_registry=capability_registry,
+        trust_level="provisional",
+    )
+    return create_uniform_commander_session(
+        db,
+        deck_name=deck_name,
+        seed=seed,
+        semantics=sem,
+        trust_keys=None,
+        opening_mode=opening_mode,
     )
 
 

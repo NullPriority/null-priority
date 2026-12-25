@@ -18,7 +18,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
+from ..object_query import controlled_creature_refs as _controlled_creature_refs
 from .semantic_runtime_helpers_04 import shared_creature_toughness
 from .semantic_runtime_helpers_11 import (
     shared_counter_toughness_delta,
@@ -128,7 +128,7 @@ def is_tapped(card: Any) -> bool:
 
 def controlled_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield controlled by ``controller``."""
-    return shared_controlled_creature_refs(
+    return _controlled_creature_refs(
         host_or_query,
         controller,
         is_on_battlefield_fn=is_creature_on_battlefield,

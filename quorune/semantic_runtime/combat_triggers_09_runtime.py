@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
 )
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .library_shuffle import shuffle_library_in_place
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_legal_zone_card_refs,
@@ -743,7 +743,7 @@ def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:
     if callable(shuffle_fn):
         shuffle_fn(controller)
         return True
-    return shared_shuffle_library_in_place(
+    return shuffle_library_in_place(
         sink,
         controller,
         seed_fn=lambda state, lib: (

@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
-    shared_card_types_normalized,
     shared_card_mana_cost,
 )
 
@@ -148,9 +147,19 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types_normalized(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_normalized(
-        host_or_query, card, type_line_fn=_card_type_line, record_for_fn=_card_record_for, check_ann_types=False
-    )
+    if card is None:
+        return frozenset()
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        rec = _card_record_for(host_or_query, card)
+        tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if not tl:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = str(ann.get("type_line") or "")
+    if not tl:
+        return frozenset()
+    return frozenset(str(t).casefold() for t in type_parts(tl)[0] if str(t))
 
 
 def is_instant_or_sorcery_card(host_or_query: Any, card: Any) -> bool:

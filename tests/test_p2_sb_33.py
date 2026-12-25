@@ -74,7 +74,7 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_promoted_uniform_session
+from session_fixture_support import build_predicate_promoted_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -103,7 +103,7 @@ def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSessio
         ensure_girl_horse_static_program(sem)
         ensure_master_formed_anew_copy_program(sem)
 
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB33 Test",

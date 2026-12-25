@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from .p2_common import non_empty_str as _non_empty_str, state_replay_hash
+from .p2_equip_token import conditional_legendary_equip_cost
 
 
 FAMILY_ID = "p2-b49"
@@ -413,11 +414,11 @@ def resolve_abstract_performance(
 
 def aces_bat_equip_cost(target_creature: Mapping[str, Any]) -> str:
     """Return '{1}' for legendary creatures, else '{3}'."""
-    is_legendary = (
-        bool(target_creature.get("is_legendary", False))
-        or "legendary" in str(target_creature.get("type_line", "")).casefold().split()
+    return conditional_legendary_equip_cost(
+        target_creature,
+        legendary_cost="{1}",
+        default_cost="{3}",
     )
-    return "{1}" if is_legendary else "{3}"
 
 
 def aces_bat_stats_and_keywords(

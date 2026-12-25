@@ -12,7 +12,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_types
 from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60 as _is_battlefield_creature
@@ -539,7 +539,7 @@ def execute_p2_b6_47_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_47_effect = make_p2_effect_binder(P2_B6_47_OPS, _bind_source_object_fields)
+bind_p2_b6_47_effect = make_op_guarded_effect_binder(P2_B6_47_OPS, _bind_source_object_fields)
 
 
 # === p2_b7_22_runtime ===

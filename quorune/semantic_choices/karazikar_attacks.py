@@ -1,6 +1,6 @@
 """Draw for the original pair, then apply simultaneous life loss."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_attack_pair_choice
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.karazikar_attacks import OPERATION,SECOND
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
@@ -21,7 +21,7 @@ class AttackerControllerDrawLoseHandler:
     replay_fixture:str='opponent-attacks-opponent-draw-lose'
     test_modules:tuple[str,...]=('tests.test_karazikar_attacks',)
     def prepare(self,effect,context):
-        stage = native_attack_pair_choice(effect, context.actor, context.stack_controller, list(context.query.active_seats))
+        stage = native.native_attack_pair_choice(effect, context.actor, context.stack_controller, list(context.query.active_seats))
         if stage is None:
             raise SemanticChoiceError('Attack draw/loss recipients changed')
         draw_stage, seats = stage

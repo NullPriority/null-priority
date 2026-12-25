@@ -2,7 +2,9 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from _quorune_rules_native import native_mana_value_scan_summary, native_valid_mana_value
+from .native_rules import native
+native_mana_value_scan_summary = native.native_mana_value_scan_summary
+native_valid_mana_value = native.native_valid_mana_value
 from .rules.library_selection import LibrarySelectionObjectIdentity
 
 TOTAL_MANA_EXILE_SCOPE='controller_total_mana_value'

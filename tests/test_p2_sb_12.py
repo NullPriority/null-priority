@@ -81,9 +81,9 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import TriggerProcessingOwner
 from session_fixture_support import (
-    build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
     create_uniform_commander_session,
+    register_and_promote_records,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -135,17 +135,22 @@ def _build_session(
         provenance.setdefault("review_status", "tested")
         return provenance
 
-    session = build_promoted_uniform_session(
+    sem, target_keys = register_and_promote_records(
         db,
         records,
-        deck_name="P2 SB12 Test",
-        seats=seats,
-        seed=seed,
         capability_registry=cap_reg,
         promote_predicate=lambda _prog: True,
         promote_provenance_updater=_provenance,
         promote_default_tests=["tests.test_p2_sb_12"],
         preserve_none_closure=True,
+    )
+    session = create_uniform_commander_session(
+        db,
+        deck_name="P2 SB12 Test",
+        seats=seats,
+        seed=seed,
+        semantics=sem,
+        trust_keys=target_keys,
     )
     return session, cap_reg
 

@@ -20,7 +20,7 @@ import random
 from typing import Any
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .semantic_runtime_helpers_11 import (
     shared_deterministic_shuffle,
@@ -357,4 +357,4 @@ def execute_p2_b6_08_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_08_effect = make_p2_effect_binder(P2_B6_08_OPS, _bind_source_fields)
+bind_p2_b6_08_effect = make_op_guarded_effect_binder(P2_B6_08_OPS, _bind_source_fields)

@@ -54,7 +54,7 @@ from quorune.semantic_runtime.bounce_exile_living_muse_runtime import (
     living_lore_cda_pt,
     living_lore_exiled_links,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from session_fixture_support import create_uniform_commander_engine
 
 
@@ -72,21 +72,16 @@ def _place_card(
     zone: str,
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
         printed_name=rec.name,
         zone=zone,
         owner=seat,
-        annotations={
-            "type_line": rec.type_line,
-            "mana_value": int(rec.mana_value) if rec.mana_value is not None else 0,
-        },
-        zone_owner_mode="owner",
-        zone_storage="zones_if_present",
+        annotations={'type_line': rec.type_line, 'mana_value': int(rec.mana_value) if rec.mana_value is not None else 0},
     )
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "P1") -> SimpleNamespace:

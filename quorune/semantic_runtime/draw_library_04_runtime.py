@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .draw_replacements import draw_cards_batch
-from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
+from .library_shuffle import shuffle_library_in_place
 
 
 # === p2_b2_05_runtime ===
@@ -911,7 +911,7 @@ def _execute_test_of_talents_counter(
 
 
 def _shuffle_library(sink: Any, pstate: Any, seat: str) -> None:
-    shared_shuffle_library_in_place(
+    shuffle_library_in_place(
         sink,
         seat,
         pstate_override=pstate,

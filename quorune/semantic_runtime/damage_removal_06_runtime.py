@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
@@ -154,7 +154,7 @@ def _is_basic_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _shuffle_library(sink: Any, seat: str) -> None:
-    shared_shuffle_library(sink, seat, seed_fn=lambda _sk, _st, _lib: 0, return_mode="none", check_zones_dict=True)
+    shuffle_library(sink, seat, seed_fn=lambda _sk, _st, _lib: 0, check_zones_dict=True)
 
 
 

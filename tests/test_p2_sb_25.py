@@ -96,7 +96,7 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_predicate_promoted_session,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -123,7 +123,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ensure_blink_programs(sem)
         ensure_crisis_program(sem)
 
-    session = build_promoted_uniform_session(
+    session = build_predicate_promoted_session(
         db,
         records,
         deck_name="P2 SB25 Test",

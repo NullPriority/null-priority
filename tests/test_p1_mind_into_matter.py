@@ -189,7 +189,7 @@ class P1MindIntoMatterTests(unittest.TestCase):
         )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "mim", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
+        return put_named_card(session, "mim", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_to_choice_or_empty(self, session) -> None:
         engine = session.engine

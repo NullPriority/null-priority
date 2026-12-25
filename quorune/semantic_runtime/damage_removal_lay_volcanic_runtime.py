@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .p2_bind_common import make_p2_effect_binder
+from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
@@ -517,4 +517,4 @@ def execute_p2_b6_34_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-bind_p2_b6_34_effect = make_p2_effect_binder(P2_B6_34_OPS, _bind_source_fields)
+bind_p2_b6_34_effect = make_op_guarded_effect_binder(P2_B6_34_OPS, _bind_source_fields)

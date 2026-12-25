@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
-from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_pop
+from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -173,14 +173,7 @@ def _move_to_graveyard(sink: Any, card: Any) -> bool:
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
     """Draw a single card for ``controller`` and return its ref if drawn."""
-    return shared_draw_one_card_via_draw_cards_or_pop(
-        sink,
-        controller,
-        dedup_hand=True,
-        cast_ref_str=True,
-        hand_last_on_draw_cards=True,
-        card_by_id_or_ref_fn=_card_by_object_id_or_ref,
-    )
+    return draw_one_card(sink, controller)
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:

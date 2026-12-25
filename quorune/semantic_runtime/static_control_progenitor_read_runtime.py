@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..characteristic_evaluation import effective_type_line
 from ..entity_models import CardInstance
 from .context import (
     SemanticNodeError,
@@ -119,7 +120,7 @@ def _is_token_card(card: Any) -> bool:
 
 
 def _card_type_line(card: Any) -> str:
-    return shared_card_type_line_query(None, card, sources=("card", "record_attr", "ann"), check_copied=True)
+    return effective_type_line(None, card)
 
 
 
@@ -168,7 +169,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import (
-    shared_card_type_line_query,
     shared_is_creature_predicate,
     shared_card_printed_power,
 )

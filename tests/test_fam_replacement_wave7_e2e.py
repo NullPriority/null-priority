@@ -40,7 +40,7 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
 from capability_registry_support import registry_excluding_caps
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -95,12 +95,19 @@ def _extended_caps() -> CapabilityRegistry:
 def _add_card(session, db, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
     engine = session.engine
     record = db.lookup(name)
-    return place_state_card(
-        engine.state, object_id=f'fixture:{ref}', ref=ref, oracle_id=record.oracle_id,
-        printed_name=record.name, zone=zone, owner=owner, controller=owner,
-        zone_timestamp=engine.state.event_sequence + 1, known_to=list(engine.seats),
-        revealed_to=list(engine.seats), zone_storage='zones_strict',
+    card = _build_card_instance(
+        object_id=f'fixture:{ref}',
+        ref=ref,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        zone=zone,
+        owner=owner,
+        controller=owner,
+        zone_timestamp=engine.state.event_sequence + 1,
+        known_to=list(engine.seats),
+        revealed_to=list(engine.seats),
     )
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True)
 
 
 class ReplacementFamilyWave7E2ETests(unittest.TestCase):

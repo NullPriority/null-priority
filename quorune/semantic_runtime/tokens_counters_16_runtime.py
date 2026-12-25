@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_typ
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
-from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
+from .library_shuffle import deterministic_shuffle_in_place
 
 
 # === p2_b3_43_runtime ===
@@ -646,10 +646,9 @@ def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:
     revision = getattr(state, "revision", 0)
     if not isinstance(revision, int):
         revision = 0
-    shared_deterministic_shuffle(
+    deterministic_shuffle_in_place(
         library,
         seed_str=f"{base_seed}:{revision}:{actor}:{len(library)}",
-        in_place=True,
     )
 
 

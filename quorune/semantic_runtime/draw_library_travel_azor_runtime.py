@@ -177,7 +177,7 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
 
 from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
+from .library_shuffle import shuffle_library_with_method
 
 
 def _emit_event(
@@ -200,14 +200,14 @@ def _emit_event(
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
     if callable(getattr(sink, "shuffle_library", None)):
-        return shared_shuffle_library_with_method(
+        return shuffle_library_with_method(
             sink,
             player_id,
             reason,
             resolve_state=False,
             seed_fn=lambda _s, st, _lib: (getattr(getattr(st, "config", None), "seed", 0), player_id, len(getattr(st, "events", ()))),
         )
-    ok = shared_shuffle_library_with_method(
+    ok = shuffle_library_with_method(
         sink,
         player_id,
         reason,

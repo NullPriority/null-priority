@@ -36,7 +36,7 @@ from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
 from fake_runtime_support import FallbackStateEventSink
 
 FRAGMENT_PATH = (
@@ -71,11 +71,17 @@ def _add_card(
     oracle_id: str = "",
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id or f'oid-{object_id}',
-        printed_name=printed_name, zone=zone, owner=owner, controller=ctrl,
-        annotations={'type_line': type_line}, zone_storage='none',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id or f'oid-{object_id}',
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={'type_line': type_line},
     )
+    return place_card_only(state, card)
 
 
 def _make_stack_item(

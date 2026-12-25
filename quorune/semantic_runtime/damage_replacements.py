@@ -3,7 +3,8 @@ from ..entry_copy import copiable_oracle_id
 from ..rules import source_power_damage_floor
 
 from dataclasses import dataclass, field, replace
-from _quorune_rules_native import native_decode_damage_quantity, native_source_counter_damage_amount
+from ..native_rules import native
+native_source_counter_damage_amount = native.native_source_counter_damage_amount
 from ..counter_names import normalized_counter_name
 from ..replacement.immutable import freeze_value, thaw_value
 from functools import lru_cache
@@ -427,7 +428,7 @@ class DamageQuantityReplacementHandler:
         exact_fields(modification, {"multiplier", "additional"}, field="damage quantity modification")
         condition = descriptor["condition"]
         try:
-            multiplier, additional, counter = native_decode_damage_quantity(
+            multiplier, additional, counter = native.native_decode_damage_quantity(
                 thaw_value(freeze_value(modification)), descriptor["schema_version"],
                 thaw_value(freeze_value(condition)) if self.schema_version == 2 else None,
                 self.handler_id, self.schema_version, normalized_counter_name,
@@ -495,14 +496,12 @@ class AttachedCombatDamageDoubleHandler(DamageQuantityReplacementHandler):
         return DamageQuantityReplacementHandler.validate(self, descriptor)
 
     def lower(self, descriptor, context):
-        from _quorune_rules_native import SourceQualifiedDamageDouble
-
         if context.attached_combat_logical_id is None:
             return ()
         replacement = self.replacement_effect(descriptor, context)
-        predicate = (SourceQualifiedDamageDouble.equipped_combat_received_predicate
+        predicate = (native.SourceQualifiedDamageDouble.equipped_combat_received_predicate
                      if self.handler_id == EQUIPPED_COMBAT_DOUBLE_HANDLERS["received"]
-                     else SourceQualifiedDamageDouble.attached_combat_predicate)
+                     else native.SourceQualifiedDamageDouble.attached_combat_predicate)
         predicates = predicate(context.attached_combat_logical_id)
         return (replace(replacement, conditions={**replacement.conditions, **predicates}),)
 

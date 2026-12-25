@@ -17,7 +17,7 @@ from .semantic_runtime_helpers_05 import (
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
-from .semantic_runtime_helpers_09 import shared_card_type_set_query, shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 
@@ -64,12 +64,35 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 def _card_types(host: Any, card: Any) -> set[str]:
     """Return casefolded card types for a CardInstance."""
-    return shared_card_type_set_query(host, card, kind="types", chars_keys=("card_types", "types"), type_line_fn=_card_type_line)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query):
+        vals = getattr(public_query(card), "types", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        for key in ("card_types", "types"):
+            raw = chars.get(key)
+            if raw:
+                return {str(v).casefold() for v in raw if v}
+    tl = _card_type_line(host, card)
+    return {str(v).casefold() for v in type_parts(tl)[0] if v} if tl else set()
 
 
 def _card_subtypes(host: Any, card: Any) -> set[str]:
     """Return casefolded subtypes for a CardInstance."""
-    return shared_card_type_set_query(host, card, kind="subtypes", chars_keys=("subtypes",), type_line_fn=_card_type_line)
+    public_query = getattr(host, "_public_object_query_result", None)
+    if callable(public_query):
+        vals = getattr(public_query(card), "subtypes", None)
+        if vals is not None:
+            return {str(v).casefold() for v in vals if v}
+    chars = getattr(card, "characteristics", None)
+    if isinstance(chars, Mapping):
+        raw = chars.get("subtypes")
+        if raw:
+            return {str(v).casefold() for v in raw if v}
+    tl = _card_type_line(host, card)
+    return {str(v).casefold() for v in type_parts(tl)[1] if v} if tl else set()
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:

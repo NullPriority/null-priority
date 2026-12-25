@@ -50,7 +50,7 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -89,11 +89,18 @@ def _add_card(
 ) -> CardInstance:
     ctrl = controller or owner
     oid = f"obj_{ref}"
-    return place_state_card(
-        engine.state, object_id=oid, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
-        counters=dict(counters or {}), zone_owner_mode='bf_controller', zone_storage='zones_strict',
+    card = _build_card_instance(
+        object_id=oid,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=dict(annotations or {}),
+        counters=dict(counters or {}),
     )
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
 
 
 def _add_token_creature(

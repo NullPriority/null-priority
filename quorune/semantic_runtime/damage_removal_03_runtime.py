@@ -34,7 +34,6 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_08 import (
-    shared_draw_one_card_zto_top,
     shared_next_token_object_id_from_len,
 )
 from .semantic_runtime_helpers_09 import (
@@ -173,13 +172,34 @@ def _sacrifice_card_safe(sink: Any, card: Any, *, controller: str) -> bool:
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card for ``seat``, returning its object_id or None if library is empty."""
-    return shared_draw_one_card_zto_top(
-        sink,
-        seat,
-        return_mode="object_id",
-        from_front=True,
-        mark_empty_stat=True,
-    )  # type: ignore[return-value]
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        stats = getattr(pstate, "stats", None)
+        if isinstance(stats, dict):
+            stats["empty_library_draw_attempted"] = True
+        return None
+    top_id = library[0]
+    card = (getattr(state, "cards", None) or {}).get(top_id)
+    if card is not None:
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(str(top_id), "hand", controller=seat),
+        )
+        return str(top_id)
+    library.remove(top_id)
+    hand = zones.get("hand")
+    if isinstance(hand, list) and top_id not in hand:
+        hand.append(top_id)
+    return str(top_id)
 
 
 # ---------------------------------------------------------------------------

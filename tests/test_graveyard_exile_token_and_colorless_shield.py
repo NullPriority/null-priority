@@ -47,7 +47,7 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
 from session_fixture_support import open_recovery_db as _open_recovery_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item as _build_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
 from fake_runtime_support import FallbackStateEventSink
 
 
@@ -88,11 +88,17 @@ def _add_card(
     annotations: dict = {"type_line": type_line}
     if colors is not None:
         annotations["colors"] = list(colors)
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id or f'oid-{object_id}',
-        printed_name=printed_name, zone=zone, owner=owner, controller=ctrl, annotations=annotations,
-        zone_storage='none',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id or f'oid-{object_id}',
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=annotations,
     )
+    return place_card_only(state, card)
 
 
 def _make_stack_item(

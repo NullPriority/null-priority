@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
-from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
     shared_card_types_and_subtypes_query,
@@ -205,7 +205,7 @@ def _increment_zcc(card: Any) -> None:
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return bool(shared_shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"p2_b7_05:{seat}:{len(lib)}:{_current_turn_sequence(st)}", require_random_instance=True, try_sink_method_first=True, ensure_zone_list_fn=_ensure_zone_list))
+    return shuffle_library(sink, seat, seed_fn=lambda _sk, st, lib: f"p2_b7_05:{seat}:{len(lib)}:{_current_turn_sequence(st)}", require_random_instance=True, try_sink_method_first=True, ensure_zone_list_fn=_ensure_zone_list)
 
 
 # ---------------------------------------------------------------------------

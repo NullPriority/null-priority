@@ -75,7 +75,8 @@ def _resolve_db(host_or_query: Any) -> Any:
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method, shared_log_event_minimal
+from .library_shuffle import shuffle_library_with_method
+from .semantic_runtime_helpers_08 import shared_log_event_minimal
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -226,7 +227,7 @@ def creatures_grouped_by_power(host_or_query: Any) -> dict[int, tuple[str, ...]]
 
 
 def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
-    return shared_shuffle_library_with_method(
+    return shuffle_library_with_method(
         sink,
         player_id,
         reason,

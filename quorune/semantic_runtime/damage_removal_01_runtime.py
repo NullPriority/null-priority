@@ -21,8 +21,8 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_10 import shared_card_mana_value
+from .library_shuffle import deterministic_shuffle
 from .semantic_runtime_helpers_11 import (
-    shared_deterministic_shuffle,
     shared_extract_x_value,
 )
 
@@ -946,7 +946,7 @@ def _deterministic_shuffle(
     seed_val = getattr(sink.state, "rng_seed", 0)
     turn_seq = getattr(sink.state, "turn_sequence", 0)
     material = f"p2_b4_08:empty_lab:{seed_val}:{turn_seq}:{stack_ref}:{actor}:{','.join(card_ids)}"
-    return shared_deterministic_shuffle(card_ids, material=material)  # type: ignore[return-value]
+    return deterministic_shuffle(card_ids, material=material)
 
 
 # ---------------------------------------------------------------------------

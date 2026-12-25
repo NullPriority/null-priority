@@ -45,7 +45,7 @@ from quorune.semantic_runtime.damage_removal_02_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from session_fixture_support import create_uniform_commander_engine
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -70,8 +70,7 @@ def _place_card(
 ) -> CardInstance:
     del oid
     rec = db.lookup(name)
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
@@ -79,12 +78,10 @@ def _place_card(
         zone=zone,
         owner=owner,
         controller=controller or owner,
-        annotations={"type_line": rec.type_line},
-        assign_annotations_after=True,
-        zone_owner_mode="controller",
-        zone_storage="zones_if_present",
-        dedup_zone=True,
+        annotations={},
     )
+    card.annotations = {'type_line': rec.type_line}
+    return place_zone_card(engine.state, card, seat=card.controller, if_present=True, dedup=True)
 
 
 class TestP2Sb115(unittest.TestCase):

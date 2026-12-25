@@ -9,7 +9,7 @@ import re
 from typing import Any, Iterable, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, printed_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_colors_extended,
-    shared_card_type_line_query,
     shared_is_battlefield_creature,
     shared_lookup_card_record,
     shared_card_mana_cost,
@@ -152,7 +151,16 @@ def _record_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _card_type_line(card: Any, db: Any = None) -> str:
-    return shared_card_type_line_query(db, card, sources=("card", "card_attr", "db", "ann"), db_is_direct=True, check_lookup=True)
+    if card is None:
+        return ""
+    if tl := effective_type_line(None, card):
+        return tl
+    if getattr(card, "face_down", False):
+        return ""
+    sub = getattr(card, "card", None)
+    if sub is not None and (tl := effective_type_line(None, sub)):
+        return tl
+    return printed_type_line(db, card)
 
 
 

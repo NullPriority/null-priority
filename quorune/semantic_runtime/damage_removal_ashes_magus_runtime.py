@@ -146,9 +146,9 @@ def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
+from .library_shuffle import shuffle_library_in_place
 from .semantic_runtime_helpers_08 import (
     shared_emit_event_safe_log_or_event,
-    shared_shuffle_library_in_place,
 )
 
 
@@ -272,7 +272,7 @@ def _move_cards_simultaneously_to_graveyard(sink: Any, object_ids: list[str]) ->
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:
-    return shared_shuffle_library_in_place(
+    return shuffle_library_in_place(
         sink,
         seat,
         seed_fn=lambda _state, _lib: f"p2-b4-51:{seat}:{_current_turn_sequence(sink)}",

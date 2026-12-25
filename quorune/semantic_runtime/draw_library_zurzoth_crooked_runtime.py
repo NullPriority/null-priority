@@ -179,7 +179,6 @@ def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> No
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_08 import shared_draw_one_card_top_via_move
 
 
 def _player_turn_order(sink: Any, actor: str) -> list[str]:
@@ -417,12 +416,20 @@ def _execute_zurzoth_devil_token_dies(
 
 
 def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
-    return shared_draw_one_card_top_via_move(
-        sink,
-        player_id,
-        lambda s, card: _move_card_to_zone(s, card, "hand", reason=reason),
-        resolve_state=False,
-    )
+    state = sink.state
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return None
+    library = pstate.zones.get("library")
+    if not isinstance(library, list) or not library:
+        return None
+    oid = library[-1]
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is None:
+        return None
+    _move_card_to_zone(sink, card, "hand", reason=reason)
+    return str(card.ref)
 
 
 def _discard_one_random_card(

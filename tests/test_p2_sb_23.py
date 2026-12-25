@@ -72,7 +72,7 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
 from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
 from session_fixture_support import (
-    build_promoted_uniform_session,
+    build_exact_promoted_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 
@@ -84,18 +84,13 @@ _TARGET_ORACLE_IDS = (WARP_WORLD_ORACLE_ID, CLAVILENO_ORACLE_ID, DEEPROOT_HISTOR
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     cap_reg = load_default_capability_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    session = build_promoted_uniform_session(
+    session = build_exact_promoted_session(
         db,
         records,
         deck_name="P2 SB23 Test",
         seed=seed,
         capability_registry=cap_reg,
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
         pre_promote=ensure_clavileno_demon_dies_program,
-        pass_trust_keys=False,
     )
     engine = session.engine
     engine._p2_sb23_synth = {}  # type: ignore[attr-defined]

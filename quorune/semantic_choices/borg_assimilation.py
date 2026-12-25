@@ -1,6 +1,6 @@
 """Choose a linked exiled creature, else use the announced exile target."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_borg_choice_route
+from ..native_rules import native
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION,LINKED_ABILITY_TIMING,LinkedExileReturnSpec,ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap,thaw_value
@@ -93,7 +93,7 @@ class BorgAssimilationChoiceHandler:
         )
         rows = tuple(row for _, row in offered)
         targets = effect['cards']
-        route=native_borg_choice_route(len(rows),len(targets))
+        route=native.native_borg_choice_route(len(rows),len(targets))
         if route is None:raise SemanticChoiceError('Assimilation target set changed')
         if route==0:
             fallback={'op':LINKED_EXILE_RETURN_OPERATION,'phase':'exile','binding_id':effect['binding_id'],
@@ -123,7 +123,7 @@ class BorgAssimilationChoiceHandler:
                 or origin.logical_object_id != link.source.logical_object_id)):
             raise SemanticChoiceError('Assimilation lost its original source incarnation')
         if (continuation.handler_id != self.handler_id or continuation.handler_version != self.schema_version
-                or native_borg_choice_route(len(identities), len(effect['cards'])) != 2
+                or native.native_borg_choice_route(len(identities), len(effect['cards'])) != 2
                 or effect['_parent'] != continuation.stack_ref
                 or continuation.semantic_frame.stack_object != continuation.stack_ref):
             raise SemanticChoiceError('Assimilation stack changed')

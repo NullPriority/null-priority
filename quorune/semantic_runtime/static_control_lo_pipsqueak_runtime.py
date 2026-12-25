@@ -146,7 +146,7 @@ def _move_card_to_zone(
     )
 
 
-from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library
+from .library_shuffle import shuffle_player_library as _shuffle_player_library
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
