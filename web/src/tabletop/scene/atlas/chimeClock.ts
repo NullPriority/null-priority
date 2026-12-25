@@ -1,5 +1,5 @@
 import {Sculpt, brass, gold, metal, shine, sides, tau, type Paint, type V} from "../characters/sculpt";
-import { clamp, ease as smooth } from "./motionMath";
+import { clamp, ease as smooth } from "./motionMath.ts";
 
 const {sin,cos,PI,abs,max,min}=Math;
 const teal=metal("#328883"), navy=metal("#102a39"), bronze=metal("#854526");

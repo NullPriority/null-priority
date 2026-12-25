@@ -1,7 +1,7 @@
 import { Group } from "three";
 import { Sculpt, brass, enamel, gold, metal, point, shine, sides, tau, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 const flat: V = [Math.PI/2,0,0];
 const teal = metal("#22646a"), iron = metal("#354754"), light = shine("#ffe293");

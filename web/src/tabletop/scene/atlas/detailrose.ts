@@ -1,7 +1,7 @@
 import {Vector3} from "three";
 import {Sculpt, brass, enamel, gold, joint, metal, shine, sides, tau, type V} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-import { ease as smooth } from "./ease";
+import { ease as smooth } from "./ease.ts";
 
 const {sin,cos,PI}=Math;
 const lead=metal("#342547");

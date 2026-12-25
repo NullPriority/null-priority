@@ -1,7 +1,7 @@
 import { Group, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, ink, shine, sides, type Paint, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 const { sin, cos, sqrt, PI } = Math;
 const vermilion = "#b53a26";

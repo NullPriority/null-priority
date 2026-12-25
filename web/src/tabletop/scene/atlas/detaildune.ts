@@ -1,7 +1,7 @@
 import {Group, InstancedMesh, Mesh, Object3D} from "three";
 import {Sculpt, brass, enamel, gold, shine, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-import {ease} from "./ease";
+import {ease} from "./ease.ts";
 
 const {sin,cos,sqrt,PI}=Math;
 export function enrich(set:LivingSet):void {

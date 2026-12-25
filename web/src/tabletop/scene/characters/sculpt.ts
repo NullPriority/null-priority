@@ -2,7 +2,7 @@ import {
   BufferGeometry, CatmullRomCurve3, Color, DoubleSide, Euler, Float32BufferAttribute,
   Group, Mesh, MeshStandardMaterial, Vector3,
 } from "three";
-import { noHit } from "../atlas/motionMath";
+import { noHit } from "../atlas/motionMath.ts";
 
 export type V = [number, number, number];
 export type Paint = string | [string, number, number, number?];

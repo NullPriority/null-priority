@@ -1,7 +1,7 @@
 import {Group, InstancedMesh, Mesh, Object3D, Vector3, type MeshStandardMaterial} from "three";
 import {Sculpt, gold, ink, shine, sides, tau, type V} from "../characters/sculpt";
 import type {LivingCue} from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 const {abs,sin,cos,min,max,PI}=Math;
 type Garden = "grove"|"maple"|"sakura"|"hive"|"rose"|"fen"|"dune";

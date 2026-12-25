@@ -2,7 +2,7 @@ import {bambooPhase,bambooStrike} from "./bambooClock";
 import { Group, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, ink, satin, shine, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 const { sin, cos, PI } = Math;
 const cane = satin("#80984a"), husk = satin("#435e36"), cut = "#dfc77e";

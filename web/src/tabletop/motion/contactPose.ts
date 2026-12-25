@@ -1,6 +1,6 @@
 // A card always lands top edge first. Durations are visual only and never
 // participate in match commands or rules progression.
-import { clamp, ease as smooth } from "../scene/atlas/motionMath";
+import { clamp, ease as smooth } from "../scene/atlas/motionMath.ts";
 export const windupLength = 210;
 export const contactArrival = 464;
 export const contactPress = 82;

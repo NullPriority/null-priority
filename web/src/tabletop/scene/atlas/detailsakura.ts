@@ -1,7 +1,7 @@
 import {CatmullRomCurve3, Vector3, Group, InstancedMesh, Mesh, Object3D} from "three";
 import {Sculpt, enamel, gold, shine, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-import {ease} from "./ease";
+import {ease} from "./ease.ts";
 
 const {sin, cos, PI} = Math;
 export function enrich(set:LivingSet):void {

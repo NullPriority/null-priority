@@ -2,7 +2,7 @@ import type {Group} from "three";
 import type {Figure} from "../../motion/figureCatalog";
 import {enamel,gold,joint,Sculpt,shine,sides,silver,tau,type FigureDetail,type V} from "./sculpt";
 import {perform,type Rig} from "./motion";
-import {ease} from "../atlas/ease";
+import {ease} from "../atlas/ease.ts";
 
 // Most scenes use only the original skeleton. The four extensions below
 // inherit the moving bone's transform even as the neck or jaw turns.

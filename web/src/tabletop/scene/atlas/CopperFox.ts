@@ -2,7 +2,7 @@ import { Color, Group, Mesh, Vector3, Vector4 } from "three";
 import { Sculpt, enamel, gold, shine, sides, tau, type V } from "../characters/sculpt";
 import { perspectiveDistance, perspectiveBounds, pitch, placementFace, type BoardLayout, type Size } from "../boardLayout";
 import type { FoxTrail } from "./FoxTrail";
-import { clamp, ease as smooth } from "./motionMath";
+import { clamp, ease as smooth } from "./motionMath.ts";
 
 const fur="#d65824", copper="#e9752d", rust="#97361f", sable="#281922", pearl="#fff0d1";
 const ember=shine("#ffbd46",.94);

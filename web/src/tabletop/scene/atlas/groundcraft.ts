@@ -2,7 +2,7 @@ import {coralGardens,shellBed} from "./livingShore";
 import {starChart,fracturedSky,lancets} from "./starMargin";
 import { Group, Mesh, Vector3 } from "three";
 import { Sculpt,metal,type Paint,type V } from "../characters/sculpt";
-import {hash} from "./motionMath";
+import {hash} from "./motionMath.ts";
 import {windTrain,type Pivot} from "./windTrain";
 import {folios,wildComb} from "./rimMetal";
 import {agedBronze,sanctuaries} from "./sanctuary";

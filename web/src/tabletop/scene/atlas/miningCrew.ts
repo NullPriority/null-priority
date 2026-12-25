@@ -1,5 +1,5 @@
 import {Sculpt,brass,gold,metal,shine,sides} from "../characters/sculpt";
-import { ease as smooth } from "./ease";
+import { ease as smooth } from "./ease.ts";
 
 const {PI,sin,cos}=Math;
 const iron=metal("#434355"), hide="#573833";

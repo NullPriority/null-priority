@@ -1,6 +1,6 @@
 import {Vector3} from "three";
 import {metal,shine,tau,type Paint,type V} from "../characters/sculpt";
-import {hash} from "./motionMath";
+import {hash} from "./motionMath.ts";
 import type {Edge} from "./rimMetal";
 import type {Pivot} from "./windTrain";
 
