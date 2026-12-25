@@ -115,7 +115,7 @@ class ThirdCurrentLifeCompilerTests(unittest.TestCase):
 
     def test_third_runtime_passes_each_current_life_amount_to_one_canonical_loss_batch(self):
         from types import SimpleNamespace as Row
-        from quorune.effect_runtime.fractional_life import apply_fractional_life_loss
+        from quorune.effect_runtime.life_effects import apply_fractional_life_loss
         import quorune.effect_runtime.life_effects as owner
         lives={'A':13,'B':2,'C':3,'D':40};losses={'A':5,'B':1,'C':1,'D':14};seen=[]
         host=Row(active_seats=tuple(lives),state=Row(players={p:Row(life=n) for p,n in lives.items()}),_log=lambda *a,**kw:None)

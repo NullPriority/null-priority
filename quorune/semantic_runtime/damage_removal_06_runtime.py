@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
 
 
 # === p2_b5_03_runtime ===
@@ -846,54 +847,9 @@ def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
 
 def _return_card_to_owner_hand(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's hand (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    card_owner = _card_owner(card)
-    if not card_owner:
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            "hand",
-            controller=card_owner,
-        )
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_pstate = players.get(card_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.setdefault("hand", [])
-            if isinstance(hand_list, list) and object_id not in hand_list:
-                hand_list.append(object_id)
-
-    card.zone = "hand"
-    card.controller = card_owner
-    card.tapped = False
-    return True
+    return shared_move_card_to_owner_hand(
+        sink, card, controller_fn=_card_controller, owner_fn=_card_owner
+    )
 
 
 def _opponent_seats_in_order(state: Any, actor: str) -> tuple[str, ...]:

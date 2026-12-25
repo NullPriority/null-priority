@@ -24,6 +24,7 @@ from quorune.python_runtime import (
 )
 from scripts.install_dev_hooks import (
     HookInstallationError,
+    _git,
     check as check_hooks,
     install as install_hooks,
 )
@@ -56,20 +57,6 @@ class DatabaseInspection:
     snapshot_authority: str = PINNED_CORPUS_REPORT.as_posix()
     mismatches: tuple[str, ...] = ()
     error: str | None = None
-
-
-def _git(
-    root: Path,
-    *arguments: str,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *arguments],
-        cwd=root,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
 
 
 def _worktree_top_level(root: Path) -> Path:

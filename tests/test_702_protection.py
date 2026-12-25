@@ -22,7 +22,7 @@ from quorune.aura import SimpleEnchantSpec
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.damage import commit_prepared_damage_batch, damage_proposal, prepare_damage_batch
 from quorune.damage_source import DamageError, DamageSourceSnapshot
-from quorune.effect_runtime.fractional_life import apply_life_loss
+from quorune.effect_runtime.life_effects import apply_life_loss
 from quorune.effect_runtime.objects_stack_and_tokens import _apply_grant_keyword_until_end_of_turn
 from quorune.protection import (
     ProtectionSource,

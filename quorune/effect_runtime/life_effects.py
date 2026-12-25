@@ -5,8 +5,17 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from ..team import TeamLedger
 
+from ..characteristic_read_frames import read_characteristic_fields
+from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+from ..continuous_effect_state import (
+    ContinuousEffectStateError,
+    ResolutionContinuousComponent,
+    ResolutionEffectSource,
+    create_resolution_continuous_effect_components,
+)
 from ..effect_contracts import effect_family_contract
 from ..errors import GameRuleError
+from ..fractional_quantity_model import HalfQuantitySpec
 from ..life_change import (
     commit_life_change_batch,
     LifeBatchResult,
@@ -21,17 +30,32 @@ from ..life_state import (
     _current_life,
     LifeChange,
 )
+from ..object_query import exact_numeric_characteristic
 from ..player_result_events import dispatch_life_gain_records
-from ..target_cardinality import ordered_selected_players
 from ..replacement import (
     ReplacementChoiceRequired,
     ReplacementEventBatch,
 )
+from ..replacement.immutable import thaw_value
+from ..rules.characteristic_life_exchange import (
+    CHARACTERISTIC_LIFE_EXCHANGE_OPERATION,
+    CharacteristicLifeExchangeSpec,
+    characteristic_life_exchange_program_dependencies,
+    plan_characteristic_life_exchange,
+)
+from ..rules.player_life_exchange import (
+    PLAYER_LIFE_EXCHANGE_OPERATION,
+    PlayerLifeExchangeSpec,
+    plan_life_redistribution,
+    player_life_exchange_program_scope,
+)
+from ..target_cardinality import ordered_selected_players
 from ..semantic_runtime.life_replacements import (
     collect_life_change_replacement_effects,
     LifeReplacementHost,
 )
 from ..semantic_runtime.life_prohibitions import collect_life_gain_permissions
+from ..third_quantity_model import THIRD_QUANTITY_KIND, ThirdQuantitySpec
 from .owned_dispatch import apply_owned_effect
 
 
@@ -585,10 +609,234 @@ def _apply_drain_each_opponent(
     return amount
 
 
-from .characteristic_life_exchange import CHARACTERISTIC_LIFE_EXCHANGE_OPERATION, apply_characteristic_life_exchange
-from .fractional_life import apply_life_loss
+# --- Current half-life loss through the canonical simultaneous life owner. ---
+
+
+def apply_fractional_life_loss(host, effect, *, actor, operation, reason):
+    from ..rules.half_life_kicked_gain import FIELD as KICKED_HALF_FIELD, apply_half_life_kicked_gain
+
+    if KICKED_HALF_FIELD in effect:
+        return apply_half_life_kicked_gain(host, effect, actor=actor, reason=reason)
+
+    try:
+        amount=effect['amount']
+        from collections.abc import Mapping
+        third=isinstance(amount,Mapping) and amount.get('kind')==THIRD_QUANTITY_KIND
+        fraction=ThirdQuantitySpec.from_dict(amount) if third else HalfQuantitySpec.from_dict(amount)
+        if third and (fraction.rounding!='up' or effect.get('scope')!='all_active_players' or 'player' in effect):
+            raise ValueError('Third-life loss requires the complete all-player rounded-up result')
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if 'scope' in effect:
+        if 'player' in effect or effect['scope'] not in {'all_active_players', 'opponents'}:
+            raise GameRuleError('Fractional life player domain is contradictory')
+        players = tuple(seat for seat in host.active_seats if effect['scope'] == 'all_active_players' or seat != actor)
+    else:
+        player = effect.get('player')
+        if type(player) is not str or player not in host.active_seats:
+            raise GameRuleError('Fractional life requires an active represented player')
+        players = (player,)
+    changes = tuple(LifeChange(seat, -fraction.amount(host.state.players[seat].life)) for seat in players)
+    prepared = _commit(host, changes, effect=effect, actor=actor, reason=reason)
+    result = _result(prepared)
+    host._log(actor, 'effect.life', 'Fractional life loss resolved.',
+        {'players': list(players), 'deltas': {seat: result.for_player(seat).delta for seat in players},
+         'fraction': fraction.to_dict(), **result.to_dict()}, importance=2, changed_players=list(result.changed_players))
+    return sum(result.for_player(seat).resolved_loss for seat in players)
+
+
+def apply_life_loss(host, effect, *, actor, operation, reason):
+    from collections.abc import Mapping
+    from ..rules.entry_pay_life_counters import (
+        FIELD as ENTRY_PAY_LIFE_FIELD, apply_entry_pay_life_counters,
+    )
+
+    if ENTRY_PAY_LIFE_FIELD in effect:
+        return apply_entry_pay_life_counters(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
+
+    if isinstance(effect.get('amount'),Mapping) and effect['amount'].get('kind')=='bound_per_player_public_query_life_loss_amount':
+        return _apply_lose_life(host,effect,actor=actor,operation=operation,reason=reason)
+    if isinstance(effect.get('amount'), Mapping):
+        return apply_fractional_life_loss(host, effect, actor=actor, operation=operation, reason=reason)
+    return _apply_lose_life(host, effect, actor=actor, operation=operation, reason=reason)
+
+
+# --- Player life exchange: resolve both requested life changes through the canonical life transaction. ---
+
+
+def apply_player_life_exchange(host, effect, *, actor, operation, reason):
+    fields = {"op", "exchange", "players"}
+    if (
+        set(effect) - {"reason", "_runtime_source", "_replacement_selections"} != fields
+        or effect["op"] != PLAYER_LIFE_EXCHANGE_OPERATION
+    ):
+        raise GameRuleError("The life exchange requires its complete bound instruction")
+    try:
+        source = ResolutionEffectSource.from_effect(effect)
+        spec = PlayerLifeExchangeSpec.from_mapping(effect["exchange"])
+    except (ValueError, TypeError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    events = {"activated_ability": "activate", "triggered_ability": "step.begin", "spell": "resolve", "spell_copy": "resolve"}
+    if (
+        item is None or item.controller != actor or item.kind not in events
+        or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
+    ):
+        raise GameRuleError("The life exchange requires its resolving activation and revalidated targets")
+    program = host.semantics.get(item.semantic_key)
+    if program is None or program.event != events[item.kind] or not host.semantic_program_is_current_trusted(program):
+        raise GameRuleError("The life exchange requires its exact trusted program")
+    expected, optional = player_life_exchange_program_scope(program)
+    if expected != spec or optional != (item.kind == "triggered_ability"):
+        raise GameRuleError("The life exchange must retain its complete printed scope")
+    selected = tuple(item.targets)
+    players = selected if spec.scope == "two_targets" else (actor, *selected)
+    if len(players) != 2 or not isinstance(effect["players"], (tuple, list)) or players != tuple(effect["players"]):
+        raise GameRuleError("The life exchange cannot change its revalidated participants")
+    return _resolve_pair(host, players, effect={**effect, "source": source.card_ref}, actor=actor, reason=reason)
+
+
+def _resolve_pair(host, players: tuple[str, str], *, effect, actor: str, reason: str):
+    """Prepare and commit one revalidated pair through the standard life batch."""
+    first, second = players
+    return resolve_life_redistribution(
+        host, ((first, second), (second, first)), effect=effect, actor=actor, reason=reason,
+    )
+
+
+def resolve_life_redistribution(host, assignments: tuple[tuple[str, str], ...], *, effect, actor, reason):
+    """Commit a bound permutation as one batch, retaining unchanged seats for revalidation."""
+    if type(assignments) is not tuple or any(
+        type(pair) is not tuple or len(pair) != 2 for pair in assignments
+    ):
+        return None
+    players = tuple(pair[0] for pair in assignments)
+    snapshot = LifeTotalSnapshot.read(host, players)
+    ledger = snapshot.ledger
+    permissions = ledger.life_permissions(collect_life_gain_permissions(host))
+    changes = plan_life_redistribution(assignments, dict(snapshot.totals), permissions, ledger=ledger)
+    if not changes:
+        return None
+    prepared = prepare_life_effect_changes(
+        host, changes, effect=effect, actor=actor, reason=reason,
+    )
+    # Ordinary effects can drop departed seats or suppress individual events.
+    # Retain all nonzero original instructions, even if replacements
+    # subsequently change their amounts (CR 701.12a and 701.12c).
+    try:
+        summary = summarize_life_change_batch(prepared)
+    except LifeChangeError as exc:
+        raise GameRuleError(str(exc)) from exc
+    requested = tuple((row.player, row.requested_delta) for row in summary.players)
+    if (
+        prepared.gain_permissions != permissions
+        or len(prepared.requested_events) != len(changes)
+        or requested != tuple((change.player, change.amount) for change in changes)
+        or snapshot != LifeTotalSnapshot.read(host, players)
+    ):
+        raise GameRuleError("Life exchange instructions, participants or permissions changed during preparation")
+    commit_prepared_life_effect_changes(host, prepared)
+    return {seat: host.state.players[seat].life for seat in players}
+
+
+# --- Characteristic life exchange: resolve both numeric requests through the existing life and characteristic owners. ---
+
+
+def _resolve_exchange(host, effect, *, actor):
+    allowed = {"op", "exchange", "source", "player"}
+    if (
+        set(effect) - {"_runtime_source", "_replacement_selections", "reason"} != allowed
+        or effect["op"] != CHARACTERISTIC_LIFE_EXCHANGE_OPERATION
+    ):
+        raise GameRuleError("The exchange requires its complete bound instruction")
+    try:
+        spec = CharacteristicLifeExchangeSpec.from_mapping(effect["exchange"])
+        source = ResolutionEffectSource.from_effect(effect)
+    except (ValueError, TypeError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    if (
+        item is None or item.kind != "activated_ability" or item.controller != actor
+        or item.context.get("currently_resolving") is not True or item.source_object_id != source.object_id
+        or item.context.get("source_logical_object_id") != source.logical_object_id
+    ):
+        raise GameRuleError("The exchange needs its own resolving activation and source")
+    program = host.semantics.get(item.semantic_key)
+    if (
+        program is None or not host.semantic_program_is_current_trusted(program)
+        or thaw_value(program.effects) != [spec.to_instruction()]
+        or not characteristic_life_exchange_program_dependencies(program)
+    ):
+        raise GameRuleError("The exchange needs its complete trusted activation")
+    if spec.recipient == "controller":
+        player = actor
+    elif item.context.get("targets_revalidated") is True and len(item.targets) == 1:
+        player = item.targets[0]
+    else:
+        raise GameRuleError("The exchange needs its revalidated opponent")
+    if player != effect["player"]:
+        raise GameRuleError("The exchange recipient contradicts its resolving activation")
+    card = host.state.cards.get(source.object_id)
+    if (
+        card is None or card.zone != "battlefield" or card.phased_out
+        or card.logical_object_id != source.logical_object_id or player not in host.active_seats
+    ):
+        return None
+    if card.ref != effect["source"] or card.ref != source.card_ref:
+        raise GameRuleError("The exchange source changed")
+    # Check the type and number in one current view. An unrepresented
+    # creature stat must never become a request for zero life.
+    data = read_characteristic_fields(host, card, ("type_line", spec.characteristic))
+    types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+    if "creature" not in types:
+        return None
+    value = exact_numeric_characteristic(card, data, spec.characteristic)
+    if value is None:
+        raise GameRuleError(f"The exchange requires an exact {spec.characteristic}")
+    return source, card, player, spec, value
+
+
+def apply_characteristic_life_exchange(host, effect, *, actor, operation, reason):
+    resolved = _resolve_exchange(host, effect, actor=actor)
+    if resolved is None:
+        return None
+    source, card, player, spec, value = resolved
+    permissions = collect_life_gain_permissions(host)
+    plan = plan_characteristic_life_exchange(
+        player=player, life_total=host.state.players[player].life,
+        effective_characteristic=value, permissions=permissions,
+    )
+    if plan is None:
+        return None
+    prepared = prepare_life_effect_changes(
+        host, (LifeChange(player, plan.life_delta),),
+        effect=effect, actor=actor, reason=reason,
+    )
+    # A life batch may suppress a denied change. Never install a 7b effect
+    # if preparation and exchange planning saw different permissions.
+    if prepared.gain_permissions != permissions:
+        raise GameRuleError("Life permissions changed during exchange preparation")
+    component = ResolutionContinuousComponent(
+        Layer.POWER_TOUGHNESS, "7b",
+        (ContinuousOperation("set_" + spec.characteristic, plan.new_base_characteristic),),
+    )
+    try:
+        create_resolution_continuous_effect_components(
+            host, source=source, targets=(card,), components=(component,),
+            duration=ContinuousEffectDuration.ZONE_OBJECT,
+        )
+    except ContinuousEffectStateError as exc:
+        raise GameRuleError(str(exc)) from exc
+    commit_prepared_life_effect_changes(host, prepared)
+    host._log(actor, "permanent.stats", f"{card.ref} exchanged {spec.characteristic} with {player}'s life total.",
+              {"object": card.ref, "player": player, "characteristic": spec.characteristic, "reason": reason},
+              importance=2, changed_objects=[card.object_id], changed_players=[player])
+    return card.ref
+
+
 from .life_total_setting import apply_set_life_total
-from .player_life_exchange import PLAYER_LIFE_EXCHANGE_OPERATION, apply_player_life_exchange
 
 
 HANDLERS = {

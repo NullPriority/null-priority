@@ -28,11 +28,10 @@ from .model import (
 from .model import automatic_preparation
 
 
+from .semantic_choice_helpers_01 import shared_optional_int as _shared_optional_int
+
 def _extract_turn_sequence(effect: Mapping[str, Any]) -> int | None:
-    raw = effect.get("turn_sequence")
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
+    return _shared_optional_int(effect.get("turn_sequence"))
 
 
 @dataclass(frozen=True)

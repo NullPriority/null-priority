@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
 
 
 # === p2_b1_17_runtime ===
@@ -855,37 +856,16 @@ def _move_card_zone_fallback(
     owner_seat: str | None = None,
     controller: str | None = None,
 ) -> bool:
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return False
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    old_ctrl = _card_controller(card)
-    for seat_key in (old_owner, old_ctrl):
-        pstate = players.get(seat_key)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
-            _remove_from_zone_list(zones[old_zone], card)
-
-    dst_seat = owner_seat or old_owner
-    if destination == "battlefield" and controller:
-        dst_seat = controller
-    dst_pstate = players.get(dst_seat) or players.get(old_owner)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.get(destination)
-            if isinstance(dst_list, list):
-                _remove_from_zone_list(dst_list, card)
-                dst_list.append(oid)
-    card.zone = destination
-    if destination == "battlefield":
-        card.controller = controller or old_owner
-        card.tapped = False
-    return True
+    return shared_move_card_zone_fallback(
+        state,
+        card,
+        destination,
+        owner_seat=owner_seat,
+        controller=controller,
+        owner_fn=_card_owner,
+        controller_fn=_card_controller,
+        remove_from_zone_list_fn=_remove_from_zone_list,
+    )
 
 
 def _move_card_to_zone(

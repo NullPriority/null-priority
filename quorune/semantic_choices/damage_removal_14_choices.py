@@ -422,22 +422,7 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 
 # === p2_b4_49_choices ===
-def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_optional_str(response[key], *field_names)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:

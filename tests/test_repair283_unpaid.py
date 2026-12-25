@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from tests import test_repair275_integrated_opening as opening
 from quorune.cost_payments import pay_for_cost
-from quorune.effect_runtime.player_life_exchange import _resolve_pair
+from quorune.effect_runtime.life_effects import _resolve_pair
 from quorune.errors import GameRuleError
 from quorune.life_state import LifeStateError, pay_life_costs, prepare_life_payment
 from quorune.mana import ManaPlanError

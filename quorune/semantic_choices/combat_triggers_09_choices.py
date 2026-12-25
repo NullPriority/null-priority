@@ -1128,13 +1128,7 @@ def _extract_target_choice(response: Any) -> str:
     )
 
 
-def _extract_nonneg_int(val: Any, default: int = 0) -> int:
-    if isinstance(val, bool) or val is None:
-        return default
-    try:
-        return max(0, int(val))
-    except (TypeError, ValueError):
-        return default
+from .semantic_choice_helpers_01 import shared_extract_nonneg_int as _extract_nonneg_int
 
 
 @dataclass(frozen=True)

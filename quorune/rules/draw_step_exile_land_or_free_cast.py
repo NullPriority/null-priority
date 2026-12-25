@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
+from .rdup_2_common import validate_field_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 from .resolving_cast_payments import commit_resolving_exile_cast
 
@@ -30,18 +28,14 @@ def instruction() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "Draw-step exile land-or-free-cast requires its exact untargeted draw-step trigger"
-    if not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:"):
-        raise ValueError(error)
-    return validate_trigger_program(
+    return validate_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition=CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error=error,
+        error="Draw-step exile land-or-free-cast requires its exact untargeted draw-step trigger",
     )
 
 

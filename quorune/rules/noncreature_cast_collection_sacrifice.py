@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_placement import CounterPlacementError, place_counters_on_refs
 from ..errors import GameRuleError
 from ..library_order_model import SHUFFLE_CAPABILITY
@@ -10,10 +9,10 @@ from ..library_search_model import (
     FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
     FixedCountedLibrarySearchTemplate,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
-from .rdup_2_common import validate_trigger_program
+from .rdup_2_common import validate_field_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 
 
@@ -48,18 +47,14 @@ def plains_search_effect() -> dict:
 
 
 def program_dependencies(program) -> tuple[str, ...]:
-    if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
-        return ()
-    error = "Noncreature-cast collection sacrifice requires its exact untargeted spell.cast trigger"
-    if not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:"):
-        raise ValueError(error)
-    return validate_trigger_program(
+    return validate_field_trigger_program(
         program,
+        field=FIELD,
         event=EVENT,
         event_condition=CONDITION,
         expected_effects=(instruction(),),
         dependencies=DEPENDENCIES,
-        error=error,
+        error="Noncreature-cast collection sacrifice requires its exact untargeted spell.cast trigger",
     )
 
 

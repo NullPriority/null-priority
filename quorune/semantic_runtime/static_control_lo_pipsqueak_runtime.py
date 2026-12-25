@@ -19,6 +19,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_move_card_to_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -165,53 +166,15 @@ def _move_card_to_zone(
     tapped: bool = False,
 ) -> bool:
     """Move ``card`` to ``dest_zone`` (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            dest_zone,
-            controller=controller,
-            tapped=tapped,
-        )
-        return True
-    except Exception:
-        pass
-
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_ctrl = _card_controller(card)
-    card_owner = _card_owner(card)
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_ctrl, card_owner)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
-                ]
-
-    dst_seat = card_owner if dest_zone in ("graveyard", "hand", "library") else controller
-    dst_pstate = players.get(dst_seat)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            dst_list = zones.setdefault(dest_zone, [])
-            if isinstance(dst_list, list) and object_id not in dst_list:
-                dst_list.append(object_id)
-
-    card.zone = dest_zone
-    card.controller = controller
-    card.tapped = tapped
-    return True
+    return shared_move_card_to_zone(
+        sink,
+        card,
+        dest_zone,
+        controller=controller,
+        tapped=tapped,
+        controller_fn=_card_controller,
+        owner_fn=_card_owner,
+    )
 
 
 from .semantic_runtime_helpers_03 import shared_shuffle_player_library_a70e7f6d as _shuffle_player_library

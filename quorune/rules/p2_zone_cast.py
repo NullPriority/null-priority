@@ -66,7 +66,7 @@ from ..suspend import (
     SUSPEND_UPKEEP_SEMANTIC_KEY,
 )
 from ..util import stable_json
-from .p2_common import split_type_line
+from .p2_common import non_empty_str, split_type_line
 
 
 P2_ZONE_CAST_FAMILY = "p2-zone-cast"
@@ -132,9 +132,7 @@ class P2ZoneCastError(ValueError):
 
 
 def _require_nonempty_str(value: Any, label: str) -> str:
-    if type(value) is not str or not value.strip():
-        raise P2ZoneCastError(f"{label} must be a non-empty string")
-    return value
+    return non_empty_str(value, label, error_type=P2ZoneCastError)
 
 
 def _require_int(value: Any, label: str) -> int:

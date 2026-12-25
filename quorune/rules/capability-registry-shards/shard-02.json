@@ -30726,7 +30726,7 @@
         "quorune.rules.third_player_rounds.third_player_rounds_node_capabilities",
         "quorune.rules.third_player_rounds.third_player_rounds_program_dependencies",
         "quorune.selection.fractional_counts.seal_fractional_counts",
-        "quorune.effect_runtime.fractional_life.apply_fractional_life_loss"
+        "quorune.effect_runtime.life_effects.apply_fractional_life_loss"
       ],
       "implementation_mutation_rationale": "tests.test_rounded_third_player_rounds.RoundedThirdPlayerRoundsTests.test_complete_original_requires_each_independent_rounded_third_in_printed_order",
       "implementation_mutation_status": "killed",

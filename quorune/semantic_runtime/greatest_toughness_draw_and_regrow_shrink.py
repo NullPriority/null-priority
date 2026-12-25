@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_04 import shared_creature_toughness
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -204,62 +205,15 @@ def _counter_toughness_delta(card: Any) -> int:
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:
-    """Compute effective toughness for a creature on the battlefield or the
-    printed/annotated toughness for a creature card in another zone.
-    """
-    if card is None:
-        return 0
-    on_battlefield = str(getattr(card, "zone", "") or "") == "battlefield"
-
-    if on_battlefield:
-        eff_fn = getattr(host_or_query, "effective_toughness", None)
-        if callable(eff_fn):
-            try:
-                parsed = _parse_int_or_none(eff_fn(card))
-                if parsed is not None:
-                    return parsed
-            except Exception:
-                pass
-        eff_pt_fn = getattr(host_or_query, "effective_pt", None)
-        if callable(eff_pt_fn):
-            try:
-                pt = eff_pt_fn(card)
-                if isinstance(pt, (tuple, list)) and len(pt) == 2:
-                    parsed = _parse_int_or_none(pt[1])
-                    if parsed is not None:
-                        return parsed
-            except Exception:
-                pass
-
-    base: int | None = None
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("effective_toughness", "toughness", "printed_toughness"):
-            if key in ann:
-                parsed = _parse_int_or_none(ann.get(key))
-                if parsed is not None:
-                    base = parsed
-                    break
-
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            parsed = _parse_int_or_none(getattr(rec, "toughness", None))
-            if parsed is not None:
-                base = parsed
-
-    if base is None:
-        parsed = _parse_int_or_none(getattr(card, "toughness", None))
-        if parsed is not None:
-            base = parsed
-
-    total = base if base is not None else 0
-    if on_battlefield:
-        state = _resolve_state(host_or_query)
-        turn_seq = _parse_int_or_none(getattr(state, "turn_sequence", None)) if state is not None else None
-        total += _counter_toughness_delta(card)
-        total += _temporary_toughness_delta(card, turn_sequence=turn_seq)
-    return total
+    """Compute effective toughness for a creature on the battlefield."""
+    return shared_creature_toughness(
+        host_or_query,
+        card,
+        record_for_fn=_card_record_for,
+        parse_int_fn=_parse_int_or_none,
+        counter_delta_fn=_counter_toughness_delta,
+        temp_delta_fn=_temporary_toughness_delta,
+    )
 
 
 def controls_greatest_toughness(

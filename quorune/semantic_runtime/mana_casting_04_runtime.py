@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 
 
 # === p2_b2_45_runtime ===
@@ -417,23 +418,6 @@ def _numeric_toughness(host_or_query: Any, card: Any) -> int:
     return _numeric_stat(host_or_query, card, "toughness")
 
 
-def _parse_mana_value_from_cost(mana_cost: str) -> int:
-    total = 0
-    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
-        sym = token.strip().upper()
-        if sym.isdigit():
-            total += int(sym)
-        elif sym in ("X", "Y", "Z"):
-            total += 0
-        elif "/" in sym:
-            parts = sym.split("/")
-            if parts[0].isdigit():
-                total += int(parts[0])
-            else:
-                total += 1
-        else:
-            total += 1
-    return total
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:

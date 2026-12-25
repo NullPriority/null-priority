@@ -29,7 +29,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from ..external_entry_state_model import PERMANENT_CARD_TYPES
-from ..util import stable_json_bytes
+from ..util import pay_mana_from_pool, stable_json_bytes
 
 PERMANENT_TYPES: frozenset[str] = PERMANENT_CARD_TYPES
 STANDARD_CARD_TYPES: frozenset[str] = frozenset(
@@ -64,6 +64,7 @@ __all__ = [
     "WUBRG_SET",
     "apnap_order",
     "apnap_order_active",
+    "can_pay_mana_spec",
     "card_subtypes",
     "card_types",
     "count_wubrg_colors",
@@ -283,14 +284,32 @@ def is_instant_or_sorcery(obj: Any) -> bool:
     return bool(card_types(obj) & _INSTANT_OR_SORCERY)
 
 
-def non_empty_str(value: Any, field: str = "value", *, strip: bool = True) -> str:
+def can_pay_mana_spec(host: Any, actor: str, spec: Any) -> bool:
+    """Return ``True`` when ``actor``'s current mana pool can pay ``spec.mana_requirements``."""
+    player = host.state.players.get(actor)
+    if player is None:
+        return False
+    try:
+        pay_mana_from_pool(player.mana_pool, spec.mana_requirements)
+    except ValueError:
+        return False
+    return True
+
+
+def non_empty_str(
+    value: Any,
+    field: str = "value",
+    *,
+    strip: bool = True,
+    error_type: type[Exception] = ValueError,
+) -> str:
     """Validate that ``value`` is a non-empty ``str`` and return it unchanged.
 
     Uses ``type(value) is not str`` to reject ``str`` subclasses. When
     ``strip=True`` (default), whitespace-only strings are also rejected.
     """
     if type(value) is not str or not (value.strip() if strip else value):
-        raise ValueError(f"{field} must be a non-empty string")
+        raise error_type(f"{field} must be a non-empty string")
     return value
 
 

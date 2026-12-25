@@ -7,7 +7,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
-from quorune.effect_runtime import player_life_exchange as runtime
+from quorune.effect_runtime import life_effects as runtime
 from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
 from quorune.rules.player_life_exchange import (
