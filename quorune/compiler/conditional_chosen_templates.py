@@ -9,18 +9,18 @@ from ..entry_designations import (
     CONDITIONAL_CHOSEN_CHARACTERISTICS_HANDLER_ID,
 )
 from .public_state_queries import fixed_public_state_parts
+from .descriptor_template_common import descriptor_envelope
 
 
 def _conditional_chosen_grant(condition, compiled):
     from ..semantic_runtime.conditional_chosen_characteristics import ConditionalChosenCharacteristicsHandler
 
-    descriptor = {
-        'handler_id': CONDITIONAL_CHOSEN_CHARACTERISTICS_HANDLER_ID,
-        'schema_version': 1,
-        'event': 'characteristics.evaluate',
-        'source_condition': condition.to_dict(),
-        'body': dict(compiled[1]),
-    }
+    descriptor = descriptor_envelope(
+        CONDITIONAL_CHOSEN_CHARACTERISTICS_HANDLER_ID,
+        'characteristics.evaluate',
+        source_condition=condition.to_dict(),
+        body=dict(compiled[1]),
+    )
     try:
         ConditionalChosenCharacteristicsHandler().validate(descriptor)
     except (TypeError, ValueError):

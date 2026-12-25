@@ -39,6 +39,7 @@ from .continuous_templates import (
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 from .conditional_declaration_grants import conditional_characteristic_declaration_grant
 from .bound_declaration_rules import power_maximum_blockers_handler
+from .descriptor_template_common import descriptor_envelope
 
 
 DeclarationTemplate = (
@@ -197,12 +198,11 @@ def _typed_declaration_node(
         template_id=template.template_id,
         cost=cost,
         handlers=(
-            {
-                "handler_id": handler_id,
-                "schema_version": 1,
-                "event": "combat.declaration",
-                "fragment": ability_fragment_to_dict(template),
-            },
+            descriptor_envelope(
+                handler_id,
+                "combat.declaration",
+                fragment=ability_fragment_to_dict(template),
+            ),
         ),
         mechanics=dependencies,
         residual_ids=residual_ids,
@@ -257,12 +257,11 @@ def _typed_declaration_fragment_sequence_node(
         exact=not missing,
         template_id="intrinsic-compound-declaration-fragments-v1",
         handlers=tuple(
-            {
-                "handler_id": _declaration_fragment_handler_id(template),
-                "schema_version": 1,
-                "event": "combat.declaration",
-                "fragment": ability_fragment_to_dict(template),
-            }
+            descriptor_envelope(
+                _declaration_fragment_handler_id(template),
+                "combat.declaration",
+                fragment=ability_fragment_to_dict(template),
+            )
             for template in templates
         ),
         mechanics=tuple(
@@ -475,10 +474,11 @@ _ATTACHED_RESTRAINT_COMPOSITION = re.compile(
 
 def _attached_activation_rule(*, nonmana=False):
     rule = ActivationProhibitionSpec("nonmana" if nonmana else "all", schema_version=2, relation="attached")
-    return {
-        "handler_id": "ability.static.attached-activation-rule.v1", "schema_version": 1,
-        "event": "characteristics.evaluate", "fragment": ability_fragment_to_dict(rule),
-    }
+    return descriptor_envelope(
+        "ability.static.attached-activation-rule.v1",
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(rule),
+    )
 
 
 def _attached_stat_activation_prohibition(text, *, source_name):
@@ -515,8 +515,11 @@ def _attached_restraint_composition(
         return None
     return (
         'static-attached-restraint-rules-v2',
-        ({'handler_id':DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,'schema_version':1,
-          'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(declaration.template)},
+        (descriptor_envelope(
+            DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
+            'characteristics.evaluate',
+            fragment=ability_fragment_to_dict(declaration.template),
+        ),
          _attached_activation_rule(nonmana=bool(match.group('nonmana')))),
         (DECLARATION_COMPONENT_CAPABILITY_ID,'activation.restriction.attached_static_rule'),
     )
@@ -623,12 +626,11 @@ def _append_attached_declaration_fragments(
         handler,
         *((bound[1],) if bound is not None else ()),
         *(
-            {
-                "handler_id": DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
-                "schema_version": 1,
-                "event": "characteristics.evaluate",
-                "fragment": ability_fragment_to_dict(fragment),
-            }
+            descriptor_envelope(
+                DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
+                "characteristics.evaluate",
+                fragment=ability_fragment_to_dict(fragment),
+            )
             for fragment in source_fragments
         ),
     )
@@ -665,8 +667,11 @@ def _direct_declaration_grant(
     if relation == "attached":
         owned=fixed_declaration_fragment_sequence(text,card_name=source_name)
         if owned and all(isinstance(f,DeclarationRestrictionTemplate) and f.scope in {'attached','attached_option'} for f in owned):
-            handlers=tuple({'handler_id':DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,'schema_version':1,
-                'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(fragment)} for fragment in owned)
+            handlers=tuple(descriptor_envelope(
+                DECLARATION_RESTRICTION_COMPONENT_HANDLER_ID,
+                'characteristics.evaluate',
+                fragment=ability_fragment_to_dict(fragment),
+            ) for fragment in owned)
             return ('static-attached-declaration-rule-v1',handlers,
                 tuple(sorted({DECLARATION_COMPONENT_CAPABILITY_ID,
                     *((PUBLIC_STATE_DECLARATION_CAPABILITY_ID,) if any(f.condition is not None for f in owned) else ())})))

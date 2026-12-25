@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 
 
 # === p2_b3_55_runtime ===
@@ -814,13 +815,7 @@ def bind_p2_b3_55_effect(
         raise SemanticNodeError(f"Invalid p2_b3_55_version for op {op!r}")
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    actor = shared_bind_item_controller_first_actor_source(item, bound)
 
     details = getattr(item, "event_details", None) or getattr(item, "details", None)
     if op == IMPULSIVE_MANEUVERS_OP and isinstance(details, Mapping):

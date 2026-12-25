@@ -43,7 +43,6 @@ def _jeskai_trigger_node(*, node_id, line, span, capability_registry, capability
         residuals, text=line, span=span,
         reason="The Jeskai branch requires its entry choice and grouped dealt damage",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=JESKAI_EVENT, event_condition=jeskai_condition(),

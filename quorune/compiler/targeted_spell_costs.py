@@ -11,6 +11,7 @@ from ..targeted_spell_costs import SELF_TARGET_REDUCTION_CAPABILITY
 from ..targeted_spell_costs import BATTLEFIELD_TARGET_REDUCTION_CAPABILITY, TARGETED_SPELL_LIFE_COST_CAPABILITY
 from ..replacement.immutable import FrozenMap
 from .direct_target import direct_permanent_target_spec,stack_target_schema
+from .descriptor_template_common import descriptor_envelope
 
 
 def _self_reduction_target_schema(subject):
@@ -42,8 +43,11 @@ def self_target_reduction_template(text):
     schema=_self_reduction_target_schema(subject)
     if schema is None:return None
     spec=TargetedSpellCostSpec(TargetedCostSubject.SPELL_TARGET,-int(match['amount']),2,FrozenMap(schema))
-    return 'self-target-fixed-generic-reduction-v2',{'handler_id':TARGETED_SPELL_COST_HANDLER,'schema_version':1,
-        'event':TARGETED_SPELL_COST_EVENT,'modifier':spec.to_dict()},(TARGETED_SPELL_COST_CAPABILITY,SELF_TARGET_REDUCTION_CAPABILITY)
+    return 'self-target-fixed-generic-reduction-v2',descriptor_envelope(
+        TARGETED_SPELL_COST_HANDLER,
+        TARGETED_SPELL_COST_EVENT,
+        modifier=spec.to_dict(),
+    ),(TARGETED_SPELL_COST_CAPABILITY,SELF_TARGET_REDUCTION_CAPABILITY)
 
 
 def _legacy_targeted_spell_cost_template(text,*,source_name):
@@ -56,8 +60,11 @@ def _legacy_targeted_spell_cost_template(text,*,source_name):
             kind=TargetedCostSubject.SPELL_TARGET;schema=FrozenMap({'zones':['battlefield'],'categories':['permanent'],'types_any':['creature'],'count':1})
         else:return None
         spec=TargetedSpellCostSpec(kind,-int(reduction['amount']),3,schema,relation)
-        return 'targeted-fixed-spell-cost-v1',{'handler_id':TARGETED_SPELL_COST_HANDLER,'schema_version':1,
-            'event':TARGETED_SPELL_COST_EVENT,'modifier':spec.to_dict()},(TARGETED_SPELL_COST_CAPABILITY,BATTLEFIELD_TARGET_REDUCTION_CAPABILITY)
+        return 'targeted-fixed-spell-cost-v1',descriptor_envelope(
+            TARGETED_SPELL_COST_HANDLER,
+            TARGETED_SPELL_COST_EVENT,
+            modifier=spec.to_dict(),
+        ),(TARGETED_SPELL_COST_CAPABILITY,BATTLEFIELD_TARGET_REDUCTION_CAPABILITY)
     match=re.fullmatch(r'Spells your opponents cast that target (?P<subject>.+?) cost \{(?P<amount>[1-9]\d*)\} more to cast\.?',text.strip(),re.I)
     if match is None:return None
     subject=match['subject'].strip()
@@ -65,8 +72,11 @@ def _legacy_targeted_spell_cost_template(text,*,source_name):
     elif subject.casefold()=='this creature' or SourceReferenceSpec(source_name).matches(subject):kind=TargetedCostSubject.SOURCE
     else:return None
     spec=TargetedSpellCostSpec(kind,int(match['amount']))
-    return 'targeted-fixed-spell-cost-v1',{'handler_id':TARGETED_SPELL_COST_HANDLER,'schema_version':1,
-        'event':TARGETED_SPELL_COST_EVENT,'modifier':spec.to_dict()},TARGETED_SPELL_COST_CAPABILITY
+    return 'targeted-fixed-spell-cost-v1',descriptor_envelope(
+        TARGETED_SPELL_COST_HANDLER,
+        TARGETED_SPELL_COST_EVENT,
+        modifier=spec.to_dict(),
+    ),TARGETED_SPELL_COST_CAPABILITY
 
 
 def _targeted_spell_life_cost_template(text, *, source_name):
@@ -80,8 +90,11 @@ def _targeted_spell_life_cost_template(text, *, source_name):
     if subject.casefold() != "this creature" and not SourceReferenceSpec(source_name).matches(subject):
         return None
     spec = TargetedSpellCostSpec(TargetedCostSubject.SOURCE, 0, 6, life=3)
-    return ("targeted-fixed-spell-life-cost-v1", {"handler_id": TARGETED_SPELL_COST_HANDLER,
-            "schema_version": 1, "event": TARGETED_SPELL_COST_EVENT, "modifier": spec.to_dict()},
+    return ("targeted-fixed-spell-life-cost-v1", descriptor_envelope(
+        TARGETED_SPELL_COST_HANDLER,
+        TARGETED_SPELL_COST_EVENT,
+        modifier=spec.to_dict(),
+    ),
             (TARGETED_SPELL_COST_CAPABILITY, TARGETED_SPELL_LIFE_COST_CAPABILITY))
 
 

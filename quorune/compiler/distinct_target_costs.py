@@ -8,6 +8,7 @@ from ..object_predicate import ObjectQuerySpec,object_query_capabilities
 from ..targeted_spell_costs import (DISTINCT_TARGET_COST_CAPABILITY,TARGETED_SPELL_COST_CAPABILITY,
     TARGETED_SPELL_COST_HANDLER,TARGETED_SPELL_COST_EVENT,TargetedCostSubject,TargetedSpellCostSpec)
 from .cast_cost_modifier_templates import fixed_spell_predicate
+from .descriptor_template_common import descriptor_envelope
 
 
 def distinct_target_cost_template(text):
@@ -27,6 +28,9 @@ def distinct_target_cost_template(text):
     spec=TargetedSpellCostSpec(TargetedCostSubject.DISTINCT_TARGETS,
         int(match['amount'])*(1 if match['direction'].casefold()=='more' else -1),5,
         caster_relation=relation,spell_predicate=predicate,counted_targets=kind)
-    return ('distinct-target-fixed-generic-v5',{'handler_id':TARGETED_SPELL_COST_HANDLER,'schema_version':1,
-        'event':TARGETED_SPELL_COST_EVENT,'modifier':spec.to_dict()},
+    return ('distinct-target-fixed-generic-v5',descriptor_envelope(
+        TARGETED_SPELL_COST_HANDLER,
+        TARGETED_SPELL_COST_EVENT,
+        modifier=spec.to_dict(),
+    ),
         (TARGETED_SPELL_COST_CAPABILITY,DISTINCT_TARGET_COST_CAPABILITY,*object_query_capabilities(spec.to_dict())))

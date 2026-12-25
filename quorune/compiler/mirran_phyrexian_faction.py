@@ -27,7 +27,6 @@ def mirran_phyrexian_face_compiler(fallback, source):
             fields["residuals"], text=line, span=fields["span"],
             reason="Faction trigger requires its original choice, occurrence, and result",
         )
-        closure = gate.closure
         return OracleNode(
             node_id=fields["node_id"], kind="triggered_ability", text=line, span=fields["span"],
             active_zone="battlefield", event=rules.event(choice), event_condition=rules.condition(choice),

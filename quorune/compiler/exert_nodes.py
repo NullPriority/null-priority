@@ -14,6 +14,7 @@ from ..source_prevention import SOURCE_SUBJECT_VERSION
 from .damage_templates import source_pronoun_damage_effect_template
 from .static_runtime_nodes import runtime_handler_node
 from .dependency_gate import explicit_capabilities_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import OracleNode, append_residual
 from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation, source_declaration_sequence
 
@@ -75,8 +76,11 @@ def exert_attack_nodes(*,record,face_id,node_id,line,material_line,span,source_n
     static_capabilities = (EXERT_ATTACK_CAPABILITY, *((EXERT_FIRST_THIS_TURN_CAPABILITY,) if guarded else ()))
     spec = ExertAttackSpec(key, schema_version=2 if guarded else 1)
     outer=runtime_handler_node(node_id=node_id,line=line,span=span,
-        compiled=('optional-exert-as-attacks-v1',{'handler_id':EXERT_ATTACK_HANDLER,'schema_version':1,
-            'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(spec)},static_capabilities),
+        compiled=('optional-exert-as-attacks-v1',descriptor_envelope(
+            EXERT_ATTACK_HANDLER,
+            'characteristics.evaluate',
+            fragment=ability_fragment_to_dict(spec),
+        ),static_capabilities),
         kind='static_ability',event='characteristics.evaluate',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Optional attack Exert requires a typed linked result and player-locked untap restriction.',
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)

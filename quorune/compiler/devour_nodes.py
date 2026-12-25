@@ -9,6 +9,7 @@ from ..zone_devour import devour_entry_result_node_capabilities
 from ..rules.source_references import SourceReferenceSpec
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import OracleNode,SourceSpan,append_residual
 
 
@@ -41,7 +42,7 @@ def devour_keyword_nodes(*,node_id,line,material_line,span,capability_registry,c
             reason='Devour requires its canonical combined-entry and counter capabilities',blockers=gate.blockers),)
         nodes.append(OracleNode(node_id=node_id+('' if len(parts)==1 else f':devour:{index}'),kind='static_ability',text=source,span=part_span,
             active_zone='all',event='zone.change',lowerable=True,exact=not gate.blockers,template_id='devour-entry-v1',
-            handlers=({'handler_id':DEVOUR_HANDLER,'schema_version':1,'event':'zone.change','devour':spec.to_dict()},),
+            handlers=(descriptor_envelope(DEVOUR_HANDLER, 'zone.change', devour=spec.to_dict()),),
             runtime_coverage=('typed_devour_entry',CURRENT_ABILITY_FRAGMENT_COVERAGE),residual_ids=rid,**gate.node_capabilities(),))
     return tuple(nodes)
 

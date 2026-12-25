@@ -4,6 +4,7 @@ from . import regex_working_set as re
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
 from ..replacement.immutable import FrozenMap
 from ..rules.source_references import SourceReferenceSpec
+from .descriptor_template_common import descriptor_envelope
 
 
 def opening_hand_reveal_permission_handler(text,*,source_name=None):
@@ -25,6 +26,11 @@ def opening_hand_reveal_permission_handler(text,*,source_name=None):
     if template is None or schema is not None:return None
     try:spec=OpeningRevealSpec(timing,tuple(FrozenMap(e) for e in effects),tuple(mechanics))
     except (ValueError,TypeError):return None
-    descriptor={'handler_id':OPENING_REVEAL_HANDLER,'schema_version':1,'event':'action.permission',
-        'permission':'opening_hand_reveal','requires_complete_card_program':True,'scheduled_result':spec.to_dict()}
+    descriptor=descriptor_envelope(
+        OPENING_REVEAL_HANDLER,
+        'action.permission',
+        permission='opening_hand_reveal',
+        requires_complete_card_program=True,
+        scheduled_result=spec.to_dict(),
+    )
     return ('opening-hand-reveal-permission-v1',descriptor,tuple(sorted({OPENING_REVEAL_CAPABILITY,*spec.required_capabilities()})))

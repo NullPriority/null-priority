@@ -108,6 +108,7 @@ from .dependency_gate import (
     explicit_capabilities_gate,
     keyword_dependency_gate,
 )
+from .descriptor_template_common import descriptor_envelope
 from .face_keyword_nodes import face_keyword_node
 from .keyword_templates import modular_sunburst_part
 from .token_production_keyword_nodes import fixed_afterlife_keyword_node, fixed_token_action_keyword_node
@@ -1479,12 +1480,11 @@ def dredge_keyword_node(
         template_id="dredge-keyword-replacement-v1",
         mechanics=mechanics,
         handlers=(
-            {
-                "handler_id": "replacement.draw.dredge.v1",
-                "schema_version": 1,
-                "event": "draw",
-                "modification": {"mill_count": int(match.group("count"))},
-            },
+            descriptor_envelope(
+                "replacement.draw.dredge.v1",
+                "draw",
+                modification={"mill_count": int(match.group("count"))},
+            ),
         ),
         residual_ids=residual_ids,
         **_gate_fields(gate),

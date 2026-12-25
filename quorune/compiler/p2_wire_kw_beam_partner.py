@@ -45,6 +45,7 @@ from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from .p2_face_registry import P2FaceHandler
 from .untap_step_templates import static_untap_step_handler
+from .descriptor_template_common import descriptor_envelope
 
 BEAM_ME_UP_CARDS = (
     "Adversary by Algorithm",
@@ -119,13 +120,12 @@ def _compile_beam_me_up_keyword_faces(
                     template_id=BEAM_ME_UP_TEMPLATE_ID,
                     mechanics=("beam-me-up",),
                     handlers=(
-                        {
-                            "handler_id": BEAM_ME_UP_TEMPLATE_ID,
-                            "schema_version": 1,
-                            "event": "cast.cost",
-                            "spec": spec.to_dict(),
-                            "fingerprint": spec.fingerprint,
-                        },
+                        descriptor_envelope(
+                            BEAM_ME_UP_TEMPLATE_ID,
+                            "cast.cost",
+                            spec=spec.to_dict(),
+                            fingerprint=spec.fingerprint,
+                        ),
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana",),
@@ -222,12 +222,11 @@ def _compile_marooned_faces(
                     template_id=CANT_BE_BEAMED_UP_TEMPLATE_ID,
                     mechanics=("beam-me-up", "cant-be-beamed-up"),
                     handlers=(
-                        {
-                            "handler_id": CANT_BE_BEAMED_UP_TEMPLATE_ID,
-                            "schema_version": 1,
-                            "event": "continuous",
-                            "clause": clause,
-                        },
+                        descriptor_envelope(
+                            CANT_BE_BEAMED_UP_TEMPLATE_ID,
+                            "continuous",
+                            clause=clause,
+                        ),
                     ),
                     residual_ids=combined_residuals,
                     runtime_coverage=("cant_be_beamed_up_continuous",),
@@ -343,17 +342,16 @@ def _compile_scotty_faces(
                     template_id=SCOTTY_GRANT_TEMPLATE_ID,
                     mechanics=("beam-me-up", "cant-be-beamed-up"),
                     handlers=(
-                        {
-                            "handler_id": SCOTTY_GRANT_TEMPLATE_ID,
-                            "schema_version": 1,
-                            "event": "continuous",
-                            "grant": {
+                        descriptor_envelope(
+                            SCOTTY_GRANT_TEMPLATE_ID,
+                            "continuous",
+                            grant={
                                 "timing": "controller_main_phase",
                                 "zone": "graveyard",
                                 "cost_source": "printed_mana_cost",
                                 "self_cant_be_beamed_up_for_grant": True,
                             },
-                        },
+                        ),
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("beam_me_up_fixed_mana", "cant_be_beamed_up_continuous"),
@@ -443,13 +441,12 @@ def _compile_akroma_faces(
                     mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
                     handlers=(
                         akroma_pump_descriptor(),
-                        {
-                            "handler_id": PARTNER_REFERENCE_TEMPLATE_ID,
-                            "schema_version": 1,
-                            "event": "step.beginning_of_combat",
-                            "partner_reference": ref_spec.to_dict(),
-                            "fingerprint": ref_spec.fingerprint,
-                        },
+                        descriptor_envelope(
+                            PARTNER_REFERENCE_TEMPLATE_ID,
+                            "step.beginning_of_combat",
+                            partner_reference=ref_spec.to_dict(),
+                            fingerprint=ref_spec.fingerprint,
+                        ),
                     ),
                     residual_ids=residual_ids,
                     runtime_coverage=("requires_effect_lowering", "partner_ability_reference", "akroma_multi_keyword_combat_pump"),

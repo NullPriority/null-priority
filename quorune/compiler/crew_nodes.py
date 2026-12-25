@@ -16,6 +16,7 @@ from ..crew import (
 from ..rules.capabilities import CapabilityRegistry
 from .activated_costs import activated_ability_cost
 from .dependency_gate import explicit_capability_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
@@ -25,12 +26,11 @@ def crew_prohibition_handler(text: str):
         return None
     from ..crew import CREW_PROHIBITION_HANDLER, CREW_PROHIBITION_CAPABILITY, CrewProhibitionSpec
 
-    return "cant-crew-vehicles-v1", {
-        "handler_id": CREW_PROHIBITION_HANDLER,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(CrewProhibitionSpec()),
-    }, CREW_PROHIBITION_CAPABILITY
+    return "cant-crew-vehicles-v1", descriptor_envelope(
+        CREW_PROHIBITION_HANDLER,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(CrewProhibitionSpec()),
+    ), CREW_PROHIBITION_CAPABILITY
 
 
 def crew_power_bonus_handler(text: str):
@@ -45,12 +45,11 @@ def crew_power_bonus_handler(text: str):
     saddle = match["saddle"] is not None
     spec = CrewPowerBonusSpec(int(match["amount"]), schema_version=2 if saddle else 1, saddle_mounts=saddle)
     template = "crew-and-saddle-power-bonus-v1" if saddle else "crew-power-bonus-v1"
-    return template, {
-        "handler_id": CREW_SADDLE_POWER_BONUS_HANDLER_ID if saddle else CREW_POWER_BONUS_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(spec),
-    }, spec.capability_id
+    return template, descriptor_envelope(
+        CREW_SADDLE_POWER_BONUS_HANDLER_ID if saddle else CREW_POWER_BONUS_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(spec),
+    ), spec.capability_id
 
 
 def crew_toughness_handler(text: str):
@@ -66,12 +65,11 @@ def crew_toughness_handler(text: str):
     spec = CrewToughnessSpec(saddle_mounts=saddle)
     return (
         "crew-and-saddle-toughness-contribution-v1" if saddle else "crew-toughness-contribution-v1",
-        {
-            "handler_id": CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "fragment": ability_fragment_to_dict(spec),
-        },
+        descriptor_envelope(
+            CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
+            "characteristics.evaluate",
+            fragment=ability_fragment_to_dict(spec),
+        ),
         spec.capability_id,
     )
 

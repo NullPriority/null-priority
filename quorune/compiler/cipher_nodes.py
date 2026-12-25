@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from ..cipher_model import CIPHER_CAPABILITY, CIPHER_ENCODE_OPERATION, CIPHER_GRANT_HANDLER, CIPHER_HANDLER
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +15,7 @@ class CipherCompilationContext:
 
 CIPHER_RESOLUTION_COVERAGE = "cipher_spell_resolution"
 _CIPHER_RESOLUTION = {"op": CIPHER_ENCODE_OPERATION}
-_CIPHER_DESCRIPTOR = {"handler_id": CIPHER_HANDLER, "schema_version": 1, "event": "resolve"}
+_CIPHER_DESCRIPTOR = descriptor_envelope(CIPHER_HANDLER, "resolve")
 
 
 def composed_spell_handlers_are_closed(nodes):
@@ -79,12 +80,11 @@ def apply_cipher_context(face, context, *, capability_registry, capability_profi
         child_gate = explicit_capabilities_gate((*node.capability_dependencies, CIPHER_CAPABILITY),
             capability_registry=capability_registry, capability_profile=capability_profile)
         nodes[slot] = replace(node, effects=(*node.effects, {'op': CIPHER_ENCODE_OPERATION}),
-            handlers=(*node.handlers, {'handler_id': CIPHER_HANDLER, 'schema_version': 1, 'event': 'resolve'}),
+            handlers=(*node.handlers, descriptor_envelope(CIPHER_HANDLER, 'resolve')),
             exact=node.exact and not child_gate.blockers, **child_gate.node_capabilities(),
             runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, 'cipher_spell_resolution'))))
     nodes.append(OracleNode(node_id=face.face_id + ':cipher-exile', kind='static_ability', text=line, span=span,
         active_zone='exile', event='characteristics.evaluate', lowerable=True, exact=not extra,
-        template_id='cipher-exile-grant-v1', handlers=({'handler_id': CIPHER_GRANT_HANDLER, 'schema_version': 1,
-            'event': 'characteristics.evaluate'},), mechanics=('cipher',), residual_ids=extra,
+        template_id='cipher-exile-grant-v1', handlers=(descriptor_envelope(CIPHER_GRANT_HANDLER, 'characteristics.evaluate'),), mechanics=('cipher',), residual_ids=extra,
         **gate.node_capabilities(),))
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))

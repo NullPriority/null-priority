@@ -45,6 +45,7 @@ from .continuous_templates import (
     fixed_power_toughness_anthem_handler,
 )
 from .chosen_basic_land_entry import basic_land_entry_choice_handler, scope_basic_land_entry_pair
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import OracleFaceIR, append_residual
 
 
@@ -558,12 +559,11 @@ def _entry_faction_handler(text: str):
 
     return (
         "intrinsic-entry-faction-v1",
-        {
-            "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
-            "schema_version": 1,
-            "event": "zone.change",
-            "designation": kind.value,
-        },
+        descriptor_envelope(
+            ENTRY_DESIGNATION_HANDLER_ID,
+            "zone.change",
+            designation=kind.value,
+        ),
         (ENTRY_DESIGNATION_CAPABILITY, capability),
     )
 
@@ -575,8 +575,11 @@ def _entry_card_name_handler(text: str):
         return None
     return (
         ENTRY_CARD_NAME_TEMPLATE,
-        {"handler_id": ENTRY_CARD_NAME_HANDLER_ID, "schema_version": 1, "event": "zone.change",
-         "nonland": match["scope"] is not None},
+        descriptor_envelope(
+            ENTRY_CARD_NAME_HANDLER_ID,
+            "zone.change",
+            nonland=match["scope"] is not None,
+        ),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -589,7 +592,7 @@ def _counted_entry_opponent_handler(text: str):
         return None
     return (
         COUNTED_ENTRY_OPPONENT_TEMPLATE,
-        {"handler_id": COUNTED_ENTRY_OPPONENT_HANDLER_ID, "schema_version": 1, "event": "zone.change"},
+        descriptor_envelope(COUNTED_ENTRY_OPPONENT_HANDLER_ID, "zone.change"),
         COUNTED_ENTRY_OPPONENT_DEPENDENCIES,
     )
 
@@ -624,7 +627,7 @@ def _linked_entry_opponent_handler(text: str):
         return None
     return (
         LINKED_ENTRY_OPPONENT_TEMPLATE,
-        {"handler_id": ENTRY_OPPONENT_HANDLER_ID, "schema_version": 1, "event": "zone.change"},
+        descriptor_envelope(ENTRY_OPPONENT_HANDLER_ID, "zone.change"),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -669,19 +672,19 @@ def _plain_entry_designation_handler(text: str, *, source_name: str):
         if re.fullmatch(rf"As {source} enters, choose a number between 1 and 10\.", text, re.IGNORECASE):
             from ..entry_designations import ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_HANDLER_ID, ENTRY_NUMBER_TEMPLATE
 
-            return ENTRY_NUMBER_TEMPLATE, {
-                "handler_id": ENTRY_NUMBER_HANDLER_ID, "schema_version": 1,
-                "event": "zone.change", "designation": "number_one_to_ten",
-            }, (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
+            return ENTRY_NUMBER_TEMPLATE, descriptor_envelope(
+                ENTRY_NUMBER_HANDLER_ID,
+                "zone.change",
+                designation="number_one_to_ten",
+            ), (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
         return _listed_creature_type_entry_handler(text, source=source)
     return (
         "intrinsic-entry-designation-v1",
-        {
-            "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
-            "schema_version": 1,
-            "event": "zone.change",
-            "designation": match["kind"].casefold().replace(" ", "_"),
-        },
+        descriptor_envelope(
+            ENTRY_DESIGNATION_HANDLER_ID,
+            "zone.change",
+            designation=match["kind"].casefold().replace(" ", "_"),
+        ),
         (ENTRY_DESIGNATION_CAPABILITY,),
     )
 
@@ -761,15 +764,12 @@ def _fixed_chosen_characteristics_handler(text: str):
     )
     result = (
         "fixed-chosen-designation-characteristics-v1",
-        {
-            "handler_id": CHOSEN_CHARACTERISTICS_HANDLER_ID,
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "designation": (
-                "color" if match["kind"].casefold() == "color" else "creature_type"
-            ),
-            "body": dict(descriptor),
-        },
+        descriptor_envelope(
+            CHOSEN_CHARACTERISTICS_HANDLER_ID,
+            "characteristics.evaluate",
+            designation="color" if match["kind"].casefold() == "color" else "creature_type",
+            body=dict(descriptor),
+        ),
         tuple(dict.fromkeys((CHOSEN_CHARACTERISTICS_CAPABILITY, *body_capabilities))),
     )
     from ..semantic_runtime.chosen_characteristics import (

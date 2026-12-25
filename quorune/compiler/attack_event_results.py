@@ -18,12 +18,9 @@ from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_MECHAN
 from . import regex_working_set as re
 from .fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+from .procedure_variants import _regex_compile
 from .public_event_closure_variants import ATTACHED_CREATURE_ATTACK_VARIANTS
 from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
-
-
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
 
 
 def _public_event_spec(*args, **kwargs):

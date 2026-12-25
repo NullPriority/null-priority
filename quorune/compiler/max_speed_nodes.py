@@ -13,6 +13,7 @@ from .activated_costs import activated_ability_cost_capabilities
 from .generated_program_identity import generated_ability_id
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode,append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 def max_speed_nodes(*,record,face_id,node_id,line,material_line,span,source_name,keywords,printed_card_types,trusted_mechanics,capability_registry,capability_profile,residuals,compile_inner,effect_template,trigger_effect_template,material_line_for):
@@ -54,7 +55,11 @@ def max_speed_nodes(*,record,face_id,node_id,line,material_line,span,source_name
     gate=explicit_capabilities_gate(tuple(sorted(caps)),capability_registry=capability_registry,capability_profile=capability_profile)
     ids=gate.blocked_residuals(residuals,text=line,span=span,reason='Max Speed child requires player speed and its independent inner program.',)
     parent=OracleNode(node_id=parent_node_id,kind='static_ability',text=line,span=span,active_zone='all',event='characteristics.evaluate',lowerable=True,exact=not ids,template_id='max-speed-component-scope-v1',
-        handlers=({'handler_id':STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,'schema_version':1,'event':'characteristics.evaluate','fragment':ability_fragment_to_dict(scope)},),
+        handlers=(descriptor_envelope(
+            STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+            'characteristics.evaluate',
+            fragment=ability_fragment_to_dict(scope),
+        ),),
         mechanics=('max speed',),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,**gate.node_capabilities(),)
     child=replace(inner,node_id=node_id+':max-speed-child',text=line,runtime_coverage=tuple(dict.fromkeys((*inner.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     return parent,child

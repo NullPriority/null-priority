@@ -2,6 +2,7 @@
 from .ravenous_nodes import ravenous_keyword_nodes
 from .devour_nodes import devour_keyword_nodes
 from .amplify_nodes import amplify_keyword_nodes
+from .descriptor_template_common import descriptor_envelope
 from .impending_nodes import fixed_mana_impending_nodes
 from . import regex_working_set as re
 
@@ -53,7 +54,7 @@ def _counter_transfer_entry_nodes(*, record, node_id, line, material_line, span,
     return (OracleNode(
         node_id=node_id, kind="static_ability", text=line, span=span, active_zone="all", event="zone.change",
         lowerable=True, exact=not blockers, template_id=template_id,
-        handlers=({"handler_id": handler_id, "schema_version": 1, "event": "zone.change"},),
+        handlers=(descriptor_envelope(handler_id, "zone.change"),),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers,
         **gate.node_capabilities(),
     ),)

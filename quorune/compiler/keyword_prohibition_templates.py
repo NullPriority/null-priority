@@ -3,6 +3,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 from typing import Any, Mapping
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+from .descriptor_template_common import descriptor_envelope
 
 
 def opponent_keyword_prohibition_handler(text: str) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
@@ -15,6 +16,9 @@ def opponent_keyword_prohibition_handler(text: str) -> tuple[str, Mapping[str, A
     if capabilities is None:
         return None
     return ('opponent-keyword-prohibition-v1',
-        {'handler_id': 'continuous.ability.opponent-keyword-prohibition.v1', 'schema_version': 1,
-         'event': 'characteristics.evaluate', 'keyword': keyword},
+        descriptor_envelope(
+            'continuous.ability.opponent-keyword-prohibition.v1',
+            'characteristics.evaluate',
+            keyword=keyword,
+        ),
         ('continuous.ability.opponent_keyword_prohibition', *capabilities))

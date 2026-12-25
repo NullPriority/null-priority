@@ -98,7 +98,6 @@ def opponent_discard_node(*, node_id, line, material_line, span, capability_regi
         residuals, text=line, span=span,
         reason="The source discard needs its reviewed occurrence and result owners",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone=PUBLIC_DISCARD_DESTINATION_SCOPE, event=OPPONENT_DISCARD_SELF_EVENT,

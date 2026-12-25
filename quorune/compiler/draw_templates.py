@@ -20,6 +20,7 @@ from ..rules.mana_contribution_draw import (
     MANA_CONTRIBUTION_DRAW_OPERATION,
 )
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
+from .descriptor_template_common import descriptor_envelope
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 
@@ -339,13 +340,12 @@ def static_draw_restriction_handler(
     maximum = 1 if "more than one" in match.group("limit").casefold() else 0
     return (
         f"draw-maximum-{maximum}-{relation.replace('_', '-')}-static-v1",
-        {
-            "handler_id": "restriction.draw.maximum-per-turn.v1",
-            "schema_version": 1,
-            "event": "draw.permission",
-            "condition": {"affected_player_relation": relation},
-            "restriction": {"maximum_per_turn": maximum},
-        },
+        descriptor_envelope(
+            "restriction.draw.maximum-per-turn.v1",
+            "draw.permission",
+            condition={"affected_player_relation": relation},
+            restriction={"maximum_per_turn": maximum},
+        ),
         "zone.draw.library_to_hand",
     )
 
@@ -359,15 +359,14 @@ def static_draw_instruction_handler(
         return None
     return (
         "draw-instruction-double-controller-static-v1",
-        {
-            "handler_id": "replacement.draw.instruction.multiply.v1",
-            "schema_version": 1,
-            "event": "draw.instruction",
-            "condition": {
+        descriptor_envelope(
+            "replacement.draw.instruction.multiply.v1",
+            "draw.instruction",
+            condition={
                 "affected_player_relation": "source_controller",
             },
-            "modification": {"factor": 2},
-        },
+            modification={"factor": 2},
+        ),
         "zone.draw.library_to_hand",
     )
 
@@ -408,13 +407,12 @@ def static_draw_result_handler(
     ) is not None:
         return (
             "draw-result-discard-or-mill-after-first-in-own-step-v1",
-            {
-                "handler_id": DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
-                "schema_version": 1,
-                "event": "draw",
-                "condition": {"affected_player_relation": "any"},
-                "modification": {"operation": "discard_instead_of_draw"},
-            },
+            descriptor_envelope(
+                DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
+                "draw",
+                condition={"affected_player_relation": "any"},
+                modification={"operation": "discard_instead_of_draw"},
+            ),
             (DRAW_STEP_EXEMPT_DISCARD_CAPABILITY, "zone.draw.result_generated_ordering",
              "zone.discard.typed_cause", "zone.mill.fixed"),
         )
@@ -427,13 +425,12 @@ def static_draw_result_handler(
     ) is not None:
         return (
             "draw-result-redirect-opponent-after-first-in-own-step-v1",
-            {
-                "handler_id": DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
-                "schema_version": 1,
-                "event": "draw",
-                "condition": {"affected_player_relation": "opponent"},
-                "modification": {"recipient": "source_controller"},
-            },
+            descriptor_envelope(
+                DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
+                "draw",
+                condition={"affected_player_relation": "opponent"},
+                modification={"recipient": "source_controller"},
+            ),
             (DRAW_STEP_EXEMPT_REDIRECT_CAPABILITY, "zone.draw.result_generated_ordering"),
         )
 
@@ -470,13 +467,12 @@ def static_draw_result_handler(
 def _draw_result_multiplier_template(template_id, handler_id, capabilities):
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "draw",
-            "condition": {"affected_player_relation": "source_controller"},
-            "modification": {"factor": 2},
-        },
+        descriptor_envelope(
+            handler_id,
+            "draw",
+            condition={"affected_player_relation": "source_controller"},
+            modification={"factor": 2},
+        ),
         capabilities,
     )
 
@@ -507,19 +503,18 @@ def static_draw_reveal_handler(
             if controller_turn
             else "draw-reveal-first-controller-static-v1"
         ),
-        {
-            "handler_id": "action.draw.reveal-first.v1",
-            "schema_version": 1,
-            "event": "draw.reveal_as_drawn",
-            "condition": {
+        descriptor_envelope(
+            "action.draw.reveal-first.v1",
+            "draw.reveal_as_drawn",
+            condition={
                 "affected_player_relation": "source_controller",
                 "turn_relation": (
                     "source_controller_turn" if controller_turn else "any"
                 ),
                 "draw_ordinal": 1,
             },
-            "reveal": {"optional": optional, "public": True},
-        },
+            reveal={"optional": optional, "public": True},
+        ),
         "zone.draw.reveal_as_drawn",
     )
 

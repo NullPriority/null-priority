@@ -7,15 +7,12 @@ from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC, LINKED_EXI
 from ..rules.linked_exile_characteristics import descriptor_for_link
 from ..rules.linked_exile_return_shapes import linked_ability_exile_node_capabilities
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize as _normalized
 
 
 _ENTRY = "when this creature enters, you may exile target nontoken creature."
 _STATIC = ("as long as a card exiled with this creature is a creature card, this creature has the power, toughness, "
            "and creature types of the last creature card exiled with it. it's still a shapeshifter.")
-
-
-def _normalized(text):
-    return " ".join(text.replace("’", "'").casefold().split())
 
 
 def paired_linked_exile_characteristics(nodes, residuals, *, source_name, face, capability_registry, capability_profile):

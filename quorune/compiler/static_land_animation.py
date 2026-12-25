@@ -11,6 +11,7 @@ from .continuous_templates import (
     _attached_type_values,
     _grant_attached_abilities,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 _COLORS = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
@@ -46,13 +47,12 @@ def _land_animation_modifier(match: re.Match[str]):
 def _animation_result(template_id, target, modifier):
     from ..semantic_runtime.fixed_characteristic_settings import FixedCharacteristicSettingsHandler
 
-    descriptor = {
-        "handler_id": "continuous.characteristics.fixed-public-setting.v1",
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "target": target,
-        "modifier": modifier,
-    }
+    descriptor = descriptor_envelope(
+        "continuous.characteristics.fixed-public-setting.v1",
+        "characteristics.evaluate",
+        target=target,
+        modifier=modifier,
+    )
     FixedCharacteristicSettingsHandler().validate(descriptor)
     capabilities = {"continuous.characteristics.fixed_public_setting",
                     *_attached_ability_capabilities(modifier["add_abilities"])}

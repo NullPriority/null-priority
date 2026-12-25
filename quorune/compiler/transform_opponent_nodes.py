@@ -35,7 +35,6 @@ def transform_opponent_win_node(*, record, face_name, node_id, line, material_li
                                       capability_profile=capability_profile)
     pending = gate.blocked_residuals(residuals, text=line, span=span,
         reason="The chosen-player win requires the exact transform and committed loss scope")
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=PLAYER_LOST_GAME_EVENT,

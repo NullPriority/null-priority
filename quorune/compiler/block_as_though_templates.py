@@ -4,6 +4,7 @@ from ..block_as_though_model import (
 )
 from ..declaration_costs import normalized_oracle_line
 from .continuous_templates import attached_fixed_characteristics_handler
+from .descriptor_template_common import descriptor_envelope
 
 _SELF={
     "this creature can block creatures with shadow as though they didn't have shadow":'attacker_without_shadow',
@@ -24,8 +25,7 @@ def static_block_as_though_handler(text,*,source_name):
         stats=attached_fixed_characteristics_handler('Enchanted creature gets +1/+1 and has reach.',source_name=source_name)
         if stats is None:return None
     else:return None
-    handler={'handler_id':BLOCK_AS_THOUGH_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-             'fragment':{'kind':BLOCK_AS_THOUGH_KIND,'value':permission.to_dict()}}
+    handler=descriptor_envelope(BLOCK_AS_THOUGH_HANDLER, 'characteristics.evaluate', fragment={'kind':BLOCK_AS_THOUGH_KIND,'value':permission.to_dict()})
     handlers=(handler,) if stats is None else (handler,stats[1])
     return ('fixed-bounded-block-as-though-v1',handlers,
             tuple(sorted({BLOCK_AS_THOUGH_CAPABILITY,*(stats[2] if stats is not None else ())})))

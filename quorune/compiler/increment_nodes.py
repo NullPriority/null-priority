@@ -31,7 +31,6 @@ def paid_cast_power_counter_node(
         residuals, text=line, span=span,
         reason="Paid mana and current source power require the closed intervening condition",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event="spell.cast",
         lowerable=True, exact=not residual_ids, template_id=PAID_CAST_POWER_TEMPLATE,

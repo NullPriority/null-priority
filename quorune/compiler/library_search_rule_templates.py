@@ -5,6 +5,7 @@ from ..library_search_model import (LIBRARY_SEARCH_RULE_CAPABILITY,LIBRARY_SEARC
     LIBRARY_SEARCH_TEMP_OPERATION,LibrarySearchRuleSpec)
 from ..native_rules import native
 from .fixed_numbers import fixed_number
+from .descriptor_template_common import descriptor_envelope
 
 
 def fixed_library_search_rule_handler(text):
@@ -28,11 +29,18 @@ def fixed_library_search_rule_handler(text):
         if mode is None:
             return None
         rule = LibrarySearchRuleSpec(mode, 'opponents')
-        return ('opponent-library-search-control-v1', {'handler_id': SEARCH_CONTROL_HANDLER, 'schema_version': 1,
-                    'event': 'action.permission', 'requires_complete_card_program': True,
-                    'rule': rule.to_dict()}, SEARCH_CONTROL_CAPABILITY)
-    return ('fixed-library-search-rule-v1',{'handler_id':LIBRARY_SEARCH_RULE_HANDLER,'schema_version':1,'event':'action.permission',
-        'requires_complete_card_program':True,'rule':rule.to_dict()},LIBRARY_SEARCH_RULE_CAPABILITY)
+        return ('opponent-library-search-control-v1', descriptor_envelope(
+            SEARCH_CONTROL_HANDLER,
+            'action.permission',
+            requires_complete_card_program=True,
+            rule=rule.to_dict(),
+        ), SEARCH_CONTROL_CAPABILITY)
+    return ('fixed-library-search-rule-v1',descriptor_envelope(
+        LIBRARY_SEARCH_RULE_HANDLER,
+        'action.permission',
+        requires_complete_card_program=True,
+        rule=rule.to_dict(),
+    ),LIBRARY_SEARCH_RULE_CAPABILITY)
 
 
 def temporary_library_search_prohibition_template(text):

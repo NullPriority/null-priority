@@ -30,6 +30,7 @@ from .public_alternative_cost_nodes import (
     fixed_public_alternative_cost_static_node,
 )
 from .static_runtime_nodes import runtime_handler_node, static_runtime_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def closed_static_card_node(*, record, node_id, line, material_line, span,
@@ -294,12 +295,11 @@ def _attached_combat_template(text: str, card_types: set[str], subtypes: set[str
             AttackHasteScope,
         )
 
-        descriptor = {
-            "handler_id": ATTACHED_ATTACK_HASTE_HANDLER,
-            "schema_version": 1,
-            "event": ATTACK_PERMISSION_EVENT,
-            "scope": AttackHasteScope.ENCHANTED_CREATURE.value,
-        }
+        descriptor = descriptor_envelope(
+            ATTACHED_ATTACK_HASTE_HANDLER,
+            ATTACK_PERMISSION_EVENT,
+            scope=AttackHasteScope.ENCHANTED_CREATURE.value,
+        )
         return (
             ("attached-attack-as-haste-v1", descriptor, ATTACHED_ATTACK_HASTE_CAPABILITY),
             ATTACK_PERMISSION_EVENT,

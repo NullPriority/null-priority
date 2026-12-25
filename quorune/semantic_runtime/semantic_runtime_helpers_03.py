@@ -121,6 +121,22 @@ def shared_bind_actor_source_fields(
     return bound, controller, source_ref
 
 
+def shared_bind_item_controller_first_actor_source(
+    item: Any,
+    bound: dict[str, Any],
+    source_ref: Any = None,
+) -> Any:
+    """Bind ``_actor`` preferring ``item.controller`` (when non-empty str) and fill ``_source_ref``."""
+    actor = getattr(item, "controller", None) or bound.get("_actor")
+    if isinstance(actor, str) and actor:
+        bound["_actor"] = actor
+    if source_ref is None:
+        source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
+    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
+        bound["_source_ref"] = source_ref
+    return actor
+
+
 def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False

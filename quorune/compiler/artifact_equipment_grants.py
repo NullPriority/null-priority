@@ -17,6 +17,7 @@ from ..semantic_runtime.artifact_equipment_grants import (
 from .continuous_templates import _attached_modifier
 from .oracle_source_text import without_ability_word_label
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 _CLOSED_SUBJECTS = {
@@ -123,13 +124,12 @@ def artifact_equipment_conversion_nodes(**values):
     def compiled(fragment, dependencies):
         return (
             template,
-            {
-                "handler_id": ARTIFACT_EQUIPMENT_CONVERSION_HANDLER,
-                "schema_version": 1,
-                "event": "characteristics.evaluate",
-                "target": target,
-                "modifier": {**deepcopy(modifier), "add_ability_fragments": [dict(fragment)]},
-            },
+            descriptor_envelope(
+                ARTIFACT_EQUIPMENT_CONVERSION_HANDLER,
+                "characteristics.evaluate",
+                target=target,
+                modifier={**deepcopy(modifier), "add_ability_fragments": [dict(fragment)]},
+            ),
             tuple(sorted(required | set(dependencies))),
         )
 
@@ -244,13 +244,12 @@ def artifact_equipment_conversion_nodes(**values):
 
     required.update(static_shell.capability_dependencies)
 
-    descriptor = {
-        "handler_id": ARTIFACT_EQUIPMENT_CONVERSION_HANDLER,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "target": target,
-        "modifier": {**modifier, "add_ability_fragments": fragments},
-    }
+    descriptor = descriptor_envelope(
+        ARTIFACT_EQUIPMENT_CONVERSION_HANDLER,
+        "characteristics.evaluate",
+        target=target,
+        modifier={**modifier, "add_ability_fragments": fragments},
+    )
     try:
         handler.validate(descriptor)
     except (TypeError, ValueError):

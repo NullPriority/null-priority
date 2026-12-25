@@ -8,6 +8,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.amplify import AMPLIFY_CAPABILITY, AMPLIFY_HANDLER, AmplifySpec
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode, SourceSpan, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 _FIXED_AMPLIFY = r"Amplify [0-9]+"
@@ -35,8 +36,7 @@ def amplify_keyword_nodes(*, node_id, line, material_line, span, capability_regi
             node_id=node_id if len(parts) == 1 else f"{node_id}:amplify:{index}",
             kind="static_ability", text=source, span=source_span, active_zone="all", event="zone.change",
             lowerable=True, exact=not gate.blockers, template_id="amplify-entry-v1",
-            handlers=({"handler_id": AMPLIFY_HANDLER, "schema_version": 1, "event": "zone.change",
-                "amplify": spec.to_dict()},),
+            handlers=(descriptor_envelope(AMPLIFY_HANDLER, "zone.change", amplify=spec.to_dict()),),
             runtime_coverage=("typed_amplify_entry", CURRENT_ABILITY_FRAGMENT_COVERAGE),
             residual_ids=blocked, **gate.node_capabilities(),
         ))

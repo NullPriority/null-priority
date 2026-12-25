@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 
 from ..abilities import CostChoice
 from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST
@@ -78,9 +79,11 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
     return bound, OracleNode(
         node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
-        cost=activated_ability_cost(bound), handlers=({
-            "handler_id": HANDLER, "schema_version": 1, "event": "activate", "ability": bound.to_dict(),
-        },), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
+        cost=activated_ability_cost(bound), handlers=(descriptor_envelope(
+            HANDLER,
+            "activate",
+            ability=bound.to_dict(),
+        ),), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 

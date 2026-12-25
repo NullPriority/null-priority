@@ -12,6 +12,7 @@ from .continuous_templates import (
     fixed_query_keyword_grant_handler, attached_fixed_characteristics_handler,
     fixed_public_state_characteristics_handler,
 )
+from .descriptor_template_common import descriptor_envelope
 
 _PERMISSION = re.compile(r'can block (?:(?:an additional (?P<count>creature|one creature|two creatures|three creatures|seven creatures|ninety-nine creatures) each combat)|(?P<any>any number of creatures))', re.I)
 _COUNTS = {'creature':1,'one creature':1,'two creatures':2,'three creatures':3,'seven creatures':7,'ninety-nine creatures':99}
@@ -34,8 +35,7 @@ def static_block_capacity_handler(text, *, source_name):
     if equipment or _PERMISSION.fullmatch(normalized.removeprefix('this creature ').rstrip('.')):
         template = "equipment-linked-block-capacity-v2" if equipment else "fixed-source-block-capacity-v1"
         required = (BLOCK_CAPACITY_CAPABILITY, EQUIPMENT_BLOCK_CAPACITY_CAPABILITY) if equipment else (BLOCK_CAPACITY_CAPABILITY,)
-        return (template, {"handler_id": BLOCK_CAPACITY_HANDLER, "schema_version": 1,
-            "event": "characteristics.evaluate", "fragment": fragment}, required)
+        return (template, descriptor_envelope(BLOCK_CAPACITY_HANDLER, "characteristics.evaluate", fragment=fragment), required)
     printed_vigilance=bool(re.search(r'\bhas vigilance\b',text,re.I))
     synthetic=_PERMISSION.sub('has vigilance',text)
     synthetic=re.sub(r', has vigilance, and has vigilance',', and has vigilance',synthetic,flags=re.I)

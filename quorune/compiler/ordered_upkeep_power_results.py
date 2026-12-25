@@ -21,7 +21,6 @@ def ordered_upkeep_power_node(*, node_id, line, material_line, span, capability_
         residuals, text=line, span=span,
         reason="The ordered upkeep power results require their independent condition and outcome owners.",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="step.begin", lowerable=True, exact=not gate.blockers, template_id=TEMPLATE,

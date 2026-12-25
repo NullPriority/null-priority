@@ -45,7 +45,6 @@ def source_threshold_cast_counter_node(
         residuals, text=line, span=span,
         reason="A source counter threshold needs its original cast and source placement authority",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="spell.cast", event_condition=condition, lowerable=True, exact=not rejected,

@@ -15,6 +15,7 @@ from ..object_predicate import ObjectQuerySpec
 from .continuous_templates import (
     _conditional_target, attached_fixed_characteristics_handler, fixed_public_state_characteristics_handler,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 def attached_otherwise_stat_handler(text: str, *, source_name: str):
@@ -94,14 +95,13 @@ def _named_equipment_additive_pair(text: str, *, source_name: str):
             literal_name=match["name"], schema_version=7,
         ),
     ).to_dict()
-    conditional = {
-        "handler_id": FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "source_condition": condition,
-        "target": target,
-        "modifier": modifier,
-    }
+    conditional = descriptor_envelope(
+        FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
+        "characteristics.evaluate",
+        source_condition=condition,
+        target=target,
+        modifier=modifier,
+    )
     required = {"continuous.characteristics.fixed_public_state", *base[2], *capabilities,
                 *characteristic_quantity_capabilities(condition)}
     return "attached-additive-named-equipment-v1", (base[1], conditional), tuple(sorted(required))

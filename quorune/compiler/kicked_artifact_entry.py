@@ -41,7 +41,6 @@ def kicked_artifact_entry_node(
         residuals, text=line, span=span,
         reason="Kicked artifact entry requires sealed X, persistent control and legal attachment owners",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.enter.self",

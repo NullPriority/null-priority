@@ -10,6 +10,7 @@ from ..cast_cost_modifiers import (
 )
 from ..object_predicate import ObjectQuerySpec
 from .public_cast_cost_modifiers import _mana_adjustment
+from .descriptor_template_common import descriptor_envelope
 
 
 CHOSEN_TYPE_CAST_COST_TEMPLATE = "public-chosen-type-spell-cost-modifier-v1"
@@ -41,7 +42,8 @@ def chosen_type_spell_cost_handler(text: str):
         predicates_any=(ObjectQuerySpec(types_all=("creature",) if match["creature"] else ()),),
         mana_adjustment=adjustment,
     )
-    return CHOSEN_TYPE_CAST_COST_TEMPLATE, {
-        "handler_id": CHOSEN_TYPE_CAST_COST_HANDLER_ID, "schema_version": 1,
-        "event": "cast.cost.modify", "modifier": modifier.to_dict(),
-    }, CHOSEN_TYPE_CAST_COST_CAPABILITY
+    return CHOSEN_TYPE_CAST_COST_TEMPLATE, descriptor_envelope(
+        CHOSEN_TYPE_CAST_COST_HANDLER_ID,
+        "cast.cost.modify",
+        modifier=modifier.to_dict(),
+    ), CHOSEN_TYPE_CAST_COST_CAPABILITY

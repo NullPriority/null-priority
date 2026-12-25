@@ -35,6 +35,7 @@ from ..rules.source_references import (
     source_self_permanent_type,
 )
 from .counter_placement_templates import FIXED_COUNTER_NAME_PATTERN
+from .descriptor_template_common import descriptor_envelope
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .query_characteristic_templates import query_characteristic_quantity, query_characteristic_value
 
@@ -120,15 +121,14 @@ class FixedSelfEntryCounterTemplate:
     ) -> tuple[str, Mapping[str, Any], tuple[str, ...]]:
         return (
             FIXED_SELF_ENTRY_COUNTER_TEMPLATE,
-            {
-                "handler_id": "replacement.zone.self-entry-counter.v1",
-                "schema_version": 1,
-                "event": "zone.change",
-                "counter_name": self.counter_name,
-                "amount": self.amount,
-                "optional": False,
-                "rule_id": "614.1c",
-            },
+            descriptor_envelope(
+                "replacement.zone.self-entry-counter.v1",
+                "zone.change",
+                counter_name=self.counter_name,
+                amount=self.amount,
+                optional=False,
+                rule_id="614.1c",
+            ),
             self.capabilities,
         )
 

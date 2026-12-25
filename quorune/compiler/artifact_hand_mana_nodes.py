@@ -8,6 +8,7 @@ from ..public_quantity_mana_abilities import compile_mana_activation_costs
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode
+from .descriptor_template_common import descriptor_envelope
 
 
 def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, profile, residuals):
@@ -37,7 +38,6 @@ def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, pr
         node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not blockers,
         template_id="activated-mana-artifact-hand-reveal-v1", cost=activated_ability_cost(compiled),
-        handlers=({"handler_id": ARTIFACT_HAND_MANA_HANDLER_ID, "schema_version": 1, "event": "activate",
-                   "ability": spec.costs.to_dict()},),
+        handlers=(descriptor_envelope(ARTIFACT_HAND_MANA_HANDLER_ID, "activate", ability=spec.costs.to_dict()),),
         mechanics=(), residual_ids=dependencies, **gate.node_capabilities(),
     )

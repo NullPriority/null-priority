@@ -86,7 +86,6 @@ def main_phase_opponent_mana_node(*, node_id, line, material_line, span, card_na
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry, capability_profile=capability_profile)
     pending = gate.blocked_residuals(residuals, text=line, span=span,
         reason="Optional main-phase mana requires its target, public count and successful-result authority")
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="step.begin", event_condition=main_phase_opponent_mana_condition(),

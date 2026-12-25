@@ -19,11 +19,8 @@ from .closed_effect_programs import ClosedEffectProgramTemplate, _top_level_posi
 from .damage_templates import fixed_damage_effect_template
 from .miracle_nodes import _FIXED_MIRACLE
 from .oracle_source_text import without_parenthetical_reminder
+from .qualified_zone_event_bindings import _regex_fullmatch
 from .whole_hand_discard_templates import whole_hand_discard_draw_sequence_template
-
-
-def _regex_fullmatch(pattern, text, flags):
-    return re.fullmatch(pattern, text, flags)
 
 
 def _regex_escape(text):

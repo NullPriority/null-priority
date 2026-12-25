@@ -7,6 +7,7 @@ from ..target_restrictions import TargetRestrictionSpec,TARGET_RESTRICTION_HANDL
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def target_restriction_specs(text,*,source_name):
@@ -54,8 +55,11 @@ def target_restriction_node(*,node_id,line,material_line,span,source_name,card_t
         material="Enchanted creature can't be the target of spells."
     specs=target_restriction_specs(material,source_name=source_name)
     if specs is None:return None
-    descriptor={'handler_id':TARGET_RESTRICTION_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'restrictions':[spec.to_dict() for spec in specs]}
+    descriptor=descriptor_envelope(
+        TARGET_RESTRICTION_HANDLER,
+        'characteristics.evaluate',
+        restrictions=[spec.to_dict() for spec in specs],
+    )
     return runtime_handler_node(node_id=node_id,line=line,span=span,
         compiled=('static-fixed-target-prohibition-v1',(*extra,descriptor),capabilities),
         kind='static_ability',event='characteristics.evaluate',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),

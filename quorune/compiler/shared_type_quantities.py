@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from ..object_predicate import ObjectQuerySpec
 from ..recipient_modifier_model import RecipientQuantityKind, RecipientQuantitySpec, RECIPIENT_SHARED_NAME_CAPABILITY, RECIPIENT_SHARED_TYPE_CAPABILITY
 from ..semantic_runtime.shared_type_anthems import (SharedNameAnthemHandler, SharedTypeAnthemHandler, SHARED_NAME_ANTHEM_HANDLER, SHARED_TYPE_ANTHEM_HANDLER)
+from .descriptor_template_common import descriptor_envelope
 
 
 _SHARED_TYPE_MODIFIER = re.compile(
@@ -21,10 +22,13 @@ def _same_name_creature_anthem(text):
     )
     if match is None:
         return None
-    descriptor = {'handler_id': SHARED_NAME_ANTHEM_HANDLER, 'schema_version': 1, 'event': 'characteristics.evaluate',
-                  'condition': {'target_controller': 'source_controller', 'exclude_source': False,
+    descriptor = descriptor_envelope(
+        SHARED_NAME_ANTHEM_HANDLER,
+        'characteristics.evaluate',
+        condition={'target_controller': 'source_controller', 'exclude_source': False,
                                 'predicate': ObjectQuerySpec(zones=('battlefield',), types_all=('creature',), token=False).to_dict()},
-                  'modifier': {'power': int(match['power']), 'toughness': int(match['toughness'])}}
+        modifier={'power': int(match['power']), 'toughness': int(match['toughness'])},
+    )
     try:
         SharedNameAnthemHandler().validate(descriptor)
     except (TypeError, ValueError):
@@ -41,11 +45,14 @@ def shared_type_quantity_handler(text):
         return None
     quantity=RecipientQuantitySpec(RecipientQuantityKind.SHARED_CREATURE_TYPES,schema_version=2,
         controller_relation='source_controller' if match['domain'].casefold()=='you control' else 'any')
-    descriptor={'handler_id':SHARED_TYPE_ANTHEM_HANDLER,'schema_version':1,'event':'characteristics.evaluate',
-        'condition':{'target_controller':'any','predicate':ObjectQuerySpec(zones=('battlefield',),types_all=('creature',)).to_dict(),
+    descriptor=descriptor_envelope(
+        SHARED_TYPE_ANTHEM_HANDLER,
+        'characteristics.evaluate',
+        condition={'target_controller':'any','predicate':ObjectQuerySpec(zones=('battlefield',),types_all=('creature',)).to_dict(),
                      'exclude_source':False},
-        'relation':'none' if match['subject'].casefold()=='each creature' else 'source_attached_to_object',
-        'modifier':{'schema_version':1,'quantity':quantity.to_dict(),'power':int(match['power']),'toughness':int(match['toughness'])}}
+        relation='none' if match['subject'].casefold()=='each creature' else 'source_attached_to_object',
+        modifier={'schema_version':1,'quantity':quantity.to_dict(),'power':int(match['power']),'toughness':int(match['toughness'])},
+    )
     try:SharedTypeAnthemHandler().validate(descriptor)
     except (TypeError,ValueError):return None
     return 'continuous-recipient-shared-creature-type-v1',descriptor,(RECIPIENT_SHARED_TYPE_CAPABILITY,)

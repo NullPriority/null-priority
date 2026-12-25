@@ -65,7 +65,6 @@ def upkeep_game_win_node(*, node_id, line, material_line, span, card_name,
     )
     residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
                                           reason="The upkeep win requires its live intervening condition and outcome owner.")
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="step.begin", lowerable=True, exact=not gate.blockers,
