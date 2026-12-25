@@ -231,7 +231,7 @@ class P2WireSA30CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
-                    lambda: compile_oracle_card, lambda: _registry_without_cap,
+                    lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),
                 )
 
     def test_p2_wire_sa_30_fragment_manifest_well_formed(self) -> None:

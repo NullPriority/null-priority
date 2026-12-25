@@ -189,7 +189,7 @@ class P2WireSA14CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 assert_wire_card_missing_capability(
                     self, record, cap_id,
-                    lambda: compile_oracle_card, lambda: _registry_without_cap,
+                    lambda: compile_oracle_card, lambda: (lambda missing_cap: registry_without_cap(_DEFAULT_REGISTRY_PATH, missing_cap)),
                 )
 
 
