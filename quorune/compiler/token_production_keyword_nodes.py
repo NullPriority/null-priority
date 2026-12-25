@@ -121,8 +121,7 @@ def fixed_populate_keyword_node(*, node_id: str, line: str, material_line: str, 
         return None
     return OracleNode(node_id=node_id, kind="spell_ability", text=line, span=span, active_zone="stack",
         event="resolve", lowerable=True, exact=True, template_id=template.template_id, effects=(template.effect,),
-        mechanics=template.mechanics, capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint)
+        mechanics=template.mechanics, **gate.node_capabilities(closure_is_not_none=True))
 
 
 def fixed_token_action_keyword_node(**values):

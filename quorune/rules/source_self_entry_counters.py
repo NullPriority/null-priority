@@ -1,4 +1,5 @@
 """Source-self entry-counter shape and admission authority."""
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..source_self_entry_counter_model import (
     FIELD, MECHANIC, DEPENDENCIES, source_self_entry_counter_from_effect,
 )
@@ -32,6 +33,4 @@ def source_self_entry_counter_runtime_dependencies(program):
 
 
 def is_closed_source_self_entry_counter_program(program):
-    required = source_self_entry_counter_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(source_self_entry_counter_node_capabilities, program)

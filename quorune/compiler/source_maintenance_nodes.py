@@ -20,7 +20,7 @@ from ..object_predicate import ObjectQuerySpec
 from .fixed_effect_payment_templates import fixed_effect_payment_spec
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_counter_trigger_nodes import FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 from .public_history_conditions import fixed_public_history_condition
 
 
@@ -138,10 +138,8 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
         coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE)
     gate = explicit_capabilities_gate(dependencies,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(residuals, kind="dependency_contract", text=line,
-            span=span, reason="source maintenance requires verified fixed payment and default-result owners", blockers=gate.blockers),)
+    residual_ids = gate.blocked_residuals(residuals, text=line,
+        span=span, reason="source maintenance requires verified fixed payment and default-result owners")
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=template.event, event_condition=template.condition,

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .scope_store_common import resolving_stack_item
+from .rdup_5_common import is_closed_native_program
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 
@@ -223,11 +224,7 @@ def program_dependencies(program):
 
 
 def is_closed_sacrifice_return_program(program):
-    try:
-        required = program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(program_dependencies, program)
 
 
 def apply_sacrifice_return(host, effect, *, actor, reason):

@@ -62,10 +62,7 @@ def _apply_gate(node, gate, residuals, *, kind, reason, **changes):
         exact=True,
         lowerable=True,
         residual_ids=(),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
         runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))),
         **changes,
     )

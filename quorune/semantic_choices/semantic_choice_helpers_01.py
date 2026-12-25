@@ -486,6 +486,119 @@ def shared_extract_multi_refs_with_decline(response: Any, field_name: str) -> tu
     )
 
 
+def shared_extract_first_stripped_ref_decline_first(
+    response: Any,
+    field_name: str = "target_ref",
+) -> str:
+    if response is None:
+        return ""
+    if isinstance(response, str):
+        return response.strip()
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            val = shared_extract_first_stripped_ref_decline_first(item, field_name)
+            if val:
+                return val
+        return ""
+    if isinstance(response, TypingMapping):
+        if response.get("decline") is True or response.get("skip") is True:
+            return ""
+        for key in (field_name, "target_ref", "selected_ref", "chosen_ref", "ref"):
+            if key in response:
+                return shared_extract_first_stripped_ref_decline_first(response[key], field_name)
+        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
+            if key in response:
+                return shared_extract_first_stripped_ref_decline_first(response[key], field_name)
+        return ""
+    raise SemanticChoiceError(
+        f"Unsupported choice response: {type(response).__name__}"
+    )
+
+
+def shared_extract_refs_target_object_selected(response: Any, field_name: str) -> tuple[str, ...]:
+    if response is None:
+        return ()
+    if isinstance(response, str):
+        return (response,) if response else ()
+    if isinstance(response, (list, tuple)):
+        return tuple(str(item) for item in response if item is not None and str(item))
+    if isinstance(response, TypingMapping):
+        for key in (
+            field_name,
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "target_ref",
+            "object_ref",
+            "selected_ref",
+        ):
+            if key in response:
+                return shared_extract_refs_target_object_selected(response[key], field_name)
+        return ()
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_scalar_choice_value(response: Any, field_name: str) -> str:
+    if isinstance(response, str):
+        return response.strip()
+    if isinstance(response, TypingMapping):
+        for key in (field_name, "value", "choice", "selected", "ref", "target"):
+            val = response.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
+                return val[0].strip()
+    val = getattr(response, "value", None)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    values = getattr(response, "values", None)
+    if isinstance(values, TypingMapping):
+        inner = values.get(field_name)
+        if isinstance(inner, str) and inner.strip():
+            return inner.strip()
+    raise SemanticChoiceError(f"Missing scalar choice value for field {field_name!r}.")
+
+
+def shared_extract_ref_list_with_decline(response: Any, field_name: str) -> tuple[str, ...]:
+    if response is None:
+        return ()
+    if isinstance(response, str):
+        if response.lower() in ("", "none", "decline"):
+            return ()
+        return (response,)
+    if isinstance(response, (list, tuple)):
+        if not all(isinstance(r, str) for r in response):
+            raise SemanticChoiceError("Multi-ref response entries must be strings")
+        return tuple(response)
+    if isinstance(response, TypingMapping):
+        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
+            if key in response:
+                return shared_extract_ref_list_with_decline(response[key], field_name)
+    raise SemanticChoiceError(
+        f"Expected ref list response for '{field_name}', got {type(response).__name__}"
+    )
+
+
+def shared_extract_single_ref_object_selected(response: Any, field_name: str) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
+        return response[0]
+    if isinstance(response, TypingMapping):
+        for key in (
+            field_name,
+            "target_ref",
+            "object_ref",
+            "selected_ref",
+            "selected_refs",
+            "target_refs",
+            "refs",
+        ):
+            if key in response:
+                return shared_extract_single_ref_object_selected(response[key], field_name)
+    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+
+
 def shared_optional_int(value: Any) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return value

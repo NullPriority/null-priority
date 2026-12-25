@@ -79,14 +79,10 @@ def _linked_nodes(node_id, line, span, cost, capability_registry, capability_pro
         residuals, text=line, span=span,
         reason="Miracle requires the complete reveal, linked-trigger and casting lifecycle",
     )
-    closure = gate.closure
     common = dict(
         text=line, span=span, lowerable=True, exact=not residual_ids,
         mechanics=("miracle",), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return (
         OracleNode(

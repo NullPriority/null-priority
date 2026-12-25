@@ -31,7 +31,7 @@ def source_threshold_cast_counter_node(
     from . import regex_working_set as re
     from .dependency_gate import explicit_capabilities_gate
     from .fixed_numbers import fixed_number
-    from .ir_model import OracleNode, append_residual
+    from .ir_model import OracleNode
     from .public_event_binding_spec import public_event_source_subject
 
     parsed = native_source_threshold_grammar(material_line, card_name, re, public_event_source_subject, fixed_number)
@@ -41,12 +41,10 @@ def source_threshold_cast_counter_node(
     gate = explicit_capabilities_gate(
         SOURCE_THRESHOLD_CAST_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    rejected = ()
-    if gate.blockers:
-        rejected = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="A source counter threshold needs its original cast and source placement authority", blockers=gate.blockers,
-        ),)
+    rejected = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="A source counter threshold needs its original cast and source placement authority",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",

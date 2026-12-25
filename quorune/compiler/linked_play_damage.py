@@ -38,8 +38,7 @@ def pair_play_damage(nodes, residuals, *, source_name, oracle_id, face_id, capab
             node, kind="triggered_ability", active_zone="battlefield", event=event, event_condition=condition,
             effects=(effect,), template_id=template, exact=True, lowerable=True, residual_ids=(),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),
-            capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-            capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+            **gate.node_capabilities(closure_is_not_none=True),
         )
     retired = set(entry.residual_ids).union(reader.residual_ids)
     residuals[:] = [row for row in residuals if row.residual_id not in retired]

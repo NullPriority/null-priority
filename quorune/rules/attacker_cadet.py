@@ -4,6 +4,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..event_damage_source_model import EventDamageSourceReference
 from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_native_program
 
 ATTACK_CAPABILITY='damage.result.attacker_each_opponent_fixed'
 ACTIVATION_CAPABILITY='resolution.effect.cadet_then_controlled_haste'
@@ -82,8 +83,4 @@ def runtime_dependencies(program):
 def is_closed_cadet_activation(program):
     if ACTIVATION_MECHANIC not in program.coverage:
         return False
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(runtime_dependencies, program)

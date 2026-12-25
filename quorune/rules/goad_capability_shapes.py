@@ -4,6 +4,7 @@ from ..goad_instruction import validate_fixed_goad, GOAD_CAPABILITY, GOAD_MECHAN
 from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed,direct_target_predicate_capabilities
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def fixed_goad_node_capabilities(*,effects,target_schema,mechanic_ids,**kwargs):
@@ -35,5 +36,4 @@ def fixed_goad_node_capabilities(*,effects,target_schema,mechanic_ids,**kwargs):
 
 
 def is_closed_fixed_goad_program(program):
-    required=fixed_goad_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_goad_node_capabilities, program)

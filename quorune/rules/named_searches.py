@@ -4,6 +4,7 @@ from ..named_search_model import (
     NAMED_ZONE_SEARCH_CAPABILITY, NAMED_ZONE_SEARCH_MECHANIC, NAMED_ZONE_SEARCH_OPERATION,
     decode_named_zone_search, decode_named_zone_selection,
 )
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def named_zone_search_instruction_capabilities(effect):
@@ -46,9 +47,7 @@ def named_zone_search_node_capabilities(*, effects, target_schema, mechanic_ids)
 
 
 def is_closed_named_zone_search_program(program):
-    owners = named_zone_search_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(owners) and set(owners) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(named_zone_search_node_capabilities, program)
 
 
 

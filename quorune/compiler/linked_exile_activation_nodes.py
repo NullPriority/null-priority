@@ -184,9 +184,7 @@ def _compile_links(faces, *, material_line_for, capability_registry, capability_
                                           capability_profile=capability_profile)
         if gate.blockers or gate.closure is None:
             return faces
-        by_id[node.node_id] = replace(node, capability_dependencies=gate.capabilities,
-                                      capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-                                      capability_fingerprint=gate.closure.fingerprint)
+        by_id[node.node_id] = replace(node, **gate.node_capabilities(closure_is_not_none=True))
     updated = []
     for origin in faces:
         consumed = _exclusive_reader_residuals(origin, readers)
@@ -233,8 +231,7 @@ def compile_linked_exile_activation_faces(faces, *, material_line_for, capabilit
                     )
                     if gate.closure and not gate.blockers:
                         marked = replace(producer, effects=({**producer.effects[0], "spell_pair": LINKED_SPELL_PAIR},),
-                                         capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-                                         capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint)
+                                         **gate.node_capabilities(closure_is_not_none=True))
                         face = replace(face, nodes=tuple(marked if n is producer else n for n in face.nodes))
             updated.append(face)
     return tuple(updated)

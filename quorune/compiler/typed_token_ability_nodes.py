@@ -292,10 +292,7 @@ def _spell_outer_node(
         effects=effects,
         target_schema=target_schema,
         mechanics=mechanics,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

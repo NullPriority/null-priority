@@ -20,7 +20,7 @@ from ..semantic_runtime.context import semantic_source_context
 from .effect_shape_walkers import contains_nested_key
 from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
-from .rdup_5_common import controller_upkeep_condition, is_closed_native_program
+from .rdup_5_common import controller_upkeep_condition, is_closed_native_program, is_closed_typed_program
 
 
 REFLEXIVE_OTHER_COLOR_FIELD = "reflexive_other_permanent_color"
@@ -173,11 +173,7 @@ def optional_treasure_reflexive_node_capabilities(*, effects, target_schema, mec
 
 
 def is_closed_token_creation_reflexive_program(program) -> bool:
-    try:
-        required = token_creation_reflexive_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(token_creation_reflexive_runtime_dependencies, program)
 
 
 def authorize_token_creation_reflexive(host, effect, *, actor):

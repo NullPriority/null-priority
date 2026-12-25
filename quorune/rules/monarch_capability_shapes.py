@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Capability closure for fixed controller monarch designation."""
 
@@ -81,10 +82,7 @@ def fixed_monarch_node_capabilities(
 
 
 def is_closed_fixed_monarch_program(program) -> bool:
-    required = fixed_monarch_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_monarch_node_capabilities, program)
 
 
 __all__ = [

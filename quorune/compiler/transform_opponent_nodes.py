@@ -2,7 +2,7 @@
 
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .oracle_source_text import without_ability_word_label
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..player_result_events import PLAYER_LOST_GAME_EVENT
@@ -33,11 +33,8 @@ def transform_opponent_win_node(*, record, face_name, node_id, line, material_li
         return None
     gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    pending = ()
-    if gate.blockers:
-        pending = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="The chosen-player win requires the exact transform and committed loss scope",
-            blockers=gate.blockers),)
+    pending = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The chosen-player win requires the exact transform and committed loss scope")
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

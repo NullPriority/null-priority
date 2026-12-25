@@ -132,8 +132,6 @@ def madness_keyword_nodes(
         reason="Madness cast trigger lacks trusted capability closure",
         **gate_context,
     )
-    replacement_closure = replacement_gate.closure
-    trigger_closure = trigger_gate.closure
     replacement = OracleNode(
         node_id=f"{node_id}:replacement",
         kind="keyword_ability",
@@ -152,22 +150,7 @@ def madness_keyword_nodes(
         ),
         mechanics=("madness", "typed-discard-cause"),
         residual_ids=replacement_residuals,
-        capability_dependencies=replacement_gate.capabilities,
-        capability_closure=(
-            replacement_closure.reachable
-            if replacement_closure is not None
-            else ()
-        ),
-        capability_profile=(
-            replacement_closure.profile
-            if replacement_closure is not None
-            else None
-        ),
-        capability_fingerprint=(
-            replacement_closure.fingerprint
-            if replacement_closure is not None
-            else None
-        ),
+        **replacement_gate.node_capabilities(closure_is_not_none=True),
     )
     trigger = OracleNode(
         node_id=f"{node_id}:trigger",
@@ -193,18 +176,7 @@ def madness_keyword_nodes(
             "cr-603-handling-triggered-abilities",
         ),
         residual_ids=trigger_residuals,
-        capability_dependencies=trigger_gate.capabilities,
-        capability_closure=(
-            trigger_closure.reachable if trigger_closure is not None else ()
-        ),
-        capability_profile=(
-            trigger_closure.profile if trigger_closure is not None else None
-        ),
-        capability_fingerprint=(
-            trigger_closure.fingerprint
-            if trigger_closure is not None
-            else None
-        ),
+        **trigger_gate.node_capabilities(closure_is_not_none=True),
     )
     return replacement, trigger
 

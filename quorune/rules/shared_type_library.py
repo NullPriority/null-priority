@@ -8,7 +8,7 @@ from .shared_type_library_model import (
 )
 from ..shared_creature_type_model import SharedCreatureTypeObject, canonical_creature_types
 from ..continuous_effect_model import ContinuousObjectIdentity
-from .rdup_5_common import controller_upkeep_condition
+from .rdup_5_common import controller_upkeep_condition, is_closed_node_capabilities_program
 
 
 def shared_type_library_payload_dependencies(value):
@@ -72,6 +72,4 @@ def mandatory_shared_type_cast_program_dependencies(program):
 
 
 def is_closed_shared_type_library_program(program):
-    required = shared_type_library_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(shared_type_library_node_capabilities, program)

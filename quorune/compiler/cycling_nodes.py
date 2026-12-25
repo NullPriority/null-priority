@@ -233,6 +233,5 @@ def cycling_x_token_node(
         template_id="self-cycled-announced-x-pilot-tokens-v1" if pilots else "self-cycled-announced-x-shark-token-v1",
         effects=(cycling_x_token_effect(pilots=pilots),),
         mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )

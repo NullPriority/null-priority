@@ -11,7 +11,7 @@ from ..rules.upkeep_game_win import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_numbers import fixed_number
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .oracle_source_text import without_ability_word_label
 from .public_state_queries import fixed_public_state_condition
 
@@ -63,11 +63,8 @@ def upkeep_game_win_node(*, node_id, line, material_line, span, card_name,
         upkeep_game_win_capabilities(condition),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                                        reason="The upkeep win requires its live intervening condition and outcome owner.",
-                                        blockers=gate.blockers),)
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+                                          reason="The upkeep win requires its live intervening condition and outcome owner.")
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

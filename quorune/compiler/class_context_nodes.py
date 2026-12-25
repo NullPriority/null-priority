@@ -282,10 +282,7 @@ def _with_class_dependency(
         exact=node.exact and not gate.blockers,
         mechanics=tuple(dict.fromkeys((*node.mechanics, CLASS_MECHANIC_ID))),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
 
 

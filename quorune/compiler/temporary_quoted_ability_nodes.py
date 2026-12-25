@@ -81,10 +81,7 @@ def _life_loss_self_death_grant_inner(inner, *, capability_registry, capability_
     return replace(inner, event="permanent.graveyard.self", effects=(granted_self_death_return_effect(),),
                    template_id="granted-self-death-tapped-owner-return-v1",
                    mechanics=tuple(value for value in inner.mechanics if value != EVENT_BATTLEFIELD_RETURN_MECHANIC),
-                   capability_dependencies=gate.capabilities,
-                   capability_closure=gate.closure.reachable if gate.closure else (),
-                   capability_profile=gate.closure.profile if gate.closure else None,
-                   capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+                   **gate.node_capabilities())
 
 
 _LAND_MANA_MODE = re.compile(

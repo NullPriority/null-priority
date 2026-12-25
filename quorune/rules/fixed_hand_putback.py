@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Exact capability ownership for current-hand fixed putbacks after drawing."""
 
@@ -39,6 +40,4 @@ def fixed_putback_payload_dependencies(value):
 
 
 def is_closed_fixed_putback_program(program):
-    required=fixed_putback_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_putback_node_capabilities, program)

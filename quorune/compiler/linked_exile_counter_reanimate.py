@@ -87,7 +87,6 @@ def compile_linked_exile_counter_reanimate_faces(
         )
 
         nodes = list(face.nodes)
-        ec = exile_gate.closure
         nodes[exile_idx] = replace(
             exile_node,
             effects=(exile_instruction(),),
@@ -98,12 +97,8 @@ def compile_linked_exile_counter_reanimate_faces(
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-603-handling-triggered-abilities", "cr-607-linked-abilities", "cr-115-targets"),
             residual_ids=exile_blocked,
-            capability_dependencies=exile_gate.capabilities,
-            capability_closure=ec.reachable if ec else (),
-            capability_profile=ec.profile if ec else None,
-            capability_fingerprint=ec.fingerprint if ec else None,
+            **exile_gate.node_capabilities(),
         )
-        rc = reanimate_gate.closure
         nodes[reanimate_idx] = replace(
             reanimate_node,
             effects=(reanimate_instruction(),),
@@ -120,10 +115,7 @@ def compile_linked_exile_counter_reanimate_faces(
                 "cr-701-17-sacrifice",
             ),
             residual_ids=reanimate_blocked,
-            capability_dependencies=reanimate_gate.capabilities,
-            capability_closure=rc.reachable if rc else (),
-            capability_profile=rc.profile if rc else None,
-            capability_fingerprint=rc.fingerprint if rc else None,
+            **reanimate_gate.node_capabilities(),
         )
         # Drop the old residual replaced by the newly exact reanimate node (if any).
         dropped_ids = set(reanimate_node.residual_ids) if not reanimate_blocked else set()

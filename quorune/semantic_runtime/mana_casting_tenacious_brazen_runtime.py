@@ -18,6 +18,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,20 +93,7 @@ from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_typ
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    ann = getattr(state, "annotations", None)
-    if isinstance(ann, list):
-        return ann
-    if ann is None:
-        new_list: list[dict[str, Any]] = []
-        setattr(state, "annotations", new_list)
-        return new_list
-    if isinstance(ann, dict):
-        bucket = ann.setdefault("p2_b6_14_riders", [])
-        if not isinstance(bucket, list):
-            bucket = []
-            ann["p2_b6_14_riders"] = bucket
-        return bucket
-    return []
+    return shared_ensure_annotations_list_bucket(state, "p2_b6_14_riders", init_when_none=True)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list

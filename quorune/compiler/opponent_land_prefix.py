@@ -28,8 +28,7 @@ def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="
         return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
             event="spell.cast", event_condition=rules.condition(), effects=(rules.effect(),), lowerable=True,
             exact=not blockers, template_id=rules.TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            residual_ids=blockers, capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+            residual_ids=blockers, **gate.node_capabilities())
     match = _COMBAT_TARGET_LAND_PREFIX.fullmatch(" ".join(material_line.split()))
     if match is None:
         return None
@@ -49,7 +48,4 @@ def opponent_land_prefix_node(*, node_id, line, material_line, span, card_name="
         effects=(rules.target_effect(land_count),), lowerable=True,
         exact=not blockers, template_id=rules.TARGET_TEMPLATE,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blockers, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=blockers, **gate.node_capabilities())

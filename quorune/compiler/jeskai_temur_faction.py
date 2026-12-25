@@ -5,7 +5,7 @@ from ..rules.jeskai_temur_faction import (
     jeskai_condition, jeskai_effect, temur_descriptor,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .static_runtime_nodes import runtime_handler_node
 
 
@@ -39,13 +39,10 @@ def _jeskai_trigger_node(*, node_id, line, span, capability_registry, capability
     gate = explicit_capabilities_gate(
         JESKAI_CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual = ()
-    if gate.blockers:
-        residual = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="The Jeskai branch requires its entry choice and grouped dealt damage",
-            blockers=gate.blockers,
-        ),)
+    residual = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="The Jeskai branch requires its entry choice and grouped dealt damage",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

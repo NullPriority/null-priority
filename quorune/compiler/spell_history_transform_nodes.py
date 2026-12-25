@@ -15,7 +15,7 @@ from ..spell_history_transform_model import (
     SpellHistoryTransformSpec,
 )
 from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 def previous_turn_transform_trigger_node(
@@ -128,13 +128,10 @@ def paid_noncreature_counter_transform_node(
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    rejected = ()
-    if gate.blockers:
-        rejected = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="The paid noncreature cast requires the committed occurrence and its ordered transform",
-            blockers=gate.blockers,
-        ),)
+    rejected = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="The paid noncreature cast requires the committed occurrence and its ordered transform",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

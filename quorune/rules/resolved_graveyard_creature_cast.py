@@ -9,6 +9,7 @@ from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .owned_graveyard_turn_play import GraveyardTurnPlay
+from .rdup_5_common import is_closed_native_program
 
 
 CAPABILITY = "casting.permission.resolved_one_owned_graveyard_creature"
@@ -72,11 +73,7 @@ def graveyard_creature_grant_dependencies(program):
 
 
 def is_closed_graveyard_creature_grant_program(program):
-    try:
-        required = graveyard_creature_grant_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(graveyard_creature_grant_dependencies, program)
 
 
 def grant_one_graveyard_creature_cast(host, effect, *, actor, reason):

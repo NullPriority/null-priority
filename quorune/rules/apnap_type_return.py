@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_4_common import is_closed_redirection_program
 
 TYPE_RETURN_FIELD = "apnap_creature_type_return"
 TYPE_RETURN_CAPABILITY = "zone.graveyard.return_apnap_chosen_type_union"
@@ -54,11 +55,7 @@ def type_return_program_dependencies(program):
 def is_closed_type_return_program(program):
     if TYPE_RETURN_CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = type_return_program_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, type_return_program_dependencies)
 
 
 def bind_type_return(host, item, effect):

@@ -33,7 +33,7 @@ from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..player_maximum_model import LAND_COUNT_METRIC, uses_land_count_maximizers
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import contains_nested_key, nested_effects
-from .rdup_5_common import controller_upkeep_condition
+from .rdup_5_common import controller_upkeep_condition, is_closed_node_capabilities_program
 from .graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from .keep_permanents_by_type import (
     KEEP_PERMANENTS_BY_TYPE_OPERATION, keep_by_type_capabilities, keep_by_type_runtime_dependencies,
@@ -272,9 +272,7 @@ def _greatest_power_sacrifice_dependencies(spec):
 
 
 def is_closed_affected_player_sacrifice_program(program: Any) -> bool:
-    required=fixed_affected_player_sacrifice_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema,mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_affected_player_sacrifice_node_capabilities, program)
 
 
 def _specialized_sacrifice_node_capabilities(effect, target_schema):

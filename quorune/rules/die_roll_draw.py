@@ -13,6 +13,7 @@ from ..game_hand_size_model import (
 )
 from ..replacement.immutable import FrozenMap
 from .night_shift_dice import roll_adjusted_game_die
+from .rdup_4_common import is_closed_redirection_program
 
 MECHANIC = "single-d20-draw-game-hand-size"
 CAPABILITY = "random.die.single_d20_draw"
@@ -87,11 +88,7 @@ def controller_hand_count_draw_and_size_node_capabilities(*, effects, target_sch
 def is_closed_controller_hand_count_draw_and_size_program(program) -> bool:
     if program.provenance.get("template_id") != HAND_COUNT_TEMPLATE:
         return False
-    try:
-        dependencies = die_draw_hand_size_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(dependencies) and set(dependencies) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, die_draw_hand_size_runtime_dependencies)
 
 
 def declared_die_draw_node_capabilities(effects, target_schema, mechanics, cost_schema):

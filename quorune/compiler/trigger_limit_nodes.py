@@ -195,12 +195,9 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     if gate.blockers:
         residual_ids = (append_residual(arguments["residuals"],kind="dependency_contract",text=line,span=node.span,
             reason="trigger use limit depends on untrusted capability contracts",blockers=gate.blockers),)
-    closure = gate.closure
     return replace(node,text=line,trigger_limit=limit.to_dict(),exact=not gate.blockers,
         runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))),
-        residual_ids=residual_ids,capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=residual_ids,**gate.node_capabilities())
 
 
 def _graveyard_entry_copy_trigger(line, body, arguments):

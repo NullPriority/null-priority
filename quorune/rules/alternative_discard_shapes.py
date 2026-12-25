@@ -4,6 +4,7 @@ from ..alternative_discard_model import (AlternativeDiscardCountSpec,ALTERNATIVE
     ALTERNATIVE_DISCARD_MECHANIC,alternative_discard_count)
 from .affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
 from .node_capability_shapes import fixed_draw_node_capabilities
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def alternative_discard_node_capabilities(*,effects,target_schema,mechanic_ids):
@@ -25,6 +26,4 @@ def alternative_discard_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def is_closed_alternative_discard_program(program):
-    required=alternative_discard_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-        mechanic_ids=program.coverage)
-    return bool(required and set(required)<=set(program.capability_dependencies))
+    return is_closed_node_capabilities_program(alternative_discard_node_capabilities, program)

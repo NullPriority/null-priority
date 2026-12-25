@@ -68,15 +68,13 @@ def compile_nonmana_kicker(material_line,*,oracle_line,line_index):
 
 def nonmana_kicker_keyword_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
     from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode,append_residual
+    from .ir_model import OracleNode
     spec=compile_nonmana_kicker(material_line,oracle_line=line,line_index=span.line-1)
     if spec is None:return None
     dependencies=nonmana_kicker_dependencies(spec)
     gate=explicit_capabilities_gate(dependencies,capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=()
-    if gate.blockers:
-        residual_ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-            reason='Fixed nonmana Kicker requires complete represented payment authority',blockers=gate.blockers),)
+    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Fixed nonmana Kicker requires complete represented payment authority')
     handler={'handler_id':NONMANA_KICKER_HANDLER,'schema_version':1,'event':'cast.cost',
         REQUIRES_COMPLETE_CARD_PROGRAM_FIELD:True,'kicker':spec.to_dict()}
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='cast.cost',

@@ -1,6 +1,7 @@
 """Closed optional loyalty attachment and counter sequence."""
 
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_typed_program
 
 
 LOYALTY_ATTACHMENT_CAPABILITY = "activation.loyalty.optional_attach_creature_counter"
@@ -58,8 +59,4 @@ def loyalty_attachment_runtime_dependencies(program):
 
 def is_closed_loyalty_attachment_program(program):
     """Promote only the independently validated loyalty pair and dependencies."""
-    try:
-        required = loyalty_attachment_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(loyalty_attachment_runtime_dependencies, program)

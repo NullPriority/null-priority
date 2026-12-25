@@ -370,10 +370,7 @@ def fixed_keyword_event_effect_node(
             effects=({"op": "draw", "player": "$controller", "count": 1, "private": True},),
             target_schema=None, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=(capability, "cr-603-handling-triggered-abilities"),
-            residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=residual_ids, **gate.node_capabilities(),
         )
 
     mobilize_scaled = mechanics == (graveyard_mobilize.MECHANIC,)
@@ -461,12 +458,7 @@ def fixed_keyword_event_effect_node(
             "cr-603-handling-triggered-abilities",
         ),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

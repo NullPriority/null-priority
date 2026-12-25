@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..public_zone_moves import FIXED_OWNER_ZONE_MOVE_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
 from .night_shift_dice import roll_adjusted_game_die
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "random.die.owner_library_depth"
@@ -83,11 +84,7 @@ def die_library_depth_runtime_dependencies(program):
 def is_closed_die_library_depth_program(program):
     if CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = die_library_depth_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(die_library_depth_runtime_dependencies, program)
 
 
 def bind_die_library_depth(host, item, effect, *, instruction_pointer):

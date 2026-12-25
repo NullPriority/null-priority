@@ -97,21 +97,15 @@ def _compile_beam_me_up_keyword_faces(
                 continue
             changed = True
             lowered_texts.add(node.text)
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason=(
-                            "Beam me up requires trusted capability "
-                            f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
-                        ),
-                        blockers=gate.blockers,
-                    ),
-                )
+            residual_ids = gate.blocked_residuals(
+                residuals,
+                text=node.text,
+                span=node.span,
+                reason=(
+                    "Beam me up requires trusted capability "
+                    f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
+                ),
+            )
             new_nodes.append(
                 OracleNode(
                     node_id=node.node_id,
@@ -186,21 +180,15 @@ def _compile_marooned_faces(
                 new_nodes.append(node)
                 continue
             changed = True
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason=(
-                            "Marooned 'can't be beamed up' requires trusted capability "
-                            f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
-                        ),
-                        blockers=gate.blockers,
-                    ),
-                )
+            residual_ids = gate.blocked_residuals(
+                residuals,
+                text=node.text,
+                span=node.span,
+                reason=(
+                    "Marooned 'can't be beamed up' requires trusted capability "
+                    f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
+                ),
+            )
             has_untap_clause = "doesn't untap" in material_line_for(node.text).casefold()
             untap_handler = (
                 static_untap_step_handler(
@@ -256,21 +244,15 @@ def _compile_marooned_faces(
                     capability_registry=capability_registry,
                     capability_profile=capability_profile,
                 )
-                untap_residuals: tuple[str, ...] = ()
-                if untap_gate.blockers:
-                    untap_residuals = (
-                        append_residual(
-                            residuals,
-                            kind="dependency_contract",
-                            text=node.text,
-                            span=node.span,
-                            reason=(
-                                "Marooned untap restriction requires trusted capability "
-                                f"{untap_cap_tuple!r} for profile {capability_profile!r}."
-                            ),
-                            blockers=untap_gate.blockers,
-                        ),
-                    )
+                untap_residuals = untap_gate.blocked_residuals(
+                    residuals,
+                    text=node.text,
+                    span=node.span,
+                    reason=(
+                        "Marooned untap restriction requires trusted capability "
+                        f"{untap_cap_tuple!r} for profile {capability_profile!r}."
+                    ),
+                )
                 untap_closure = untap_gate.closure
                 new_nodes.append(
                     OracleNode(
@@ -339,21 +321,15 @@ def _compile_scotty_faces(
                 continue
             changed = True
             lowered_texts.add(node.text)
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason=(
-                            "Scotty's Beam me up grant requires trusted capability "
-                            f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
-                        ),
-                        blockers=gate.blockers,
-                    ),
-                )
+            residual_ids = gate.blocked_residuals(
+                residuals,
+                text=node.text,
+                span=node.span,
+                reason=(
+                    "Scotty's Beam me up grant requires trusted capability "
+                    f"{BEAM_ME_UP_CAPABILITY_ID!r} for profile {capability_profile!r}."
+                ),
+            )
             new_nodes.append(
                 OracleNode(
                     node_id=node.node_id,

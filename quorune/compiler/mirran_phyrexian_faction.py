@@ -3,7 +3,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import mirran_phyrexian_faction as rules
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def mirran_phyrexian_face_compiler(fallback, source):
@@ -23,12 +23,10 @@ def mirran_phyrexian_face_compiler(fallback, source):
             rules.dependencies(choice), capability_registry=fields["capability_registry"],
             capability_profile=fields["capability_profile"],
         )
-        residual = ()
-        if gate.blockers:
-            residual = (append_residual(
-                fields["residuals"], kind="dependency_contract", text=line, span=fields["span"],
-                reason="Faction trigger requires its original choice, occurrence, and result", blockers=gate.blockers,
-            ),)
+        residual = gate.blocked_residuals(
+            fields["residuals"], text=line, span=fields["span"],
+            reason="Faction trigger requires its original choice, occurrence, and result",
+        )
         closure = gate.closure
         return OracleNode(
             node_id=fields["node_id"], kind="triggered_ability", text=line, span=fields["span"],

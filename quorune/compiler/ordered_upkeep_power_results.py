@@ -7,7 +7,7 @@ from ..rules.cumulative_object_upkeep import CONTROLLER_UPKEEP
 from ..rules.ordered_upkeep_power_results import DEPENDENCIES, MECHANIC, TEMPLATE, ordered_upkeep_power_stages
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 
 
 def ordered_upkeep_power_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -17,12 +17,10 @@ def ordered_upkeep_power_node(*, node_id, line, material_line, span, capability_
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    bad = ()
-    if gate.blockers:
-        bad = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
-            reason="The ordered upkeep power results require their independent condition and outcome owners.",
-        ),)
+    bad = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="The ordered upkeep power results require their independent condition and outcome owners.",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",

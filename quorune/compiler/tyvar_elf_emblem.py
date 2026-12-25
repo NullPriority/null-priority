@@ -10,5 +10,4 @@ def child(body,*,node_id,span,registry,profile):
     if gate.blockers or gate.closure is None:return None
     return OracleNode(node_id=node_id,kind='triggered_ability',text=body,span=span,active_zone='command',
         event='spell.cast',event_condition=condition(),lowerable=True,exact=True,template_id='emblem-elf-spell-haste-draw-v1',
-        effects=effects(),capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile,capability_fingerprint=gate.closure.fingerprint)
+        effects=effects(), **gate.node_capabilities(closure_is_not_none=True))

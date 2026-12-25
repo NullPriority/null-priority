@@ -45,11 +45,9 @@ def paired_linked_exile_characteristics(nodes, residuals, *, source_name, face, 
         return nodes
     residuals[:] = [residual for residual in residuals if residual.residual_id not in setting.residual_ids]
     return [replace(entry, effects=({"op": "offer_optional_effect", "player": "$controller", "effects": [exile]},),
-                    template_id="linked-characteristic-exile-v1", mechanics=mechanics, capability_dependencies=entry_gate.capabilities,
-                    capability_closure=entry_gate.closure.reachable, capability_profile=entry_gate.closure.profile,
-                    capability_fingerprint=entry_gate.closure.fingerprint),
+                    template_id="linked-characteristic-exile-v1", mechanics=mechanics,
+                    **entry_gate.node_capabilities(closure_is_not_none=True)),
             replace(setting, event="characteristics.evaluate", lowerable=True, exact=True,
                     template_id="linked-exile-static-characteristics-v1",
-                    handlers=(descriptor_for_link(binding),), residual_ids=(), capability_dependencies=setting_gate.capabilities,
-                    capability_closure=setting_gate.closure.reachable, capability_profile=setting_gate.closure.profile,
-                    capability_fingerprint=setting_gate.closure.fingerprint)]
+                    handlers=(descriptor_for_link(binding),), residual_ids=(),
+                    **setting_gate.node_capabilities(closure_is_not_none=True))]

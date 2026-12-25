@@ -11,6 +11,7 @@ from .graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from ..discard_result_model import FIXED_SUBSET_DISCARD_DRAW_CAPABILITY, FIXED_SUBSET_DISCARD_DRAW_MECHANIC
 from ..discard_result_model import validate_fixed_subset_discard_draw
 from ..discard_result_model import VARIABLE_SUBSET_DISCARD_DRAW_CAPABILITY, VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC, validate_variable_subset_discard_draw
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def discard_result_node_capabilities(*, effects, target_schema, mechanic_ids, **kwargs):
@@ -163,5 +164,4 @@ def event_player_discard_result_runtime_dependencies(program):
 
 
 def is_closed_discard_result_program(program):
-    deps = discard_result_node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(deps) and set(deps) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(discard_result_node_capabilities, program)

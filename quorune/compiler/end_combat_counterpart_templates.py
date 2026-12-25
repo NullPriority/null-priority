@@ -10,7 +10,7 @@ from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 def fixed_end_combat_counterpart_result(
@@ -54,13 +54,10 @@ def end_combat_counterpart_node(
     gate = explicit_capabilities_gate(
         spec.capabilities, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="End-of-combat counterparts require the live combat query and simultaneous result owners",
-            blockers=gate.blockers,
-        ),)
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="End-of-combat counterparts require the live combat query and simultaneous result owners",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

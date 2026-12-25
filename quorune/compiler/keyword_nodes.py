@@ -220,12 +220,8 @@ def _gate_fields(gate: DependencyGate, *, active: bool = True) -> dict[str, Any]
             "capability_profile": None,
             "capability_fingerprint": None,
         }
-    closure = gate.closure
     return {
-        "capability_dependencies": gate.capabilities,
-        "capability_closure": closure.reachable if closure is not None else (),
-        "capability_profile": closure.profile if closure is not None else None,
-        "capability_fingerprint": closure.fingerprint if closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     }
 
 

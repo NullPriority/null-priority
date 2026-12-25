@@ -26,6 +26,7 @@ from ..opponent_library_exile_model import (
 from ..replacement.immutable import FrozenMap
 from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_5_common import is_closed_typed_program
 
 
 EACH_OPPONENT_TOP_EXILE_MECHANIC = "fixed-each-opponent-library-top-exile"
@@ -180,11 +181,7 @@ def is_closed_draw_then_opponent_exile_program(program):
 def is_closed_free_one_opponent_exile_program(program):
     if FREE_ONE_TURN_PLAY_CAPABILITY not in program.capability_dependencies:
         return False
-    try:
-        required = library_exile_trigger_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(library_exile_trigger_runtime_dependencies, program)
 
 
 def library_exile_trigger_runtime_dependencies(program):
