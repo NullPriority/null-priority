@@ -22,6 +22,7 @@ from quorune.zone_object_state import (
     mark_library_card_exiled_face_down,
 )
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class RulesB2w3ExilePileProjectionTests(unittest.TestCase):
@@ -32,18 +33,15 @@ class RulesB2w3ExilePileProjectionTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         return session, engine

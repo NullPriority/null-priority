@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_02 import shared_card_controller_811a1a86 as _card_controller
 from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_owner
+from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
@@ -1169,21 +1170,9 @@ def bind_p2_b4_57_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_57_OPS:
         return None
-    controller = str(raw_effect.get("player") or getattr(item, "controller", "") or "")
-    if controller == "$controller":
-        controller = str(getattr(item, "controller", "") or "")
-    source_oid = str(
-        raw_effect.get("_source_object_id") or getattr(item, "source_object_id", "") or ""
+    _controller, _source_oid, _source_ref, bound = shared_bind_effect_player_and_source(
+        host, item, raw_effect, card_by_oid_or_ref_fn=_card_by_object_id_or_ref
     )
-    source_ref = str(raw_effect.get("_source_ref") or "")
-    if not source_ref and source_oid:
-        card = _card_by_object_id_or_ref(host, source_oid)
-        if card is not None:
-            source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["player"] = controller
-    bound["_source_object_id"] = source_oid
-    bound["_source_ref"] = source_ref
     ctx = getattr(item, "context", None)
     if isinstance(ctx, Mapping):
         for key in (

@@ -45,6 +45,10 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
+from card_setup_support import (
+    make_default_test_session,
+    register_fixture_card,
+)
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -216,18 +220,15 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None
@@ -237,17 +238,8 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
         return session
 
     def register(self, engine, *names: str) -> None:
-        register_generated_programs(
-            self.db,
-            engine.semantics,
-            tuple(self.db.lookup(name) for name in names),
-            trust_level="provisional",
-            capability_registry=self.capabilities,
-            capability_profile=engine.state.config.review_profile,
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
+        register_fixture_card(
+            self, engine, *names, register_fn=register_generated_programs
         )
 
     def add_card(

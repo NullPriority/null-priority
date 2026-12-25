@@ -11,6 +11,7 @@ from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from card_setup_support import find_owned_printed_card
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -48,11 +49,7 @@ class StackCounterRuleTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     def put_spell_on_stack(
         self,

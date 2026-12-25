@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
@@ -159,19 +160,8 @@ def execute_charnel_serenade_reanimate_intent(
     card = sink._resolve_object(intent.actor, intent.card_ref, zones={"graveyard"})
     if card is None or card.owner != intent.actor or card.logical_object_id != intent.expected_logical_object_id:
         return None
-    zone_intent = ZoneMoveIntent(
-        actor=intent.actor,
-        object_ref=intent.card_ref,
-        expected_zones=("graveyard",),
-        destination="battlefield",
-        reason=intent.reason,
-        new_controller=intent.actor,
-        tapped_policy="untapped",
-        optional_if_missing=True,
-        expected_zone_change_counter=card.zone_change_counter,
-        effect_entry_counters=(
-            EffectEntryCounter(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
-        ),
+    zone_intent = shared_graveyard_to_battlefield_zone_move_intent(
+        intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
     return intent.card_ref

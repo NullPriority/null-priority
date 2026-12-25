@@ -10,6 +10,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_49 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import (
+    assert_expected_node_capability_dependencies,
+    assert_missing_and_none_registry_fail_closed,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 NECROPOLIS_FIEND_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-49-necropolis-fiend"]["nodes"][0]["capability_deps"])
@@ -122,15 +126,9 @@ class P2WireSA49Tests(unittest.TestCase):
             "Selvala's Stampede": (0, SELVALAS_STAMPEDE_CAPS),
             "Shiko and Narset, Unified": (1, SHIKO_NARSET_FLURRY_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
 
     def test_p2_wire_sa_49_preserves_already_exact_nodes(self) -> None:
         fiend = self._compile("Necropolis Fiend", self.reg_with_caps).faces[0]
@@ -167,18 +165,9 @@ class P2WireSA49Tests(unittest.TestCase):
             ("Selvala's Stampede", CAPABILITY_SELVALAS_STAMPEDE),
             ("Shiko and Narset, Unified", CAPABILITY_SHIKO_NARSET_FLURRY),
         )
-        for name, missing_cap in checks:
-            ir_missing = self._compile(name, _registry_without_cap(missing_cap))
-            face_missing = ir_missing.faces[0]
-            self.assertFalse(face_missing.exact, f"{name} must fail closed when {missing_cap} is missing")
-            blockers = {b for r in face_missing.residuals for b in r.blockers}
-            self.assertIn(f"capability:missing:{missing_cap}", blockers)
-
-            ir_none = self._compile(name, None)
-            face_none = ir_none.faces[0]
-            self.assertFalse(face_none.exact, f"{name} must fail closed when registry is None")
-            none_blockers = {b for r in face_none.residuals for b in r.blockers}
-            self.assertIn(f"capability:{missing_cap}", none_blockers)
+        assert_missing_and_none_registry_fail_closed(
+            self, self._compile, _registry_without_cap, checks
+        )
 
     def test_p2_wire_sa_49_generated_programs_contract(self) -> None:
         for name in FAMILY_CARDS:

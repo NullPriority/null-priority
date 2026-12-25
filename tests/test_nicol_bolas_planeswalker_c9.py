@@ -1,15 +1,10 @@
 """A planeswalker loyalty result pins the target player's ordered choices."""
-import json,tempfile,unittest
-from pathlib import Path
+import json,unittest
 from unittest.mock import patch
-from common import ROOT
+from fixture_db_support import setup_bound_fixture_class
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 TEXT=('+3: Destroy target noncreature permanent.\n−2: Gain control of target creature.\n'
       '−9: Nicol Bolas deals 7 damage to target player or planeswalker. That player or that planeswalker\'s controller '
@@ -18,10 +13,11 @@ TEXT=('+3: Destroy target noncreature permanent.\n−2: Gain control of target c
 class NicolBolasPlaneswalkerC9Tests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Loyalty',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Loyalty",
+        )
 
     def test_c263_original_and_native_result_mutation(self):
         record=self.db.lookup('Nicol Bolas, Planeswalker',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

@@ -65,6 +65,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
 
 
 def result_effect(
@@ -128,17 +129,8 @@ class DamageResultEventTests(unittest.TestCase):
                 capability_profile="commander_review",
                 promote_exact_runtime_handlers=True,
             )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)

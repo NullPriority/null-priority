@@ -13,6 +13,7 @@ from quorune.carddb import CardDatabase
 # Constants migrated from retired quorune.compiler.p2_wire_sa_52 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import assert_card_exact_and_fail_closed
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 CAP_GATE_TO_THE_AFTERLIFE = 'activation.search_multi_zone.named_god_pharaohs_gift_six_creatures'
@@ -91,62 +92,24 @@ class P2WireSa52Tests(unittest.TestCase):
         wired_indices: tuple[int, ...],
         expected_program_count: int,
     ) -> None:
-        rec = self.db.lookup(name, fuzzy=False)
-        self.assertIsNotNone(rec, name)
-
-        # Positive: all fragment capabilities promoted & trusted.
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
-        )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
-        self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
-
-        for idx, template_id in kept_exact_indices:
-            self.assertTrue(ir.faces[0].nodes[idx].exact)
-            self.assertEqual(template_id, ir.faces[0].nodes[idx].template_id)
-
-        for idx in wired_indices:
-            node = ir.faces[0].nodes[idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
-            self.assertEqual(PROFILE, node.capability_profile)
-            self.assertTrue(node.capability_closure)
-
-        programs = generated_programs(
+        ir_none = assert_card_exact_and_fail_closed(
+            self,
             self.db,
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+            name=name,
+            cap_id=cap_id,
+            deps=deps,
+            expected_node_count=expected_node_count,
+            kept_exact_indices=kept_exact_indices,
+            wired_indices=wired_indices,
+            expected_program_count=expected_program_count,
+            reg_with_caps=self.reg_with_caps,
+            base_registry=self.base_registry,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
+            registry_without_fn=_registry_without,
+            all_blockers_fn=_all_blockers,
+            profile=PROFILE,
         )
-        self.assertEqual(expected_program_count, len(programs))
-        for prog in programs:
-            self.assertEqual(rec.oracle_id, prog.oracle_id)
-            self.assertTrue(prog.key)
-
-        # Negative: missing required capability fails closed with capability:missing:<id>.
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
-            rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        # Negative: capability_registry=None fails closed with capability:<id>.
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
         self.assertIn(f"capability:{cap_id}", _all_blockers(ir_none))
 
     def test_p2_wire_sa_52_gate_to_the_afterlife_exact_and_fail_closed(self) -> None:

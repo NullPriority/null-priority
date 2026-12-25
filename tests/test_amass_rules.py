@@ -38,6 +38,7 @@ from quorune.rules.node_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from tests.common import DB_PATH, keep_all, load_assets, make_session, register_current_fixture_programs
+from engine_advance_support import keep_all_and_reset_priority
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -306,11 +307,7 @@ class AmassRuntimeTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.stack.clear()
         session.commands.clear()

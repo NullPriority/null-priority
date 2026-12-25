@@ -1,7 +1,7 @@
 """Land sacrifice uses the current graveyard count and original source copy."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -25,10 +25,12 @@ class ScouringSwarmC8Tests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Scouring Swarm',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_original_and_branch_native_mutation(self):
-        record=self.db.lookup('Scouring Swarm',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.scouring_swarm_branches.native_scouring_swarm_body',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Scouring Swarm",
+            "quorune.compiler.scouring_swarm_branches.native_scouring_swarm_body",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_sacrifice_checks_seven_after_move_and_replays_both_results(self):
         for previous in (5,6):

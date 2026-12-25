@@ -26,6 +26,7 @@ from quorune.rules.hostile_negotiations import (
 )
 from quorune.zone_object_state import reveal_exiled_card
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 class RulesB5w6HostileNegotiationsExileWireTests(unittest.TestCase):
@@ -36,17 +37,14 @@ class RulesB5w6HostileNegotiationsExileWireTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int = 40640, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
         session.engine.state.priority_player = None
         session.engine.state.priority_passes = []
         return session

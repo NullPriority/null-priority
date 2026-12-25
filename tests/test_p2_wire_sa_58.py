@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from wire_assertion_support import assert_expected_node_capability_dependencies
 ARTHUR_ATTACK_CAPS: tuple[str, ...] = (
     'combat.attack.haste',
     'trigger.attack.with_another_look_six_creature_attacking_bounce_eoc',
@@ -224,15 +225,9 @@ class P2WireSA58Tests(unittest.TestCase):
             "Arthur, Marigold Knight": (1, ARTHUR_ATTACK_CAPS),
             "Bello, Bard of the Brambles": (0, BELLO_STATIC_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
 
     def test_p2_wire_sa_58_preserves_already_exact_nodes(self) -> None:
         ursine = self._compile("Ursine Monstrosity", self.reg_with_caps).faces[0]

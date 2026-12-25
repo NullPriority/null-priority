@@ -1,7 +1,7 @@
 """Count current opponents with actual combat damage once for Tymna's life price."""
 import json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from fixture_db_support import assert_original_and_native_mutation_blocks
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
@@ -23,10 +23,12 @@ class TymnaPostcombatTests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Tymna',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
     def test_original_and_native_grammar_fail_closed(self):
-        record=self.db.lookup('Tymna the Weaver',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.compiler.postcombat_damage_life_draw.native_tymna_postcombat',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Tymna the Weaver",
+            "quorune.compiler.postcombat_damage_life_draw.native_tymna_postcombat",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_two_opponents_three_creatures_charge_two_and_replay(self):
         for pay in (False,True):

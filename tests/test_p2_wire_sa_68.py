@@ -11,6 +11,7 @@ from capability_registry_support import (
     build_cap_entry,
     build_registry_with_cap_entries,
 )
+from wire_assertion_support import assert_expected_node_capability_dependencies
 SPHINX_ACTIVATE_CAPS: tuple[str, ...] = (
     'activation.energy.fixed_payment',
     'activation.energy.pay_x_draw_x_cards',
@@ -231,15 +232,9 @@ class P2WireSA68Tests(unittest.TestCase):
             "Tempt with Mayhem": (0, TEMPT_WITH_MAYHEM_CAPS),
             "Titans' Vanguard": (1, TITANS_VANGUARD_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
         sphinx = self._compile("Sphinx of the Revelation", self.reg_with_caps).faces[0]
         self.assertEqual(
             set(sphinx.nodes[2].capability_dependencies), set(SPHINX_ACTIVATE_CAPS)

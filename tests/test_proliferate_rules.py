@@ -31,6 +31,7 @@ from quorune.semantic_runtime.intents import (
 from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
 from tests.common import keep_all, load_assets, make_session
+from card_setup_support import find_owned_printed_card
 
 
 def generated_proliferate_trigger_record() -> CardRecord:
@@ -88,11 +89,7 @@ class ProliferateEngineTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     def add_permanent(
         self,

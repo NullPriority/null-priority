@@ -9,6 +9,7 @@ from quorune.oracle_ir import register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from fixture_db_support import build_fixture_card_database
+from engine_advance_support import keep_all_and_reset_priority
 FIXTURE_PATH = ROOT / 'tests' / 'fixtures' / 'fixed-combat-entry-keyword-lifecycle-cards.json'
 
 def focused_database(directory: str) -> CardDatabase:
@@ -32,11 +33,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
 
     def session(self, seed: int, *, players: int=2):
         session = make_session(self.db, self.mishra, self.zimone, players=players, seed=seed, auto_pass_empty=False, prepared_rules_by_players=self.prepared_rules_by_players)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()

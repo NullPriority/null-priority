@@ -34,6 +34,7 @@ from quorune.semantic_runtime.untap_steps import (
 from quorune.untap_step import plan_untap_step
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import make_object_query_row
+from card_setup_support import make_default_test_session
 
 
 class _NoRulingsDatabase:
@@ -381,10 +382,9 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,

@@ -21,6 +21,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from engine_advance_support import reset_to_combat_step
 
 
 class EnlistCompilerTests(unittest.TestCase):
@@ -116,8 +117,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
     resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def attacks(self,s):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_attackers'
+        e = reset_to_combat_step(s.engine, 'declare_attackers')
         e.state.phase_index=TURN_STEPS.index(('combat','declare_attackers'));e._issue_attackers()
         self.assertEqual('combat.attackers',e.state.pending_decision.kind)
 
@@ -417,8 +417,7 @@ class EnlistRuntimeTests(unittest.TestCase):
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def attacks(self,s):
-        e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_attackers';e.state.phase_index=TURN_STEPS.index(('combat','declare_attackers'));e._issue_attackers()
+        e = reset_to_combat_step(s.engine, 'declare_attackers', phase_index=TURN_STEPS.index(('combat','declare_attackers')), issue_attackers=True)
         self.assertEqual('combat.attackers',e.state.pending_decision.kind)
 
     def test_actual_faithbonder_enlists_eligible_body_then_growth_and_replay(self):

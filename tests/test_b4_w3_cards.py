@@ -11,6 +11,7 @@ from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules import source_power_self_counters as spc
 from quorune.rules.capabilities import load_default_capability_registry
+from fixture_db_support import compile_commander_review_programs
 from quorune.rules.event_subscriptions import source_event_intervening_recheck
 from quorune.rules.spell_cast_events import (
     OFF_TURN_CAST_DRAW_DEPENDENCIES,
@@ -35,17 +36,13 @@ class Batch4Wave3CardTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_glademuse_off_turn_cast_draw_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Glademuse", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Glademuse",
+            1,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 1)
         prog = programs[0]
         self.assertEqual(prog.provenance.get("template_id"), OFF_TURN_CAST_DRAW_TEMPLATE)
         self.assertEqual(set(prog.capability_dependencies), set(OFF_TURN_CAST_DRAW_DEPENDENCIES))
@@ -112,17 +109,13 @@ class Batch4Wave3CardTests(unittest.TestCase):
             bind_off_turn_cast_draw(make_host("A"), bad_item, off_turn_cast_draw_effect())
 
     def test_heroes_bane_source_power_self_counters_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Heroes' Bane", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Heroes' Bane",
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for p in programs:
             bound = bind_semantic_program_runtime(
                 p, capability_registry=self.registry, profile="commander_review",

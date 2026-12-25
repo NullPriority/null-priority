@@ -42,6 +42,7 @@ from quorune.semantic_runtime.cast_costs import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 class _NoRulingsDatabase:
@@ -482,11 +483,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def fixture(self, seed: int, *, players: int = 2, creature_count: int = 3):
         session = make_session(

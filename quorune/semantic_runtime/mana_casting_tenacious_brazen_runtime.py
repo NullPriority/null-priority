@@ -87,6 +87,7 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card_type_line
+from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 
 
 from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
@@ -617,18 +618,9 @@ def bind_p2_b6_14_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_14_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
     if op == TENACIOUS_UNDERDOG_GY_BLITZ_OP:
         bound["from_graveyard"] = True
     elif op == TENACIOUS_UNDERDOG_BLITZ_OP:

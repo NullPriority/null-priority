@@ -46,6 +46,7 @@ from quorune.semantic_runtime.intents import ZoneMoveIntent
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_default_test_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -299,10 +300,9 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
     def session(self, seed: int, *, players: int = 2):
         if not isinstance(self.db, RuntimeCardFixture):
             self.db = RuntimeCardFixture.fork(self, self.db)
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,

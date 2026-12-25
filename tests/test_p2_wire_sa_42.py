@@ -8,6 +8,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 JEGANTHA_COMPANION_CAPABILITY = 'setup.commander.companion_unique_mana_symbols'
 JEGANTHA_COMPANION_CAPS: tuple[str, ...] = (
@@ -153,14 +154,9 @@ class P2WireSA42CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_42_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_42"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_42", FAMILY_CARDS
+        )
 
     def test_p2_wire_sa_42_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

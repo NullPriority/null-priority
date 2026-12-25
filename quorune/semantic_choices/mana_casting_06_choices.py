@@ -20,6 +20,7 @@ from ..semantic_runtime.mana_casting_02_runtime import (
 )
 from .bounded_hand_cast import _submitted_cast
 from .model import prepare_choice_request
+from .semantic_choice_helpers_01 import shared_require_continuation_player_and_candidates
 from .model import (
     AutoContinue,
     CastOrDeclineChoice,
@@ -411,15 +412,9 @@ class RenegadeSilentEndStepChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Renegade Silent continuation is invalid")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Renegade Silent continuation is invalid",
+        )
         selected = response.get("cards", ())
         if not isinstance(selected, (list, tuple)) or len(selected) > 1:
             raise SemanticChoiceError("Choose up to one creature you don't control")

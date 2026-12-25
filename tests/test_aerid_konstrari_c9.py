@@ -1,15 +1,12 @@
 """Heartwood production and ordered current-artifact-count result."""
-import json, tempfile, unittest
-from pathlib import Path
-from unittest.mock import patch
-from common import ROOT
+import json, unittest
+from fixture_db_support import (
+    assert_original_and_native_mutation_blocks,
+    setup_bound_fixture_class,
+)
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 TEXT=('Flying\nWhen Aerid Konstrari enters or dies, create a Heartwood token. '
       '(It\'s a red and green artifact with "{T}: Add {R} or {G}.")\n'
@@ -19,16 +16,19 @@ TEXT=('Flying\nWhen Aerid Konstrari enters or dies, create a Heartwood token. '
 class AeridKonstrariC9Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory(); folder=Path(cls.temporary.name)
-        db=folder/'cards.sqlite3';build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/edhrec-c9-originals.json'],db);cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Heartwood',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        setup_bound_fixture_class(
+            cls,
+            ("bound-effect-program-cards.json", "edhrec-c9-originals.json"),
+            deck_name="Heartwood",
+        )
 
     def test_c273_original_and_mana_token_native_mutation(self):
-        record=self.db.lookup('Aerid Konstrari',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
-        ir=compile_oracle_card(record,**opts);self.assertEqual('exact',ir.status,ir.material_residuals)
-        with patch('quorune.rules.red_green_mana_token.native_red_green_mana_token_creation',return_value=False):
-            self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
+        assert_original_and_native_mutation_blocks(
+            self,
+            "Aerid Konstrari",
+            "quorune.rules.red_green_mana_token.native_red_green_mana_token_creation",
+            compile_fn=compile_oracle_card,
+        )
 
     def test_c273_activation_creates_before_count_and_mana_token_replays(self):
         game=self.session(929273);source=self.add(game.engine,'Aerid Konstrari')

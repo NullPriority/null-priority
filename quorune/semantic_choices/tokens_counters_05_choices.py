@@ -33,7 +33,9 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
+    shared_extract_single_candidate_card_ref,
     shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_require_continuation_player_and_candidates,
     shared_extract_optional_ref_for_keys,
 )
 from ..semantic_runtime.tokens_counters_01_runtime import (
@@ -199,22 +201,14 @@ class BlinkShuffleInvestigateChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Blink chapter I/III continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target creature")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target creature")
-        expected_logical = candidates[ref]
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Blink chapter I/III continuation is invalid",
+        )
+        ref, expected_logical = shared_extract_single_candidate_card_ref(
+            response, candidates,
+            count_message="Choose exactly one target creature",
+            illegal_message_fmt="Card {ref!r} is not a legal target creature",
+        )
         row = query.object(ref, zones=("battlefield",))
         if (
             row is None

@@ -33,6 +33,7 @@ from quorune.semantic_runtime.cast_permissions import (
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 class _NoRulingsDatabase:
@@ -84,11 +85,7 @@ class FlashCastTimingTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def off_turn_fixture(self, *, players: int = 2, seed: int = 7020801):
         session = make_session(

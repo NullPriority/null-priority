@@ -14,6 +14,7 @@ from quorune.compiler.damage_templates import fixed_damage_effect_template
 from quorune.compiler.paid_mana_resolution_templates import independent_paid_mana_results_template
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from fixture_db_support import compile_commander_review_programs
 from quorune.rules.self_cost_turn_counts import (
     CAPABILITY as SELF_COST_TURN_COUNT_CAPABILITY,
     self_cost_turn_count,
@@ -40,17 +41,13 @@ class Batch4Wave5CardTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fast_forward_opponents_attacked_reduction_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Fast Forward", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Fast Forward",
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for prog in programs:
             bound = bind_semantic_program_runtime(
                 prog, capability_registry=self.registry, profile="commander_review",
@@ -91,17 +88,13 @@ class Batch4Wave5CardTests(unittest.TestCase):
             mock_fn.assert_called_once_with(fake_host.state, "A")
 
     def test_firespout_independent_paid_mana_damage_sets_exact_strict_and_fail_closed(self) -> None:
-        record = self.db.lookup("Firespout", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Firespout",
+            1,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 1)
         prog = programs[0]
         self.assertEqual(prog.provenance.get("template_id"), "independent-paid-mana-results-v1")
         self.assertEqual(len(prog.effects), 2)
@@ -150,17 +143,13 @@ class Batch4Wave5CardTests(unittest.TestCase):
             validate_paid_mana_instruction(bad)
 
     def test_krang_player_draw_trigger_multiplier_exact_strict_and_behavioral(self) -> None:
-        record = self.db.lookup("Krang, the All-Powerful", fuzzy=False)
-        ir = compile_oracle_card(
-            record, capability_registry=self.registry, capability_profile="commander_review",
+        record, ir, programs = compile_commander_review_programs(
+            self,
+            "Krang, the All-Powerful",
+            2,
+            compile_fn=compile_oracle_card,
+            generated_programs_fn=generated_programs,
         )
-        self.assertEqual(ir.status, "exact")
-        self.assertEqual(ir.faces[0].residuals, ())
-
-        programs = generated_programs(
-            self.db, record, capability_registry=self.registry, capability_profile="commander_review",
-        )
-        self.assertEqual(len(programs), 2)
         for prog in programs:
             bound = bind_semantic_program_runtime(
                 prog, capability_registry=self.registry, profile="commander_review",

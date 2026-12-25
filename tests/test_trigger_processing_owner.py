@@ -65,6 +65,10 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import (
+    find_owned_printed_card,
+    make_default_test_session,
+)
 
 
 class StaticTriggerParticipationTests(unittest.TestCase):
@@ -343,18 +347,15 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            keep_all_fn=keep_all,
         )
-        keep_all(session)
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.stack.clear()
@@ -365,11 +366,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     def enter_roaming_throne(self, engine, throne):
         from quorune.replacement.ordering import ReplacementChoiceRequired

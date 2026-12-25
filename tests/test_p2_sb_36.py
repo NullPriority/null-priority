@@ -78,6 +78,7 @@ from session_fixture_support import (
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
+from engine_advance_support import resolve_stack_until_choice_or_empty
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -174,42 +175,12 @@ def _drain_pending_triggers(session: CommanderSession) -> None:
 
 
 def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 40) -> None:
-    engine = session.engine
-    for _ in range(max_steps):
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind == "trigger.order":
-            actor = dec.actors[0]
-            payload = dec.payload_by_actor.get(actor, {})
-            order = [t["id"] if isinstance(t, dict) else t for t in payload.get("triggers", ())]
-            res = session.act(f"pilot:{actor}", {"action_id": "order", "order": order})
-            if not res.ok:
-                raise AssertionError(f"trigger order failed for {actor}: {res.summary}")
-            continue
-        if engine.state.pending_trigger_batches and (dec is None or dec.kind == "priority"):
-            _clear_priority(engine)
-            begin_pending_trigger_batch(engine)
-            dec = session.state.pending_decision
-            if dec is not None and dec.kind != "priority":
-                continue
-            engine._grant_priority(engine.state.active_player)
-            engine.pump()
-            dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            engine.pump()
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
+    resolve_stack_until_choice_or_empty(
+        session,
+        max_steps,
+        clear_priority_fn=_clear_priority,
+        begin_pending_trigger_batch_fn=begin_pending_trigger_batch,
+    )
 
 
 def _push_charnel_spell(

@@ -15,6 +15,7 @@ import json as _sa_json
 from pathlib import Path as _sa_Path
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import lookup_and_assert_exact_face
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 BETOR_NAME = "Betor, Ancestor's Voice"
@@ -100,17 +101,14 @@ class P2WireSa47CompilerTests(unittest.TestCase):
         kept_exact_indices: tuple[tuple[int, str], ...],
         wired_indices: tuple[int, ...],
     ) -> None:
-        rec = self.db.lookup(name, fuzzy=False)
-        self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        rec, ir = lookup_and_assert_exact_face(
+            self,
+            self.db,
+            name,
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
         self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
 
         for idx, template_id in kept_exact_indices:

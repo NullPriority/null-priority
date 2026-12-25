@@ -50,6 +50,7 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_battlefield_card_instance
 
 
 def _keyword_card(
@@ -508,17 +509,8 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         from common import register_current_fixture_programs
         register_current_fixture_programs(self.db, engine.semantics, (record,),
                                           profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
+        card = make_battlefield_card_instance(
+            engine, record, seat, ref, card_cls=CardInstance
         )
         engine.state.cards[card.object_id] = card
         engine.state.players[seat].zones["battlefield"].append(card.object_id)

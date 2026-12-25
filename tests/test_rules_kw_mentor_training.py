@@ -53,6 +53,7 @@ from quorune.rules.capabilities import (
 from quorune.stack_counter import counter_stack_item
 from native_database_fixture import native_database_teardown
 from capability_registry_support import build_cap_entry, build_registry_from_entries
+from engine_advance_support import reset_to_declare_attackers
 
 CAP_MENTORS = "trigger.event.creature.mentors"
 CAP_TRAINS = "trigger.event.creature.trains"
@@ -187,16 +188,7 @@ def _combat_session(db, mishra, zimone, seed: int, *, prepared=None):
         prepared_rules_by_players=prepared,
         auto_pass_empty=False,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.priority_player = None
-    engine.state.priority_passes = []
-    engine.state.phase_index = 5
-    engine.state.phase = "combat"
-    engine.state.step = "declare_attackers"
-    engine.state.combat = CombatState()
+    engine = reset_to_declare_attackers(session, keep_all_fn=keep_all, combat_cls=CombatState)
     session.commands.clear()
     session.decisions.clear()
     return session

@@ -50,6 +50,7 @@ from quorune.saga_lifecycle import (
     SagaLifecycleError,
 )
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 class StateBasedActionPrimitiveTests(unittest.TestCase):
@@ -2606,14 +2607,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in (
             "pilot:A",
@@ -2732,14 +2726,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for principal in (
             "pilot:A",

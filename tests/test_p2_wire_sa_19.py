@@ -8,6 +8,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 BATROC_ENTRY_COUNTERS_CAPABILITY = 'replacement.etb.batroc_multikicker_plus_one_counters'
 BATROC_ENTRY_COUNTERS_CAPS: tuple[str, ...] = ('casting.multikicker.fixed_mana', 'quantity_expression.multikicker_count', 'replacement.etb.batroc_multikicker_plus_one_counters', 'replacement.multikicker.named_entry_counters')
 BATROC_ETB_DAMAGE_CAPABILITY = 'trigger.etb.batroc_damage_power_up_to_x_kicked_targets'
@@ -114,14 +115,9 @@ class P2WireSA19CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_19_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_19"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_19", FAMILY_CARDS
+        )
 
     def test_p2_wire_sa_19_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

@@ -10,6 +10,7 @@ from quorune import CommanderSession, GameConfig
 from quorune.model import YieldPolicy
 from quorune.pilot import PilotResponse
 from quorune.report import derive_review
+from card_setup_support import find_owned_printed_card
 
 
 class DecisionOpportunityTests(unittest.TestCase):
@@ -25,11 +26,7 @@ class DecisionOpportunityTests(unittest.TestCase):
 
     @staticmethod
     def _card(engine, seat: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == seat and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, seat, name)
 
     @staticmethod
     def _reset_priority(engine, seat: str) -> None:

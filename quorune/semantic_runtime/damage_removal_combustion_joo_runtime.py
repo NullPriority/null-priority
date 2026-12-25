@@ -93,6 +93,7 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 
 
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -352,12 +353,9 @@ def bind_p2_b5_45_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_45_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op == COMBUSTION_MAN_OP:
         return {

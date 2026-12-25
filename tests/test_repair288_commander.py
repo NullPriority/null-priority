@@ -11,6 +11,7 @@ from quorune.rules.variant_setup import prepare_draft
 from quorune.session import CommanderSession, SemanticRegistry
 from quorune.variant_setup import Profile
 from tests import test_repair278_host as fixtures
+from fake_runtime_support import make_prismatic_piper_fixture_host
 from tests.test_draft import SEATS, finish
 from tests import test_closure273_added_hidden as hidden
 
@@ -64,33 +65,8 @@ class Routes(unittest.TestCase):
         self.assertEqual(game.state.players["A"].mana_pool["C"], 3)
 
     def test_seal(self):
-        host = fixtures.Host()
-        host.setUp()
-        db = host.db
-        name = "The Prismatic Piper"
-        text = f"If {name} is your commander, choose a color before the game begins. {name} is the chosen color."
-        record = db.cards[name] = replace(db.cards["Lead"], name=name, oracle_id="piper", oracle_text=text)
-        db.by_oracle_id = lambda key: next(c for c in db.cards.values() if c.oracle_id == key)
-        rounds = tuple(tuple(replace(pack, product=Product.COMMANDER_MASTERS)
-                             for pack in row) for row in host.rounds)
-        draft = finish(prepare_draft(db, Profile.COMMANDER, SEATS, rounds, seed=9))
-
-        def build(seat):
-            choices = tuple(CommanderColorDeclaration(
-                IdentitySnapshot.declare(record, f"commander:{seat}:{n}", c), c,
-            ) for n, c in enumerate("UR", 1))
-            return CommanderBuild(seat, DeckDefinition(seat, [
-                DeckEntry("Wastes", 58), DeckEntry(name, 2, board="commander"),
-            ], []), (name, name), ("wastes",) * 58, choices)
-
-        builds = tuple(map(build, SEATS))
-        data = draft.checkpoint_colors(db, builds, sealed_rounds=rounds)
-
-        def start(blob):
-            with patch("quorune.session._compile_session_rules", return_value=SemanticRegistry()):
-                return CommanderSession.create_private_commander_draft(
-                    db, draft, builds, sealed_rounds=rounds, color_checkpoint=blob,
-                )
+        piper = make_prismatic_piper_fixture_host(fixtures, include_session_starter=True)
+        name, builds, data, start = piper.name, piper.builds, piper.data, piper.start
         game = start(data)
         for session in (game, start(game.private_draft_checkpoint())):
             a, b = session.state._draft_colors[:2]
@@ -108,4 +84,4 @@ class Routes(unittest.TestCase):
         builds[0].deck.commander_pairing = None
         builds = (replace(builds[0], additions=(name,) * 3), *builds[1:])
         with self.assertRaises(ValueError):
-            start(data)
+            start(data, builds_override=builds)

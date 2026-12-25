@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from fake_runtime_support import using_extended_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -67,15 +68,8 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
 
     tearDownClass = native_database_teardown()
 
-    @contextmanager
     def _using_extended(self):
-        saved = self.registry
-        self.registry = self.extended
-        try:
-            with patch("quorune.rules.capabilities.load_default_capability_registry", return_value=self.extended):
-                yield
-        finally:
-            self.registry = saved
+        return using_extended_registry(self)
 
     def _offer_for(self, game, seat, card):
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]

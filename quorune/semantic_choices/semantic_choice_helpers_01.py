@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Mapping as TypingMapping
+from typing import Any, Callable, Mapping as TypingMapping
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.semantic_runtime_helpers_03 import (
@@ -1061,3 +1061,92 @@ def shared_extract_bool_for_keys(
         raise SemanticChoiceError(error_template.format(field=field_name, response=value, type=type(value).__name__))
 
     return _walk(response)
+
+
+def shared_require_continuation_player_and_candidates(
+    continuation: Any,
+    query: Any,
+    *,
+    error_message: str,
+    candidates_key: str = "_candidates",
+    error_cls: type[Exception] = SemanticChoiceError,
+) -> tuple[TypingMapping[str, Any], str, TypingMapping[str, Any]]:
+    effect = continuation.effect
+    player = effect.get("player")
+    candidates = effect.get(candidates_key)
+    if (
+        type(player) is not str
+        or player not in query.active_seats
+        or not isinstance(candidates, TypingMapping)
+    ):
+        raise error_cls(error_message)
+    return effect, player, candidates
+
+
+def shared_extract_single_candidate_card_ref(
+    response: TypingMapping[str, Any],
+    candidates: TypingMapping[str, Any],
+    *,
+    count_message: str,
+    illegal_message_fmt: str,
+    error_cls: type[Exception] = SemanticChoiceError,
+) -> tuple[str, Any]:
+    selected = response.get("cards", ())
+    if not isinstance(selected, (list, tuple)) or len(selected) != 1:
+        raise error_cls(count_message)
+    ref = selected[0]
+    if type(ref) is not str or ref not in candidates:
+        raise error_cls(illegal_message_fmt.format(ref=ref))
+    return ref, candidates[ref]
+
+
+def shared_validate_frozen_instruction_optional_single_card(
+    effect: TypingMapping[str, Any],
+    base: TypingMapping[str, Any],
+    player: str,
+    query: Any,
+    response: TypingMapping[str, Any],
+    *,
+    instruction_fn: Callable[[str], TypingMapping[str, Any]],
+    frozen_map_cls: type[Any] = FrozenMap,
+    unavailable_message: str,
+    count_message: str,
+    illegal_message: str,
+    error_cls: type[Exception] = SemanticChoiceError,
+) -> str | None:
+    if (
+        "candidates" not in effect
+        or type(base.get("schema_version")) is not int
+        or base != frozen_map_cls(instruction_fn(player))
+        or player not in query.active_seats
+    ):
+        raise error_cls(unavailable_message)
+    selected = response.get("cards")
+    if not isinstance(selected, (list, tuple)) or len(selected) > 1:
+        raise error_cls(count_message)
+    if not selected:
+        return None
+    ref, = selected
+    if type(ref) is not str or ref not in effect["candidates"]:
+        raise error_cls(illegal_message)
+    return ref
+
+
+def shared_resolve_typed_candidate_row(
+    query: Any,
+    player: str,
+    ref: str,
+    expected_logical: Any,
+    *,
+    zones: tuple[str, ...],
+    required_type: str,
+) -> Any | None:
+    row = query.object(ref, zones=zones)
+    if (
+        row is None
+        or row.owner != player
+        or row.logical_object_id != expected_logical
+        or required_type not in {str(t).casefold() for t in row.types}
+    ):
+        return None
+    return row

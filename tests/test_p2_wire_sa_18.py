@@ -8,6 +8,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 AGE_OF_ULTRON_CAPABILITY = 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff'
 AGE_OF_ULTRON_CAPS: tuple[str, ...] = ('combat.damage.assignment.deathtouch', 'counter.producer.saga_lore', 'damage.result.deathtouch', 'saga.age_of_ultron.robot_villain_tokens_and_artifact_buff', 'state_based.saga_final_chapter', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 ANCESTRAL_COMMUNION_CAPABILITY = 'trigger.cast.while_control_commander_copy_spell'
@@ -105,14 +106,9 @@ class P2WireSA18CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_18_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_sa_18"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_sa_18", FAMILY_CARDS
+        )
 
     def test_p2_wire_sa_18_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

@@ -32,6 +32,7 @@ from quorune.semantic_runtime.destruction_handlers import (
     DestroyPermanentHandler,
 )
 from fixture_db_support import build_fixture_card_database
+from fake_runtime_support import find_priority_action_hint
 from native_database_fixture import native_database_teardown
 
 
@@ -394,24 +395,9 @@ class DestructionRuleTests(unittest.TestCase):
         )
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool["B"] = 3
-        engine.state.priority_player = "A"
-        hints = engine._priority_action_hints("A")
-        action = next(
-            row for row in hints["actions"] if row.get("card") == source.ref
+        action, before = find_priority_action_hint(
+            self, session, engine, source, target
         )
-        self.assertEqual("cast", action["action"])
-        self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        self.assertFalse(
-            {"A", "B", "C", "D"}.intersection(
-                action["target_schema"]["legal_refs"]
-            )
-        )
-        engine._issue_priority("A", hints)
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
-
-        before = authoritative_state_hash(engine.state)
         rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {

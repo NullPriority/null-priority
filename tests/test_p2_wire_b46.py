@@ -9,6 +9,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap_transitive, build_wired_capability_registry
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b46 to p2_wire_specs/sb_3.json.
 THIEVING_AMALGAM_CAPABILITY = 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain'
 THIEVING_AMALGAM_CAPS = ('keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain', 'trigger.placement.apnap')
@@ -127,14 +128,9 @@ class P2WireB46CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b46_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b46"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b46", FAMILY_CARDS
+        )
 
     def test_p2_wire_b46_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

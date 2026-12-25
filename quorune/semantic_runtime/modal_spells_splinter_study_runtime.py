@@ -85,6 +85,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -268,12 +269,9 @@ def bind_p2_b5_41_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_41_OPS:
         return None
-    controller = str(getattr(item, "controller", "") or raw_effect.get("player") or "")
-    source_oid = str(getattr(item, "source_object_id", "") or "")
-    state = _resolve_state(host)
-    source_card = (getattr(state, "cards", None) or {}).get(source_oid)
-    source_ref = str(getattr(source_card, "ref", "") or raw_effect.get("source_ref") or source_oid)
-    turn_seq = _current_turn_sequence(host)
+    controller, _source_oid, _source_card, source_ref, turn_seq = shared_resolve_item_controller_source_and_turn(
+        host, item, raw_effect, resolve_state_fn=_resolve_state, turn_seq_fn=_current_turn_sequence
+    )
 
     if op in (SPLINTER_LEO_OP, SPLINTER_LEO_TOKEN_OP, SPLINTER_LEO_COUNTERS_OP):
         excluded = tuple(str(s) for s in (raw_effect.get("excluded_players") or ()) if s)

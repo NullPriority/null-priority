@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
@@ -264,12 +265,9 @@ class HurlThroughHellIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("HurlThroughHellIntent requires a valid target_ref")
+        shared_validate_intent_actor_source_target(
+            self, "HurlThroughHellIntent", error_cls=SemanticNodeError
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -804,12 +802,9 @@ class WillowduskCountersIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        if type(self.actor) is not str or not self.actor:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid actor")
-        if type(self.source_ref) is not str or not self.source_ref:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid source_ref")
-        if type(self.target_ref) is not str or not self.target_ref:
-            raise SemanticNodeError("WillowduskCountersIntent requires a valid target_ref")
+        shared_validate_intent_actor_source_target(
+            self, "WillowduskCountersIntent", error_cls=SemanticNodeError
+        )
 
 
 P2_B4_23_INTENT_TYPES: tuple[type, ...] = (

@@ -12,6 +12,10 @@ from quorune.carddb import CardDatabase
 from quorune.rules.p2_zone_cast import P2_ZONE_CAST_CAPABILITIES
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import (
+    assert_fail_closed_without_capability,
+    lookup_and_assert_exact_face,
+)
 
 CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
 CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
@@ -100,17 +104,14 @@ class P2WireZoneCastTests(unittest.TestCase):
         expected_lifecycle_key: str,
         allow_extra_catalog_ability_program: bool = False,
     ) -> None:
-        rec = self.db.lookup(name, fuzzy=False)
-        self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        rec, ir = lookup_and_assert_exact_face(
+            self,
+            self.db,
+            name,
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
         self.assertEqual(2, len(ir.faces[0].nodes))
 
         # Node 0 is the newly wired card-specific ability.
@@ -150,24 +151,16 @@ class P2WireZoneCastTests(unittest.TestCase):
             self.assertEqual(1, len(programs))
 
         # Fail closed when capability is withdrawn.
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
+        assert_fail_closed_without_capability(
+            self,
             rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
+            self.base_registry,
+            cap_id,
+            registry_without_fn=_registry_without,
+            all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        # Fail closed when no registry is supplied.
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
 
     def test_p2_wire_zone_cast_flamerush_rider_exact_and_fail_closed(self) -> None:
         entry = get_zone_cast_entry(FLAMERUSH_RIDER_NAME)

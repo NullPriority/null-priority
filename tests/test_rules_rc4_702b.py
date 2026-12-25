@@ -71,6 +71,7 @@ from quorune.rules.p2_morph_flip_triggers import (
 from quorune.stack_counter import counter_stack_item
 from quorune.zone_transitions import ZoneTransitionOwner
 from native_database_fixture import native_database_teardown
+from card_setup_support import make_battlefield_card_instance
 
 
 def _combat_session(db, mishra, zimone, seed: int, *, prepared=None):
@@ -134,17 +135,8 @@ def _db_permanent(engine, db, name: str, *, ref: str, seat: str = "A") -> CardIn
     register_current_fixture_programs(
         db, engine.semantics, (record,), profile=engine.state.config.review_profile
     )
-    card = CardInstance(
-        object_id=f"fixture:{ref}",
-        ref=ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone="battlefield",
-        zone_timestamp=engine.state.event_sequence + 1,
-        known_to=list(engine.seats),
-        revealed_to=list(engine.seats),
+    card = make_battlefield_card_instance(
+        engine, record, seat, ref, card_cls=CardInstance
     )
     engine.state.cards[card.object_id] = card
     engine.state.players[seat].zones["battlefield"].append(card.object_id)

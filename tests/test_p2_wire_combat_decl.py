@@ -11,6 +11,10 @@ import unittest
 from quorune.carddb import CardDatabase
 from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from wire_assertion_support import (
+    assert_fail_closed_without_capability,
+    lookup_and_assert_exact_face,
+)
 # Constants migrated from retired quorune.compiler.p2_wire_combat_decl to p2_wire_specs/sb_3.json.
 DAXOS_DEPS = ('combat.damage.player_exile_lifegain_any_color_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 GOBLIN_SPYMASTER_DEPS = ('combat.declaration.opponent_forced_attack_token_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -95,17 +99,14 @@ class P2WireCombatDeclTests(unittest.TestCase):
         kept_exact_template: str,
         wired_indices: tuple[int, ...],
     ) -> None:
-        rec = self.db.lookup(name, fuzzy=False)
-        self.assertIsNotNone(rec, name)
-
-        ir = compile_oracle_card(
-            rec,
-            capability_registry=self.reg_with_caps,
-            capability_profile=PROFILE,
+        rec, ir = lookup_and_assert_exact_face(
+            self,
+            self.db,
+            name,
+            self.reg_with_caps,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertEqual("exact", ir.status, f"{name} residuals={ir.material_residuals!r}")
-        self.assertEqual((), ir.material_residuals)
-        self.assertTrue(ir.faces[0].exact)
         self.assertEqual(expected_node_count, len(ir.faces[0].nodes))
         self.assertTrue(ir.faces[0].nodes[0].exact)
         self.assertEqual(kept_exact_template, ir.faces[0].nodes[0].template_id)
@@ -127,24 +128,16 @@ class P2WireCombatDeclTests(unittest.TestCase):
         self.assertEqual(1, len(programs))
 
         # Fail closed when capability is withdrawn.
-        reg_without = _registry_without(self.base_registry, cap_id)
-        ir_stripped = compile_oracle_card(
+        assert_fail_closed_without_capability(
+            self,
             rec,
-            capability_registry=reg_without,
-            capability_profile=PROFILE,
+            self.base_registry,
+            cap_id,
+            registry_without_fn=_registry_without,
+            all_blockers_fn=_all_blockers,
+            compile_fn=compile_oracle_card,
+            profile=PROFILE,
         )
-        self.assertNotEqual("exact", ir_stripped.status)
-        self.assertTrue(ir_stripped.material_residuals)
-        self.assertIn(f"capability:missing:{cap_id}", _all_blockers(ir_stripped))
-
-        # Fail closed when no registry is supplied.
-        ir_none = compile_oracle_card(
-            rec,
-            capability_registry=None,
-            capability_profile=PROFILE,
-        )
-        self.assertNotEqual("exact", ir_none.status)
-        self.assertTrue(ir_none.material_residuals)
 
     def test_p2_wire_combat_decl_goblin_spymaster_exact_and_fail_closed(self) -> None:
         self._assert_card_exact_and_fail_closed(

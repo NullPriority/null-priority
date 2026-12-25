@@ -73,6 +73,7 @@ def _current_turn_sequence(host_or_query: Any) -> int:
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
@@ -423,18 +424,9 @@ def bind_p2_b5_58_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_58_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
     if op == SAHAGIN_OP:
         bound["mana_spent"] = _extract_mana_spent(raw_effect, item)
         if "spell_ref" not in bound and isinstance(getattr(item, "context", None), Mapping):

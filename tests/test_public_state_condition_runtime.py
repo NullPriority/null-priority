@@ -23,6 +23,7 @@ from quorune.semantic_runtime import LifeChangeIntent, default_continuous_effect
 from quorune.turn_history import record_creature_attack_history
 from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
 from common import assert_saved_fixture_replay
+from engine_advance_support import grant_priority_and_reset_checkpoint, resolve_top_stack_item
 
 
 class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
@@ -241,10 +242,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     @staticmethod
     def creature(
@@ -1550,11 +1548,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine.state.priority_passes = []
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
         replay = assert_saved_fixture_replay(self, session, "public-state-characteristic-replay")

@@ -63,6 +63,7 @@ from native_database_fixture import native_database_teardown
 from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
 from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
 from tests.engine_card_fixture_support import place_state_card
+from engine_advance_support import enter_main_and_find_simple_creature
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -160,22 +161,7 @@ def _fund_mana_cost(pool: dict[str, int], mana_cost: str) -> None:
 
 
 def _simple_duel_cast_proposal(engine, seat: str):
-    state = engine.state
-    state.active_player = seat
-    state.phase = "precombat_main"
-    state.step = "main"
-    state.stack.clear()
-    player = state.players[seat]
-    chosen = None
-    for oid in list(player.zones["hand"]) + list(player.zones["library"]):
-        card = state.cards[oid]
-        rec = engine.card_record(card)
-        tline = (rec.type_line or "").casefold()
-        if "land" in tline or "creature" not in tline:
-            continue
-        if rec.mana_cost and "{" in rec.mana_cost and "X" not in rec.mana_cost.upper():
-            chosen = card
-            break
+    player, chosen = enter_main_and_find_simple_creature(engine, seat)
     assert chosen is not None
     if chosen.zone != "hand":
         engine._remove_from_zone(chosen)

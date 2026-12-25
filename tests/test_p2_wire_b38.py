@@ -8,6 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from wire_assertion_support import assert_p2_handlers_discovered
 # Constants migrated from retired quorune.compiler.p2_wire_b38 handlers to p2_wire_specs/sb_2.json.
 MERCIFUL_MANDATE_CAPABILITY = 'spell.untap.all_creatures_optional_end_combat'
 MERCIFUL_MANDATE_CAPS = ('permanent.untap.all_creatures', 'spell.untap.all_creatures_optional_end_combat', 'turn.end_combat')
@@ -132,14 +133,9 @@ class P2WireB38CompilerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b38_handlers_discovered(self) -> None:
-        handlers = discover_p2_face_handlers(refresh=True)
-        claimed = {
-            name
-            for handler in handlers
-            if handler.source == "p2_wire_b38"
-            for name in handler.face_names
-        }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        assert_p2_handlers_discovered(
+            self, discover_p2_face_handlers, "p2_wire_b38", FAMILY_CARDS
+        )
 
     def test_p2_wire_b38_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:

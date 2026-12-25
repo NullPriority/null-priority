@@ -137,6 +137,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
+from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -450,13 +451,11 @@ def _execute_im_a_doctor_not_a(
     sink: Any,
     intent: ImADoctorNotAIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
+        shared_resolve_intent_actor_source_turn(
+            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
+        )
+    )
 
     target_ref = intent.target_ref
     if not target_ref:
@@ -721,13 +720,11 @@ def _execute_laan_noonien_singh(
     sink: Any,
     intent: LaAnNoonienSinghIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
+    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
+        shared_resolve_intent_actor_source_turn(
+            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
+        )
+    )
     current_total_power = total_controlled_creature_power(sink, actor)
 
     if not intent.trigger_condition_met:

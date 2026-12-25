@@ -39,6 +39,7 @@ from quorune.rules.casting.proposal import (
     offer_choice_dependency_feasible,
     solve_cast_choice_dependencies,
 )
+from engine_advance_support import resolve_top_stack_item
 
 
 def _pay_mana_cost(engine, seat: str, mana_cost: str) -> None:
@@ -135,10 +136,7 @@ class RulesB8W4CastingTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine) -> None:
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine._prepare_stack_resolution()
+        resolve_top_stack_item(engine)
 
     def _make_pending_effect(
         self,

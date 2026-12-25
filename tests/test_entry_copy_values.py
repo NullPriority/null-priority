@@ -7,6 +7,7 @@ from common import ROOT
 from quorune.token_copy_recipes import TokenCopyExceptionSpec,apply_copy_exception
 from quorune.entry_copy import EntryCopySpec
 from quorune.compiler.entry_copy_templates import entry_copy_spec
+from engine_advance_support import reset_to_combat_step
 
 
 class EntryCopyValueModelTests(unittest.TestCase):
@@ -349,8 +350,7 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
 
     def attack_after_copy(self,session,source,defender='B'):
         e=session.engine
-        e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_player=None;e.state.priority_passes=[]
-        e.state.started=True;e.state.active_player='A';e.state.phase='combat';e.state.step='declare_attackers'
+        reset_to_combat_step(e, 'declare_attackers')
         e.state.phase_index=5;source.acquired_control_turn_count=-1
         e.state.players['A'].life=50;e.state.players['B'].life=50;e.state.players['C'].life=40;e.state.players['D'].life=30
         # This setup boundary starts a separate replay from the retained copied

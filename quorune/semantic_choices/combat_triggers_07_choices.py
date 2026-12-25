@@ -29,6 +29,7 @@ from .model import (
 )
 from .semantic_choice_helpers_01 import (
     shared_is_targetable_by_9f2f4d26 as _is_targetable_by,
+    shared_require_continuation_player_and_candidates,
     shared_extract_optional_ref_for_keys,
 )
 from ..rules.p2_b1_w06 import (
@@ -193,11 +194,9 @@ class HavocEaterEtbChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_candidates")
-        if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
-            raise SemanticChoiceError("Havoc Eater ETB continuation is invalid")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, error_message="Havoc Eater ETB continuation is invalid",
+        )
         selected = response.get("cards", ())
         if not isinstance(selected, (list, tuple)):
             raise SemanticChoiceError("Selected Havoc Eater targets must be a sequence of card refs")

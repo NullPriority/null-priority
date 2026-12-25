@@ -44,6 +44,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import make_default_test_session
 
 
 CAPABILITY_ID = "continuous.characteristics.devoid"
@@ -303,10 +304,9 @@ class DevoidRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
             players=4,
             seed=seed,
             auto_pass_empty=False,

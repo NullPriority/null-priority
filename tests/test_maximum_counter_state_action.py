@@ -41,6 +41,7 @@ from quorune.state_based_actions import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import enter_main_grant_and_reset_checkpoint
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,14 +347,7 @@ class CounterMaximumRuntimeTests(unittest.TestCase):
                 visibility=list(engine.seats),
             )
         )
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine._grant_priority("A")
-        engine._issue_priority("A")
-        session.initial_checkpoint = checkpoint_envelope(engine.state)
-        session.commands.clear()
-        session.decisions.clear()
+        enter_main_grant_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for seat in ("A", "B", "C", "D"):
             result = session.act(

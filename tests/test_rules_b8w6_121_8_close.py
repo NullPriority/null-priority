@@ -41,6 +41,7 @@ from quorune.rules.casting.zone_cost_commit import (
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import make_duel_session as _make_duel_session
+from engine_advance_support import enter_main_and_find_simple_creature
 
 
 def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
@@ -48,22 +49,7 @@ def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
 
 
 def _simple_card_proposal(engine, seat: str):
-    state = engine.state
-    state.active_player = seat
-    state.phase = "precombat_main"
-    state.step = "main"
-    state.stack.clear()
-    player = state.players[seat]
-    chosen = None
-    for oid in list(player.zones["hand"]) + list(player.zones["library"]):
-        card = state.cards[oid]
-        rec = engine.card_record(card)
-        tline = (rec.type_line or "").casefold()
-        if "land" in tline or "creature" not in tline:
-            continue
-        if rec.mana_cost and "{" in rec.mana_cost and "X" not in rec.mana_cost.upper():
-            chosen = card
-            break
+    player, chosen = enter_main_and_find_simple_creature(engine, seat)
     assert chosen is not None, "Expected a creature card in deck"
     if chosen.zone != "hand":
         engine._remove_from_zone(chosen)

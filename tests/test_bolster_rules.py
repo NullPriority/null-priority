@@ -30,6 +30,7 @@ from quorune.rules.node_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from tests.common import DB_PATH, keep_all, load_assets, make_session
+from engine_advance_support import keep_all_and_reset_priority
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -280,11 +281,7 @@ class BolsterRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
         engine.state.stack.clear()
         engine.semantics.put(

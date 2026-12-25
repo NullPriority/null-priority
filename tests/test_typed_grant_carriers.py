@@ -31,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from card_setup_support import make_default_test_session
 
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
@@ -536,11 +537,15 @@ class TypedGrantCarrierTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed):
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
-        keep_all(session)
+        session = make_default_test_session(
+            self,
+            make_session_fn=make_session,
+            players=4,
+            seed=seed,
+            auto_pass_empty=False,
+            keep_all_fn=keep_all,
+        )
         engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
+from .semantic_choice_helpers_01 import shared_require_continuation_player_and_candidates
 from ..semantic_runtime.static_control_05_runtime import (
     MED_KIT_ACTIVATE_HANDLER_ID,
     MED_KIT_ACTIVATE_OP,
@@ -303,11 +304,10 @@ class ThreeDogAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        candidates = effect.get("_aura_candidates")
-        if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
-            raise SemanticChoiceError("Three Dog attack continuation is invalid")
+        effect, player, candidates = shared_require_continuation_player_and_candidates(
+            continuation, query, candidates_key="_aura_candidates",
+            error_message="Three Dog attack continuation is invalid",
+        )
         selected = response.get("cards", ())
         if not isinstance(selected, (list, tuple)) or len(selected) > 1:
             raise SemanticChoiceError("Choose at most one Aura attached to Three Dog")

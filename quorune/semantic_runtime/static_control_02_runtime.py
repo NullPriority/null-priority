@@ -40,6 +40,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
 from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _apply_temp_pt_mod
 from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
+from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
@@ -1065,15 +1066,11 @@ def _execute_terrific_team_up(
     sink: Any,
     intent: TerrificTeamUpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    actor = intent.actor
-    actor_pstate = players.get(actor)
-    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
-    source_oid = (
-        str(getattr(source, "object_id", "") or "") if source is not None else ""
+    _state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
+        shared_resolve_intent_actor_source_turn(
+            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
+        )
     )
-    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     # Deduplicate preserving order
     seen: set[str] = set()

@@ -25,6 +25,7 @@ from quorune.semantic_runtime.activation_restrictions import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from card_setup_support import find_owned_printed_card
 
 
 _RESTRICTION_TEXT = (
@@ -333,11 +334,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner and card.printed_name == name
-        )
+        return find_owned_printed_card(engine, owner, name)
 
     @staticmethod
     def prepare_main(session, seat: str) -> None:

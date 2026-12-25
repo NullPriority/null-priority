@@ -65,6 +65,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.turn_history import roll_turn_history
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_mulligans_loop
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,19 +91,7 @@ def _build_session_p2_sb_43(db: CardDatabase, seed: int) -> tuple[CommanderSessi
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    keep_all_mulligans_loop(session)
     return session, trusted_reg
 
 

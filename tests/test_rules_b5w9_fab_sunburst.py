@@ -19,6 +19,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_runtime.sunburst import SunburstValue
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_reset_priority
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,11 +170,7 @@ class MultiFabricateRuntimeTests(unittest.TestCase):
             seed=70212399,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.priority_passes = []
 
         apprentice = next(

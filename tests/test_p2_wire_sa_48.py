@@ -10,6 +10,10 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_48 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from wire_assertion_support import (
+    assert_expected_node_capability_dependencies,
+    assert_missing_and_none_registry_fail_closed,
+)
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 HAMMERHEAD_BOUNCE_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-48-hammerhead-tyrant"]["nodes"][0]["capability_deps"])
@@ -131,15 +135,9 @@ class P2WireSA48Tests(unittest.TestCase):
             "Kaya, Geist Hunter": (0, KAYA_PLUS_ONE_CAPS),
             "Lier, Disciple of the Drowned": (1, LIER_FLASHBACK_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
         kaya = self._compile("Kaya, Geist Hunter", self.reg_with_caps).faces[0]
         self.assertEqual(set(kaya.nodes[1].capability_dependencies), set(KAYA_MINUS_TWO_CAPS))
         self.assertEqual(set(kaya.nodes[2].capability_dependencies), set(KAYA_MINUS_SIX_CAPS))
@@ -175,18 +173,9 @@ class P2WireSA48Tests(unittest.TestCase):
             ("Kaya, Geist Hunter", CAPABILITY_KAYA_MINUS_SIX),
             ("Lier, Disciple of the Drowned", CAPABILITY_LIER_FLASHBACK),
         )
-        for name, missing_cap in checks:
-            ir_missing = self._compile(name, _registry_without_cap(missing_cap))
-            face_missing = ir_missing.faces[0]
-            self.assertFalse(face_missing.exact, f"{name} must fail closed when {missing_cap} is missing")
-            blockers = {b for r in face_missing.residuals for b in r.blockers}
-            self.assertIn(f"capability:missing:{missing_cap}", blockers)
-
-            ir_none = self._compile(name, None)
-            face_none = ir_none.faces[0]
-            self.assertFalse(face_none.exact, f"{name} must fail closed when registry is None")
-            none_blockers = {b for r in face_none.residuals for b in r.blockers}
-            self.assertIn(f"capability:{missing_cap}", none_blockers)
+        assert_missing_and_none_registry_fail_closed(
+            self, self._compile, _registry_without_cap, checks
+        )
 
         self.assertTrue(CAPABILITY_KAYA_PLUS_ONE in KAYA_ALL_CAPS)
         self.assertTrue(CAPABILITY_KAYA_MINUS_TWO in KAYA_ALL_CAPS)

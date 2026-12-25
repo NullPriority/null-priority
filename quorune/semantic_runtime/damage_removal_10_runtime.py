@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from ..rules.random_selection import flip_fixed_coin
 from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
@@ -360,18 +361,9 @@ def bind_p2_b7_02_effect(
     op = raw_effect.get("op")
     if op not in P2_B7_02_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
     return bound
 
 

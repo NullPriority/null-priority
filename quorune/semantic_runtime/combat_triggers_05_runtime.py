@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
+from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_current_resolving_stack_item
 
@@ -1305,18 +1306,9 @@ def bind_p2_b5_50_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_50_OPS:
         return None
-    controller = str(raw_effect.get("controller") or getattr(item, "controller", "") or "")
-    if not controller:
-        raise SemanticNodeError(f"Missing controller for {op}")
-    source_ref = str(
-        raw_effect.get("source_ref")
-        or getattr(item, "source_object_id", None)
-        or getattr(item, "ref", "")
-        or ""
+    _controller, _source_ref, bound = shared_require_controller_and_bind_source(
+        item, raw_effect, op, error_cls=SemanticNodeError
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
     return bound
 
 

@@ -14,6 +14,7 @@ from capability_registry_support import (
     build_cap_entry,
     build_registry_with_cap_entries,
 )
+from wire_assertion_support import assert_expected_node_capability_dependencies
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 ADAPTIVE_TRAINING_POST_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-adaptive-training-post"]["nodes"][0]["capability_deps"])
@@ -172,15 +173,9 @@ class P2WireSA46Tests(unittest.TestCase):
             "Baldin, Century Herdmaster": (1, BALDIN_ATTACK_CAPS),
             "Baral and Kari Zev": (1, BARAL_AND_KARI_ZEV_CAPS),
         }
-        for name, (node_idx, caps) in expected_caps.items():
-            ir = self._compile(name, self.reg_with_caps)
-            face = ir.faces[0]
-            self.assertTrue(face.exact, f"{name} should be exact with fragment caps")
-            self.assertEqual(face.residuals, ())
-            node = face.nodes[node_idx]
-            self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
-            self.assertEqual(set(node.capability_dependencies), set(caps))
+        assert_expected_node_capability_dependencies(
+            self, self._compile, self.reg_with_caps, expected_caps
+        )
         bears = self._compile("The Bears of Littjara", self.reg_with_caps).faces[0]
         self.assertEqual(set(bears.nodes[2].capability_dependencies), set(BEARS_CH3_CAPS))
 
