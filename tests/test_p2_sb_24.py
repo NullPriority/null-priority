@@ -168,7 +168,7 @@ def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:
 
 
 def _push_to_library_top(engine: CommanderEngine, seat: str, card: CardInstance) -> None:
-    """Place ``card`` on top of ``seat``'s library (index -1 = top in Quorune)."""
+    """Place ``card`` on top of ``seat``'s library (index -1 = top in Null Priority)."""
     lib = engine.state.players[seat].zones["library"]
     if card.object_id in lib:
         lib.remove(card.object_id)

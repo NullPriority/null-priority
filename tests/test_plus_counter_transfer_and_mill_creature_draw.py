@@ -358,7 +358,7 @@ class TestPlusCounterTransferAndMillCreatureDraw(unittest.TestCase):
             zone="stack",
             type_line="Sorcery",
         )
-        # p2 library (end is top of library in Quorune)
+        # p2 library (end is top of library in Null Priority)
         _add_card(state, "opp_bottom", "Island", owner="p2", zone="library", type_line="Basic Land — Island")
         _add_card(state, "opp_m4", "Bear", owner="p2", zone="library", type_line="Creature — Bear")
         _add_card(state, "opp_m3", "Cancel", owner="p2", zone="library", type_line="Instant")

@@ -244,7 +244,7 @@ class WilfredMottUpkeepChoiceHandler:
                 ),
             )
 
-        # Top of library is the end of the library list in Quorune.
+        # Top of library is the end of the library list in Null Priority.
         top_rows = list(reversed(lib_rows[-x_val:]))
         looked_refs = tuple(r.ref for r in top_rows)
         cand_refs = sorted(

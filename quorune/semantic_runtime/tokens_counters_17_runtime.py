@@ -435,7 +435,7 @@ def _execute_wilfred_resolve(sink: Any, intent: WilfredMottResolveIntent) -> tup
 
     if remaining_oids:
         new_lib = [oid for oid in lib_oids if oid not in remaining_oids]
-        # Top of library is the end of the list (index -1) in Quorune; bottom is index 0.
+        # Top of library is the end of the list (index -1) in Null Priority; bottom is index 0.
         lib_oids[:] = ordered_bottom_oids + new_lib
 
     # Log outcome without leaking the identity of bottomed library cards to opponents.

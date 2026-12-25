@@ -167,7 +167,7 @@ def preview_discover_scan(
         return None, ()
     cards = getattr(state, "cards", None) or {}
     library = list(player.zones.get("library", ()))
-    # Library top is the last element in Quorune convention (check empty safely).
+    # Library top is the last element in Null Priority convention (check empty safely).
     missed: list[str] = []
     for oid in reversed(library):
         card = cards.get(oid)

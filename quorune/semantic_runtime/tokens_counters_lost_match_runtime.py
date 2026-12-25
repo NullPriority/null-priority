@@ -160,7 +160,7 @@ def _create_token_on_battlefield(
 def _move_card_to_owner_library(sink: Any, card: Any, position: str) -> tuple[bool, int]:
     """Move ``card`` into its owner's library ``second_from_top`` or ``bottom``.
 
-    In Quorune, ``library[-1]`` is the top of the library and ``library[0]`` is
+    In Null Priority, ``library[-1]`` is the top of the library and ``library[0]`` is
     the bottom. Returns ``(moved, inserted_index)``.
     """
     state = _resolve_state(sink)
