@@ -5,14 +5,12 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from _quorune_rules_native import FixedPaymentShapes
+from .damage_capability_shapes import damageable_target_schema
 
 
 FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE = "fixed-payment-mandatory-prefix-v2"
 SOURCE_COUNTER_UPKEEP_DRAW_COVERAGE = "source-counter-upkeep-draw"
-_MANDATORY_COUNTER_DAMAGE_SCHEMA = {
-    "zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-    "predicate": "damageable", "count": 1,
-}
+_MANDATORY_COUNTER_DAMAGE_SCHEMA = damageable_target_schema()
 
 
 def fixed_payment_result_capabilities(*, effects: Sequence[Mapping[str, Any]],

@@ -4,6 +4,7 @@ from ..counter_placement_event_model import COUNTER_EVENT_CAPABILITY
 from ..recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT, RecipientCounterOccurrence
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 RECIPIENT_COUNTER_DAMAGE_FIELD = "recipient_counter_damage"
@@ -62,11 +63,7 @@ def recipient_counter_damage_program_dependencies(program):
 
 
 def is_closed_recipient_counter_damage_program(program):
-    try:
-        required = recipient_counter_damage_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(recipient_counter_damage_program_dependencies, program)
 
 
 def bind_recipient_counter_damage(host, item, effect):

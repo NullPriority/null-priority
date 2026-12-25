@@ -6,6 +6,7 @@ from ..replacement.immutable import thaw_value
 from ..util import stable_json
 from .effect_shape_walkers import nested_effects
 from .owner_library_position_shapes import has_exact_tap_price
+from .rdup_5_common import is_closed_typed_program
 
 
 CONTROLLER_TOP_EXILE_CAPABILITY = "activation.resolution.controller_top_exile"
@@ -93,11 +94,7 @@ def controller_top_exile_runtime_dependencies(program):
 
 
 def is_closed_controller_top_exile_program(program):
-    try:
-        required = controller_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(controller_top_exile_runtime_dependencies, program)
 
 
 PAID_TOP_EXILE_COUNTER_CAPABILITY = "activation.library_top_exile.source_mana_value_counters"
@@ -197,11 +194,7 @@ def paid_top_exile_runtime_dependencies(program):
 
 
 def is_closed_paid_top_exile_counter_program(program):
-    try:
-        required = paid_top_exile_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(paid_top_exile_runtime_dependencies, program)
 
 
 def lower_paid_top_exile_counters(handler, effect, context):

@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -222,10 +223,6 @@ def _colors_from_mana_cost(mana_cost: str) -> frozenset[str]:
             if part in LEGAL_MTG_COLORS:
                 found.add(part)
     return frozenset(found)
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _stack_item_ref(item: Any) -> str:

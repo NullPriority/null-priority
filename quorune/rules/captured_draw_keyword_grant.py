@@ -7,6 +7,7 @@ from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..replacement.immutable import thaw_value
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPTURED_DRAW_KEYWORD_OPERATION = "draw_then_grant_captured_keyword"
@@ -103,8 +104,4 @@ def captured_draw_keyword_grant_program_dependencies(program):
 
 
 def is_closed_captured_draw_keyword_grant_program(program):
-    try:
-        required = captured_draw_keyword_grant_program_dependencies(program)
-    except (ValueError, TypeError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(captured_draw_keyword_grant_program_dependencies, program)

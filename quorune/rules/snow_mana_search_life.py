@@ -9,6 +9,7 @@ from ..library_search_model import (
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_typed_program
 
 
 FIELD = "committed_snow_mana_search_life"
@@ -61,11 +62,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(runtime_dependencies, program)
 
 
 def capture(host, program, item, card, mana_allocations):

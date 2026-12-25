@@ -10,6 +10,7 @@ from ..gift_card_model import (
 from ..replacement.immutable import thaw_value
 from .all_player_turn_rules import controller_and_permanents_turn_hexproof_effects as gift_protection_effects
 from .gift_counter_spells import gift_counter_effect, gift_counter_runtime_dependencies, gift_counter_target_schema
+from .rdup_5_common import is_closed_typed_program
 
 
 GIFT_DESTRUCTION_COST_FIELD = "gift_a_card_destruction_targets"
@@ -98,11 +99,7 @@ def gift_card_runtime_dependencies(program):
 
 
 def is_closed_gift_card_spell(program):
-    try:
-        required = gift_card_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(gift_card_runtime_dependencies, program)
 
 
 def bind_gift_stack_schema(program, item, schema):

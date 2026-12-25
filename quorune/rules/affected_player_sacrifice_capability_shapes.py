@@ -33,6 +33,7 @@ from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..player_maximum_model import LAND_COUNT_METRIC, uses_land_count_maximizers
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import contains_nested_key, nested_effects
+from .rdup_5_common import controller_upkeep_condition
 from .graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from .keep_permanents_by_type import (
     KEEP_PERMANENTS_BY_TYPE_OPERATION, keep_by_type_capabilities, keep_by_type_runtime_dependencies,
@@ -91,10 +92,7 @@ _CONTROLLER_SACRIFICE_LIFE_DEPENDENCIES = (
 
 
 def upkeep_sacrifice_life_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return controller_upkeep_condition()
 
 
 def _controller_sacrifice_life_runtime_dependencies(program):

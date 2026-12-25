@@ -58,6 +58,7 @@ P2_B6_41_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -217,14 +218,10 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def legal_controlled_battlefield_creatures(

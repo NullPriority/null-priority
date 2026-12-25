@@ -9,6 +9,7 @@ from ..compiler.fixed_entry_return_requirements import (
     FIXED_ENTRY_RETURN_MECHANIC,
 )
 from .entry_return_payment import ENTRY_RETURN_PAYMENT_VERSION, ENTRY_RETURN_PAYMENT_VERSION_FIELD
+from .rdup_5_common import controller_upkeep_condition
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 
 
@@ -149,10 +150,7 @@ def checked_entry_return_runtime_dependencies(program) -> tuple[str, ...]:
         return ()
     self_entry = (program.event == "permanent.enter"
                   and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
-    upkeep = program.event == "step.begin" and program.event_condition == {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    upkeep = program.event == "step.begin" and program.event_condition == controller_upkeep_condition()
     if (
         len(program.effects) != 1
         or not checked_entry_return_payment_is_closed(thaw_value(program.effects[0]))

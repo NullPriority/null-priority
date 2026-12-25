@@ -8,6 +8,7 @@ from ..source_sacrifice_model import (
     REFLEXIVE_SEARCH_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC,
     UNATTACHMENT_EVENT, fixed_source_sacrifice_dependencies,
 )
+from .rdup_5_common import controller_upkeep_condition
 
 
 def fixed_source_sacrifice_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -59,10 +60,7 @@ def _opponent_threshold_search_dependencies(program):
         raise ValueError("Opponent threshold search requires its original unpriced battlefield upkeep")
     raw = thaw_value(FrozenMap(program.event_condition))
     conditions = raw.get("all")
-    schedule = {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    schedule = controller_upkeep_condition()
     if set(raw) != {"all"} or not isinstance(conditions, list) or len(conditions) != 2 or conditions[0] != schedule:
         raise ValueError("Opponent threshold search requires its controller's upkeep")
     public = conditions[1]

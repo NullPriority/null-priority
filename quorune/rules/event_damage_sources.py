@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from .damage_capability_shapes import damageable_target_schema
 from _quorune_rules_native import (
     native_combat_dealer_condition as combat_dealer_toughness_condition,
     native_combat_dealer_effect as combat_dealer_toughness_effect,
@@ -541,12 +542,7 @@ def _targeted_receiving_result(scope, prohibit_life):
 
 
 def _damageable_target_schema():
-    return {
-        "zones": ["player", "battlefield"],
-        "categories": ["player", "permanent"],
-        "predicate": "damageable",
-        "count": 1,
-    }
+    return damageable_target_schema()
 
 
 def controlled_permanent_receiving_damage_result():

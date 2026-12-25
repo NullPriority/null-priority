@@ -23,6 +23,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_rules_name, SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -230,15 +231,10 @@ def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> Non
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None)
-        and _is_legal_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_legal_battlefield_creature,
+    )
 
 
 def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:

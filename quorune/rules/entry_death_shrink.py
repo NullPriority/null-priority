@@ -8,6 +8,7 @@ from .scope_store_common import resolving_stack_item
 from ..object_query import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_typed_program
 
 CAPABILITY = "trigger.delayed.own_entry_creature_death_shrink"
 DEPENDS_ON = (
@@ -68,11 +69,7 @@ def entry_death_shrink_program_dependencies(program):
 
 
 def is_closed_entry_death_shrink_program(program):
-    try:
-        required = entry_death_shrink_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(entry_death_shrink_program_dependencies, program)
 
 
 def collect_entry_death_shrinks(host, context, pending):

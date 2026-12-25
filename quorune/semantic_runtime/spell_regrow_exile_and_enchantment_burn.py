@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_02 import (
     shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,10 +131,6 @@ def is_enchantment_card(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state

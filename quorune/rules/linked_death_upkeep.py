@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..linked_exile_return_model import ExiledObjectIdentity, validate_linked_ability_binding
 from ..replacement.immutable import FrozenMap
 from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_battlefield_arrivals
+from .rdup_5_common import controller_upkeep_condition
 
 FIELD = "linked_death_upkeep_return"
 OFFERED = "_linked_death_upkeep_offered"
@@ -27,8 +28,7 @@ RETURN_DEPENDENCIES = (*COMMON, "counter.producer.effect_entry", "counter.rule.f
                        "counter.placement.quantity_replacement")
 DEATH_CONDITION = {"all": [{"field": "controller", "op": "eq", "value": "$source.controller"},
                            {"field": "token", "op": "eq", "value": False}]}
-UPKEEP_CONDITION = {"all": [{"field": "player", "op": "eq", "value": "$source.controller"},
-                            {"field": "step", "op": "eq", "value": "upkeep"}]}
+UPKEEP_CONDITION = controller_upkeep_condition()
 _RUNTIME_FIELDS = {"_runtime_source", "_replacement_selections"}
 
 GRAVEYARD_EXILE_DEPENDENCIES = (

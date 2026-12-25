@@ -80,12 +80,11 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe as _car
 from .semantic_runtime_helpers_02 import shared_card_type_line_a6e0f76f as _card_type_line
 
 
+from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+
+
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
+    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:

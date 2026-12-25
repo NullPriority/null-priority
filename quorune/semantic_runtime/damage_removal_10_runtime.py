@@ -24,6 +24,7 @@ from ..rules.random_selection import flip_fixed_coin
 from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
 # === p2_b7_02_runtime ===
@@ -109,14 +110,10 @@ def _grant_deathtouch_eot(card: Any, source_ref: str, turn_seq: int) -> None:
 # ---------------------------------------------------------------------------
 
 def legal_burn_the_accursed_targets(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_cards(
+        host_or_query,
+        is_bf_creature_fn=_is_battlefield_creature,
+    )
 
 
 def maybe_exile_instead_of_die_p2_b7_02(

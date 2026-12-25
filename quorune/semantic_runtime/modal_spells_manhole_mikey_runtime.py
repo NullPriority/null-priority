@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -182,15 +183,9 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:

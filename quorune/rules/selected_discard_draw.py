@@ -6,6 +6,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .affected_player_discard_capability_shapes import fixed_affected_player_discard_node_capabilities
 from .effect_shape_walkers import contains_nested_key
+from .rdup_5_common import is_closed_typed_program
 
 
 SELECTED_DISCARD_DRAW_FIELD = "selected_discard_draw_result"
@@ -77,11 +78,7 @@ def selected_discard_draw_program_dependencies(program):
 
 
 def is_closed_selected_discard_draw_program(program):
-    try:
-        required = selected_discard_draw_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(selected_discard_draw_program_dependencies, program)
 
 
 def _require_resolving_discard_result(host, item):

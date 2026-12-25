@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_next_token_object_id_02d20422 as _next_token_object_id,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,10 +123,6 @@ EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_INTENT_TYPES: tuple[type[Any], ...] = 
 
 
 from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _card_object_id(card: Any) -> str:

@@ -10,6 +10,7 @@ from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC, LINKED_EXI
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+from .rdup_5_common import is_closed_typed_program
 
 
 ADDITIONAL_END_STEP_MECHANIC = "first-end-step-linked-blink"
@@ -79,8 +80,4 @@ def additional_end_step_runtime_dependencies(program):
 
 
 def is_closed_additional_end_step_program(program):
-    try:
-        required = additional_end_step_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(additional_end_step_runtime_dependencies, program)

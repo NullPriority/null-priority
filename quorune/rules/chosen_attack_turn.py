@@ -15,6 +15,7 @@ from ..replacement.immutable import FrozenMap
 from ..trigger_processing import schedule_delayed_trigger
 from ..turn_history import current_turn_history_events
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 TARGET = FrozenMap({"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1})
@@ -79,11 +80,7 @@ def chosen_attack_turn_runtime_dependencies(program):
 
 
 def is_closed_chosen_attack_turn_program(program):
-    try:
-        required = chosen_attack_turn_runtime_dependencies(program)
-    except (ValueError, TypeError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(chosen_attack_turn_runtime_dependencies, program)
 
 
 def current_chosen_attack_turns(state, player):

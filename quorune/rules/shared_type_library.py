@@ -8,6 +8,7 @@ from .shared_type_library_model import (
 )
 from ..shared_creature_type_model import SharedCreatureTypeObject, canonical_creature_types
 from ..continuous_effect_model import ContinuousObjectIdentity
+from .rdup_5_common import controller_upkeep_condition
 
 
 def shared_type_library_payload_dependencies(value):
@@ -60,10 +61,7 @@ def mandatory_shared_type_cast_program_dependencies(program):
     if (SHARED_TYPE_REVEAL_CAST_CAPABILITY not in program.capability_dependencies
             and not any(uses_mandatory_shared_type_reveal(effect) for effect in nested_effects(program.effects))):
         return ()
-    condition = {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    condition = controller_upkeep_condition()
     if ((program.event, program.active_zone) != ("step.begin", "battlefield")
             or thaw_value(program.event_condition) != condition or len(program.effects) != 1
             or program.target_schema is not None or program.cost_schema is not None

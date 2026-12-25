@@ -5,6 +5,7 @@ from .scope_store_common import resolving_stack_item
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .linked_death_token_copy import LinkedDeathCopy
+from .rdup_5_common import is_closed_typed_program
 
 CAPABILITY = "casting.permission.resolved_one_linked_exile_creature"
 FIELD = "controlled_subtype_death_cast"
@@ -79,11 +80,11 @@ def dependencies(program):
 
 
 def closed(program):
-    try:
-        required = dependencies(program)
-    except (TypeError, KeyError, ValueError, AttributeError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(
+        dependencies,
+        program,
+        exceptions=(AttributeError, KeyError, TypeError, ValueError),
+    )
 
 
 def pair_blockers(abilities):

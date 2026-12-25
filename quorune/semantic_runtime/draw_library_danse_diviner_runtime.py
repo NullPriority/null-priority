@@ -92,12 +92,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return ""
 
 
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+
+
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_token(card: Any) -> bool:

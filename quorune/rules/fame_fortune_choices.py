@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 FAME_FORTUNE_OPERATION = "choose_fame_or_fortune"
@@ -71,8 +72,4 @@ def fame_fortune_runtime_dependencies(program):
 
 
 def is_closed_fame_fortune_program(program):
-    try:
-        requirements = fame_fortune_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(requirements) and set(requirements) <= set(program.capability_dependencies)
+    return is_closed_typed_program(fame_fortune_runtime_dependencies, program)

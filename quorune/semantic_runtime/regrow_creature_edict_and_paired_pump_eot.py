@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,10 +112,6 @@ REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES: tuple[type[Any], ...] = 
 
 
 from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_state_cards
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

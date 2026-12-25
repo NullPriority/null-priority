@@ -1748,12 +1748,9 @@ def capability_dependencies_for_node(
         dependencies.add("damage.prevention.persistent_amount")
         if target_schema is not None:
             dependencies.add("target.revalidate_resolution")
-            if schema == {
-                "zones": ["player", "battlefield"],
-                "categories": ["player", "permanent"],
-                "predicate": "damageable",
-                "count": 1,
-            }:
+            from .damage_capability_shapes import damageable_target_schema
+
+            if schema == damageable_target_schema():
                 dependencies.add(
                     "target.public.player_or_damageable_permanent"
                 )

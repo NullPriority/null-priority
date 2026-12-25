@@ -87,12 +87,11 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+
+
 def _is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
 
 
 def graveyard_creature_refs(host: Any) -> tuple[str, ...]:

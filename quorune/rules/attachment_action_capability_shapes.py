@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .rdup_5_common import is_closed_typed_program
+
 """Strict capability closure for source attachment instructions."""
 
 from typing import Any, Iterable, Mapping, Sequence
@@ -236,11 +238,7 @@ def equipment_set_dependencies(*, effects, target_schema, mechanic_ids):
 
 
 def is_closed_targeted_equipment_attachment_program(program) -> bool:
-    try:
-        required = targeted_equipment_attachment_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(targeted_equipment_attachment_runtime_dependencies, program)
 
 
 def is_restricted_source_equipment_recipient(spec) -> bool:

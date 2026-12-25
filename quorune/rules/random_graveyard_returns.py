@@ -10,16 +10,14 @@ from ..replacement.immutable import FrozenMap
 from ..public_zone_moves import (PublicZoneMoveSetSpec,PublicZoneOrigin,PublicZoneDestination,
     PublicZoneRelationAxis,PublicZoneSeatRelation,snapshot_public_zone_move_set)
 from .random_selection import sample_identity_rows
+from .rdup_5_common import controller_upkeep_condition
 
 OPERATION='return_random_graveyard_cards'
 MECHANIC='random-own-graveyard-return'
 CAPABILITY='zone.return.random_own_graveyard'
 CREATURE_BRANCH_CAPABILITY = "zone.return.random_own_graveyard_creature_branch"
 CREATURE_BRANCH_VERSION = 3
-_CONTROLLER_UPKEEP = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]})
+_CONTROLLER_UPKEEP = FrozenMap(controller_upkeep_condition())
 EXILE_CAST_OPERATION = "exile_random_graveyard_card_for_cast"
 EXILE_CAST_SCOPE = "random_own_graveyard_exile_cast"
 EXILE_CAST_MECHANIC = "random-own-graveyard-exile-cast"

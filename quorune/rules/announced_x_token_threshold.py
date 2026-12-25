@@ -6,6 +6,7 @@ from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import FrozenMap
 from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_OPERATION
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 TEMPLATE = "announced-x-soldier-angel-token-threshold-v1"
@@ -89,11 +90,7 @@ def announced_x_token_threshold_program_dependencies(program):
 
 
 def is_closed_announced_x_token_threshold(program):
-    try:
-        required = announced_x_token_threshold_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(announced_x_token_threshold_program_dependencies, program)
 
 
 def bound_announced_x_token_threshold_branch(effect, actor, stack_controller):

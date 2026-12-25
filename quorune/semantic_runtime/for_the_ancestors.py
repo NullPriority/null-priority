@@ -42,6 +42,7 @@ from .semantic_runtime_helpers_01 import (
 from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 FOR_THE_ANCESTORS_NAME = "For the Ancestors"
 FOR_THE_ANCESTORS_TEMPLATE_ID = "for-the-ancestors-choose-type-look-six-v1"
@@ -139,10 +140,6 @@ def _active_seats(host: Any, state: Any) -> set[str]:
 
 def _card_key(card: Any) -> str:
     return str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _lookup_library_card(state: Any, token: str) -> Any | None:

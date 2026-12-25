@@ -16,6 +16,7 @@ from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_Q
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..zone_object_state import face_down_exile_viewers
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition
 
 
 def linked_spell_producer(program, *, marked):
@@ -66,10 +67,7 @@ HIDEAWAY_GRAVEYARD_CAPABILITIES = (
 
 _GRAVEYARD_MILL_EFFECT = {"op": "offer_optional_effect", "player": "$controller",
                           "effects": [{"op": "mill", "player": "$controller", "count": 3}]}
-_GRAVEYARD_UPKEEP_CONDITION = {"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]}
+_GRAVEYARD_UPKEEP_CONDITION = controller_upkeep_condition()
 
 
 def hideaway_graveyard_trigger_capabilities(*, effects, target_schema, active_zone, event, event_condition):
