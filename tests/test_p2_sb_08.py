@@ -84,7 +84,6 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import (
     build_promoted_uniform_session,
-    add_engine_card,
     resolve_until_choice_or_clear as _resolve_all_stack,
     create_uniform_commander_session,
 )
@@ -170,9 +169,8 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    return add_engine_card(
-        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
-    )
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, ref=ref)
 
 
 def _add_synthetic(

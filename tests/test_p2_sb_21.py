@@ -91,7 +91,6 @@ from quorune.zone_transitions import ZoneTransitionOwner
 from session_fixture_support import (
     build_promoted_uniform_session,
     resolve_until_choice_or_clear as _resolve_all_stack,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -161,8 +160,27 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name_or_oid: str,
+    seat: str = "A",
+    zone: str = "battlefield",
+    *,
+    by_oid: bool = False,
+    ref: str | None = None,
+    face_down: bool = False,
+    face_down_method: str | None = None,
+) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(
+        engine,
+        record,
+        seat,
+        zone,
+        ref=ref,
+        face_down=face_down,
+        face_down_method=face_down_method,
+    )
 
 
 def _enter_main_phase(session: CommanderSession, seat: str = "A") -> None:

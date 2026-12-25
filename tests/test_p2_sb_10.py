@@ -92,7 +92,6 @@ from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -166,8 +165,9 @@ def _attach_card(engine: CommanderEngine, record: CardRecord, seat: str, zone: s
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", *, by_oid: bool = False) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone)
 
 
 def _add_real_creature(engine: CommanderEngine, seat: str, zone: str, name: str = "Grizzly Bears") -> CardInstance:

@@ -79,7 +79,6 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
@@ -160,9 +159,8 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    return add_engine_card(
-        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
-    )
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone, ref=ref)
 
 
 def _put_top_of_library(engine: CommanderEngine, card: CardInstance, seat: str) -> None:

@@ -73,7 +73,6 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
     build_promoted_uniform_session,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -147,8 +146,25 @@ def _attach_card(
     )
 
 
-def _add_card(engine: CommanderEngine, name: str, seat: str, zone: str, **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(
+    engine: CommanderEngine,
+    name: str,
+    seat: str,
+    zone: str,
+    *,
+    tapped: bool = False,
+    phased_out: bool = False,
+    entered_turn: int = 0,
+) -> CardInstance:
+    return _attach_card(
+        engine,
+        engine.card_db.lookup(name),
+        seat,
+        zone,
+        tapped=tapped,
+        phased_out=phased_out,
+        entered_turn=entered_turn,
+    )
 
 
 def _clear_priority(engine: CommanderEngine) -> None:

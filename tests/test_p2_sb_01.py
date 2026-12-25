@@ -69,7 +69,6 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    add_engine_card,
     build_promoted_uniform_session,
 )
 from runtime_assertion_support import legal_refs as _legal_refs
@@ -128,8 +127,9 @@ def _attach_card(engine: CommanderEngine, record: CardRecord, seat: str, zone: s
     )
 
 
-def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", **kwargs: object) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, **kwargs)
+def _add_card(engine: CommanderEngine, name_or_oid: str, seat: str = "A", zone: str = "battlefield", *, by_oid: bool = False) -> CardInstance:
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    return _attach_card(engine, record, seat, zone)
 
 
 def _add_synthetic(

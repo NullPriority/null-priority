@@ -109,7 +109,6 @@ from quorune.session import CommanderSession
 from quorune.util import normalize_mana_bundle
 from session_fixture_support import (
     build_promoted_uniform_session,
-    add_engine_card,
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
@@ -197,9 +196,14 @@ def _add_card(
     name_or_oid: str,
     seat: str = "A",
     zone: str = "battlefield",
-    **kwargs: object,
+    *,
+    ref: str | None = None,
+    is_token: bool = False,
+    by_oid: bool = False,
 ) -> CardInstance:
-    return add_engine_card(engine, name_or_oid, seat, zone, attach_card=_attach_card, require_record=True, **kwargs)
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
+    assert record is not None, f"Card not found: {name_or_oid}"
+    return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token)
 
 
 def _attach_aura_to_card(aura: CardInstance, host_card: CardInstance) -> None:
