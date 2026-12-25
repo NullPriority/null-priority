@@ -105,11 +105,16 @@ P2_B2_14_ORACLE_IDS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 
-from .semantic_runtime_helpers_04 import shared_require_resolving_item as _shared_require_resolving_item
-
-
 def _require_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
-    return _shared_require_resolving_item(sink, stack_ref, actor, label)
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (
+        item is None
+        or item.ref != stack_ref
+        or item.controller != actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return item
 
 
 def _opponents_in_turn_order(host: Any, controller: str) -> tuple[str, ...]:

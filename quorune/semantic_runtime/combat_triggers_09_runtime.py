@@ -16,10 +16,8 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import (
-    shared_card_type_line_card_ann_rec,
-    shared_ensure_annotations_list_bucket,
-)
+from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_06 import (
@@ -566,14 +564,34 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
-
-
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:

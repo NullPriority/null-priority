@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
 
 
 # === p2_b6_38_runtime ===
@@ -88,7 +87,22 @@ P2_B6_38_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line

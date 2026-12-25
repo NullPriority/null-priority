@@ -36,30 +36,25 @@ from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
 )
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from tests.fake_query_host_support import EventLogHost
+from tests.stub_state_support import StubExtendedState
 
 
-class _DummyState:
-    def __init__(self) -> None:
-        self.players: dict[str, PlayerState] = {
-            "seat_a": PlayerState(seat="seat_a", name="seat_a", in_game=True),
-            "seat_b": PlayerState(seat="seat_b", name="seat_b", in_game=True),
-        }
-        self.players["seat_a"].life = 40
-        self.players["seat_b"].life = 40
-        self.turn_order: list[str] = ["seat_a", "seat_b"]
-        self.active_player: str = "seat_a"
-        self.turn_sequence: int = 1
-        self.revision: int = 1
-        self.phase: str = "main"
-        self.step: str = "main"
-        self.cards: dict[str, CardInstance] = {}
-        self.events: list[Event] = []
-        self.annotations: list[dict] = []
+def _dummy_state() -> StubExtendedState:
+    return StubExtendedState(
+        players={
+            "seat_a": PlayerState(seat="seat_a", name="seat_a", in_game=True, life=40),
+            "seat_b": PlayerState(seat="seat_b", name="seat_b", in_game=True, life=40),
+        },
+        turn_order=["seat_a", "seat_b"],
+        active_player="seat_a",
+        phase="main",
+        step="main",
+    )
 
 
 class _DummyHost(EventLogHost):
     def __init__(self) -> None:
-        super().__init__(_DummyState())
+        super().__init__(_dummy_state())
 
     def _numeric_stat(self, object_id: str, stat: str) -> int:
         card = self.state.cards[object_id]

@@ -166,7 +166,17 @@ def _move_card_to_exile(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return draw_one_card(sink, seat)
+    drawn = draw_one_card(sink, seat)
+    if not drawn:
+        return drawn
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None) or {}
+    if drawn in cards:
+        return drawn
+    for oid, card in cards.items():
+        if getattr(card, "ref", None) == drawn:
+            return str(getattr(card, "object_id", None) or oid)
+    return drawn
 
 
 # ---------------------------------------------------------------------------

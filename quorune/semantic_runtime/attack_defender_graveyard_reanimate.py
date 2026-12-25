@@ -29,7 +29,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_11 import shared_other_seats_in_order
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -147,7 +146,7 @@ def _active_seat_order(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return active seats other than ``controller`` in turn order."""
-    return shared_other_seats_in_order(_active_seat_order(host_or_query), controller)
+    return tuple(seat for seat in _active_seat_order(host_or_query) if seat and seat != controller)
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts

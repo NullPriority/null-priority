@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fake_query_host_support import filter_query_rows
+from stub_state_support import StubTurnState
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -82,12 +83,13 @@ class _StubPlayer:
         }
 
 
-class _StubState:
+class _StubState(StubTurnState):
     def __init__(self, players: tuple[str, ...]) -> None:
-        self.players: dict[str, _StubPlayer] = {pid: _StubPlayer(pid) for pid in players}
-        self.cards: dict[str, _StubCard] = {}
-        self.annotations: list[dict[str, Any]] = []
-        self.turn_sequence: int = 1
+        super().__init__(
+            players={pid: _StubPlayer(pid) for pid in players},
+            cards={},
+            turn_order=players,
+        )
         self.priority_player: str = players[0]
 
     def add_card(self, card: _StubCard) -> _StubCard:

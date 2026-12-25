@@ -25,7 +25,6 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
-    shared_opponent_seats_query,
 )
 
 # ---------------------------------------------------------------------------
@@ -156,9 +155,23 @@ from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_g
 
 
 def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_opponent_seats_query(
-        host_or_query, controller, resolve_state_fn=_resolve_state, order="apnap", in_game_fn=_player_in_game,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    if controller in raw_order:
+        idx = raw_order.index(controller)
+        candidates = list(raw_order[idx:] + raw_order[:idx])
+    else:
+        candidates = list(raw_order)
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != controller else None
+        if pstate is None or not _player_in_game(host_or_query, seat):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> None:

@@ -27,7 +27,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
+from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_legal_opponent_seats_sorted
 
 # ---------------------------------------------------------------------------
@@ -115,14 +115,34 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
-
-
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:

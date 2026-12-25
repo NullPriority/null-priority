@@ -146,7 +146,20 @@ def _is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     """Return integer printed power for a card (e.g. a Dragon card in hand)."""
-    return int(shared_card_printed_power(host_or_query, card, record_for_fn=_card_record_for, missing_value=0) or 0)
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
@@ -351,7 +364,6 @@ P2_B6_04_INTENT_TYPES = (
 from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .semantic_runtime_helpers_09 import (
     shared_effective_int_stat_with_riders,
-    shared_card_printed_power,
 )
 
 

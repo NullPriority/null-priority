@@ -19,7 +19,7 @@ from .semantic_runtime_helpers_01 import (
 from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
+from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 # ---------------------------------------------------------------------------
@@ -118,12 +118,26 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_casefold(
-        host_or_query,
-        card,
-        type_line_fn=_card_type_line,
-        record_for_fn=_card_record_for,
-    )
+    if card is None:
+        return frozenset(), frozenset(), frozenset()
+    type_line = _card_type_line(host_or_query, card)
+    if not type_line:
+        rec = _card_record_for(host_or_query, card)
+        type_line = (
+            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+        )
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(t).casefold() for t in types),
+            frozenset(str(s).casefold() for s in subtypes),
+            frozenset(str(s).casefold() for s in supertypes),
+        )
+    return frozenset(), frozenset(), frozenset()
 
 
 def _is_on_battlefield(card: Any) -> bool:

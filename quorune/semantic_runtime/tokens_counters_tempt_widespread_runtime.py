@@ -106,16 +106,13 @@ def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
     )
 
 
+from .event_logging import emit_coded_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_ordered,
-    shared_emit_coded_event,
-)
 from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:
-    shared_emit_coded_event(sink, event_code, summary, payload, turn_sequence_fn=_current_turn_sequence, full_event=True)
+    emit_coded_event(sink, event_code, summary, payload, turn_sequence_fn=_current_turn_sequence, full_event=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -140,7 +137,36 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_colors_ordered(host_or_query, card, record_for_fn=_lookup_card_record)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        copied = anns.get("copied_characteristics")
+        if isinstance(copied, Mapping) and copied.get("colors") is not None:
+            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
+        if anns.get("colors") is not None:
+            raw = anns["colors"]
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                return tuple(str(c).upper() for c in raw if str(c).strip())
+            if isinstance(raw, str) and raw.strip():
+                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
+    raw_colors = getattr(card, "colors", None)
+    if raw_colors is not None:
+        if isinstance(raw_colors, (list, tuple, set, frozenset)):
+            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
+        if isinstance(raw_colors, str) and raw_colors.strip():
+            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rec_colors = getattr(rec, "colors", None)
+        if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
+            return tuple(str(c).upper() for c in rec_colors if str(c).strip())
+        mana_cost = str(getattr(rec, "mana_cost", "") or "")
+    else:
+        mana_cost = str(getattr(card, "mana_cost", "") or "")
+    found: list[str] = []
+    for ch in mana_cost.upper():
+        if ch in "WUBRG" and ch not in found:
+            found.append(ch)
+    return tuple(found)
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:

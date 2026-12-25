@@ -24,9 +24,6 @@ from .semantic_runtime_helpers_02 import (
     shared_logical_incarnation_613ac2d5 as _logical_incarnation,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_iter_state_cards,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -161,7 +158,15 @@ def _player_seats(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _iter_battlefield_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards(host_or_query, resolve_state_fn=_resolve_state, battlefield_only=True, casefold_zone=True)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) if state is not None else None
+    if isinstance(cards, Mapping):
+        items = list(cards.values())
+    elif isinstance(cards, (list, tuple)):
+        items = list(cards)
+    else:
+        return []
+    return [c for c in items if str(getattr(c, "zone", "") or "").lower() == "battlefield"]
 
 
 def _card_ref_of(card: Any) -> str:

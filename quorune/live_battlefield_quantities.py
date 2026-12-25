@@ -10,7 +10,14 @@ from .live_battlefield_quantity_model import (
     LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
 )
 from .native_rules import native
-from .object_query import object_matches_query, object_query_result
+from .object_predicate import ObjectQuerySpec
+from .object_query import (
+    ObjectQueryResult, _native_query_plan, object_matches_query, object_query_result,
+    standard_object_matchers_active,
+)
+
+_STANDARD_MORE_LANDS = native.players_with_more_lands
+_STANDARD_FEWER_CREATURES = native.opponents_with_fewer_creatures
 
 
 def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQuantitySpec,
@@ -21,8 +28,22 @@ def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQ
         from .object_query import query_objects
 
         rows = host.affected_permanent_object_rows(controller)
-        compare = (native.players_with_more_lands if spec.schema_version == MORE_LANDS_VERSION
-                   else native.opponents_with_fewer_creatures)
+        is_more = spec.schema_version == MORE_LANDS_VERSION
+        compare = native.players_with_more_lands if is_more else native.opponents_with_fewer_creatures
+        standard = _STANDARD_MORE_LANDS if is_more else _STANDARD_FEWER_CREATURES
+        if (compare is standard and type(rows) in (tuple, list) and len(rows) >= 8
+                and type(spec.query) is ObjectQuerySpec
+                and standard_object_matchers_active()):
+            active_seats = tuple(seat for seat, p in host.state.players.items() if p.in_game)
+            try:
+                count = native.public_seat_count_compare(
+                    rows, ObjectQueryResult, _native_query_plan(spec.query),
+                    controller, active_seats, 1 if is_more else 0,
+                )
+            except (TypeError, ValueError, UnicodeError, OverflowError):
+                count = None
+            if count is not None:
+                return count
         return compare(
             controller, [(seat, p.in_game) for seat, p in host.state.players.items()],
             [row.controller for row in query_objects(rows, spec.query) if not row.phased_out],

@@ -3,7 +3,7 @@ from __future__ import annotations
 """Strict capability shape for fixed-definition token instructions."""
 
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..source_entry_cast_information import SOURCE_ENTRY_CAST_HAND_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC
 from ..token_copy_recipient_model import (
@@ -645,6 +645,80 @@ def _add_fixed_token_color_protection(
     return True
 
 
+_LEGACY_DECLARATION_TEMPLATES = frozenset({"intrinsic-block-prohibition-v1", "intrinsic-unblockable-v1"})
+_STATIC_FRAGMENT_RULES: tuple[tuple[type[Any], str | None, str, bool], ...] = (
+    (ToxicSpec, None, "damage.result.toxic", False),
+    (AllCreatureTypesCharacteristicDefinitionSpec, "Changeling", "continuous.characteristics.changeling", False),
+    (QueryPowerToughnessDefinitionSpec, None, "continuous.characteristics.query_power_toughness_definition", True),
+)
+
+
+def _add_fragment_capability(capabilities: set[str], capability: str, typed: bool) -> bool:
+    capabilities.add(capability)
+    return typed
+
+
+def _apply_declaration_fragment(
+    fragment: DeclarationRestrictionTemplate | DeclarationRequirementTemplate,
+    keywords: list[str], capabilities: set[str], mechanics: set[str], decayed_restriction: Any,
+) -> bool | None:
+    is_restriction = isinstance(fragment, DeclarationRestrictionTemplate)
+    if is_restriction and "Decayed" in keywords and fragment == decayed_restriction:
+        return False
+    legacy = is_restriction and fragment.template_id in _LEGACY_DECLARATION_TEMPLATES
+    if is_restriction and not legacy and not fragment.mechanics:
+        return None
+    capabilities.add("combat.declaration.typed_components")
+    mechanics.add("fixed-token-declaration-fragment")
+    mechanics.update(fragment.mechanics)
+    return not legacy
+
+
+def _apply_query_modifier_fragment(fragment: QueryCharacteristicModifierSpec, capabilities: set[str]) -> bool:
+    from ..characteristic_fragments import characteristic_quantity_capabilities
+
+    capabilities.add("continuous.characteristics.query_count_modifier")
+    capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
+    return True
+
+
+def _apply_granted_fragment(
+    fragment: GrantedActivatedAbilitySpec | GrantedTriggeredAbilitySpec, capabilities: set[str],
+) -> bool | None:
+    if not _is_token_scoped_ability(fragment):
+        return None
+    if isinstance(fragment, GrantedActivatedAbilitySpec) and fragment.capability_id is not None:
+        capabilities.add(fragment.capability_id)
+    return True
+
+
+def _apply_creature_fragment(
+    fragment: Any, keywords: list[str], capabilities: set[str], mechanics: set[str],
+    decayed_trigger: Any, decayed_restriction: Any, combat_declared: Callable[[Any, list[str]], bool],
+) -> bool | None:
+    for spec_type, required_keyword, capability, typed in _STATIC_FRAGMENT_RULES:
+        if isinstance(fragment, spec_type):
+            if required_keyword is not None and required_keyword not in keywords:
+                return None
+            return _add_fragment_capability(capabilities, capability, typed)
+    for spec_type, handler in (
+        (ProtectionSpec, lambda f: True if _add_fixed_token_color_protection(f, capabilities, mechanics) else None),
+        (SpellCastKeywordTriggerSpec, lambda f: (
+            _add_fragment_capability(capabilities, "trigger.keyword.prowess", False)
+            if f.kind is SpellCastKeywordTriggerKind.PROWESS and "Prowess" in keywords else None
+        )),
+        (CombatKeywordTriggerSpec, lambda f: False if f == decayed_trigger or combat_declared(f, keywords) else None),
+        ((DeclarationRestrictionTemplate, DeclarationRequirementTemplate),
+         lambda f: _apply_declaration_fragment(f, keywords, capabilities, mechanics, decayed_restriction)),
+        (QueryCharacteristicModifierSpec, lambda f: _apply_query_modifier_fragment(f, capabilities)),
+        (CrewPowerBonusSpec, lambda f: _add_fragment_capability(capabilities, f.capability_id, True)),
+        ((GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec), lambda f: _apply_granted_fragment(f, capabilities)),
+    ):
+        if isinstance(fragment, spec_type):
+            return handler(fragment)
+    return None
+
+
 def _fixed_creature_effect_closure(
     effect: Mapping[str, Any],
 ) -> tuple[tuple[str, ...], set[str]] | None:
@@ -708,79 +782,22 @@ def _fixed_creature_effect_closure(
     except (AbilityFragmentError, TypeError, ValueError):
         return None
     from .token_prowess_requirements import token_triggered_keyword_definition_dependencies, token_combat_fragment_is_declared
-    try:capabilities.update(token_triggered_keyword_definition_dependencies(characteristics))
-    except (TypeError,ValueError):return None
+    try:
+        capabilities.update(token_triggered_keyword_definition_dependencies(characteristics))
+    except (TypeError, ValueError):
+        return None
     typed_ability_definition = False
     typed_ability_fragment = False
     decayed_trigger, decayed_restriction = decayed_ability_fragments()
     for fragment in fragments:
-        if isinstance(fragment, ProtectionSpec):
-            if not _add_fixed_token_color_protection(fragment, capabilities, mechanics):
-                return None
-            typed_ability_definition = typed_ability_fragment = True
-        elif isinstance(fragment, ToxicSpec):
-            capabilities.add("damage.result.toxic")
-        elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
-            if "Changeling" not in keywords:
-                return None
-            capabilities.add("continuous.characteristics.changeling")
-        elif isinstance(fragment, SpellCastKeywordTriggerSpec):
-            if fragment.kind is not SpellCastKeywordTriggerKind.PROWESS or 'Prowess' not in keywords:
-                return None
-            capabilities.add('trigger.keyword.prowess')
-        elif isinstance(fragment, CombatKeywordTriggerSpec):
-            if fragment != decayed_trigger and not token_combat_fragment_is_declared(fragment,keywords):
-                return None
-        elif isinstance(fragment, DeclarationRestrictionTemplate):
-            if "Decayed" in keywords and fragment == decayed_restriction:
-                continue
-            legacy_declaration = fragment.template_id in {
-                "intrinsic-block-prohibition-v1",
-                "intrinsic-unblockable-v1",
-            }
-            if not legacy_declaration:
-                typed_ability_definition = True
-            if not legacy_declaration and not fragment.mechanics:
-                return None
-            capabilities.add("combat.declaration.typed_components")
-            mechanics.add("fixed-token-declaration-fragment")
-            mechanics.update(fragment.mechanics)
-            typed_ability_fragment = typed_ability_definition
-        elif isinstance(fragment, DeclarationRequirementTemplate):
-            typed_ability_definition = True
-            capabilities.add("combat.declaration.typed_components")
-            mechanics.add("fixed-token-declaration-fragment")
-            mechanics.update(fragment.mechanics)
-            typed_ability_fragment = True
-        elif isinstance(fragment, QueryCharacteristicModifierSpec):
-            from ..characteristic_fragments import characteristic_quantity_capabilities
-
-            typed_ability_definition = True
-            capabilities.add("continuous.characteristics.query_count_modifier")
-            capabilities.update(characteristic_quantity_capabilities(fragment.to_dict()))
-            typed_ability_fragment = True
-        elif isinstance(fragment, CrewPowerBonusSpec):
-            typed_ability_definition = True
-            capabilities.add(fragment.capability_id)
-            typed_ability_fragment = True
-        elif isinstance(fragment, QueryPowerToughnessDefinitionSpec):
-            typed_ability_definition = True
-            capabilities.add(
-                "continuous.characteristics.query_power_toughness_definition"
-            )
-            typed_ability_fragment = True
-        elif isinstance(
-            fragment,
-            (GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec),
-        ):
-            typed_ability_definition = True
-            if not _is_token_scoped_ability(fragment):
-                return None
-            if isinstance(fragment, GrantedActivatedAbilitySpec) and fragment.capability_id is not None:
-                capabilities.add(fragment.capability_id)
-            typed_ability_fragment = True
-        else:
+        typed = _apply_creature_fragment(
+            fragment, keywords, capabilities, mechanics,
+            decayed_trigger, decayed_restriction, token_combat_fragment_is_declared,
+        )
+        if typed is None:
             return None
+        if typed:
+            typed_ability_definition = typed_ability_fragment = True
     if "Changeling" in keywords and not any(
         isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec)
         for fragment in fragments

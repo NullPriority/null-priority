@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
-from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 
 # === p2_b7_01_runtime ===
@@ -539,13 +538,12 @@ def _extract_target_player(item: Any, effect: Mapping[str, Any]) -> str:
 
 
 def _extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
-    return shared_extract_x_value(
-        item,
-        effect,
-        effect_keys=("x_value", "x", "amount"),
-        context_keys=("x_value", "x", "amount"),
-        coerce_fn=_extract_nonneg_int,
-    )
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "amount"):
+                if key in mapping and mapping.get(key) is not None:
+                    return _extract_nonneg_int(mapping.get(key), 0)
+    return 0
 
 
 # ---------------------------------------------------------------------------

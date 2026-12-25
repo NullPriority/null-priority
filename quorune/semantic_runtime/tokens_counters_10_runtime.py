@@ -37,9 +37,6 @@ from .semantic_runtime_helpers_10 import (
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
-from .semantic_runtime_helpers_11 import (
-    shared_extract_target_ref_from_item,
-)
 
 
 # === p2_b3_21_runtime ===
@@ -180,12 +177,22 @@ def _card_power(host: Any, card: Any) -> int:
 
 
 def _extract_target_ref(item: Any, label: str) -> str:
-    return shared_extract_target_ref_from_item(
-        item,
-        mapping_keys=("ref", "id", "object_id"),
-        missing_message=f"{label} requires a target",
-        empty_message=f"{label} target reference is empty",
-    )
+    targets = tuple(getattr(item, "targets", ()) or ())
+    if not targets:
+        raise ValueError(f"{label} requires a target")
+    raw = targets[0]
+    if isinstance(raw, Mapping):
+        val = ""
+        for key in ("ref", "id", "object_id"):
+            cand = raw.get(key)
+            if cand:
+                val = str(cand).strip()
+                break
+    else:
+        val = str(raw).strip()
+    if not val:
+        raise ValueError(f"{label} target reference is empty")
+    return val
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:

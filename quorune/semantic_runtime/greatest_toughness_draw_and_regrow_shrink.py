@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_05 import (
     shared_temporary_toughness_delta,
 )
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -154,7 +153,17 @@ def legal_graveyard_creature_refs(host_or_query: Any, owner: str) -> tuple[str, 
 
 
 def _parse_int_or_none(raw: Any) -> int | None:
-    return shared_parse_int(raw, coerce_str=True)
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
@@ -165,8 +174,8 @@ def _counter_toughness_delta(card: Any) -> int:
     counters = getattr(card, "counters", None)
     if not isinstance(counters, Mapping):
         return 0
-    plus = shared_parse_int(counters.get("+1/+1", 0), coerce_str=True) or 0
-    minus = shared_parse_int(counters.get("-1/-1", 0), coerce_str=True) or 0
+    plus = _parse_int_or_none(counters.get("+1/+1", 0)) or 0
+    minus = _parse_int_or_none(counters.get("-1/-1", 0)) or 0
     return plus - minus
 
 

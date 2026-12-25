@@ -117,11 +117,11 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
 
 
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _deal_damage_to_permanent(

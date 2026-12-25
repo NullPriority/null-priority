@@ -167,7 +167,7 @@ def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> 
     return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats
+from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats
 
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:

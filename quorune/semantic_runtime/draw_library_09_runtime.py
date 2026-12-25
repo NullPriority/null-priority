@@ -19,7 +19,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b3_59_runtime ===
@@ -561,7 +560,13 @@ def _count_creatures_in_graveyard(host_or_query: Any, seat: str) -> int:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 def _transform_to_back_face(card: Any, back_face_name: str) -> bool:

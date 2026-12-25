@@ -39,7 +39,7 @@ from quorune.semantic_runtime.no_regen_scry_burn_and_aura_bounce import (
     is_rage_of_purphoros_regen_prohibited,
 )
 from tests.common import resolve_pinned_card_db
-from stub_state_support import StubMinimalStackItem as _FakeItem
+from stub_state_support import StubMinimalStackItem as _FakeItem, StubState
 
 
 def _resolve_pinned_db() -> CardDatabase:
@@ -76,14 +76,13 @@ class _FakeEvent:
 
 
 @dataclass
-class _FakeState:
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
+class _FakeState(StubState):
     players: dict[str, dict[str, Any]] = field(default_factory=dict)
+    cards: dict[str, _FakeCard] = field(default_factory=dict)
     hands: dict[str, list[str]] = field(default_factory=dict)
     libraries: dict[str, list[str]] = field(default_factory=dict)
     annotations: dict[str, Any] = field(default_factory=dict)
     turn_sequence: int = 1
-    events: list[_FakeEvent] = field(default_factory=list)
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
         return {

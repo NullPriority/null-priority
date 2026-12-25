@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from ..target_predicates import battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_10 import shared_numeric_power
 
 # ---------------------------------------------------------------------------
@@ -234,7 +234,7 @@ def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 

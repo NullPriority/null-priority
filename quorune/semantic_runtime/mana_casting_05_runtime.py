@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_card_power
 
 
 # === p2_b2_24_runtime ===
@@ -702,10 +701,35 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power(
-        host_or_query, card, db_entry_fn=_card_db_entry,
-        check_mapping_entry=True, add_counters=True, clamp_nonneg=True, missing=0,
-    ) or 0)
+    if card is None:
+        return 0
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
+    if base is None:
+        entry = _card_db_entry(host_or_query, card)
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if raw is None and isinstance(entry, Mapping):
+                raw = entry.get("power")
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    counters = getattr(card, "counters", None) or {}
+    net = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        p_val = int(plus or 0) if not isinstance(plus, bool) else 0
+        m_val = int(minus or 0) if not isinstance(minus, bool) else 0
+        net = p_val - m_val
+    return max(0, (base if base is not None else 0) + net)
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:

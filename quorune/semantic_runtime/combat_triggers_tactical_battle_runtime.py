@@ -77,11 +77,11 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .event_logging import log_event_with_defaults
 from .semantic_runtime_helpers_06 import (
     shared_card_colors_query,
     shared_card_keywords_query,
     shared_card_power_query,
-    shared_log_event_with_defaults,
 )
 from ..characteristic_evaluation import type_parts
 from ..object_query import ObjectQueryResult
@@ -226,7 +226,7 @@ def _damage_prevented(target: Any) -> bool:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, revision_mode="next_id", validate_turn_seq=True, default_phase="combat", default_step="declare_blockers")
+    log_event_with_defaults(sink, actor, code, summary, details, revision_mode="next_id", validate_turn_seq=True, default_phase="combat", default_step="declare_blockers")
 
 
 def _source_ref_from_item(host: Any, item: Any) -> str:

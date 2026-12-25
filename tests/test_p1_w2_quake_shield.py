@@ -34,6 +34,7 @@ from quorune.rules.quakebringer import (
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from capability_registry_support import registry_excluding_caps
+from engine_card_fixture_support import make_namespace_card
 
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
@@ -62,18 +63,20 @@ def _make_card(
     designations=None,
     last_known_information=None,
 ):
-    return SimpleNamespace(
-        instance_id=instance_id,
-        object_id=instance_id,
-        zone=zone,
-        controller=controller,
-        owner=owner,
+    card = make_namespace_card(
+        instance_id,
+        name=instance_id,
         type_line=type_line,
-        subtypes=subtypes,
-        card_types=card_types,
-        designations=designations or {},
-        last_known_information=last_known_information,
+        zone=zone,
+        owner=owner,
+        controller=controller,
     )
+    card.instance_id = instance_id
+    card.subtypes = subtypes
+    card.card_types = card_types
+    card.designations = designations or {}
+    card.last_known_information = last_known_information
+    return card
 
 
 class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):

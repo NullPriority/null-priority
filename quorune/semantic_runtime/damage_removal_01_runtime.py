@@ -21,9 +21,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .library_shuffle import deterministic_shuffle
-from .semantic_runtime_helpers_11 import (
-    shared_extract_x_value,
-)
 
 
 # === p2_b2_13_runtime ===
@@ -914,14 +911,24 @@ def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any] | None = None) -> int:
-    return shared_extract_x_value(
-        item,
-        raw_effect,
-        effect_keys=("_x_value", "x_value", "chosen_x", "x"),
-        context_keys=("x_value", "chosen_x", "cast_x", "x"),
-        item_attrs=("x_value", "chosen_x"),
-        strict_int=True,
-    )
+    if isinstance(raw_effect, Mapping):
+        for key in ("_x_value", "x_value", "chosen_x", "x"):
+            if key in raw_effect:
+                val = raw_effect.get(key)
+                if type(val) is int and val >= 0:
+                    return val
+    ctx = getattr(item, "context", None)
+    if isinstance(ctx, Mapping):
+        for key in ("x_value", "chosen_x", "cast_x", "x"):
+            if key in ctx:
+                val = ctx.get(key)
+                if type(val) is int and val >= 0:
+                    return val
+    for attr in ("x_value", "chosen_x"):
+        val = getattr(item, attr, None)
+        if type(val) is int and val >= 0:
+            return val
+    return 0
 
 
 def _log_event(

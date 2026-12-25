@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import add_fixture_permanent, keep_all, load_assets, make_session
+from fake_query_host_support import RecordingCardHost
 from quorune.errors import GameRuleError
 from quorune.face_up_effect_model import TURN_FACE_UP_EVENT
 from quorune.morph import (
@@ -64,18 +65,19 @@ def _mark_face_down(card, spec) -> None:
     card.annotations[MORPH_METHOD_ANNOTATION] = morph_face_down_annotation(spec)
 
 
-class _UnitHost:
+class _UnitHost(RecordingCardHost):
     def __init__(self, card, *, affordable_generic: int = 10, color_pool: dict[str, int] | None = None):
         self.seats = ("A", "B", "C", "D")
-        self.state = SimpleNamespace(
-            revision=7,
-            cards={card.object_id: card},
-            players={seat: SimpleNamespace(life=40, stats={}) for seat in self.seats},
+        super().__init__(
+            SimpleNamespace(
+                revision=7,
+                cards={card.object_id: card},
+                players={seat: SimpleNamespace(life=40, stats={}) for seat in self.seats},
+            )
         )
         self.card = card
         self.affordable_generic = affordable_generic
         self.color_pool = dict(color_pool or {"W": 5, "U": 5, "B": 5, "R": 5, "G": 5, "C": 5})
-        self.logs: list[tuple[str | None, str, str, dict]] = []
         self.dispatched: list[tuple[str, dict, int | None]] = []
         self.completed: list[str] = []
         self.turn_priority = SimpleNamespace(
@@ -118,9 +120,6 @@ class _UnitHost:
             raise GameRuleError("Cannot afford cost")
         self.paid.append(dict(requirements))
         return SimpleNamespace(spent=dict(requirements), activations=[])
-
-    def _log(self, actor, code, summary, details=None, **kwargs):
-        self.logs.append((actor, code, summary, dict(details or {})))
 
     def _semantic_event_sources(self, *, zones=None):
         return ()

@@ -33,6 +33,7 @@ from quorune.semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_blo
     validate_phyrexian_payment_mode,
 )
 from stub_state_support import NameTypePartsLogHost, StubTurnState
+from engine_card_fixture_support import place_zone_card
 
 
 @dataclass
@@ -107,9 +108,7 @@ def _make_card(
         keywords=keywords,
         paired_with=paired_with,
     )
-    state.cards[oid] = card
-    state.players[owner].zones.setdefault(zone, []).append(oid)
-    return card
+    return place_zone_card(state, card, seat=owner)
 
 
 def _ctx(

@@ -18,8 +18,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
-from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
 
 
@@ -104,11 +102,16 @@ _SOLDIER_TOKEN_CHARACTERISTICS = FrozenMap({
 })
 
 
-from .semantic_runtime_helpers_04 import shared_require_resolving_item as _shared_require_resolving_item
-
-
 def _require_resolving_item(sink: Any, *, actor: str, stack_ref: str, label: str) -> Any:
-    return _shared_require_resolving_item(sink, stack_ref, actor, label)
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (
+        item is None
+        or item.ref != stack_ref
+        or item.controller != actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return item
 
 
 def _normalize_entries(raw: Any, label: str) -> tuple[tuple[str, str, str], ...]:
@@ -901,7 +904,22 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
@@ -919,12 +937,41 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_lower(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        current_turn_sequence_fn=_current_turn_sequence,
-    )
+    keywords: set[str] = set()
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        keywords.update(str(k).lower() for k in raw)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_kw = ann.get("keywords")
+        if isinstance(ann_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in ann_kw)
+        if ann.get("indestructible"):
+            keywords.add("indestructible")
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_kw = getattr(rec, "keywords", None)
+        if isinstance(rec_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in rec_kw)
+        ot = str(getattr(rec, "oracle_text", None) or "").lower()
+        if "indestructible" in ot:
+            keywords.add("indestructible")
+    state = _resolve_state(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = _current_turn_sequence(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        for entry in state_ann:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            granted = entry.get("granted_keywords")
+            if isinstance(granted, (list, tuple, set, frozenset)):
+                keywords.update(str(k).lower() for k in granted)
+    return keywords
 
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:

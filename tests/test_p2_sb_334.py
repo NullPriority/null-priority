@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
+from fake_runtime_support import FallbackStateEventSink
 import json
 from pathlib import Path
 import unittest
@@ -53,19 +53,13 @@ SPEC_PATH = (
 )
 
 
-class _FakeSink:
+class _FakeSink(FallbackStateEventSink):
     def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
+        super().__init__(state, card_db)
         self.shuffled_seats: list[str] = []
 
     def shuffle_library(self, seat: str) -> None:
         self.shuffled_seats.append(seat)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
 
 
 def _make_state(

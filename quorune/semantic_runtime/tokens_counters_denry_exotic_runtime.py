@@ -99,7 +99,20 @@ def is_creature_card(host: Any, card: Any) -> bool:
     return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_row
+from ..characteristic_evaluation import type_parts
+
+
+def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if not isinstance(tl, str) or not tl.strip():
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def is_token_card(card: Any) -> bool:

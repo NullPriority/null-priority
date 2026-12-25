@@ -30,6 +30,7 @@ from quorune.semantic_runtime.fireflux_squad import (
     legal_fireflux_targets,
 )
 from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from stub_state_support import StubState
 
 FIREFLUX_SQUAD_ORACLE_ID = "d53fecd7-aa12-482e-8f45-5efe6348070d"
 
@@ -91,12 +92,10 @@ class _FakePlayer:
 
 
 @dataclass
-class _FakeState:
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
+class _FakeState(StubState):
     players: dict[str, _FakePlayer] = field(default_factory=dict)
+    cards: dict[str, _FakeCard] = field(default_factory=dict)
     combat_attackers: dict[str, str] = field(default_factory=dict)
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
     turn_sequence: int = 3
 
     def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:

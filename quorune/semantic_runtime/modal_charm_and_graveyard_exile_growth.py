@@ -216,7 +216,7 @@ def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> 
     return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats
+from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats
 
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -267,7 +267,7 @@ def noncreature_nonland_hand_refs_for(
     )
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

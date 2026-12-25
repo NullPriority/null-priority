@@ -39,7 +39,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_11 import shared_parse_int
 
 
 # === p2_b2_47_runtime ===
@@ -625,7 +624,19 @@ def _append_card_annotation(card: Any, key: str, value: Any) -> None:
 
 
 def _parse_int(val: Any) -> int | None:
-    return shared_parse_int(val)
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str):
+        text = val.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
 
 
 def _card_effective_pt(

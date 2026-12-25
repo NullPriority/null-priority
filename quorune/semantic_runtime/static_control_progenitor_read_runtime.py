@@ -148,7 +148,20 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_printed_power(host_or_query, card, record_for_fn=_lookup_card_record, missing_value=None)
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
 def _card_printed_toughness(host_or_query: Any, card: Any) -> int | None:
@@ -183,7 +196,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_printed_power
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:

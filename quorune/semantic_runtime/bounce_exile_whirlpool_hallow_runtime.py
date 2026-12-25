@@ -165,10 +165,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_06 import (
-    shared_move_card_to_zone_zto_fallback,
-    shared_move_card_zone_fallback_ext,
-)
 
 
 def _move_card_zone_fallback(
@@ -180,7 +176,40 @@ def _move_card_zone_fallback(
     controller: str | None = None,
     to_top: bool = False,
 ) -> bool:
-    return shared_move_card_zone_fallback_ext(state, card, destination, owner_seat=owner_seat, controller=controller, to_top=to_top, owner_fn=_card_owner, controller_fn=_card_controller, remove_from_zone_list_fn=_remove_from_zone_list)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    players = getattr(state, "players", None) or {}
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_owner = _card_owner(card)
+    old_ctrl = _card_controller(card)
+    for seat_key in (old_owner, old_ctrl):
+        pstate = players.get(seat_key)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
+            _remove_from_zone_list(zones[old_zone], card)
+
+    dst_seat = owner_seat or old_owner
+    if destination == "battlefield" and controller:
+        dst_seat = controller
+    dst_pstate = players.get(dst_seat) or players.get(old_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            dst_list = zones.get(destination)
+            if isinstance(dst_list, list):
+                _remove_from_zone_list(dst_list, card)
+                if to_top:
+                    dst_list.insert(0, oid)
+                else:
+                    dst_list.append(oid)
+    card.zone = destination
+    if destination == "battlefield":
+        card.controller = controller or old_owner
+        card.tapped = False
+    return True
 
 
 def _move_card_to_zone(
@@ -192,7 +221,35 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
     to_top: bool = False,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, exiling_controller=exiling_controller, to_top=to_top, handle_exile=True, handle_battlefield=True, short_circuit_library_top=True, pass_to_top_to_fallback=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    state = _resolve_state(sink)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    if destination == "library" and to_top:
+        return _move_card_zone_fallback(
+            state, card, "library", owner_seat=_card_owner(card), to_top=True
+        )
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        if destination == "exile":
+            owner.move_card(oid, "exile", exiling_controller=exiling_controller)
+        elif destination == "battlefield":
+            owner.move_card(oid, "battlefield", controller=controller or _card_owner(card))
+        else:
+            owner.move_card(oid, destination)
+        return True
+    except Exception:
+        pass
+    return _move_card_zone_fallback(
+        state,
+        card,
+        destination,
+        owner_seat=_card_owner(card),
+        controller=controller,
+        to_top=to_top,
+    )
 
 
 def _top_library_card(state: Any, seat: str) -> Any | None:

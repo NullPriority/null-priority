@@ -35,7 +35,7 @@ from quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land import (
     top_library_card_for,
     warriors_lesson_grant_count_for_turn,
 )
-from stub_state_support import StubFiveZonePlayer
+from stub_state_support import StubExtendedState, StubFiveZonePlayer
 
 
 @dataclass
@@ -59,24 +59,17 @@ class _StubPlayer(StubFiveZonePlayer):
     lands_played_this_turn: int = 0
 
 
-class _StubState:
-    def __init__(
-        self,
-        players: dict[str, _StubPlayer],
-        cards: dict[str, _StubCard],
-        *,
-        active_player: str = "p1",
-        turn_sequence: int = 1,
-    ) -> None:
-        self.players = players
-        self.cards = cards
-        self.active_player = active_player
-        self.turn_sequence = turn_sequence
-        self.turn_order = tuple(players.keys())
-        self.battlefield: list[str] = [
-            cid for cid, c in cards.items() if c.zone == "battlefield"
-        ]
-        self.log: list[dict[str, Any]] = []
+@dataclass
+class _StubState(StubExtendedState):
+    log: list[dict[str, Any]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.turn_order:
+            self.turn_order = tuple(self.players.keys())
+        if not self.battlefield:
+            self.battlefield = [
+                cid for cid, c in self.cards.items() if c.zone == "battlefield"
+            ]
 
     def _log(
         self,

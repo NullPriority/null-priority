@@ -32,6 +32,7 @@ from quorune.work_selection_history_metrics import (
     incomparable_catalog_metrics,
     valid_catalog_snapshot_change,
 )
+from scripts.tooling_io import run_git as _tooling_run_git
 
 
 HARVEST_HISTORY_SCHEMA_VERSION = 3
@@ -118,20 +119,15 @@ def _git(
     check: bool = True,
     input_bytes: bytes | None = None,
 ) -> bytes:
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            check=check,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            input=input_bytes,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise HarvestOutcomeHistoryError(
+    return _tooling_run_git(
+        root,
+        *args,
+        check=check,
+        input_bytes=input_bytes,
+        error_factory=lambda _detail: HarvestOutcomeHistoryError(
             "Unable to read immutable harvest provenance from Git"
-        ) from exc
-    return completed.stdout
+        ),
+    )
 
 
 def _canonical_commit(root: Path, value: Any, label: str) -> str:

@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -203,7 +202,13 @@ def _move_card_to_zone(
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 # ---------------------------------------------------------------------------

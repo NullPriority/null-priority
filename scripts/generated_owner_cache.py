@@ -34,6 +34,11 @@ from scripts.generated_cache_identity import (
     path_entries as _path_entries,
     pinned_database_identity,
 )
+from scripts.tooling_io import (
+    run_git as _tooling_run_git,
+    sha256_file as _tooling_sha256_file,
+    write_json as _tooling_write_json,
+)
 
 
 OWNER_INPUT_ALGORITHM = "generated-owner-input-closure-sha256-v1"
@@ -221,20 +226,14 @@ def _run_git(
     *args: str,
     input_bytes: bytes | None = None,
 ) -> bytes:
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            check=True,
-            input=input_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise GeneratedOwnerCacheError(
+    return _tooling_run_git(
+        root,
+        *args,
+        input_bytes=input_bytes,
+        error_factory=lambda _detail: GeneratedOwnerCacheError(
             "unable to inspect the repository for generated owner identity"
-        ) from exc
-    return completed.stdout
+        ),
+    )
 
 
 def _glob_regex(pattern: str) -> re.Pattern[str]:
@@ -531,14 +530,10 @@ def resolved_worktree_inputs(
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
     try:
-        with path.open("rb") as handle:
-            while chunk := handle.read(1024 * 1024):
-                digest.update(chunk)
+        return _tooling_sha256_file(path)
     except OSError as exc:
         raise GeneratedOwnerCacheError(f"unable to hash artifact: {path}") from exc
-    return digest.hexdigest()
 
 
 def _output_rows(
@@ -652,16 +647,7 @@ def build_owner_receipt(
 
 
 def _write_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        temporary.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _tooling_write_json(path, value, indent=2, sort_keys=True, atomic=True)
 
 
 def write_owner_receipt(

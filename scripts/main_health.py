@@ -14,6 +14,8 @@ from typing import Any, Mapping, Sequence
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from scripts.tooling_io import run_git as _tooling_run_git
 MAIN_BROAD_WORKFLOW = ".github/workflows/main-broad.yml"
 RECOVERY_LABEL = "main-red-recovery"
 FIX_FORWARD_LABEL = "main-red-fix-forward"
@@ -211,17 +213,12 @@ def failed_main_recovery_jobs(
 
 
 def _git(root: Path, *arguments: str) -> str:
-    result = subprocess.run(
-        ["git", *arguments],
-        cwd=root,
+    return _tooling_run_git(
+        root,
+        *arguments,
         text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        error_factory=lambda stderr: MainHealthError(stderr or "Git inspection failed"),
     )
-    if result.returncode:
-        raise MainHealthError(result.stderr.strip() or "Git inspection failed")
-    return result.stdout
 
 
 def _changed_paths(root: Path, base: str, head: str) -> tuple[str, ...]:

@@ -49,7 +49,6 @@ def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[
     return tuple(refs)
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
-    shared_card_mana_cost,
 )
 
 # ---------------------------------------------------------------------------
@@ -150,7 +149,21 @@ def _card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:
-    return str(shared_card_mana_cost(host_or_query, card, sources=("card", "rec", "ann"), record_for_fn=_card_record_for, default=""))
+    if card is None:
+        return ""
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc:
+        return mc
+    rec = _card_record_for(host_or_query, card)
+    mc = getattr(rec, "mana_cost", None) if rec is not None else None
+    if isinstance(mc, str) and mc:
+        return mc
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
+    return ""
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:

@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
-from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -325,17 +324,26 @@ def _apply_damage_to_permanent(
     has_deathtouch: bool = False,
 ) -> dict[str, int]:
     """Apply ``amount`` noncombat damage to a creature, planeswalker, or battle."""
-    if amount <= 0:
+    if amount <= 0 or target is None:
         return {}
-    return shared_apply_noncombat_damage_to_permanent(
-        target,
-        amount,
-        _card_types(host_or_query, target),
-        has_deathtouch=has_deathtouch,
-        check_attr=False,
-        create_dict=True,
-        result_mode="removed",
-    )  # type: ignore[return-value]
+    types = _card_types(host_or_query, target)
+    results: dict[str, int] = {}
+    if "creature" in types:
+        target.marked_damage = int(getattr(target, "marked_damage", 0) or 0) + amount
+        if has_deathtouch:
+            target.deathtouch_damage = True
+        results["marked_damage"] = amount
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        counters = getattr(target, "counters", None)
+        if not isinstance(counters, dict):
+            counters = {}
+            setattr(target, "counters", counters)
+        before = int(counters.get(ckey, 0) or 0)
+        counters[ckey] = max(0, before - amount)
+        results[f"{ckey}_removed"] = min(before, amount)
+    return results
 
 
 def _execute_tandem_takedown(

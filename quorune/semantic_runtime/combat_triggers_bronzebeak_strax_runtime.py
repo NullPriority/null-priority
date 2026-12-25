@@ -136,7 +136,21 @@ from .semantic_runtime_helpers_02 import shared_is_creature_on_battlefield_4c77e
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
-    return shared_effective_card_mana_value(host, card)
+    eff = host._effective_card_data(card)
+    raw = eff.get("mana_value")
+    if raw is None:
+        raw = eff.get("cmc")
+    if raw is None:
+        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, float) and raw.is_integer():
+        return int(raw)
+    return None
 
 
 def bronzebeak_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
@@ -164,7 +178,6 @@ def bronzebeak_linked_exiled_cards(host: Any, source_oid: str, source_logical: s
 
 
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
-from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 
 
 def is_legal_bronzebeak_etb_target(host: Any, card: Any | None, actor: str) -> bool:

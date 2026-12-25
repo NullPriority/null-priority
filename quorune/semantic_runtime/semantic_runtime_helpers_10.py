@@ -30,23 +30,6 @@ _PERMANENT_ANNOTATION_FLAGS: tuple[str, ...] = (
 )
 
 
-def shared_add_plus_one_counter(
-    card: Any,
-    amount: int = 1,
-    *,
-    coerce_none: bool = False,
-) -> int:
-    """Increment ``card.counters['+1/+1']`` by ``amount`` and return the new total."""
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        setattr(card, "counters", counters)
-    current = counters.get("+1/+1", 0)
-    new_val = (int(current or 0) if coerce_none else int(current)) + amount
-    counters["+1/+1"] = new_val
-    return new_val
-
-
 def shared_current_turn_sequence(
     host_or_state: Any,
     fallback: int | None = None,
@@ -433,73 +416,6 @@ def shared_card_mana_value(
         if ok:
             return val
     return missing
-
-
-def shared_card_power(
-    host_or_query: Any,
-    card: Any,
-    *,
-    effect: Mapping[str, Any] | None = None,
-    item: Any = None,
-    explicit_power: int | None = None,
-    db_entry_fn: Callable[[Any, Any], Any] | None = None,
-    check_base_power_mod: bool = False,
-    strip_str: bool = False,
-    check_mapping_entry: bool = False,
-    add_counters: bool = False,
-    clamp_nonneg: bool = False,
-    missing: int | None = None,
-) -> int | None:
-    """Resolve a card's power from explicit overrides, annotations, DB, and counters."""
-    if isinstance(explicit_power, int) and not isinstance(explicit_power, bool):
-        return explicit_power
-    if effect is not None:
-        for key in ("attacker_power", "power_override", "power"):
-            raw = effect.get(key)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                return raw
-    if item is not None:
-        context = getattr(item, "context", None)
-        if isinstance(context, Mapping):
-            for key in ("attacker_power", "power_override", "power"):
-                raw = context.get(key)
-                if isinstance(raw, int) and not isinstance(raw, bool):
-                    return raw
-    if card is None:
-        return missing
-    base: int | None = None
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        base = _parse_int_stat(annotations.get("power"), strip_str=strip_str)
-        if base is None and check_base_power_mod:
-            base_p = annotations.get("base_power")
-            mod_p = annotations.get("power_mod", 0)
-            if isinstance(base_p, int) and not isinstance(base_p, bool):
-                base = base_p + (
-                    mod_p if isinstance(mod_p, int) and not isinstance(mod_p, bool) else 0
-                )
-    if base is None:
-        entry: Any = None
-        if db_entry_fn is not None:
-            entry = db_entry_fn(host_or_query, card)
-        else:
-            oracle_id = getattr(card, "oracle_id", None)
-            card_db = getattr(host_or_query, "card_db", None)
-            by_oid = getattr(card_db, "by_oracle_id", None) if card_db is not None else None
-            if oracle_id and callable(by_oid):
-                try:
-                    entry = by_oid(oracle_id)
-                except Exception:
-                    entry = None
-        if entry is not None:
-            raw = getattr(entry, "power", None)
-            if raw is None and check_mapping_entry and isinstance(entry, Mapping):
-                raw = entry.get("power")
-            base = _parse_int_stat(raw, strip_str=strip_str)
-    if not add_counters:
-        return base if base is not None else missing
-    power = (base if base is not None else 0) + _counter_net(card)
-    return max(0, power) if clamp_nonneg else power
 
 
 def shared_numeric_power(

@@ -100,7 +100,6 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_zone
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_11 import shared_parse_int
 from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
@@ -833,7 +832,18 @@ def _is_attacking_or_blocking(host_or_query: Any, card: Any) -> bool:
 
 
 def _parse_int(val: Any) -> int | None:
-    return shared_parse_int(val, allow_float=True, digit_check_only=True)
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return int(val)
+    if isinstance(val, str):
+        text = val.strip()
+        if not text:
+            return None
+        return int(text) if text.lstrip("-").isdigit() else None
+    return None
 
 
 def _creature_toughness(host_or_query: Any, card: Any) -> int:

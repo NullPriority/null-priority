@@ -7,7 +7,7 @@ predicate helpers while preserving exact fallback order and semantics.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 import re
 from typing import Any
 
@@ -687,23 +687,6 @@ def shared_card_has_type(
     return bool(check_is_flag and isinstance(ann, Mapping) and ann.get(f"is_{target.lower()}") is True)
 
 
-def shared_card_printed_power(
-    host_or_query: Any, card: Any, *,
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    missing_value: int | None = 0, mapping_only: bool = True,
-) -> int | None:
-    """Parse a card's printed power from card, annotations, or database record."""
-    raw = getattr(card, "power", None)
-    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping if mapping_only else dict):
-        raw = ann.get("power")
-    if raw is None and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
-        raw = getattr(rec, "power", None)
-    if raw is None:
-        return missing_value
-    parsed = _parse_int_stat(raw, strip_str=True)
-    return parsed if parsed is not None else 0
-
-
 def shared_creature_effective_power(
     host_or_query: Any, card: Any, *,
     record_for_fn: Callable[[Any, Any], Any] | None = None,
@@ -751,41 +734,6 @@ def shared_creature_effective_power(
         if include_ueot_delta and isinstance(ann.get("until_end_of_turn"), Mapping):
             total += int(ann["until_end_of_turn"].get("power_delta") or 0)
     return _clamp(total)
-
-
-def shared_card_mana_cost(
-    host_or_query: Any, card: Any, *,
-    sources: tuple[str, ...] = ("card", "ann", "rec"),
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    db: Any = None, default: str | None = "",
-) -> str | None:
-    """Resolve a card's mana cost string across ordered metadata sources."""
-    if card is None:
-        return default
-    for source in sources:
-        mc: Any = None
-        if source == "card":
-            mc = getattr(card, "mana_cost", None)
-        elif source == "ann" and isinstance(ann := getattr(card, "annotations", None), Mapping):
-            mc = ann.get("mana_cost")
-        elif source == "eff" and callable(eff := getattr(host_or_query, "_effective_card_data", None)):
-            try:
-                data = eff(card)
-                mc = data.get("mana_cost") if isinstance(data, Mapping) else None
-            except Exception:
-                mc = None
-        elif source == "rec" and record_for_fn is not None:
-            rec = record_for_fn(host_or_query, card)
-            mc = getattr(rec, "mana_cost", None) if rec is not None else None
-        elif source == "db" and db is not None and (name := getattr(card, "printed_name", None)) and callable(getattr(db, "lookup", None)):
-            try:
-                rec = db.lookup(name)
-                mc = getattr(rec, "mana_cost", None) if rec is not None else None
-            except Exception:
-                mc = None
-        if isinstance(mc, str) and mc:
-            return mc
-    return default
 
 
 def shared_legal_battlefield_creatures(
@@ -845,64 +793,4 @@ def shared_legal_zone_card_refs(
                 _maybe_add(card)
     return tuple(sorted(refs)) if sort else tuple(refs)
 
-
-def shared_opponent_seats_query(
-    host_or_query: Any, actor: str, *,
-    resolve_state_fn: Callable[[Any], Any] | None = None, exclude: str | None = None,
-    order: str = "sorted", lost_check: bool = False, skip_hexproof_shroud: bool = False,
-    ordered_seats_fn: Callable[[Any, str], Iterable[str]] | None = None,
-    in_game_fn: Callable[[Any, str], bool] | None = None,
-) -> tuple[str, ...]:
-    """Return active opponent seats for ``actor`` in deterministic order."""
-    state = resolve_state_fn(host_or_query) if resolve_state_fn is not None else host_or_query
-    if state is None:
-        return ()
-    players = getattr(state, "players", None) or {}
-    if ordered_seats_fn is not None:
-        candidates = list(ordered_seats_fn(state, actor))
-    elif order in ("turn", "apnap"):
-        raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
-        if order == "apnap" and actor in raw_order:
-            idx = raw_order.index(actor)
-            candidates = list(raw_order[idx:] + raw_order[:idx])
-        else:
-            candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys())))) if order == "turn" else list(raw_order)
-    else:
-        candidates = [str(k) for k in players.keys()]
-    out: list[str] = []
-    for seat in candidates:
-        pstate = players.get(seat) if seat and seat != actor and seat != exclude else None
-        if pstate is None:
-            continue
-        active = in_game_fn(host_or_query, seat) if in_game_fn is not None else (
-            not (getattr(pstate, "lost", False) or getattr(pstate, "has_lost", False)) if lost_check else bool(getattr(pstate, "in_game", True))
-        )
-        if not active:
-            continue
-        if skip_hexproof_shroud and isinstance(stats := getattr(pstate, "stats", None), Mapping):
-            if stats.get("hexproof") is True or stats.get("shroud") is True:
-                continue
-        out.append(seat)
-    return tuple(sorted(out)) if order == "sorted" else tuple(out)
-
-
-def shared_iter_state_cards(
-    host_or_query: Any, *, resolve_state_fn: Callable[[Any], Any],
-    battlefield_only: bool = False, casefold_zone: bool = False, include_objects: bool = False,
-) -> list[Any]:
-    """Return cards from ``state.cards`` (optionally filtered to battlefield)."""
-    state = resolve_state_fn(host_or_query)
-    cards = getattr(state, "cards", None) if state is not None else None
-    if isinstance(cards, Mapping):
-        items = list(cards.values())
-    elif isinstance(cards, (list, tuple)):
-        items = list(cards)
-    elif include_objects and state is not None:
-        objs = getattr(state, "objects", None)
-        items = list(objs.values()) if isinstance(objs, Mapping) else (list(objs) if isinstance(objs, (list, tuple)) else [])
-    else:
-        return []
-    if not battlefield_only:
-        return items
-    return [c for c in items if (str(getattr(c, "zone", "") or "").lower() if casefold_zone else str(getattr(c, "zone", "") or "")) == "battlefield"]
 

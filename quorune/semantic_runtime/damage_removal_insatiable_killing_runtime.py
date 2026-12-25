@@ -17,7 +17,6 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
-from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -174,14 +173,14 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
     """Extract non-negative X value from effect or stack item context (CR 107.1b / 107.3)."""
-    return shared_extract_x_value(
-        item,
-        effect,
-        effect_keys=("x_value", "x", "chosen_x"),
-        context_keys=("x_value", "x", "chosen_x"),
-        strict_int=True,
-        clamp_negative=True,
-    )
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "chosen_x"):
+                if key in mapping:
+                    val = mapping.get(key)
+                    if type(val) is int:
+                        return max(0, val)
+    return 0
 
 
 # ---------------------------------------------------------------------------

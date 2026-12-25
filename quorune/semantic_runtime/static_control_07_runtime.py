@@ -18,9 +18,6 @@ from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
 from .event_logging import emit_log_event
-from .semantic_runtime_helpers_09 import (
-    shared_opponent_seats_query,
-)
 from ..characteristic_evaluation import shared_is_historic_type_line
 
 
@@ -882,7 +879,21 @@ def _emit_event(
 
 
 def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> list[str]:
-    return list(shared_opponent_seats_query(host.state, actor, exclude=exclude, order="turn", lost_check=True))
+    state = host.state
+    if state is None:
+        return []
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys()))))
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != actor and seat != exclude else None
+        if pstate is None:
+            continue
+        if getattr(pstate, "lost", False) or getattr(pstate, "has_lost", False):
+            continue
+        out.append(seat)
+    return out
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:

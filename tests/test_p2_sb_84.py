@@ -52,6 +52,7 @@ from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine
 from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card, seat_for_zone
+from tests.fake_query_host_support import filter_query_rows
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -123,20 +124,17 @@ class _FakeQuery:
         self.active_seats = tuple(engine.state.players.keys())
 
     def objects(self, *, zones=(), owner=None):
-        rows = []
         state = self._engine.state
         if owner is not None and zones == ("library",):
-            for oid in state.players[owner].zones["library"]:
-                card = state.cards[oid]
-                rows.append(_FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id)))
-            return rows
-        for card in state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            rows.append(_FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id)))
-        return rows
+            return [
+                _FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id))
+                for oid in state.players[owner].zones["library"]
+                for card in (state.cards[oid],)
+            ]
+        return [
+            _FakeQueryRow(card, self._db.by_oracle_id(card.oracle_id))
+            for card in filter_query_rows(state.cards.values(), zones=tuple(zones), owner=owner)
+        ]
 
     def player_counters(self, seat: str) -> dict[str, int]:
         player = self._engine.state.players[seat]

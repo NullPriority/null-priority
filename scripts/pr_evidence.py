@@ -35,6 +35,7 @@ from scripts.harvest_outcome_history import (
     validated_semantic_transition_declaration,
     verify_admission_recovery,
 )
+from scripts.tooling_io import run_git as _tooling_run_git
 
 
 PR_EVIDENCE_SCHEMA_VERSION = 1
@@ -63,18 +64,13 @@ class PullRequestEvidenceError(ValueError):
 
 
 def _git(root: Path, *args: str) -> bytes:
-    try:
-        return subprocess.run(
-            ["git", *args],
-            cwd=root,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise PullRequestEvidenceError(
+    return _tooling_run_git(
+        root,
+        *args,
+        error_factory=lambda _detail: PullRequestEvidenceError(
             f"Git evidence command failed: git {' '.join(args)}"
-        ) from exc
+        ),
+    )
 
 
 def _git_json(root: Path, commit: str, path: str) -> dict[str, Any]:

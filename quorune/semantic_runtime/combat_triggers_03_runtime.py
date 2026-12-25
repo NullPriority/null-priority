@@ -40,10 +40,7 @@ from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
-from .semantic_runtime_helpers_10 import (
-    shared_add_plus_one_counter,
-    shared_legal_hand_cards,
-)
+from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
 # === p2_b2_27_runtime ===
@@ -660,7 +657,13 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any] | None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount, coerce_none=True)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0) or 0) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 def _place_in_library_position(sink: Any, card: Any, owner_seat: str, position: str) -> int:

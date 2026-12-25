@@ -7,7 +7,7 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
+from fake_runtime_support import CurrentStateEventSink
 import json
 import unittest
 from pathlib import Path
@@ -57,16 +57,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_16.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
-
+class _FakeSink(CurrentStateEventSink):
     def _effective_card_data(self, card: CardInstance) -> dict:
         if self.card_db is not None:
             try:

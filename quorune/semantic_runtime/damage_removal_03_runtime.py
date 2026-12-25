@@ -34,7 +34,6 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..token_creation_identity import next_token_object_id_from_len
-from .semantic_runtime_helpers_09 import shared_opponent_seats_query
 from ..object_query import is_battlefield_creature
 
 
@@ -923,7 +922,18 @@ def legal_spells_on_stack(host_or_query: Any, *, exclude_ref: str = "") -> tuple
 
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return seats of active opponents of ``actor``."""
-    return shared_opponent_seats_query(host_or_query, actor, resolve_state_fn=_resolve_state, order="players")
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    out: list[str] = []
+    for key in players.keys():
+        seat = str(key)
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
 def legal_graveyard_cards_for_controller(host_or_query: Any, controller: str) -> tuple[str, ...]:

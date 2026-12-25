@@ -73,11 +73,37 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 
 
 from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
-from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_from_ann_or_db(host_or_query, card)
+    if card is None:
+        return frozenset()
+    annotations = getattr(card, "annotations", None) or {}
+    if isinstance(annotations, Mapping) and "colors" in annotations:
+        raw = annotations.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            return frozenset(
+                str(c).strip().upper()
+                for c in raw
+                if isinstance(c, str) and str(c).strip()
+            )
+    oracle_id = getattr(card, "oracle_id", None)
+    card_db = getattr(host_or_query, "card_db", None)
+    if oracle_id and card_db is not None:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                entry = by_oid(oracle_id)
+                raw_colors = getattr(entry, "colors", None)
+                if isinstance(raw_colors, (list, tuple, set, frozenset)):
+                    return frozenset(
+                        str(c).strip().upper()
+                        for c in raw_colors
+                        if isinstance(c, str) and str(c).strip()
+                    )
+            except Exception:
+                pass
+    return frozenset()
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:

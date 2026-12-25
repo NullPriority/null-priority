@@ -228,7 +228,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -238,7 +238,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         code,

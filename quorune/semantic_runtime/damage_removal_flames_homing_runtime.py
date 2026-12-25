@@ -21,7 +21,6 @@ from typing import Any, Mapping
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -98,7 +97,19 @@ def _normalized_card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _parse_int(value: Any) -> int | None:
-    return shared_parse_int(value)
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:

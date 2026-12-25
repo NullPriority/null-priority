@@ -39,6 +39,7 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
     P2_B4_08_OPS,
     bind_p2_b4_08_effect,
 )
+from fake_runtime_support import ConfigurableEventSink
 from stub_state_support import (
     StubExtendedState as _FakeState,
     StubFiveZonePlayer as _FakePlayer,
@@ -51,19 +52,15 @@ from stub_state_support import (
 # Lightweight fake state/sink for deterministic unit verification
 # ---------------------------------------------------------------------------
 
-@dataclass
-class _FakeEvent:
-    actor: str
-    code: str
-    summary: str
-    details: dict[str, Any]
-    turn_sequence: int = 1
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "zero"
+    _turn_seq_mode = "state_getattr_1"
+    _active_player_mode = "actor"
+    _getattr_phase_step = True
 
-
-class _FakeSink:
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.logs: list[_FakeEvent] = state.events
+        super().__init__(state)
+        self.logs = state.events
         self._ce_seq = 0
 
     def _next_ref(self, prefix: str) -> str:
@@ -151,24 +148,6 @@ class _FakeSink:
         card.controller = dest_ctrl
         self.state.players[dest_ctrl].zones.setdefault(to_zone, []).append(object_id)
         return card
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-        **kwargs: Any,
-    ) -> None:
-        self.state.events.append(
-            _FakeEvent(
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=self.state.turn_sequence,
-            )
-        )
 
 
 @dataclass

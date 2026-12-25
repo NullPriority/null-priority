@@ -32,9 +32,6 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_09 import (
-    shared_opponent_seats_query,
-)
 
 
 # === p2_b1_24_runtime ===
@@ -976,7 +973,18 @@ def ever_after_effective_subtypes(host_or_query: Any, card_ref: str) -> tuple[st
 
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return in-game opponent seats for ``actor``."""
-    return shared_opponent_seats_query(host_or_query, actor, resolve_state_fn=_resolve_state, order="sorted")
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    out: list[str] = []
+    for key in players.keys():
+        seat = str(key)
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        out.append(seat)
+    return tuple(sorted(out))
 
 
 def nascent_metamorph_copy_rider(

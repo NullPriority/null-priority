@@ -57,7 +57,6 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 
 def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
     return lookup_card_by_ref(state, ref, match_object_id=True)
-from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 from ..rules.p2_host_helpers import filtered_active_seats
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
@@ -177,7 +176,24 @@ def _current_resolving_item(
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
     """Return exact integer mana value of ``card``, or ``None`` if unavailable."""
-    return shared_effective_card_mana_value(host, card, check_rec_cmc=True, require_nonneg=True)
+    eff = host._effective_card_data(card)
+    raw = eff.get("mana_value")
+    if raw is None:
+        raw = eff.get("cmc")
+    if raw is None:
+        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is None:
+                raw = getattr(rec, "cmc", None)
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 0 else None
+    if isinstance(raw, float) and raw.is_integer():
+        val = int(raw)
+        return val if val >= 0 else None
+    return None
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:

@@ -18,6 +18,7 @@ if root_text not in sys.path:
     sys.path.insert(0, root_text)
 
 from scripts.demo_four_player_protocol import validate_protocol_output
+from scripts.tooling_io import run_git as _run_git
 from scripts.validate_python_runtime import require_supported_python
 DEFAULT_FOCUSED_TESTS = (
     "tests.test_seed_20260730_regression",
@@ -38,12 +39,7 @@ def _utc_now() -> str:
 
 
 def _git(*args: str) -> str:
-    return subprocess.check_output(
-        ["git", *args],
-        cwd=ROOT,
-        text=True,
-        encoding="utf-8",
-    ).strip()
+    return _run_git(ROOT, *args, text=True, strip=True)
 
 
 def _relative(path: Path) -> str:

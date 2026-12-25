@@ -23,9 +23,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_09 import (
-    shared_opponent_seats_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -232,9 +229,17 @@ def _create_beast_tokens(
 
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return opponent seats still in the game, ordered by APNAP."""
-    return shared_opponent_seats_query(
-        host_or_query, actor, resolve_state_fn=_resolve_state, order="preserve", ordered_seats_fn=_ordered_seats,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    out: list[str] = []
+    for seat in _ordered_seats(state, actor):
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
 def opponent_artifact_count(host_or_query: Any, opponent_seat: str) -> int:

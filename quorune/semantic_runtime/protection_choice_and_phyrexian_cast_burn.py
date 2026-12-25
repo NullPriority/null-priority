@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
-from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -595,14 +594,26 @@ def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> dict[str, i
     if amount <= 0 or card is None:
         return {}
     types, _, _ = _card_types(sink, card)
-    return shared_apply_noncombat_damage_to_permanent(
-        card,
-        amount,
-        types,
-        check_attr=True,
-        create_dict=False,
-        result_mode="after",
-    )  # type: ignore[return-value]
+    results: dict[str, int] = {}
+    if "creature" in types and hasattr(card, "marked_damage"):
+        card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
+        results["marked_damage"] = int(card.marked_damage)
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        if hasattr(card, ckey) and isinstance(getattr(card, ckey, None), int):
+            before = int(getattr(card, ckey))
+            after = max(0, before - amount)
+            setattr(card, ckey, after)
+            results[ckey] = after
+            continue
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            before = int(counters.get(ckey, 0) or 0)
+            after = max(0, before - amount)
+            counters[ckey] = after
+            results[ckey] = after
+    return results
 
 
 # ---------------------------------------------------------------------------

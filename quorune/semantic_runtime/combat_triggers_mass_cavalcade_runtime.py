@@ -20,7 +20,6 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
-from .semantic_runtime_helpers_10 import shared_card_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,9 +129,52 @@ def _legal_mass_manipulation_refs(
 
 
 def _card_power(host_or_query: Any, card: Any, effect: Mapping[str, Any], item: Any) -> int | None:
-    return shared_card_power(
-        host_or_query, card, effect=effect, item=item, check_base_power_mod=True,
-    )
+    if effect is not None:
+        for key in ("attacker_power", "power_override", "power"):
+            raw = effect.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                return raw
+    if item is not None:
+        context = getattr(item, "context", None)
+        if isinstance(context, Mapping):
+            for key in ("attacker_power", "power_override", "power"):
+                raw = context.get(key)
+                if isinstance(raw, int) and not isinstance(raw, bool):
+                    return raw
+    if card is None:
+        return None
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
+        if base is None:
+            base_p = annotations.get("base_power")
+            mod_p = annotations.get("power_mod", 0)
+            if isinstance(base_p, int) and not isinstance(base_p, bool):
+                base = base_p + (
+                    mod_p if isinstance(mod_p, int) and not isinstance(mod_p, bool) else 0
+                )
+    if base is None:
+        entry: Any = None
+        oracle_id = getattr(card, "oracle_id", None)
+        card_db = getattr(host_or_query, "card_db", None)
+        by_oid = getattr(card_db, "by_oracle_id", None) if card_db is not None else None
+        if oracle_id and callable(by_oid):
+            try:
+                entry = by_oid(oracle_id)
+            except Exception:
+                entry = None
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    return base
 
 
 def _resolve_attacker_card(

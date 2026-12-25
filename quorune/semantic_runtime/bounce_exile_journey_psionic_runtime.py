@@ -30,7 +30,6 @@ from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,7 +115,15 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_lower(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def is_land_card(host: Any, card: Any) -> bool:

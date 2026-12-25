@@ -59,6 +59,11 @@ from scripts.source_tree_fingerprint import (
     tracked_ref_source_fingerprint,
     tracked_worktree_source_fingerprint,
 )
+from scripts.tooling_io import (
+    read_json as _read_json,
+    sha256_file as _sha256,
+    write_json as _tooling_write_json,
+)
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -69,14 +74,6 @@ _DEFAULT_CACHE_ROOT = _LOCAL_ROOT / "generated-owner-cache"
 
 class CloudGeneratedArtifactError(RuntimeError):
     """A cloud-generated owner or bundle is malformed or unsafe."""
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        while chunk := handle.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _git_blob_oid(path: Path, repository_path: str) -> str:
@@ -176,7 +173,7 @@ def _source_commit() -> str:
 
 
 def _snapshot_metadata() -> dict[str, Any]:
-    rules = json.loads((ROOT / "rules" / "manifest.json").read_text(encoding="utf-8"))
+    rules = _read_json(ROOT / "rules" / "manifest.json")
     cards = rules.get("card_data_snapshot") or {}
     return {
         "rules_effective_date": rules.get("effective_date"),
@@ -187,11 +184,7 @@ def _snapshot_metadata() -> dict[str, Any]:
 
 
 def _write_json(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(value, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    _tooling_write_json(path, value, indent=2, sort_keys=True)
 
 
 def _cache_root(raw: str | None) -> Path:

@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .zone_move_intent import shared_move_card_to_zone
-from .semantic_runtime_helpers_06 import shared_draw_one_card_via_move
 
 
 # === p2_b1_17_runtime ===
@@ -854,7 +853,24 @@ def _move_card_to_zone(
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card from ``seat``'s library into their hand."""
-    return shared_draw_one_card_via_move(sink, seat, card_by_id_or_ref_fn=_card_by_object_id_or_ref, move_card_to_zone_fn=_move_card_to_zone, include_object_id_fallback=True)
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return None
+    lib = zones.get("library")
+    if not isinstance(lib, list) or not lib:
+        return None
+    top_id = str(lib[0])
+    card = _card_by_object_id_or_ref(state, top_id)
+    if card is None:
+        lib.pop(0)
+        return top_id
+    _move_card_to_zone(sink, card, "hand")
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or top_id)
 
 
 def _create_robot_villain_token(sink: Any, controller: str, source_ref: str) -> Any:

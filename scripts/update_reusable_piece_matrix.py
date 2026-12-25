@@ -39,6 +39,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.util import stable_json, stable_json_sha256 as _hash
 from scripts.canonical_gzip import canonical_gzip as _canonical_gzip
+from scripts.tooling_io import write_json as _tooling_write_json
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -134,7 +135,7 @@ def _expected_delta(artifacts: dict[str, dict]) -> dict:
 
 
 def _write_json(path: Path, value: dict) -> None:
-    path.write_bytes(_canonical_json_bytes(value))
+    _tooling_write_json(path, value, compact=True, ensure_ascii=False, mkdir=False)
 
 
 def _write_artifacts(artifacts: dict[str, dict]) -> None:

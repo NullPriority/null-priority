@@ -5,6 +5,16 @@ from pathlib import Path
 import subprocess
 import sys
 
+if __package__:
+    from scripts.tooling_io import run_git as _run_git
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git as _run_git
+
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS_PATH = ".githooks"
@@ -16,14 +26,7 @@ class HookInstallationError(RuntimeError):
 
 
 def _git(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *arguments],
-        cwd=root,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    return _run_git(root, *arguments, check=False, return_result=True, text=True)
 
 
 def configured_hooks_path(root: Path = ROOT) -> str | None:

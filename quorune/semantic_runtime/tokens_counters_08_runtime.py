@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from ..characteristic_evaluation import type_parts
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b1_15_runtime ===
@@ -913,7 +912,11 @@ def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> None:
-    shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    counters["+1/+1"] = int(counters.get("+1/+1", 0)) + amount
 
 
 # ---------------------------------------------------------------------------

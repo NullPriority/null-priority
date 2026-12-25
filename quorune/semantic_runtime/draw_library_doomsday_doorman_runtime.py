@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from ..target_predicates import battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_resolved,
     shared_is_legal_battlefield_creature_by_fn,
@@ -154,7 +154,7 @@ def legal_doomsday_pool(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
