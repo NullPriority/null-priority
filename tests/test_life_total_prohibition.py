@@ -228,7 +228,13 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         # Model a lock becoming visible only to the ordinary batch preparer.
         # A per-event suppression would otherwise still debit A.
         locked = LifeGainPermissionSnapshot(("B",))
-        with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
+        original_prepare = life_effects.prepare_life_effect_changes
+
+        def stale_prepare(host, changes, **kwargs):
+            with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
+                return original_prepare(host, changes, **kwargs)
+
+        with patch.object(life_effects, "prepare_life_effect_changes", side_effect=stale_prepare):
             with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
                 life_effects._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
         self.assertEqual(before, authoritative_state_hash(game.state))
