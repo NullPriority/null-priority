@@ -14,6 +14,7 @@ from ..ability_source_information import (
     ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
 )
 from .stack_counter_name_scan import COUNTER_NAME_SCAN_OPERATION, counter_name_scan_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..stack_counter import (
     COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD,
     COUNTERED_ABILITY_SOURCE_LOSS_FIELD, CounteredAbilityActivationLock,
@@ -528,10 +529,7 @@ def stack_counter_followup_runtime_dependencies(program):
     )
     if not owned:
         raise ValueError("Counter followup lacks its closed stack target and ordered result")
-    if program.effects[0].get("op") == COUNTER_NAME_SCAN_OPERATION and (
-        (program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
-        or program.handlers or program.cost_schema is not None or program.event_condition is not None
-    ):
+    if program.effects[0].get("op") == COUNTER_NAME_SCAN_OPERATION and not is_unconditional_direct_spell_program(program):
         raise ValueError("The different-name exile needs the original resolving counter spell")
     if _is_countered_ability_source_loss(program.effects[0]) and (
         (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
@@ -543,17 +541,11 @@ def stack_counter_followup_runtime_dependencies(program):
         or program.handlers or program.cost_schema is not None or program.event_condition is not None
     ):
         raise ValueError("Countered ability source destruction requires the original source-entry instruction")
-    if COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in program.effects[0] and (
-        (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:") or program.handlers
-        or program.cost_schema is not None or program.event_condition is not None
-    ):
+    if COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in program.effects[0] and not is_unconditional_direct_spell_program(program):
         raise ValueError("The ability counter activation prohibition requires its original resolving spell")
     if (program.effects[0].get("schema_version") in {STACK_MANA_VALUE_FOLLOWUP_VERSION,
             STACK_SHARED_TYPE_HAND_CAST_VERSION, STACK_LIBRARY_COUNTER_POSITION_VERSION, STACK_NEXT_TURN_DRAW_PAIR_VERSION}
-            and ((program.event, program.active_zone) != ("resolve", "stack")
-                 or not program.ability_id.startswith("spell:") or program.handlers
-                 or program.cost_schema is not None or program.event_condition is not None)):
+            and not is_unconditional_direct_spell_program(program)):
         raise ValueError("Captured counter followup requires the original resolving spell")
     if (program.effects[0].get("schema_version") == STACK_CHARACTERISTIC_FOLLOWUP_VERSION
             and ((program.event, program.active_zone) != ("resolve", "stack")

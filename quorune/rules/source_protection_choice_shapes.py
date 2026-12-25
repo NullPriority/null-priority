@@ -10,6 +10,7 @@ from ..object_predicate import ObjectQuerySpec, object_query_capabilities
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import contains_nested_key
 from .temporary_ability_grant import decode_temporary_ability_grant
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 WHITE_CREATURE_PROTECTION_CAPABILITY = "continuous.resolution.white_creature_protection_choice"
@@ -103,9 +104,8 @@ def source_protection_choice_runtime_dependencies(program):
         required = source_protection_choice_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )
-        if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-                or not program.ability_id.startswith("spell:") or program.event_condition is not None
-                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+        if (not required or not is_unconditional_direct_spell_program(program)
+                or program.trigger_limit is not None):
             raise ValueError("White creature protection requires its original untargeted resolving color choice")
         return required
     marked = MECHANIC in program.coverage

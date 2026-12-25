@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -309,17 +310,12 @@ def attacking_creature_refs_for(
     """Return sorted refs of attacking creatures currently controlled by
     ``controller``.
     """
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if is_attacking_creature(host_or_query, card, controller):
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        controller,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=is_attacking_creature,
+    )
 
 
 def dragonrage_granted_refs_for_turn(

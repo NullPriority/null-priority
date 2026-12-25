@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
+from .semantic_runtime_helpers_05 import shared_sorted_oid_battlefield_target_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -473,21 +474,13 @@ def legal_laan_targets(
 ) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield that are legal targets for
     La'An Noonien-Singh, Security's triggered ability."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        if not _is_targetable_by_laan(host_or_query, card, actor):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_sorted_oid_battlefield_target_refs(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        kind_fn=_is_creature,
+        targetable_fn=_is_targetable_by_laan,
+    )
 
 
 def can_creature_block(

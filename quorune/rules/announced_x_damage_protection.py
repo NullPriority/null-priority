@@ -6,6 +6,7 @@ from ..replacement.immutable import FrozenMap
 from .damage_capability_shapes import damageable_target_schema
 from .effect_shape_walkers import nested_effects
 from .source_references import SourceReferenceSpec
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FIELD = "announced_x_damage_counter_and_prevention_version"
@@ -57,9 +58,7 @@ def program_dependencies(program):
         return ()
     required = node_dependencies(program.effects, program.target_schema, program.coverage)
     if (not required or FrozenMap(program.effects[0]) != FrozenMap(effects()[0])
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None
-            or program.cost_schema is not None or program.handlers):
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Announced X protection requires the exact original spell and damage result")
     return required
 

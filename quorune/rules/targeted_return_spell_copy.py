@@ -6,6 +6,7 @@ from ..replacement.immutable import thaw_value
 from ..target_controller_reference import TARGET_CONTROLLER_INFORMATION_CAPABILITY, target_controller_reference
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import is_closed_native_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 LAND_PAYMENT_FIELD = "returned_permanent_land_payment"
@@ -46,9 +47,7 @@ def targeted_return_copy_runtime_dependencies(program):
     required = targeted_return_copy_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (not required or program.handlers or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("The return copy requires its exact spell, land sacrifice, and original target controller")
     return required
 

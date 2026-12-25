@@ -24,25 +24,22 @@ def target_announcing_player_damage_node(*, node_id, line, material_line, span, 
                                           capability_profile, residuals):
     if not native_target_announcing_player_damage_text(" ".join(material_line.split())):
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.target_announcements import (
         TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES, controlled_dragon_opponent_target_condition,
         target_announcing_player_damage_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=TARGET_ANNOUNCEMENT_EVENT, event_condition=controlled_dragon_opponent_target_condition(),
-        effects=(target_announcing_player_damage_effect(),), lowerable=True, exact=not blocked, residual_ids=blocked,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event=TARGET_ANNOUNCEMENT_EVENT,
+        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",
+        template_id="controlled-dragon-target-announcing-player-damage-v1",
+        effects=(target_announcing_player_damage_effect(),),
+        event_condition=controlled_dragon_opponent_target_condition(),
         mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement"),
-        template_id="controlled-dragon-target-announcing-player-damage-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),)
+    )
 
 
 def target_announcement_result(binding, body: str, *, card_name: str) -> str:

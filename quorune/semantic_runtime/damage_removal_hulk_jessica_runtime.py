@@ -86,6 +86,7 @@ P2_B5_21_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_05 import shared_sorted_oid_battlefield_target_refs
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -335,21 +336,13 @@ def legal_hulk_smash_artifact_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of noncreature artifacts on the battlefield targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if not _is_noncreature_artifact(host_or_query, card):
-            continue
-        if not _is_targetable_by_hulk_smash(host_or_query, card, actor):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_sorted_oid_battlefield_target_refs(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        kind_fn=_is_noncreature_artifact,
+        targetable_fn=_is_targetable_by_hulk_smash,
+    )
 
 
 def legal_hulk_smash_source_creatures(

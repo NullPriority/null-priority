@@ -7,6 +7,7 @@ from ..fixed_damage_set_model import (
 from ..query_effect_amount_model import (
     CAST_X_AMOUNT_KIND, DECLARED_AMOUNT_CAPABILITY, SCALED_ANNOUNCED_TARGET_DAMAGE_CAPABILITY, CastXAmountSpec,
 )
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD = "scaled_announced_target_damage_version"
@@ -73,9 +74,8 @@ def scaled_announced_target_damage_program_dependencies(program):
             and not contains_nested_key((*program.effects, *program.handlers), SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD)):
         return ()
     required = scaled_announced_target_damage_node_capabilities(program.effects, program.target_schema, program.coverage)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+    if (not required or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None):
         raise ValueError("Equal announced-X damage requires the original spell and up-to-X target set")
     return required
 

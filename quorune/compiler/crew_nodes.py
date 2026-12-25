@@ -253,7 +253,6 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
     material_line_for = scope["material_line_for"]
     from .attached_granted_ability_nodes import attached_granted_ability_plan
     from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..crew import RESOLVED_CREW_EVENT
     from ..rules.crew_capability_shapes import (
         FIRST_CREW_DRAW_CAPABILITIES, FIRST_CREW_DRAW_TEMPLATE, first_crew_draw_condition,
@@ -294,21 +293,24 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
         card_name="Granted creature", keywords=())
     if plan is None or plan.node_kind != "granted_triggered_ability":
         return None
-    from .dependency_gate import explicit_capabilities_gate
+    from .gated_node import build_gated_triggered_node
     from dataclasses import replace
 
-    gate = explicit_capabilities_gate((*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
-                                      capability_registry=capability_registry, capability_profile=capability_profile)
-    missing = gate.blocked_residuals(residuals, text=line, span=span,
-                  reason="The first Crew result requires its actual payment history and complete temporary granted ability",)
-    closure = gate.closure
-    outer = OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=RESOLVED_CREW_EVENT, lowerable=True, exact=not missing,
-        template_id=FIRST_CREW_DRAW_TEMPLATE, event_condition=first_crew_draw_condition(count),
+    outer = build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event=RESOLVED_CREW_EVENT,
+        reason="The first Crew result requires its actual payment history and complete temporary granted ability",
+        template_id=FIRST_CREW_DRAW_TEMPLATE,
+        event_condition=first_crew_draw_condition(count),
         effects=(first_crew_draw_grant(plan.fragment),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=missing,
-        **gate.node_capabilities(),)
+    )
     return outer, replace(child, kind=plan.node_kind, text=quoted, span=child_span)
 
 

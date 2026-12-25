@@ -25,6 +25,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
+from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -167,14 +168,10 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 def _card_type_parts_lower(
     host_or_query: Any, card: Any
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset(), frozenset()
-    types, subtypes, supertypes = type_parts(tl)
-    return (
-        frozenset(str(t).lower() for t in types),
-        frozenset(str(s).lower() for s in subtypes),
-        frozenset(str(s).lower() for s in supertypes),
+    return shared_card_type_parts_lower(
+        host_or_query,
+        card,
+        type_line_fn=_card_type_line,
     )
 
 

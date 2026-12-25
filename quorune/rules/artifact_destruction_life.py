@@ -8,6 +8,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 ARTIFACT_DESTRUCTION_LIFE_CAPABILITY = "permanent.destroy.affected_artifacts_controller_mana_value_life"
@@ -63,9 +64,8 @@ def artifact_destruction_life_runtime_dependencies(program):
                      and effect.get("op") == "destroy_all")
     if not variants:
         return ()
-    if (len(variants) != 1 or variants != tuple(program.effects) or program.handlers
-            or program.cost_schema is not None or program.target_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")):
+    if (len(variants) != 1 or variants != tuple(program.effects) or program.target_schema is not None
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Affected artifact life gain requires its complete ordinary destruction spell")
     followup = DestructionFollowup.from_destruction_effect(variants[0])
     return (*followup.capability_dependencies, "permanent.destroy.fixed_set", "permanent.destroy.regeneration_prohibition")

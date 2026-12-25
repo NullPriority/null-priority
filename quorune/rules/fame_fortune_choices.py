@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 FAME_FORTUNE_OPERATION = "choose_fame_or_fortune"
@@ -62,9 +63,7 @@ def fame_fortune_runtime_dependencies(program):
     if not marked and FAME_FORTUNE_CAPABILITY not in program.capability_dependencies:
         return ()
     if (len(marked) != 1 or marked != tuple(program.effects) or program.target_schema is not None
-            or program.handlers or program.cost_schema is not None or program.event_condition is not None
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:")):
+            or not is_unconditional_direct_spell_program(program)):
         raise ValueError("Fame and Fortune need their original untargeted resolving spell")
     validate_fame_fortune(marked[0])
     return fame_fortune_dependencies()

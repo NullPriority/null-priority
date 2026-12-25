@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed capability shapes for fixed positive damage instructions."""
 
 from typing import Any, Iterable, Mapping, Sequence
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..announced_damage import (
     ANNOUNCED_DAMAGE_CAPABILITY,
@@ -949,9 +950,7 @@ def turn_damage_recovery_runtime_dependencies(program):
         return ()
     effects, target = turn_damage_recovery_shape()
     if (
-        (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:")
-        or program.event_condition is not None or program.cost_schema is not None or program.handlers
+        not is_unconditional_direct_spell_program(program)
         or type(program.target_schema.get("count") if program.target_schema else None) is not int
         or thaw_value(program.target_schema) != target
         or tuple(thaw_value(effect) for effect in program.effects) != effects

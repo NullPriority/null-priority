@@ -14,6 +14,7 @@ from ..received_damage_model import (
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import contains_nested_key
 from .event_damage_sources import event_damage_source_information, event_damage_source_node_capabilities
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 WATCHED_DAMAGE_CAPABILITY = "trigger.delayed.received_damage_until_cleanup"
@@ -59,11 +60,7 @@ def watched_damage_runtime_dependencies(program):
     if not contains_nested_key((program.effects, program.handlers), RECEIVED_DAMAGE_WATCH_FIELD):
         return ()
     required = watched_damage_node_capabilities(program.effects, program.target_schema)
-    if (
-        not required or (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-        or program.event_condition is not None or program.handlers
-    ):
+    if not required or not is_unconditional_direct_spell_program(program):
         raise ValueError("A received damage watch requires its exact creature-targeted spell")
     return required
 

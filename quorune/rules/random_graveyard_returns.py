@@ -11,6 +11,7 @@ from ..public_zone_moves import (PublicZoneMoveSetSpec,PublicZoneOrigin,PublicZo
     PublicZoneRelationAxis,PublicZoneSeatRelation,snapshot_public_zone_move_set)
 from .random_selection import sample_identity_rows
 from .rdup_5_common import controller_upkeep_condition
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 OPERATION='return_random_graveyard_cards'
 MECHANIC='random-own-graveyard-return'
@@ -170,9 +171,8 @@ def random_exile_cast_program_requirements(program):
     required = random_graveyard_return_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
     )
-    if (EXILE_CAST_CAPABILITY not in required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers or program.event_condition is not None
-            or program.cost_schema is not None or program.destination != "graveyard"):
+    if (EXILE_CAST_CAPABILITY not in required or not is_unconditional_direct_spell_program(program)
+            or program.destination != "graveyard"):
         raise ValueError("Random graveyard exile cast requires the complete resolving spell")
     return required
 

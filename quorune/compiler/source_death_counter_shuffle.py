@@ -1,6 +1,5 @@
 """Lower the source-death counter result with its exact printed shuffle if present."""
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.death_counter_shuffle import (
     DEATH_COUNTER_PLACEMENT_DEPENDENCIES, death_counter_placement_effects,
     DEATH_COUNTER_SHUFFLE_DEPENDENCIES,
@@ -8,8 +7,7 @@ from ..rules.death_counter_shuffle import (
     death_counter_shuffle_target_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from . import regex_working_set as re
 
 
@@ -31,42 +29,23 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
 
     material = " ".join(material_line.split())
     if pyro_etb.matches_line(material, card_name=card_name):
-        gate = explicit_capabilities_gate(
-            pyro_etb.DEPS,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals, text=line, span=span,
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=pyro_etb.DEPS,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="permanent.enter.self",
             reason="ETB discard-two draw-two nonland Elementals requires its trigger capability",
-        )
-        closure = gate.closure
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="permanent.enter.self", event_condition=None,
             template_id=pyro_etb.TEMPLATE_ID, effects=pyro_etb.effects(),
             mechanics=("cr-603-handling-triggered-abilities", "cr-701-discard", "cr-121-drawing-a-card", "cr-111-tokens", pyro_etb.MECHANIC),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, **gate.node_capabilities(),
         )
     if minus_counter_death.matches_line(material, card_name=card_name):
-        gate = explicit_capabilities_gate(
-            minus_counter_death.DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        blocked = gate.blocked_residuals(
-            residuals, text=line, span=span,
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=minus_counter_death.DEPENDENCIES,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="creature.dies.self",
             reason="Minus-counter death draw/drain requires its LKI counter trigger capability",
-        )
-        closure = gate.closure
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="creature.dies.self", event_condition=minus_counter_death.CONDITION,
             template_id=minus_counter_death.TEMPLATE, effects=minus_counter_death.effects(),
+            event_condition=minus_counter_death.CONDITION,
             mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, **gate.node_capabilities(),
         )
     if native.native_source_death_power_basic_land_search_text(material):
         search = source_death_power_search_spec()
@@ -81,19 +60,13 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
         template = None
 
     if template is not None:
-        gate = explicit_capabilities_gate(dependencies,
-            capability_registry=capability_registry, capability_profile=capability_profile)
-        blocked = gate.blocked_residuals(
-            residuals, text=line, span=span,
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, dependencies=dependencies,
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event="creature.dies.self",
             reason="The result requires the dying source's last-known power",
-        )
-        closure = gate.closure
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="creature.dies.self", template_id=template, effects=(result,),
+            template_id=template, effects=(result,),
             mechanics=("cr-603-handling-triggered-abilities", *mechanics),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, **gate.node_capabilities(),
         )
 
     match = _BODY.fullmatch(material_line)
@@ -101,23 +74,14 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
                          and not SourceReferenceSpec(card_name).matches(match["subject"])):
         return None
     shuffle = match["shuffle"] is not None
-    gate = explicit_capabilities_gate(
-        DEATH_COUNTER_SHUFFLE_DEPENDENCIES if shuffle else DEATH_COUNTER_PLACEMENT_DEPENDENCIES,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    blocked = gate.blocked_residuals(
-        residuals, text=line, span=span,
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span,
+        dependencies=DEATH_COUNTER_SHUFFLE_DEPENDENCIES if shuffle else DEATH_COUNTER_PLACEMENT_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals, event="creature.dies.self",
         reason="Departure counter placement and owner shuffle require their original target and effect owners",
-    )
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="creature.dies.self", lowerable=True, exact=not blocked,
         template_id="source-death-counter-owner-shuffle-v1" if shuffle else "source-death-counter-placement-v1",
         effects=death_counter_shuffle_effects() if shuffle else death_counter_placement_effects(),
         target_schema=death_counter_shuffle_target_schema(),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities",),
-        residual_ids=blocked, **gate.node_capabilities(),
     )

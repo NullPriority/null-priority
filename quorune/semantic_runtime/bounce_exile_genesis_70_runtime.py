@@ -86,6 +86,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
+from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 
 
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
@@ -317,18 +318,11 @@ def legal_graveyard_creatures_for_player(host_or_query: Any, owner_seat: str) ->
 
 def legal_targets_for_light_years(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures and Spacecrafts currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_or_spacecraft(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_legal_battlefield_creature_refs_unsorted(
+        host_or_query,
+        on_battlefield_fn=_on_battlefield,
+        is_creature_fn=_is_creature_or_spacecraft,
+    )
 
 
 def legal_basic_lands_in_library(

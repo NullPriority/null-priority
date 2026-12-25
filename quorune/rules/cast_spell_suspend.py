@@ -9,6 +9,7 @@ from ..event_spell_copy_model import (
 )
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
+from .spell_closure_common import is_unconditional_direct_spell_program
 import _quorune_rules_native as _native_codecs
 from .rdup_5_common import is_closed_native_program
 
@@ -161,8 +162,7 @@ def cast_spell_suspend_runtime_dependencies(program):
         return None
     condition = thaw_value(program.event_condition)
     if required and SELF_SUSPEND_CAPABILITY in required:
-        if ((program.event, program.active_zone) != ("resolve", "stack") or not program.ability_id.startswith("spell:")
-                or condition is not None or program.cost_schema is not None or program.handlers):
+        if not is_unconditional_direct_spell_program(program):
             raise ValueError("Self-suspension requires one original spell resolution")
         return required
     if (not required or program.event != "spell.cast" or program.active_zone != "battlefield"

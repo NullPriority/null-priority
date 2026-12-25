@@ -8,6 +8,7 @@ from ..impulse_access_model import ImpulseAccessDuration
 from ..linked_exile_return_model import ExiledObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effect_operations
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 EXILE_OPERATION = "exile_opponents_graveyards_for_turn_cast"
@@ -77,9 +78,7 @@ def exile_pool_runtime_dependencies(program):
                 or program.event_condition is not None or program.cost_schema is not None):
             raise ValueError("The targeted exile cast grant requires its original entry trigger")
         return required
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.handlers or program.event_condition is not None or program.cost_schema is not None
-            or not program.ability_id.startswith("spell:") or program.destination != "exile"):
+    if (not required or not is_unconditional_direct_spell_program(program) or program.destination != "exile"):
         raise ValueError("Graveyard exile cast requires its whole self-exiling resolving spell")
     return required
 

@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_03 import shared_card_has_indestructible_fad24fe8
 from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_zone
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
 # === p2_b5_42_runtime ===
@@ -227,19 +228,14 @@ def legal_basic_lands_in_library(
     host_or_query: Any,
     seat: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_library(card):
-            continue
-        if _card_owner(card) != seat:
-            continue
-        if _card_is_basic_land(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_in_library,
+        seat_fn=_card_owner,
+        predicate_fn=_card_is_basic_land,
+        sort=True,
+    )
 
 
 def legal_creatures_no_counters(host_or_query: Any) -> tuple[str, ...]:

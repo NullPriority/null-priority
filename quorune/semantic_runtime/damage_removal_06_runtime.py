@@ -30,6 +30,7 @@ from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
+from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
 
 # === p2_b5_03_runtime ===
@@ -245,36 +246,24 @@ def controlled_land_count(host_or_query: Any, seat: str) -> int:
 
 def legal_lands_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of lands on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != seat:
-            continue
-        if _is_land_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_on_battlefield,
+        seat_fn=_card_controller,
+        predicate_fn=_is_land_card,
+    )
 
 
 def legal_basic_lands_in_library(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of basic land cards in ``seat``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _in_library(card):
-            continue
-        if _card_owner(card) != seat:
-            continue
-        if _is_basic_land_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_zone_seat_matching_refs(
+        host_or_query,
+        seat,
+        in_zone_fn=_in_library,
+        seat_fn=_card_owner,
+        predicate_fn=_is_basic_land_card,
+    )
 
 
 def deciding_player_for_target(host_or_query: Any, target_ref: str) -> str:

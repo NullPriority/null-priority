@@ -263,23 +263,25 @@ def casting_player_discard_node(*, node_id, line, material_line, span, capabilit
 
     if not native.is_casting_player_mandatory_discard_text(" ".join(material_line.split())):
         return None
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..rules.affected_player_discard_capability_shapes import (
         CASTING_PLAYER_DISCARD_TEMPLATE, casting_player_discard_dependencies, casting_player_discard_effect,
     )
-    from .dependency_gate import explicit_capabilities_gate
-    from .ir_model import OracleNode
+    from .gated_node import build_gated_triggered_node
 
-    gate = explicit_capabilities_gate(casting_player_discard_dependencies(),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Casting-player discard requires the committed spell and ordinary private discard authority",)
-    closure = gate.closure
-    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event="spell.cast", effects=(casting_player_discard_effect(),), lowerable=True, exact=not blocked,
-        residual_ids=blocked, mechanics=("cr-402-hand", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
-        template_id=CASTING_PLAYER_DISCARD_TEMPLATE, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        **gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=casting_player_discard_dependencies(),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        event="spell.cast",
+        reason="Casting-player discard requires the committed spell and ordinary private discard authority",
+        template_id=CASTING_PLAYER_DISCARD_TEMPLATE,
+        effects=(casting_player_discard_effect(),),
+        mechanics=("cr-402-hand", "cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast"),
+    )
 
 
 def damage_player_discard_result(binding, body: str):

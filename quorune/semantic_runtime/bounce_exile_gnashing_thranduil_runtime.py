@@ -87,6 +87,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_05 import shared_sorted_oid_battlefield_target_refs
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
@@ -308,21 +309,13 @@ def legal_gnashing_creature_targets(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield targetable by Gnashing of Teeth."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in sorted(cards.keys()):
-        card = cards[oid]
-        if not _on_battlefield(card):
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        if not _is_targetable_by_gnashing(host_or_query, card, actor):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref:
-            refs.append(ref)
-    return tuple(refs)
+    return shared_sorted_oid_battlefield_target_refs(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        kind_fn=_is_creature,
+        targetable_fn=_is_targetable_by_gnashing,
+    )
 
 
 def legal_gnashing_player_targets(

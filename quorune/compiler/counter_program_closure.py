@@ -66,81 +66,54 @@ def _is_closed_fixed_counter_placement_program(
     )
 
 
-def _is_closed_fixed_counter_removal_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize only the reviewed fixed permanent-counter removal family."""
+def _program_closure_predicate(
+    resolver: Any,
+    doc: str,
+    allowed_mechanics: Collection[str | None] | None = None,
+):
+    def _is_closed(program: SemanticProgram) -> bool:
+        return _node_capabilities_close_program(
+            program,
+            resolver,
+            allowed_mechanics=allowed_mechanics,
+        )
 
-    return _node_capabilities_close_program(
-        program,
-        fixed_counter_removal_node_capabilities,
-        allowed_mechanics={"cr-122-counters", "cr-115-targets"},
-    )
-
-
-def _is_closed_all_counter_removal_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize reviewed all-counter removal and its exact global token result."""
-
-    return _node_capabilities_close_program(
-        program,
-        all_counter_removal_node_capabilities,
-        allowed_mechanics={
-            "cr-122-counters",
-            "cr-115-targets",
-            "fixed-public-zone-move",
-            "fixed-public-zone-move-set",
-        },
-    )
+    _is_closed.__doc__ = doc
+    return _is_closed
 
 
-def _is_closed_fixed_counter_placement_batch_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize one reviewed fixed multi-kind counter batch."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_counter_placement_batch_node_capabilities,
-    )
-
-
-def _is_closed_fixed_counter_placement_group_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize one reviewed fixed same-kind multi-subject placement."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_counter_placement_group_node_capabilities,
-    )
-
-
-def _is_closed_fixed_self_counter_keyword_action_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize one capability-closed fixed self-counter keyword action."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_self_counter_keyword_action_node_capabilities,
-    )
-
-
-def _is_closed_fixed_bolster_program(program: SemanticProgram) -> bool:
-    """Recognize one capability-closed fixed positive Bolster action."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_bolster_node_capabilities,
-    )
-
-
-def _is_closed_fixed_amass_program(program: SemanticProgram) -> bool:
-    """Recognize one capability-closed fixed positive Amass action."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_amass_node_capabilities,
-    )
+_is_closed_fixed_counter_removal_program = _program_closure_predicate(
+    fixed_counter_removal_node_capabilities,
+    "Recognize only the reviewed fixed permanent-counter removal family.",
+    allowed_mechanics={"cr-122-counters", "cr-115-targets"},
+)
+_is_closed_all_counter_removal_program = _program_closure_predicate(
+    all_counter_removal_node_capabilities,
+    "Recognize reviewed all-counter removal and its exact global token result.",
+    allowed_mechanics={
+        "cr-122-counters",
+        "cr-115-targets",
+        "fixed-public-zone-move",
+        "fixed-public-zone-move-set",
+    },
+)
+_is_closed_fixed_counter_placement_batch_program = _program_closure_predicate(
+    fixed_counter_placement_batch_node_capabilities,
+    "Recognize one reviewed fixed multi-kind counter batch.",
+)
+_is_closed_fixed_counter_placement_group_program = _program_closure_predicate(
+    fixed_counter_placement_group_node_capabilities,
+    "Recognize one reviewed fixed same-kind multi-subject placement.",
+)
+_is_closed_fixed_self_counter_keyword_action_program = _program_closure_predicate(
+    fixed_self_counter_keyword_action_node_capabilities,
+    "Recognize one capability-closed fixed self-counter keyword action.",
+)
+_is_closed_fixed_bolster_program = _program_closure_predicate(
+    fixed_bolster_node_capabilities,
+    "Recognize one capability-closed fixed positive Bolster action.",
+)
+_is_closed_fixed_amass_program = _program_closure_predicate(
+    fixed_amass_node_capabilities,
+    "Recognize one capability-closed fixed positive Amass action.",
+)

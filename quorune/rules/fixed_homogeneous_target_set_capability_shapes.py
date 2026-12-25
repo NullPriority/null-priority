@@ -6,6 +6,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from .rdup_5_common import is_closed_node_capabilities_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 from ..compiler.fixed_homogeneous_target_sets import (
     FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,
     FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
@@ -505,9 +506,7 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
                 effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
             )
             if (not owned or thaw_value(schema) != announced_artifact_creature_return_target_schema()
-                    or (program.event, program.active_zone) != ("resolve", "stack")
-                    or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-                    or program.event_condition is not None or program.handlers):
+                    or not is_unconditional_direct_spell_program(program)):
                 raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
             return owned
         from ..semantic_runtime.announced_unblockable_power import (

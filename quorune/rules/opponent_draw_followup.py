@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from ..native_rules import native
 from .effect_shape_walkers import contains_nested_key
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 DISTINCT_DRAW_CAPABILITY = "zone.draw.distinct_opponent_followup"
@@ -96,8 +97,6 @@ def distinct_draw_runtime_dependencies(program):
             and not contains_nested_key((program.effects, program.handlers), DISTINCT_DRAW_PHASE)):
         return ()
     required = distinct_draw_node_capabilities(program.effects, program.target_schema)
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.event_condition is not None or program.handlers):
+    if (not required or not is_unconditional_direct_spell_program(program)):
         raise ValueError("An opponent draw follow-up requires its complete untargeted spell")
     return required

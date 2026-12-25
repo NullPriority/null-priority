@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 from ..creature_power_damage_model import (
     CREATURE_POWER_DAMAGE_CAPABILITY,
@@ -404,9 +405,8 @@ def trample_bite_program_dependencies(program):
         return ()
     required = _trample_bite_node_capabilities(program.effects, program.target_schema, set(program.coverage))
     if (len(marked) != 1 or not required
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
-            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+            or not is_unconditional_direct_spell_program(program)
+            or program.trigger_limit is not None):
         raise ValueError("Creature-power excess damage requires the two original mandatory spell targets")
     return required
 
