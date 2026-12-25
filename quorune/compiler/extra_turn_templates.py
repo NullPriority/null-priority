@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .descriptor_template_common import player_target_schema
 from .oracle_source_text import without_parenthetical_reminder
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
 from ..compensated_turn_control import COMPENSATION_FIELD
@@ -44,7 +45,7 @@ _NEXT_TURN_CONTROL = re.compile(
 
 def fixed_next_turn_control_target(*, compensated=False):
     relation = "opponent" if compensated else "any"
-    return {"zones": ["player"], "categories": ["player"], "player_relation": relation, "count": 1}
+    return player_target_schema(relation)
 
 
 def fixed_next_turn_control_instruction(*, compensated=False):
@@ -125,8 +126,7 @@ def fixed_extra_turn_effect_template(text: str):
         return None
     targeted = match["subject"].casefold() not in {"take", "you take"}
     relation = "opponent" if "opponent" in match["subject"].casefold() else "any"
-    schema = ({"zones": ["player"], "categories": ["player"],
-        "player_relation": relation, "count": 1} if targeted else None)
+    schema = player_target_schema(relation) if targeted else None
     player = "$target.0" if targeted else "$controller"
     effects = tuple({"op": "extra_turn", "player": player, "source": "$source"} for _ in range(count))
     mechanics = (FIXED_EXTRA_TURN_MECHANIC, *(("cr-115-targets",) if targeted else ()))

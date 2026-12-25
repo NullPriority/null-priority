@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -12,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from quorune.util import stable_json
+from quorune.util import stable_json_sha256 as _hash
 from scripts.update_architecture_audit import analyze_production
 
 
@@ -39,10 +38,6 @@ ALLOWED_DEPENDENCIES = {
         "transport",
     ],
 }
-
-
-def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 def _layer(relative: str, protected_rules_modules: set[str]) -> str:

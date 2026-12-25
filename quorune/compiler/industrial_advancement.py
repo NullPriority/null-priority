@@ -2,22 +2,15 @@
 
 from __future__ import annotations
 
-from ..rules.industrial_advancement import (
-    DEPENDENCIES, EVENT, EVENT_CONDITION, TEMPLATE, instruction, matches_clause,
-)
-from .gated_node import build_gated_triggered_node
-
 
 def industrial_advancement_node(
     *, node_id, line, material_line, span, capability_registry, capability_profile, residuals,
 ):
-    if not matches_clause(material_line):
-        return None
-    return build_gated_triggered_node(
-        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+    from .typed_observer_nodes import _build_rules_triggered_node
+
+    return _build_rules_triggered_node(
+        "industrial_advancement",
+        node_id=node_id, line=line, material_line=material_line, span=span,
         capability_registry=capability_registry, capability_profile=capability_profile,
-        residuals=residuals, event=EVENT, event_condition=EVENT_CONDITION,
-        reason="Industrial Advancement requires optional choice, sacrifice, and library selection",
-        template_id=TEMPLATE, effects=(instruction(),),
-        mechanics=("cr-603-handling-triggered-abilities", "cr-701-17-sacrifice"),
+        residuals=residuals,
     )

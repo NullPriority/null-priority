@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from .effect_template_result import EffectTemplate
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -13,29 +14,30 @@ SCRY_MECHANIC = "scry"
 
 
 @dataclass(frozen=True, slots=True)
-class FixedScryEffectTemplate:
+class FixedScryEffectTemplate(EffectTemplate[None]):
     count: int
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        None,
-        tuple[str, ...],
-    ]:
+    @property
+    def template_id(self) -> str:
+        return "scry-controller-v1"
+
+    @property
+    def effects(self) -> tuple[Mapping[str, Any], ...]:
         return (
-            "scry-controller-v1",
-            (
-                {
-                    "op": "scry",
-                    "player": "$controller",
-                    "count": self.count,
-                },
-            ),
-            None,
-            (SCRY_MECHANIC,),
+            {
+                "op": "scry",
+                "player": "$controller",
+                "count": self.count,
+            },
         )
+
+    @property
+    def target_schema(self) -> None:
+        return None
+
+    @property
+    def mechanics(self) -> tuple[str, ...]:
+        return (SCRY_MECHANIC,)
 
 
 def fixed_scry_effect_template(

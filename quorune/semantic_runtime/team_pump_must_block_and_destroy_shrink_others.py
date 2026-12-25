@@ -13,6 +13,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
+    shared_ensure_annotations_1c056b46 as _ensure_card_annotations,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
@@ -123,14 +124,6 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
-
-
-def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = dict(ann) if isinstance(ann, Mapping) else {}
-        card.annotations = ann
-    return ann
 
 
 def _ensure_player_stats(pstate: Any) -> dict[str, Any]:

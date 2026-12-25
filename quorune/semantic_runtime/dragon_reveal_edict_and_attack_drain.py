@@ -13,6 +13,7 @@ from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
+    shared_is_in_game_player_22edccac as _is_player_in_game,
     shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
 )
@@ -116,12 +117,6 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], fro
         return (frozenset(), frozenset(), frozenset())
     types, subtypes, supertypes = type_parts(type_line)
     return (frozenset(types), frozenset(subtypes), frozenset(supertypes))
-
-
-def _is_player_in_game(state: Any, seat: str) -> bool:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    return pstate is not None and bool(getattr(pstate, "in_game", True))
 
 
 def legal_players_in_game(host_or_query: Any) -> tuple[str, ...]:

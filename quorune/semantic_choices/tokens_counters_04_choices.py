@@ -59,6 +59,7 @@ from .model import (
     DecisionMapChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _row_is_targetable_by
 from ..semantic_runtime.tokens_counters_16_runtime import (
     CONTRACTUAL_SAFEGUARD_ADDENDUM_CAPABILITY,
     CONTRACTUAL_SAFEGUARD_ADDENDUM_HANDLER_ID,
@@ -91,15 +92,6 @@ def _row_subtypes(row: Any) -> set[str]:
 
 def _row_supertypes(row: Any) -> set[str]:
     return {str(s).casefold() for s in row.supertypes}
-
-
-def _row_is_targetable_by(row: Any, actor: str) -> bool:
-    keywords = {str(k).casefold() for k in row.keywords}
-    if "shroud" in keywords:
-        return False
-    if "hexproof" in keywords and row.controller != actor:
-        return False
-    return True
 
 
 def _legal_shaun_targets(query: Any, actor: str, source_object_id: str) -> FrozenMap:

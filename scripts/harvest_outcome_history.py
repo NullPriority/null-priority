@@ -11,7 +11,7 @@ import re
 import subprocess
 from typing import Any, Iterator, Mapping, Sequence
 
-from quorune.util import stable_json
+from quorune.util import stable_json_sha256 as _hash
 from quorune.work_selection_common import (
     transition_measurement_matches_policy,
     WorkSelectionError,
@@ -76,10 +76,6 @@ def _historical_semantic_projection_scope() -> Iterator[None]:
         yield
     finally:
         _SEMANTIC_PROJECTIONS.reset(token)
-
-
-def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 def _semantic_report_sha256(

@@ -21,8 +21,12 @@ from ..leveler_bands import (
     LevelerBandsSpec,
     leveler_bands_handler_descriptor,
 )
+from .class_context_nodes import (
+    _semantic_key as _class_semantic_key,
+    _unsupported_dynamic_child as _class_unsupported_dynamic_child,
+    _uses_cycle_sensitive_fragment,
+)
 from .dependency_gate import explicit_capabilities_gate
-from .generated_program_identity import generated_ability_id
 from .ir_model import (
     OracleFaceIR,
     OracleNode,
@@ -40,13 +44,6 @@ _LEVEL_RANGE = re.compile(
 )
 _POWER_TOUGHNESS = re.compile(
     r"^(?P<power>\d+)/(?P<toughness>\d+)$"
-)
-_CYCLE_SENSITIVE_FRAGMENT_KINDS = frozenset(
-    {
-        "dynamic_power_toughness",
-        "query_characteristic_modifier",
-        "query_power_toughness_definition",
-    }
 )
 
 
@@ -208,14 +205,12 @@ def _semantic_key(
     face_id: str,
     node: OracleNode,
 ) -> str | None:
-    ability_id = generated_ability_id(
-        kind=node.kind,
+    return _class_semantic_key(
+        oracle_id=oracle_id,
         face_id=face_id,
-        line=node.span.line,
+        node=node,
         static_declaration=_is_static_declaration(node),
-        node_id=node.node_id,
     )
-    return f"{oracle_id}:{ability_id}" if ability_id is not None else None
 
 
 def _with_leveler_dependency(
@@ -230,34 +225,21 @@ def _with_leveler_dependency(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = node.residual_ids
-    if gate.blockers:
-        residual_ids = (
-            *residual_ids,
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=node.text,
-                span=node.span,
-                reason="Level-band ability depends on untrusted range semantics",
-                blockers=gate.blockers,
-            ),
-        )
+    residual_ids = (
+        *node.residual_ids,
+        *gate.blocked_residuals(
+            residuals,
+            text=node.text,
+            span=node.span,
+            reason="Level-band ability depends on untrusted range semantics",
+        ),
+    )
     return replace(
         node,
         exact=node.exact and not gate.blockers,
         mechanics=tuple(dict.fromkeys((*node.mechanics, LEVELER_MECHANIC_ID))),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -284,43 +266,20 @@ def _keyword_members(
     )
 
 
-def _uses_cycle_sensitive_fragment(node: OracleNode) -> bool:
-    return any(
-        isinstance(fragment, Mapping)
-        and fragment.get("kind") in _CYCLE_SENSITIVE_FRAGMENT_KINDS
-        for descriptor in node.handlers
-        for fragment in (descriptor.get("fragment"),)
-    )
-
-
 def _unsupported_dynamic_child(
     node: OracleNode,
     residuals: list[OracleResidual],
 ) -> OracleNode:
-    return replace(
+    return _class_unsupported_dynamic_child(
         node,
-        exact=False,
-        handlers=(),
-        runtime_coverage=(),
-        mechanics=tuple(
-            dict.fromkeys((*node.mechanics, LEVELER_MECHANIC_ID))
+        residuals,
+        mechanic_id=LEVELER_MECHANIC_ID,
+        kind="unsupported_leveler_dynamic_child",
+        reason=(
+            "Level-band dynamic characteristics require a "
+            "cycle-safe applicability boundary"
         ),
-        residual_ids=(
-            *node.residual_ids,
-            append_residual(
-                residuals,
-                kind="unsupported_leveler_dynamic_child",
-                text=node.text,
-                span=node.span,
-                reason=(
-                    "Level-band dynamic characteristics require a "
-                    "cycle-safe applicability boundary"
-                ),
-                blockers=(
-                    "cycle-safe level-band dynamic characteristic",
-                ),
-            ),
-        ),
+        blocker="cycle-safe level-band dynamic characteristic",
     )
 
 

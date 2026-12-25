@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 
 
 # === p2_b3_01_runtime ===
@@ -772,12 +773,6 @@ def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
         entries = []
         stats[key] = entries
     return entries
-
-
-def _record_log(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, code, summary, dict(details))
 
 
 def _battlefield_cards_for_seat(host_or_query: Any, seat: str) -> list[Any]:

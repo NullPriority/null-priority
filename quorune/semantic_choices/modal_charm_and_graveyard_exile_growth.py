@@ -45,14 +45,9 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
+    shared_optional_int as _optional_turn_seq,
 )
 from .model import choice_source_binding
-
-
-def _optional_turn_seq(raw: Any) -> int | None:
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    return None
 
 
 # ---------------------------------------------------------------------------

@@ -68,6 +68,10 @@ def stable_json_bytes(value: Any) -> bytes:
     return _python_stable_json(value).encode("utf-8")
 
 
+def stable_json_sha256(value: Any) -> str:
+    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
+
+
 def _python_stable_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 

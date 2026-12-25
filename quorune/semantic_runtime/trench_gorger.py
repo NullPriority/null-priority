@@ -34,6 +34,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..entity_models import Event
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,20 +85,6 @@ def _resolve_state(host_or_query: Any) -> Any:
         if state is not None:
             return state
     return host_or_query
-
-
-def _resolve_card_db(host_or_query: Any) -> Any | None:
-    for attr in ("card_db", "db"):
-        db = getattr(host_or_query, attr, None)
-        if db is not None:
-            return db
-    host = getattr(host_or_query, "host", None)
-    if host is not None:
-        for attr in ("card_db", "db"):
-            db = getattr(host, attr, None)
-            if db is not None:
-                return db
-    return None
 
 
 def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:

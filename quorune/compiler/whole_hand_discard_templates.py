@@ -6,6 +6,7 @@ from . import regex_working_set as re
 from copy import deepcopy
 from ..whole_hand_discard_model import WHOLE_HAND_DISCARD_OPERATION,WHOLE_HAND_DISCARD_MECHANIC
 from .draw_templates import fixed_draw_effect_template
+from .descriptor_template_common import player_target_schema
 
 
 def optional_whole_hand_redraw_template(text, *, source_name=""):
@@ -56,7 +57,7 @@ def whole_hand_discard_effect_template(text):
         return None
     players={'you':['$controller'],'each player':'all','each opponent':'opponents'}.get(subject,['$target.0'])
     targeted=subject.startswith('target')
-    schema={'zones':['player'],'categories':['player'],'player_relation':'opponent' if subject=='target opponent' else 'any','count':1} if targeted else None
+    schema=player_target_schema('opponent' if subject=='target opponent' else 'any') if targeted else None
     return ('whole-hand-discard-v1',({'op':WHOLE_HAND_DISCARD_OPERATION,'actor':'$controller','players':players},),schema,
         (WHOLE_HAND_DISCARD_MECHANIC,'cr-402-hand',*(('cr-115-targets',) if targeted else ())))
 

@@ -484,3 +484,9 @@ def shared_extract_multi_refs_with_decline(response: Any, field_name: str) -> tu
     raise SemanticChoiceError(
         f"Unsupported multi-ref response: {type(response).__name__}"
     )
+
+
+def shared_optional_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None

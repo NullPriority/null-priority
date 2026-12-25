@@ -13,6 +13,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
+from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
 
 
 # === p2_b3_26_runtime ===
@@ -644,14 +645,6 @@ def _is_attacking_or_blocking(host_or_query: Any, card: Any) -> bool:
         if ann.get("blocking") is True or ann.get("is_blocking") is True:
             return True
     return False
-
-
-def _next_synthetic_object_id(state: Any, prefix: str) -> str:
-    cards = getattr(state, "cards", None) or {}
-    idx = 1
-    while f"{prefix}_{idx}" in cards:
-        idx += 1
-    return f"{prefix}_{idx}"
 
 
 def _next_synthetic_ref(state: Any, prefix: str) -> str:

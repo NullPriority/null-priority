@@ -89,29 +89,22 @@ P2_B5_14_OPS: frozenset[str] = frozenset(
 
 
 
-class _TeamworkReadHostAdapter:
+from .semantic_runtime_helpers_03 import (
+    SharedTeamworkReadHostAdapter,
+    shared_legal_teamwork_tap_candidates,
+)
+
+
+class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
     """Minimal read-view adapter so :meth:`TeamworkDeclaration.payment` works
     uniformly with both full engine hosts and lightweight test sinks."""
 
     def __init__(self, host_or_query: Any) -> None:
-        self._inner = host_or_query
-        self.state = _resolve_state(host_or_query)
-        self.card_db = getattr(host_or_query, "card_db", None)
-
-    def _effective_card_data(self, card: Any) -> dict[str, Any]:
-        return _effective_card_data(self._inner, card)
-
-    def _type_parts(self, type_line: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-        types, subtypes, supertypes = type_parts(type_line)
-        return tuple(types), tuple(subtypes), tuple(supertypes)
-
-    def _numeric_stat(self, object_id: str, stat: str) -> int:
-        card = (getattr(self.state, "cards", None) or {}).get(object_id)
-        if card is None:
-            return 0
-        if stat == "power":
-            return _numeric_power(self._inner, card)
-        return 0
+        super().__init__(
+            host_or_query,
+            effective_card_data_fn=_effective_card_data,
+            numeric_power_fn=_numeric_power,
+        )
 
 
 
@@ -156,25 +149,9 @@ def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_teamwork_tap_candidates(host_or_query: Any, seat: str, source_ref: str = "") -> tuple[str, ...]:
     """Return sorted refs of untapped creatures controlled by ``seat`` excluding source."""
-    state = _resolve_state(host_or_query)
-    player = getattr(state, "players", {}).get(seat)
-    if player is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for oid in player.zones.get("battlefield", ()):
-        card = cards.get(oid)
-        if card is None:
-            continue
-        if source_ref and str(getattr(card, "ref", "")) == source_ref:
-            continue
-        if bool(getattr(card, "tapped", False)):
-            continue
-        if getattr(card, "controller", None) != seat:
-            continue
-        if _card_is_creature(host_or_query, card):
-            refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_teamwork_tap_candidates(
+        host_or_query, seat, source_ref, is_creature_fn=_card_is_creature,
+    )
 
 
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration as build_teamwork_declaration

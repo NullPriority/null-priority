@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from . import regex_working_set as re
 from .closed_effect_programs import _top_level_positions
+from .descriptor_template_common import public_fact_condition
 from .public_state_queries import fixed_public_state_condition
 from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION,RESOLUTION_CONDITION_MECHANIC,cast_fact_result_is_fixed,resolution_condition_is_closed,public_replacement_result_is_fixed,public_source_replacement_result_is_fixed
 
@@ -12,9 +13,8 @@ from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION,RESOLUTION_CO
 def _public_replacement_condition(text,source_name):
     if text.casefold() in {'you had a land enter the battlefield under your control this turn',
             'a land entered the battlefield under your control this turn'}:
-        from ..continuous_conditions import FixedPublicStateConditionSpec,FixedPublicStateConditionKind,FixedPublicStateFact
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-            amount=1,fact=FixedPublicStateFact.CONTROLLER_LANDS_ENTERED_THIS_TURN,schema_version=4)
+        from ..continuous_conditions import FixedPublicStateFact
+        return public_fact_condition(FixedPublicStateFact.CONTROLLER_LANDS_ENTERED_THIS_TURN)
     condition = fixed_public_state_condition(text, source_name=source_name)
     if condition is not None:
         return condition

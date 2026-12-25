@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_card_counters_dict
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -261,14 +262,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-
-
-def _ensure_card_counters_dict(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = dict(counters) if isinstance(counters, Mapping) else {}
-        card.counters = counters
-    return counters
 
 
 def _log_event(

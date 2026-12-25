@@ -1,6 +1,7 @@
 """Whole-clause graveyard recycling through existing zone and shuffle owners."""
 from dataclasses import dataclass
 from . import regex_working_set as re
+from .descriptor_template_common import player_target_schema
 from ..graveyard_recycling_model import (
     COMMANDERS_TO_HAND_GRAVEYARD_RECYCLING_VERSION,
     GraveyardRecyclingSpec, GRAVEYARD_RECYCLING_OPERATION, RANDOM_GRAVEYARD_BOTTOM_VERSION,
@@ -20,7 +21,7 @@ class GraveyardRecyclingTemplate:
     def compiled(self):
         targeted = self.spec.scope == 'target_player'
         player = {'controller': '$controller', 'target_player': '$target.0', 'all_players': 'all'}[self.spec.scope]
-        schema = {'zones': ['player'], 'categories': ['player'], 'player_relation': 'any', 'count': 1} if targeted else None
+        schema = player_target_schema() if targeted else None
         recycling = {'op': GRAVEYARD_RECYCLING_OPERATION, 'recycling': self.spec.to_dict(), 'player': player}
         if self.spec.random_bottom:
             return ('whole-graveyard-random-bottom-v4', (recycling,), random_graveyard_bottom_target_schema(),

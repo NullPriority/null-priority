@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,
+    shared_on_battlefield_b40dc9a3 as _is_on_battlefield,
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .semantic_runtime_helpers_02 import (
@@ -205,10 +206,6 @@ def _is_planeswalker_permanent(host_or_query: Any, card: Any) -> bool:
 
 def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
-
-
-def _is_on_battlefield(card: Any) -> bool:
-    return str(getattr(card, "zone", "") or "").lower() == "battlefield"
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
