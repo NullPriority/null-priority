@@ -309,7 +309,7 @@ def shared_extract_single_for_keys(
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 return shared_extract_single_for_keys(
@@ -337,7 +337,7 @@ def shared_extract_optional_ref_for_keys(
             if item is not None and str(item):
                 return str(item)
         return None
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             if key in response:
                 return shared_extract_optional_ref_for_keys(
@@ -361,7 +361,7 @@ def shared_extract_flat_str_for_keys(
 ) -> str:
     if isinstance(response, str):
         return response
-    if isinstance(response, Mapping):
+    if isinstance(response, TypingMapping):
         for key in (field_name, *fallback_keys):
             val = response.get(key)
             if isinstance(val, str):
