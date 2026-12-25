@@ -23,7 +23,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_require_controller_and_bind_source,
 )
-from .semantic_runtime_helpers_10 import shared_effective_type_line
+from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,7 +115,7 @@ SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_INTENT_TYPES: tuple[
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
     """Resolve effective type line, consulting `_effective_card_data` first."""
-    return shared_effective_type_line(
+    return shared_resolve_effective_type_line(
         host_or_query, card, sources=("host_eff", "ann", "card", "rec"),
         record_for_fn=_card_record_for, check_nested_host=True, require_strip=True,
     )

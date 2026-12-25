@@ -93,6 +93,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
 )
 from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b4_08_choices ===
@@ -945,11 +946,9 @@ class InvokeTheFiremindChoiceHandler:
         mode = _resolve_invoke_mode(effect, item)
         target_ref = _resolve_target_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["x_value"] = x_value
         if target_ref:
             cont["target_ref"] = target_ref
@@ -1038,11 +1037,9 @@ class InvokeTheFiremindChoiceHandler:
         if mode is None:
             mode = _extract_mode(response)
             if mode == INVOKE_THE_FIREMIND_MODE_DAMAGE and not _resolve_target_ref(effect, item):
-                cont = dict(effect)
-                cont["controller"] = controller
-                cont["source_ref"] = source_ref
-                if source_object_id:
-                    cont["source_object_id"] = source_object_id
+                cont = shared_bind_continuation_source(
+                    effect, controller, source_ref, source_object_id=source_object_id,
+                )
                 cont["x_value"] = x_value
                 cont["mode"] = mode
                 return SemanticChoiceCompletion(prepend_effects=(FrozenMap(cont),))
@@ -1094,11 +1091,9 @@ class SavraBlackSacrificeChoiceHandler:
         )
         sac_card, sac_ref, fallback_colors = _extract_sacrificed_card_info(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if sac_ref:
             cont["sacrificed_ref"] = sac_ref
         if fallback_colors:
@@ -1214,11 +1209,9 @@ class SavraGreenSacrificeChoiceHandler:
         )
         sac_card, sac_ref, fallback_colors = _extract_sacrificed_card_info(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if sac_ref:
             cont["sacrificed_ref"] = sac_ref
         if fallback_colors:

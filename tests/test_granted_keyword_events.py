@@ -16,7 +16,6 @@ import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
@@ -231,9 +230,6 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)

@@ -7,15 +7,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 from common import DB_PATH, ROOT
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.commander import (
-    LimitedSheets,
     OpponentShuffle,
-    initial_commander_state,
     initial_review_state,
     shuffle_opening,
 )
@@ -27,13 +24,12 @@ from quorune.damage_modifier_state import (
     PreventionMode,
 )
 from quorune.deck import DeckDefinition, DeckEntry, DeckLoader, MatchPool
-from quorune.game_frame import GameFrame, Position
 from quorune.model import GameConfig
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.replacement_effects import ReplacementChoiceRequired
 from quorune.rules.activated_companion import ROLE_FIELD
 from quorune.rules.ordered_type_sacrifice import ordered_sacrifice_stages
-from quorune.session import CommanderSession, SemanticRegistry
+from quorune.session import CommanderSession
 from quorune.variant_setup import Card, FirstChoice, Kind, Profile, Seat, VariantSetup
 from scripts.build_test_database import build_fixture_database
 from tests.test_activated_companion import TEXT as ZIRDA_TEXT

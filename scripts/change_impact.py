@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -9,10 +9,8 @@ from unittest.mock import patch
 
 from common import minimal_card_record
 import optional_result_followup_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.cast_face_offers import OMEN_CONTEXT, OMEN_COVERAGE
 from quorune.cast_lifecycles import fixed_cast_lifecycle_resolution_destination
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig, GameState, StackItem
 from quorune.omen import OMEN_CAPABILITY, omen_stack_context
 from quorune.oracle_ir import compile_oracle_card

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
 import { disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 async function enter(page: Page, name: string, route = "/") {

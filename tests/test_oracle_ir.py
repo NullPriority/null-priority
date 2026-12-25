@@ -62,6 +62,7 @@ from engine_advance_support import (
     grant_priority_and_reset_checkpoint,
     keep_all_and_reset_priority,
     set_phase_step,
+    start_precombat_main,
 )
 
 
@@ -1422,10 +1423,7 @@ class OracleIRTests(unittest.TestCase):
                 visibility=["A", "B"],
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
         hand_before = len(engine.state.players["A"].zones["hand"])
 
@@ -2677,10 +2675,7 @@ class OracleIRTests(unittest.TestCase):
             if card.printed_name == "Lone Missionary"
         )
         engine.move_card(missionary.object_id, "hand")
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.players["A"].mana_pool["W"] = 1

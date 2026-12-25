@@ -10,15 +10,12 @@ from unittest.mock import patch
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing.model import DrawError, DrawEventRequest, prepare_draw_event
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.replacement import ReplacementClass, ReplacementEffect
 from quorune.replacement.operations import WinInsteadOfEmptyDraw, operation_from_dict
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.draw_empty_library_win import (
     CAPABILITY, EmptyLibraryWinDrawReplacementHandler, empty_library_win_descriptor,

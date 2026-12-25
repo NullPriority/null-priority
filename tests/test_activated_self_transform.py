@@ -24,6 +24,7 @@ import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class TransformTimestampVersionTests(unittest.TestCase):
@@ -208,6 +209,7 @@ class ActivatedTransformCompilerTests(unittest.TestCase):
             self.assertEqual(base['keywords'],current_printed_face_keywords(None,card,record,base))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "checkpoint", "replay")
 class ActivatedTransformRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -215,7 +217,6 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activated-self-transform-cards.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Activated transform')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
     def add(self,engine,name,**kwargs):
         card=witnesses.BoundEffectProgramRuntimeTests.add(self,engine,name,**kwargs)
         record=self.db.by_oracle_id(card.oracle_id)
@@ -228,8 +229,6 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         self.assertTrue(binding['strict_capability_ready'],binding['blockers'])
         for ability in program.abilities:session.engine.semantics.put(ability)
         return witnesses.BoundEffectProgramRuntimeTests.ready(self,session,source,mana)
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def activation(self,s,card):

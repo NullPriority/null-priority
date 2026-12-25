@@ -37,6 +37,7 @@ from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneChangeOccurrence
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import keep_all_and_clear_pending
 
 
 def _move_with_chosen_name(test: unittest.TestCase, engine, card, name: str):
@@ -219,10 +220,7 @@ class B2CR607LinkedAbilityTests(unittest.TestCase):
 
     def test_b2_607_2d_independent_chosen_name_sources_stay_isolated(self) -> None:
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=607204)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
 
         needle_a = find_fixture_card(engine, "A", "Pithing Needle")

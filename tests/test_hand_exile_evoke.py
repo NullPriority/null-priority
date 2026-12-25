@@ -13,7 +13,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.evoke import FixedManaEvokeSpec, compile_fixed_mana_evoke
 from quorune.hand_exile_evoke_model import HandExileEvokeSpec, compile_hand_exile_evoke, HAND_EXILE_EVOKE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs

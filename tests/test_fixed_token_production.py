@@ -56,6 +56,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json"
@@ -107,12 +108,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         engine.state.stack.clear()
         engine.state.pending_trigger_batches.clear()
         session.commands.clear()
@@ -181,10 +177,7 @@ class FixedTokenProductionTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session: CommanderSession, seat: str = "A") -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, seat)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine._grant_priority(seat)
@@ -964,10 +957,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -1045,10 +1035,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )
@@ -1144,10 +1131,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             owner="A",
             zone="hand",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = TURN_STEPS.index(
             ("precombat_main", "main")
         )

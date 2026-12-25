@@ -1,11 +1,11 @@
-import { figures, roster } from "../src/tabletop/motion/figureCatalog";
+import { figures, roster } from "../src/tabletop/motion/figureCatalog.ts";
 import { createHash } from "node:crypto";
 import { canonicalizeState } from "./support/tableAuth.ts";
 import { chromium, expect, test, type Locator, type Page, type Route, type WebSocketRoute } from "@playwright/test";
-import type { DetectedLoop, GameLifecycle, LoopResponse, RewindProposalState, Room } from "../src/api";
-import type { CommandEnvelope, Decision, JsonValue, LegalAction } from "../src/generated/protocol";
-import type { EmptyPriorityHolds } from "../src/tableAutomation";
-import type { PriorityPolicyEdit, PriorityPolicySnapshot } from "../src/table/session/priorityHoldPolicy";
+import type { DetectedLoop, GameLifecycle, LoopResponse, RewindProposalState, Room } from "../src/api.ts";
+import type { CommandEnvelope, Decision, JsonValue, LegalAction } from "../src/generated/protocol.ts";
+import type { EmptyPriorityHolds } from "../src/tableAutomation.ts";
+import type { PriorityPolicyEdit, PriorityPolicySnapshot } from "../src/table/session/priorityHoldPolicy.ts";
 
 const roomId = "a".repeat(32);
 const gameId = "b".repeat(32);

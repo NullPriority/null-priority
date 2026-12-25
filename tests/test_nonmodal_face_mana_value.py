@@ -13,11 +13,9 @@ from unittest import mock
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.carddb_characteristics import base_card_characteristics
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions

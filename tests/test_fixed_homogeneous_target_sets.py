@@ -48,6 +48,7 @@ from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -479,10 +480,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         source = self.card(engine, "A", name=name)
         engine.move_card(source.object_id, "hand", log=False)
         engine.state.players["A"].mana_pool.update(mana)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = "A"
         hints = engine._priority_action_hints("A")
         action = next(
@@ -742,10 +740,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         self.assertTrue(source.tapped)
         source.tapped = False
         engine.state.players["A"].mana_pool["C"] = 2
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine._issue_priority("A")
 

@@ -10,12 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.operations import ExileTopForTurnPlayInsteadOfDraw, operation_from_dict
-from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.semantic_runtime.context import SemanticNodeError

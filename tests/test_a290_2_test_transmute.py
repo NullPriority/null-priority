@@ -13,19 +13,12 @@ from tests.test_transmute import (
     load_default_capability_registry,
     tempfile,
 )
+from tests.engine_card_fixture_support import bind_witness_methods
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay")
 class TransmuteRuntimeTests(unittest.TestCase):
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry

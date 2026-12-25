@@ -349,8 +349,6 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
 class FixedConniveRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory()
         root=Path(__file__).parents[1]
@@ -1630,9 +1628,6 @@ from common import assert_saved_fixture_replay
 class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()

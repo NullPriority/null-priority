@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle a pilot privately bookmarks a decision while the profile history stays hidden", async ({ browser }) => {

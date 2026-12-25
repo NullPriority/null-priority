@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalizeState } from "./support/tableAuth.ts";
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import path from "node:path";
-import type { GameLifecycle, Room } from "../src/api";
+import type { GameLifecycle, Room } from "../src/api.ts";
 
 test("recent activity filters authorized events and preserves reduced-motion outcome text", async ({ page }, info) => {
   const artPath = process.env.QUORUNE_COMBAT_ART_FIXTURES;

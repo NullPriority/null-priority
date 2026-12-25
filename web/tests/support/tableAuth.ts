@@ -70,3 +70,28 @@ export function canonicalizeState(state: unknown): string {
     return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
   });
 }
+
+export async function createRoomAndJoinSeatB(host: Page, guest: Page, options: { publicTable?: boolean } = {}) {
+  await host.getByTestId("room-size").selectOption("2");
+  if (options.publicTable) {
+    await host.getByLabel("Table visibility").selectOption("public");
+  }
+  await host.getByTestId("create-room").click();
+  const invite = await host.getByTestId("room-invite").textContent();
+  expect(invite).toBeTruthy();
+  await guest.getByTestId("invite-code").fill(invite!);
+  await guest.getByTestId("seat-select").selectOption("B");
+  await guest.getByTestId("join-room").click();
+  return invite!;
+}
+
+export async function openDeckTextImport(page: Page, deckName: string, options: { publicListing?: boolean } = {}) {
+  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
+  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
+  if (options.publicListing === false) {
+    await workspace.getByLabel("List in Public decks", { exact: true }).uncheck();
+  }
+  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  return workspace;
+}

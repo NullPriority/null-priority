@@ -104,7 +104,10 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
 )
 from .model import capability_choice_context
 from .semantic_choice_helpers_01 import shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import (
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_27_choices ===
@@ -442,9 +445,7 @@ class BerserkersFrenzyChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         stack_ref = str(effect.get("_stack_ref") or "")
         samples = tuple(effect.get("_samples") or ())

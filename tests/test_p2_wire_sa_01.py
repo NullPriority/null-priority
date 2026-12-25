@@ -175,7 +175,6 @@ class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_reveal_draw_then_damage_one_opponent(self):
-        from quorune.record import authoritative_state_hash
 
         # CR 202.3e, 701.20, 121.2c. X is zero in a library. Each player draws
         # the revealed card absent replacement. Random damage is not targeted.

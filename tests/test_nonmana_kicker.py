@@ -6,10 +6,7 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.nonmana_kicker import FixedNonmanaKickerSpec,NONMANA_KICKER_CAPABILITY as CAP,nonmana_kicker_dependencies
 from quorune.compiler.nonmana_kicker import compile_nonmana_kicker
 from scripts.build_test_database import build_fixture_database

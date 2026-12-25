@@ -7,11 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from quorune.attachments import attach_objects, attach_to_player, attached_player_seat
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from inherited_composition_fixture import InheritedNativeFixture
 
 

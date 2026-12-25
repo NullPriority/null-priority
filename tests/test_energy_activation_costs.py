@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 107.14/602.2: exact fixed energy costs use the activation payer."""
 
@@ -119,13 +120,9 @@ class EnergyActivationCompilerTests(unittest.TestCase):
         self.assertTrue(any(value.startswith("runtime_announced_energy_reanimation:invalid:") for value in blockers))
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class EnergyActivationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=actions.BoundEffectProgramRuntimeTests.session
-    add=actions.BoundEffectProgramRuntimeTests.add
-    checkpoint=actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=actions.BoundEffectProgramRuntimeTests.resolve
-    replay=actions.BoundEffectProgramRuntimeTests.replay
     prepare=zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast=zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed=zone_actions.SelfPublicZoneRuntimeTests.assert_closed

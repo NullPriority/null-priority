@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_next_token_object_id,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_33_runtime ===
@@ -990,8 +991,7 @@ def bind_p2_b4_32_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_32_OPS:
         return None
-    if raw_effect.get("p2_b4_32_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_32_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_32_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 

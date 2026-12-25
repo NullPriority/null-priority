@@ -83,6 +83,7 @@ from .semantic_choice_helpers_02 import (
 from .semantic_choice_helpers_03 import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
 
@@ -782,9 +783,7 @@ class CrookedScalesFlipChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         stage = effect.get("_choice_stage")
         if (

@@ -45,6 +45,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_is_targetable_by,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -654,8 +655,7 @@ def bind_p2_b3_04_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_04_OPS:
         return None
-    if raw_effect.get("p2_b3_04_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_04_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_04_version", op, prefix="Invalid", repr_op=True)
 
     ctx = getattr(item, "context", None) or {}
     if op == THE_WAR_DOCTOR_TIME_COUNTER_OP:

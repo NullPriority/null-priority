@@ -1,6 +1,5 @@
 """Close a target return, its controller's land sacrifice, and resolving copy."""
 
-from collections.abc import Mapping
 
 from ..replacement.immutable import thaw_value
 from ..target_controller_reference import TARGET_CONTROLLER_INFORMATION_CAPABILITY, target_controller_reference

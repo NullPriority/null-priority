@@ -10,7 +10,7 @@ from ..activation_x import (
     activation_x_symbols, activation_x_origin_is_supported,
     has_controlled_land_return_x_price, validate_activation_x_selected_cost,
 )
-from ..activation_x_discard import activation_x_discard_count, validate_activation_x_discard
+from ..activation_x_discard import activation_x_discard_count
 from ..rules.announced_subtype_sacrifice import (
     ANNOUNCED_SUBTYPE_SACRIFICE_KIND, announced_subtype_sacrifice_choice,
     announced_subtype_sacrifice_predicate, announced_subtype_stats_match, printed_announced_subtype_price,

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Guest } from "../src/api";
+import type { Guest } from "../src/api.ts";
 
 test("guest and Discord onboarding preserve the chosen identity and invite", async ({ page }, info) => {
   const invite = "A".repeat(24);

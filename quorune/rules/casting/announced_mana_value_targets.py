@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from _quorune_rules_native import AnnouncedManaValueQuote
-from ..announced_mana_value_target import ANNOUNCED_MANA_VALUE_LIMIT
 
 
 def bind_announced_target_cost_option(schema, option, response, *, hint, has_mana_x, target_limit=None):

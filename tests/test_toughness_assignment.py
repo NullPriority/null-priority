@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_as_unblocked_assignment as assignment_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ToughnessAssignmentCompilerTests(unittest.TestCase):
@@ -80,6 +81,7 @@ class ToughnessAssignmentCompilerTests(unittest.TestCase):
         self.assertEqual(0,build_combat_damage_assignment_proposal(seat='A',snapshot=replace(snapshot,participants=(negative,blocker))).sources[0].power)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "resolve", "checkpoint", "replay")
 class ToughnessAssignmentRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -87,12 +89,6 @@ class ToughnessAssignmentRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/toughness-assignment-cards.json',ROOT/'tests/fixtures/defender-permission-cards.json',ROOT/'tests/fixtures/static-characteristic-setting-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Toughness witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     damage=assignment_witnesses.AsUnblockedAssignmentRuntimeTests.damage
 
     def test_actual_doran_changes_both_sides_combat_assignment_and_replays(self):

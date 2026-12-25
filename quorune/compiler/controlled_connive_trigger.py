@@ -1,5 +1,5 @@
 """Compile the exact controlled-creature Connive optional token trigger."""
-from ..rules.controlled_connive_trigger import CAPABILITY,DEPENDENCIES,TEMPLATE,condition,payment_template,native_controlled_creature_connive_payment
+from ..rules.controlled_connive_trigger import DEPENDENCIES, TEMPLATE, condition, payment_template, native_controlled_creature_connive_payment
 from .gated_node import build_gated_triggered_node
 
 

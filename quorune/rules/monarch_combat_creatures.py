@@ -1,7 +1,6 @@
 """Group actual combat-creature damage to the current monarch by recipient."""
 from collections.abc import Mapping
 from _quorune_rules_native import native_monarch_combat_groups
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 

@@ -16,6 +16,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AftermathCompilerTests(unittest.TestCase):
@@ -58,6 +59,7 @@ class AftermathCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(self.db.by_oracle_id('16da9e4b-c6ee-4e70-8653-31ca147f3b01'),capability_registry=registry).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class AftermathRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -65,12 +67,7 @@ class AftermathRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/aftermath-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Selected cast face')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_both_split_faces_publish_and_accept_own_costs_with_rollback_and_replay(self):
         s=self.session(320001);e=s.engine;source=self.add(e,'Generic Split Draw',zone='hand');self.ready(s,source,{'W':1,'U':1,'C':3});self.checkpoint(s)

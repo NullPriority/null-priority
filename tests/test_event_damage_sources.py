@@ -179,8 +179,6 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=self.registry,capability_profile='commander_review').status)
 
     def test_existing_self_reflectors_keep_old_source_references_without_new_dealer_authority(self):
-        from quorune.carddb import CardDatabase
-        from quorune.compiler.ir_model import OracleNode
         from test_qualified_zone_event_queries import query_record
         record=query_record('Whenever this creature is dealt damage, it deals that much damage to any target.')
         ir=compile_oracle_card(record,capability_registry=self.registry,capability_profile='commander_review')
@@ -1198,8 +1196,6 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
 
     def test_nested_ghoul_source_deals_damage_creates_zombie_token_and_replay(self):
         from dataclasses import replace
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
         from quorune.oracle_ir import compile_oracle_card
 
         cards = [

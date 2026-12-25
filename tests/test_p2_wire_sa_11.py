@@ -279,7 +279,6 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_world_at_war_rebound_cast_on_upkeep_does_not_rebound_again(self):
-        from quorune.record import authoritative_state_hash
 
         game = self.session(70302181)
         spell = self.add(game.engine, "World at War", zone="hand", ref="rebound")

@@ -18,6 +18,7 @@ from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_DB = resolve_pinned_card_db()
@@ -79,16 +80,9 @@ class TolariaP1CompilerTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class TolariaP1RuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:

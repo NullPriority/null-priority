@@ -44,6 +44,7 @@ from quorune.rules.temporary_declaration_restrictions import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ActivatedTemporaryDeclarationRestrictionTemplateTests(unittest.TestCase):
@@ -944,6 +945,8 @@ class QualifiedDeclarationCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", mutant.status)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class QualifiedDeclarationRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -957,11 +960,6 @@ class QualifiedDeclarationRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def advance_to(self, session, kind):
         for _ in range(16):
@@ -1267,6 +1265,8 @@ class DetainCompilerTests(unittest.TestCase):
                 ResolutionDeclarationRuleEffect.from_dict(changed)
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class GroupDeclarationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -1284,13 +1284,6 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
     advance_to = QualifiedDeclarationRuntimeTests.advance_to
 
     def offered(self, session, seat, card):

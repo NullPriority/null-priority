@@ -1,7 +1,5 @@
 """Private life-loss-scaled top window and its one public end-of-turn play."""
-from collections.abc import Mapping
 from _quorune_rules_native import native_opponent_life_lost_total
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 

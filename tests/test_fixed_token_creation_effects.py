@@ -44,6 +44,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import begin_pending_trigger_batch
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import start_precombat_main
 
 
 CAPABILITY_REGISTRY_PATH = (
@@ -1343,10 +1344,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
     @staticmethod
     def _prepare_priority(session, source):
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.move_card(
             source.object_id,
             "battlefield",
@@ -2057,10 +2055,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         self.assertFalse(ability.tap_source)
 
         engine.state.players["A"].mana_pool["C"] = 2
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{clue.ref}:{ability.ability_id}"

@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_active_seat
-from .semantic_runtime_helpers_12 import shared_player_stats
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source, shared_player_stats
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -426,10 +426,7 @@ def bind_p2_b5_20_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_20_OPS:
         return None
-    if raw_effect.get("p2_b5_20_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_20_version for {op}")
-
-    bound = shared_bind_actor_source_optional_ids(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_20_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

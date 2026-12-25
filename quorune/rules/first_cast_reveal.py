@@ -2,7 +2,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from _quorune_rules_native import native_revealed_card_is_less
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value

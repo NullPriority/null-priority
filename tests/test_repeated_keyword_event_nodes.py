@@ -53,7 +53,6 @@ class RepeatedNumericKeywordCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):self.assertEqual(2,len({n.node_id for n in self.lower()}))
 
     def test_mixed_static_and_numeric_keyword_line_preserves_both_owners(self):
-        from quorune.carddb import CardRecord
         from quorune.compiler.repeated_keyword_event_nodes import mixed_numeric_keyword_mechanics
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.oracle_ir import compile_oracle_card

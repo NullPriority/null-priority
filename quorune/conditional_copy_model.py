@@ -3,7 +3,6 @@ from __future__ import annotations
 """Typed noncopiable creation origin for conditional copy exceptions."""
 
 from dataclasses import dataclass
-from collections.abc import Mapping
 import _quorune_rules_native as _native_codecs
 
 

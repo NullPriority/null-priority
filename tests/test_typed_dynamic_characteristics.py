@@ -41,6 +41,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CONDITIONAL_HANDLER = "ability.static.conditional-keyword.v1"
@@ -952,6 +953,8 @@ class KindredSubtypeQuantityCompilerTests(unittest.TestCase):
         ))
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
     """CR 109.2/205.3m: bare creature subtypes include Kindred objects.
 
@@ -975,13 +978,6 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def test_original_soulless_one_counts_noncreature_kindreds_across_public_zones(self):
         from quorune.card_programs import bind_card_program_runtime

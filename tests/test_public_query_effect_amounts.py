@@ -65,6 +65,7 @@ from common import assert_saved_fixture_replay
 from engine_advance_support import (
     grant_priority_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -1363,10 +1364,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
         self.assertTrue(all(ref not in projected for ref in hand_refs))
         expected_gain = 2 * len(hand_refs)
         life_before = engine.state.players["A"].life
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         for _ in range(20):
@@ -1553,10 +1551,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
             )
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{source.ref}:ab1"

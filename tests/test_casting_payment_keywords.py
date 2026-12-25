@@ -45,6 +45,7 @@ from quorune.semantic_runtime.cast_costs import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import start_precombat_main
 
 
 class _NoRulingsDatabase:
@@ -328,10 +329,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         )
         keep_all(session)
         engine = session.engine
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None

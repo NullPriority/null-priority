@@ -9,15 +9,12 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import (
     ENTRY_CARD_NAME_FIELD, ENTRY_CARD_NAME_HANDLER_ID, EntryCardNameChoice, resolve_entry_card_name,
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplaceableEvent, ReplacementClass, ReplacementEffect, ReplacementEventBatch
 from quorune.replacement.ordering import advance_replacement_batch, replacement_choice_payload, resolve_replacement_batch
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash

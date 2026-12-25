@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 """Pinned CR701.21a and 608.2c: the resolving controller sacrifices its permanent."""
 
 from pathlib import Path
@@ -51,15 +52,10 @@ class ControllerSacrificeCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record('Sacrifice a creature.','Sorcery'),capability_registry=cap).status)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class ControllerSacrificeActionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
 
     @classmethod
     def setUpClass(cls):

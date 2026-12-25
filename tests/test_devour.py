@@ -280,7 +280,6 @@ class DevourRuntimeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name)/'devour.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/devour-cards.json'],p)

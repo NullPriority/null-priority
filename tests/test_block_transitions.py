@@ -22,16 +22,13 @@ from quorune.block_transitions import (
     derive_block_keyword_trigger_occurrences,
     resolve_block_keyword_trigger,
 )
-from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import (
     BlockDeclarationAssignment,
     CombatRelationshipStateError,
     commit_block_declaration,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 

@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { ReplayChapterIndex } from "../src/api";
-import { clickMove, driveTo, evidence, projectedState, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
-import { driveUntil } from "./support/progress";
-import { openGameMenu } from "./support/startup";
+import type { ReplayChapterIndex } from "../src/api.ts";
+import { clickMove, driveTo, evidence, projectedState, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle shares ordered notes over real chapters through normal spectator access", async ({ browser }, info) => {

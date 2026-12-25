@@ -296,7 +296,6 @@ class KeywordSacrificeBindingTests(KeywordSacrificeNativeFixture,unittest.TestCa
                 self.assertFalse(result['strict'],(name,cap));self.assertIn('capability:undeclared_runtime_dependency:'+cap,result['blockers'])
 
     def test_genuinely_verified_keyword_and_selected_cost_withdrawals_preserve_unrelated_support(self):
-        from pathlib import Path
         import json
         from copy import deepcopy
         from common import ROOT

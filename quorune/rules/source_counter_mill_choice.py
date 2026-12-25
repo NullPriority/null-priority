@@ -1,6 +1,5 @@
 """End-step source count, private scry and a target opponent's committed Mill choice."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..counter_names import normalized_counter_name

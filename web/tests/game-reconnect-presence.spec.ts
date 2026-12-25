@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { clickMove, projectedPacket, startRulesPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { clickMove, projectedPacket, startRulesPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {

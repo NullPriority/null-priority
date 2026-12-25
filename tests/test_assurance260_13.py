@@ -17,15 +17,11 @@ from quorune.rules.composition_merge import prepare_composition_merge
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "replay", "resolve", "checkpoint", "ready")
 class FaceDownEntryTests(InheritedNativeFixture, unittest.TestCase):
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    replay = bound.BoundEffectProgramRuntimeTests.replay
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    ready = bound.BoundEffectProgramRuntimeTests.ready
 
     @classmethod
     def setUpClass(cls):

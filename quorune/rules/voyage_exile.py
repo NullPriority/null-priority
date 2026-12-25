@@ -1,6 +1,5 @@
 """A parked card gains a land-entry trigger on its actual exile incarnation."""
 
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..continuous_effect_state import ResolutionEffectSource

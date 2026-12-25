@@ -11,11 +11,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffectDuration
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.control_effects import gain_control_of_refs, source_continuity_snapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASING_CAPABILITY, PhasingRecord

@@ -14,11 +14,10 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.emerge_model import EMERGE_CAPABILITY, FixedManaEmergeSpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs

@@ -47,6 +47,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -707,6 +708,8 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
         )
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -719,12 +722,6 @@ class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_original_restricted_returns_offer_only_typed_timing_and_replay(self):
         from quorune.card_programs import bind_card_program_runtime

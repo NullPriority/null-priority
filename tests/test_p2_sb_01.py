@@ -383,7 +383,7 @@ class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
 
     def _enqueue_yao_guai_etb(self, engine: CommanderEngine, yao_guai, *, cast_x: int | None):
         from quorune.ravenous_model import ENTRY_X_FIELD, EntryXInformation
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+        from quorune.trigger_processing import begin_pending_trigger_batch
 
         ctx = {
             "card": yao_guai.ref,
@@ -480,7 +480,7 @@ class P2Sb01MirkoEngineTests(unittest.TestCase):
         cls.db = _fixture_database(cls)
 
     def _trigger_mirko_end_step(self, engine: CommanderEngine, mirko):
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+        from quorune.trigger_processing import begin_pending_trigger_batch
 
         set_phase_step(engine, 'A', 'ending', 'end_step')
         engine._dispatch_semantic_event(

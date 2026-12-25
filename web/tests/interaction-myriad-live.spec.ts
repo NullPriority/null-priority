@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
+import { projectedPacket } from "./support/playtest.ts";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 async function drag(page: Page, from: Locator, to: Locator) {
   await expect(from).toBeVisible();

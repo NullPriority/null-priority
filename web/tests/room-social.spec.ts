@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { GameLifecycle, PlayerInvitation, PodReadiness, Room } from "../src/api";
+import type { GameLifecycle, PlayerInvitation, PodReadiness, Room } from "../src/api.ts";
 
 const guestId = "1".repeat(32);
 const ownerId = "2".repeat(32);

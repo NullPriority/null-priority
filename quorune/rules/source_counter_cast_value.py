@@ -8,7 +8,6 @@ from .effect_shape_walkers import contains_nested_key
 from _quorune_rules_native import (
     SOURCE_COUNTER_CAST_CAPABILITY as CAPABILITY,
     SOURCE_COUNTER_CAST_EVENT_CAPABILITY,
-    SOURCE_COUNTER_CAST_FIELD as FIELD,
     decode_source_counter_cast,
     source_counter_cast_matches,
     source_counter_cast_runtime_dependencies as _equal_runtime_dependencies,

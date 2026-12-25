@@ -177,7 +177,6 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'target-restrictions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-restriction-cards.json',ROOT/'tests/fixtures/scoped-damage-prevention-cards.json'],path)

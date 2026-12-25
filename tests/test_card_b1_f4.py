@@ -577,8 +577,7 @@ class Batch1F4Tests(unittest.TestCase):
         from quorune.attack_reselection import ReselectAttackIntent
         from quorune.rules import attack_reselection_batch as batch
         from quorune.semantic_choices import attack_reselection_batch as choice_mod
-        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
-        from quorune.replacement.immutable import FrozenMap
+        from quorune.semantic_choices.model import SemanticChoiceError
 
         record = self.db.lookup("Windshaper Planetar")
         ir = compile_oracle_card(record, capability_registry=self.registry)

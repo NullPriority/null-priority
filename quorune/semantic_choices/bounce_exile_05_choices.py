@@ -661,9 +661,7 @@ class SparkOfCreativityDecisionChoiceHandler:
         else:
             mana_value = int(mana_value or 0)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["target_ref"] = target_ref
         cont["exiled_ref"] = exiled_ref
         cont["mana_value"] = max(0, int(mana_value))

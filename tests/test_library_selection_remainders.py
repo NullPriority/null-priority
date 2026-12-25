@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR608.2c/h and 401.4: a sole remainder keeps its printed destination."""
 
@@ -33,13 +34,8 @@ class LibraryRemainderCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=cap).status,text)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class LibraryRemainderActionTests(unittest.TestCase):
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
 
     @classmethod
     def setUpClass(cls):

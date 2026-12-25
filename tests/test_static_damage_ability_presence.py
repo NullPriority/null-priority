@@ -24,19 +24,16 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_controls
 import test_self_public_zone_casting as zone_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CAPABILITY = 'damage.prevention.static_fixed'
 TEXT = 'If a source an opponent controls would deal damage to you, prevent 1 of that damage.'
 
 
+@bind_witness_methods(bound_controls.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class StaticDamageAbilityPresenceTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_controls.BoundEffectProgramRuntimeTests.session
-    add = bound_controls.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_controls.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_controls.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_controls.BoundEffectProgramRuntimeTests.replay
     prepare = zone_controls.SelfPublicZoneRuntimeTests.prepare
 
     @classmethod

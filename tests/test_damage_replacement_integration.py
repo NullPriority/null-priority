@@ -1025,7 +1025,6 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
 
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
         from test_damage_replacement_model import NamedSourceDamageModifierShapeTests
 
         cls.temporary = tempfile.TemporaryDirectory()

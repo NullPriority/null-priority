@@ -11,16 +11,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.self_graveyard_discard import (
     CAPABILITY,CAPABILITIES,HANDLER_ID,CONTEXT_FIELD,FINGERPRINT_FIELD,SelfGraveyardDiscardSpec,
     compiled_self_graveyard_discard_specs,validate_self_graveyard_discard_option,
 )
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

@@ -8,6 +8,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class SourceDamageDeathCompilerTests(unittest.TestCase):
@@ -67,6 +68,8 @@ class SourceDamageDeathModelTests(unittest.TestCase):
             source_damage_death_matches(host, source, {})
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class SourceDamageDeathActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -82,14 +85,7 @@ class SourceDamageDeathActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
     attack = _live.LiveBattlefieldQuantityActionTests.attack
     action = _live.LiveBattlefieldQuantityActionTests.action
     register_fixture_cards_on_add = True

@@ -9,7 +9,8 @@ from ..cast_timing import (
     OpponentUpkeepCastWindow, OpponentUpkeepWindow,
 )
 from ..continuous_conditions import (
-    FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
+    FixedPublicStateConditionKind,
+    FixedPublicStateConditionSpec,
     block_declaration_timing_condition,
 )
 from ..public_history_query_model import opponent_life_loss_including_departed_query

@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_card_mana_value_query,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_28_runtime ===
@@ -893,8 +894,7 @@ def battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def graveyard_permanent_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return ()
     refs: list[str] = []
@@ -1016,8 +1016,7 @@ def consume_ride_the_avalanche_on_cast(
 
     Returns the refs of the created ``StackItem`` objects.
     """
-    state = _resolve_state(sink)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(sink, seat, _resolve_state)
     if player is None:
         return ()
     current_turn = int(getattr(state, "turn_sequence", 0))
@@ -1298,8 +1297,7 @@ def bind_p2_b4_17_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = raw_effect.get("op")
     if op not in P2_B4_17_OPS:
         return None
-    if raw_effect.get("p2_b4_17_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_17_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_17_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = bound.get("player")

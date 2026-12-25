@@ -3,6 +3,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from stack_item_support import make_rules_fixture_session
+from tests.engine_card_fixture_support import bind_witness_methods
 """Focused live CR 508.1c/d/g/h/i/j, 508.5a, and 509.1b/c/d/e/f tests (Rules B6-w4)."""
 
 from dataclasses import replace
@@ -695,6 +696,7 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
                 self._assert_replay(session)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class RulesB6W4OptionalAttackCostTests(unittest.TestCase):
     """CR 508.1g/i and 509.1e — Optional as-attacks costs (Exert/Enlist) and triggered mana."""
 
@@ -713,10 +715,6 @@ class RulesB6W4OptionalAttackCostTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     def _attacks(self, s):
         e = s.engine

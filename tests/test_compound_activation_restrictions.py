@@ -13,10 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.activation_condition_model import activation_restriction_spec,ActivationConditionKind
 from quorune.activation_usage import ActivationLimit,activation_usage_verdict,commit_activation_usage,ActivationUsageError
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_activation_restriction_material as controls
 from quorune.rules.evidence_storage import read_evidence_document

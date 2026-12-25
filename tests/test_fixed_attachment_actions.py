@@ -25,7 +25,6 @@ from quorune.abilities import ActivationLimit, parse_activated_abilities
 from quorune.attachments import AttachmentTransition, attach_objects
 from quorune.carddb import CardRecord
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -1353,7 +1352,6 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
 class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "attached-token-choice.sqlite3"

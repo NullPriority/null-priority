@@ -26,7 +26,6 @@ MOVE='zone.move.fixed_public_set'
 
 class PublicCompositionCompilerTests(unittest.TestCase):
     def test_general_attached_objects_keep_exact_predicates_and_unknown_children_residual(self):
-        from quorune.compiler.continuous_templates import attached_quoted_ability_handler
         registry=load_default_capability_registry()
         for kind,types in (('artifact',['artifact']),('battle',['battle']),('enchantment',['enchantment']),('permanent',[]),('planeswalker',['planeswalker'])):
             text='Enchanted '+kind+' has "At the beginning of your upkeep, you lose 1 life."'
@@ -42,7 +41,7 @@ class PublicCompositionCompilerTests(unittest.TestCase):
 
     def test_new_graveyard_hand_queries_are_unions_and_card_only_without_new_battlefield_forms(self):
         from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
-        from quorune.public_zone_moves import PublicZoneMoveSetSpec,select_public_zone_move_objects
+        from quorune.public_zone_moves import select_public_zone_move_objects
         from quorune.object_query import ObjectQueryResult
         def row(ref,types,*,token=False,owner='A'):
             return ObjectQueryResult(object_id=ref,ref=ref,logical_object_id=ref+':1',printed_name=ref,owner=owner,controller=owner,zone='graveyard',types=types,token=token)

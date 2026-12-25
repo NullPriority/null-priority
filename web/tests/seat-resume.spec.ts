@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openGameMenu } from "./support/startup";
+import { openGameMenu } from "./support/startup.ts";
 
 async function enter(page: Page, name: string) {
   await page.goto("/");

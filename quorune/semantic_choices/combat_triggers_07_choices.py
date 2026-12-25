@@ -84,6 +84,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 # === p2_b1_w02_choices ===
@@ -565,9 +566,7 @@ class MirkoEndStepReanimateChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Mirko end-step continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature card from your graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one creature card from your graveyard")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]

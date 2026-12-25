@@ -61,6 +61,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
+    keep_all_and_clear_pending,
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
@@ -558,10 +559,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.stack.clear()
         set_fixture_turn(engine, 3)
         set_phase_step(engine, 'A')
@@ -1603,10 +1601,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             auto_pass_empty=False,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         targets = []
         for seat in engine.seats:
             creature = next(

@@ -77,7 +77,10 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     legal_players_in_game,
 )
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import (
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_11_choices ===
@@ -320,9 +323,7 @@ class ObscuraCharmChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or None
         step = effect.get("_step")
         if effect.get("p2_b3_49_version") != 1 or type(actor) is not str or not actor:
@@ -478,9 +479,7 @@ class ParnesseTaxTriggerChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         opponent_id = effect.get("_opponent_id")
         spell_ref = effect.get("_spell_or_ability_ref")
         source_ref = effect.get("_source_ref") or None
@@ -630,9 +629,7 @@ class ParnesseCopyTriggerChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         copied_ref = effect.get("_copied_spell_ref")
         source_ref = effect.get("_source_ref") or None
         step = effect.get("_step")

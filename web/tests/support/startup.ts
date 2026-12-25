@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { StartingPlayer } from "../../src/api";
-import { viewRevision } from "./progress";
+import type { StartingPlayer } from "../../src/api.ts";
+import { viewRevision } from "./progress.ts";
 
 export async function openGameMenu(page: Page): Promise<void> {
   const menu = page.locator("details.game-menu");

@@ -9,11 +9,8 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.keep_permanents_by_type import KEEP_PERMANENTS_BY_TYPE_CAPABILITY, KeepPermanentsByType
 from test_controller_creature_keyword_absence import register_card
 

@@ -4,6 +4,7 @@ import unittest
 
 from common import keep_all, load_assets, make_session
 from native_database_fixture import native_database_teardown
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class ExactKeywordFamilyTests(unittest.TestCase):
@@ -26,10 +27,7 @@ class ExactKeywordFamilyTests(unittest.TestCase):
                     players=2,
                     seed=840 + ord(seat),
                 )
-                keep_all(session)
-                engine = session.engine
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
+                engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
                 card = next(
                     card
                     for card in engine.state.cards.values()
@@ -74,10 +72,7 @@ class ExactKeywordFamilyTests(unittest.TestCase):
             players=2,
             seed=843,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         treasure_ref = engine.create_token(
             "B",
             name="Treasure",

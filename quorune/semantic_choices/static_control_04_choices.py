@@ -93,6 +93,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .semantic_choice_helpers_03 import (
     shared_require_version_actor_source,
     shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
 
@@ -218,9 +219,7 @@ class GilraenBlinkChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         target_ref = effect.get("_target_ref")
         expected_logical_id = effect.get("_target_logical_id")
         if (
@@ -377,9 +376,7 @@ class HithlainRopeSearchLandChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         if (
             effect.get("p2_b3_15_version") != 1
@@ -613,9 +610,7 @@ class FieryGambitChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_53_version") != 1

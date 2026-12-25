@@ -162,7 +162,6 @@ class EntryCastReceiptNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-cast-information.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json'],path)
         attach_fixture_db_deck(cls, path, 'Entry information')
@@ -300,7 +299,6 @@ class SourceCastGuardNativeTests(unittest.TestCase):
         from pathlib import Path
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'source-cast-guard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/discover-cards.json',ROOT/'tests/fixtures/source-entry-cast-cards.json',

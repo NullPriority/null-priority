@@ -104,6 +104,7 @@ from .model import choice_source_binding
 from .semantic_choice_helpers_03 import (
     shared_bind_continuation_source,
     shared_require_version_actor_source,
+    shared_selected_max_one,
 )
 
 
@@ -284,9 +285,7 @@ class LonisRevealPutChoiceHandler:
         ):
             raise SemanticChoiceError("Lonis reveal-put continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one nonland permanent card from the revealed cards")
+        selected = shared_selected_max_one(response, "Choose at most one nonland permanent card from the revealed cards")
 
         chosen_ref: str | None = None
         chosen_logical_id: str | None = None
@@ -473,9 +472,7 @@ class TaggerdyBattalionEntryChoiceHandler:
         candidates = effect.get("_candidates")
         if not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Paladin Elizabeth Taggerdy continuation is missing candidates")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one creature card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]

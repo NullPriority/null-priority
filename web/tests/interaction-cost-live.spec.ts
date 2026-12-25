@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
-import { projectedPacket } from "./support/playtest";
+import { passRoundAndReloadA, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 test.describe("@interaction-live alternative spell payment", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
@@ -49,11 +49,7 @@ test.describe("@interaction-live alternative spell payment", () => {
       expect((await projectedPacket(spectator)).state.stack).toMatchObject([
         { n: "Force of Will", targets: ["S2"] }, { id: "S2", targets: ["B"] }, { id: "S1", targets: ["C"] },
       ]);
-      for (const pilot of [A, B, C, D]) {
-        await passActionAndWait(pilot);
-      }
-      await A.reload();
-      await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      await passRoundAndReloadA(pages, gameId);
       for (const viewer of [A, B, C, D, spectator]) {
         const packet = await projectedPacket(viewer);
         const players = packet.state.players;

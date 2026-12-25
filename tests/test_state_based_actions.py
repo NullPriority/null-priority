@@ -49,6 +49,7 @@ from quorune.saga_lifecycle import (
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
+    keep_all_and_clear_pending,
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
@@ -2083,10 +2084,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             self.zimone,
             seed=7068,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         siege = self.transforming_siege(engine)
         change_permanent_counter(engine, siege, "defense", -1)
         self.assertFalse(engine._stabilize())
@@ -2195,10 +2193,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             self.zimone,
             seed=7060,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         siege_ref = engine.create_token(
             "A",
             name="Replay Protector Siege",
@@ -2557,10 +2552,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             self.zimone,
             seed=7056,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         battle_ref = engine.create_token(
             "B",
             name="Replay Battle",
@@ -2664,10 +2656,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             self.zimone,
             seed=7051,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         rasputin_ref = engine.create_token(
             "A",
             name="Rasputin Dreamweaver Copy",

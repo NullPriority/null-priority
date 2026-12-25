@@ -5,20 +5,11 @@ from __future__ import annotations
 from _quorune_rules_native import AnnouncedManaValueTargets
 
 from collections.abc import Mapping
-from copy import deepcopy
-from dataclasses import replace
 from typing import Any
 
-from ..activation_x import (
-    ANNOUNCED_ACTIVATION_X_CAPABILITY, CONTROLLED_LAND_RETURN_X_COST, controlled_land_return_x_choice,
-)
 from .announced_energy_reanimation import (
-    CAPABILITY as ENERGY_REANIMATION_CAPABILITY, ENERGY_REANIMATION_X_EQUAL,
-    energy_reanimation_target_scope, exact_energy_reanimation_price,
+    ENERGY_REANIMATION_X_EQUAL,
 )
-from ..replacement.immutable import thaw_value
-from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, selected_target_count_descriptor, validate_selected_target_count
-from ..targets import target_plan
 
 
 ANNOUNCED_MANA_VALUE_LIMIT = "announced_mana_value_limit"

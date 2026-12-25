@@ -18,7 +18,7 @@ from quorune.continuous_effect_state import (
 from quorune.entry_copy import EntryCopySpec, LEGENDARY_SNOW_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.token_copy_recipes import TokenCopyRecipeSpec

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from _quorune_rules_native import native_loot_discard_spell_life_text,native_discarded_spell_qualifies
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
+from ..replacement.immutable import FrozenMap, freeze_value
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .dependency_validators import activation_matches_program, require_original_battlefield_activation
 from .rdup_5_common import decode_closed_intent,is_closed_native_program

@@ -32,6 +32,7 @@ from card_setup_support import (
     make_default_test_session,
     register_fixture_card,
 )
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -1033,6 +1034,8 @@ class FixedMillRuntimeTests(unittest.TestCase):
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class AllPlayerMillRuntimeTests(unittest.TestCase):
     """Original offered actions exercise CR 701.17 and 608.2f together."""
 
@@ -1050,13 +1053,6 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def assert_admission(self, name):
         from quorune.card_programs import bind_card_program_runtime

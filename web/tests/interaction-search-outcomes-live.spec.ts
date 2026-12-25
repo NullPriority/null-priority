@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { publicEvents, submitOnce, withGame } from "./support/liveInteractions";
-import { projectedPacket } from "./support/playtest";
+import { publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 const marker = "private-search-basic";
 const outcomeCodes = new Set(["library.search", "library.shuffle"]);

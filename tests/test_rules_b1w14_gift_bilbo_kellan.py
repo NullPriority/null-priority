@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import keep_all, resolve_pinned_card_db
-from quorune import CommanderEngine, CommanderSession, GameConfig
+from common import resolve_pinned_card_db
+from quorune import CommanderEngine, CommanderSession
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
@@ -20,7 +18,7 @@ from quorune.gift_card_model import (
 )
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.record import authoritative_state_hash
-from quorune.rules.action_proposals import freeze_json, thaw_json
+from quorune.rules.action_proposals import freeze_json
 from quorune.rules.bilbo_thief_in_the_night import (
     SOURCE_NAME as BILBO_NAME,
     build_bilbo_cast_option_marker,

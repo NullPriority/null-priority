@@ -10,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.counter_state import player_counter_snapshot
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.all_kind_counter_shapes import PLAYER_ALL_KIND_COUNTER_CAPABILITY
 from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies,CLOSED_EFFECT_PROGRAM_CAPABILITY as CLOSED
 from quorune.card_programs.modal_catalog_equivalence import shadowed_reviewed_modal_catalog_keys

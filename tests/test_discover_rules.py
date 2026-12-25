@@ -473,8 +473,6 @@ class DiscoverNativeTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.deck import DeckDefinition,DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'discover.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
@@ -1296,8 +1294,6 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         import tempfile
         from pathlib import Path
         from common import ROOT
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()
@@ -1939,7 +1935,6 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_next_end_step_impulse_shape_and_independent_binding(self):
         from dataclasses import replace
-        import re
         from unittest.mock import patch
         from quorune.card_programs import bind_semantic_program_runtime
         from quorune.impulse_access_model import IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY
@@ -2782,8 +2777,6 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from common import ROOT
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()

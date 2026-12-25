@@ -6,11 +6,8 @@ from dataclasses import replace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from test_controller_creature_keyword_absence import register_card
 
 

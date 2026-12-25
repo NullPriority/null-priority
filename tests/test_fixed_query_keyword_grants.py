@@ -81,6 +81,7 @@ from quorune.semantic_runtime import (
 from quorune.tap_state import tap_declared_attackers
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -2616,6 +2617,8 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
                 self.test_original_bria_granted_prowess_locks_recipient_after_source_bounce_and_replays()
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class SourceCounterAnthemRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2632,13 +2635,6 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_source_counter_scaling_omission_mutant_is_killed_by_original_boon(self):
         from dataclasses import replace

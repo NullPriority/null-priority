@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_06 import (
 )
 from .semantic_runtime_helpers_12 import (
     shared_player_stats,
+    shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -372,8 +373,7 @@ def bind_p2_b5_21_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_21_OPS:
         return None
-    if raw_effect.get("p2_b5_21_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_21_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_21_version", op)
 
     bound = dict(raw_effect)
     controller = str(

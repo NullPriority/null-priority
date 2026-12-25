@@ -78,6 +78,7 @@ from .semantic_choice_helpers_02 import (
 )
 from .semantic_choice_helpers_03 import (
     shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
 
@@ -171,9 +172,7 @@ class JailbreakChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         legal_refs = tuple(effect.get("_legal_refs") or ())
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:
@@ -348,9 +347,7 @@ class JailbreakReflexiveChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         entered_ref = effect.get("_entered_ref")
         max_mv = effect.get("_max_mana_value")
@@ -489,9 +486,7 @@ class KamizAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         explicit_attackers = effect.get("_attacking_refs")
         legal_refs = tuple(effect.get("_legal_refs") or ())
@@ -626,9 +621,7 @@ class KamizConniveDiscardChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         connive_target_ref = effect.get("_connive_target_ref")
         legal_refs = tuple(effect.get("_legal_refs") or ())
@@ -778,9 +771,7 @@ class KamizDoubleStrikeChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref") or ""
         legal_refs = tuple(effect.get("_legal_refs") or ())
         if effect.get("p2_b3_47_version") != 1 or type(actor) is not str or not actor:

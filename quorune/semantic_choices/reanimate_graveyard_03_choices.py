@@ -936,11 +936,9 @@ class ThassasInterventionChoiceHandler:
         x_value = _resolve_x_value(effect, item)
         mode = _resolve_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["x_value"] = x_value
         cont["mode"] = mode
 
@@ -1250,9 +1248,7 @@ class GruesomeMenagerieChoiceHandler:
         updated_chosen = chosen_refs + (selected_ref,)
         max_mv = GRUESOME_MENAGERIE_MANA_VALUES[-1]
         if mv_step < max_mv:
-            next_effect = dict(effect)
-            next_effect["controller"] = controller
-            next_effect["source_ref"] = source_ref
+            next_effect = shared_bind_continuation_source(effect, controller, source_ref)
             next_effect["mv_step"] = mv_step + 1
             next_effect["chosen_refs"] = updated_chosen
             next_effect.pop("legal_refs", None)

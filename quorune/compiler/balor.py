@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..rules.balor import DEPENDENCIES, MECHANIC, target_schema
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .modal_templates import FIXED_NONREPEATING_MODAL_MECHANIC
 
 

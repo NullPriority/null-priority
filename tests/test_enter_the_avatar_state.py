@@ -1,13 +1,13 @@
 """The Avatar result adds one subtype and four keywords to its controlled target."""
 
 import native_database_fixture as native_fixture
-import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
+from fixture_db_support import write_fixture_card_subset
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -31,16 +31,10 @@ class EnterTheAvatarStateTests(InheritedNativeFixture, unittest.TestCase):
             "source-attack-alone-cards.json": {COMMANDER},
         }
         files = [ROOT / "tests/fixtures/enter-the-avatar-state-cards.json"]
-        for basename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / basename).read_bytes())
-            cards = [row for row in data["cards"] if row.get("name") in names]
-            assert names == {row["name"] for row in cards}
-            ids = {row["oracle_id"] for row in cards}
-            data["cards"] = cards
-            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
-            path = folder / basename
-            path.write_text(json.dumps(data), encoding="utf-8")
-            files.append(path)
+        files.extend(
+            write_fixture_card_subset(ROOT / "tests/fixtures", folder, basename, names)
+            for basename, names in support.items()
+        )
         db = folder / "enter-the-avatar-state.sqlite3"
         build_fixture_database(files, db)
         native_fixture.finish_native_database(cls, db, deck_name='Enter the Avatar State', land='Generic Bound Plains')

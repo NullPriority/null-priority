@@ -57,6 +57,7 @@ from quorune.zone_trigger_events import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import start_precombat_main
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "madness-cards.json"
@@ -315,10 +316,7 @@ class MadnessRuntimeTests(unittest.TestCase):
         if card.zone != "hand":
             engine.move_card(card.object_id, "hand", log=False)
         engine.state.players[seat].mana_pool["B"] = mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.move_card(
             card.object_id,
             "graveyard",
@@ -441,10 +439,7 @@ class MadnessRuntimeTests(unittest.TestCase):
         )
         engine.move_card(outlet.object_id, "battlefield", log=False)
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action = next(
@@ -469,10 +464,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             casting, "A", "Generic Madness Life Fixture", zone="hand"
         )
         engine.state.players["A"].mana_pool.update({"B": 1, "C": 1})
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action = next(

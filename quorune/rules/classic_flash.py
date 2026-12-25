@@ -3,7 +3,6 @@ from __future__ import annotations
 """Keep the chosen casting permission independent of mana and target choices."""
 
 from dataclasses import dataclass
-from typing import Mapping
 from ..cast_timing import ActionWindow, CLASSIC_FLASH_HANDLER, CLASSIC_FLASH_MARK, cast_timing_is_legal
 from ..card_program_faces import program_matches_face
 from ..trigger_processing import DelayedTriggerOrigin, schedule_delayed_trigger

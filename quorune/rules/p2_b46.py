@@ -24,7 +24,6 @@ from .p2_common import state_replay_hash as _state_replay_hash
 
 from .p2_manifest import (
     ManifestedPermanent,
-    NON_PERMANENT_TYPES,
     can_manifest_dfc_transform,
     exile_manifested_on_controller_leave,
     manifest_top_card_record as manifest_top_card,

@@ -5,12 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
 from .dependency_validators import validate_effect_field_trigger_program
-from .effect_shape_walkers import nested_effects
 
 
 OPERATION = "lose_life"

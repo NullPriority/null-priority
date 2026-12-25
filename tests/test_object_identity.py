@@ -17,7 +17,7 @@ from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
@@ -585,10 +585,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
             players=2,
             seed=4012,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         commander_id = engine.state.players["B"].zones["command"][0]
         commander = engine.move_card(
             commander_id,

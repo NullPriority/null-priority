@@ -16,6 +16,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class TargetCharacteristicSetCompilerTests(unittest.TestCase):
@@ -81,6 +82,7 @@ class TargetCharacteristicSetCompilerTests(unittest.TestCase):
             self.assertEqual((),target_characteristic_set_capabilities(**{**args,'effects':({**effect,**changes},)}))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class TargetCharacteristicSetRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -88,11 +90,6 @@ class TargetCharacteristicSetRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-characteristic-sets.json',ROOT/'tests/fixtures/batched-public-assurance-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Target sets')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 

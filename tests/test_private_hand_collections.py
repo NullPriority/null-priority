@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR 400.7/603.6a/608.2c-d: one private choice, one entry batch."""
 
@@ -179,14 +180,9 @@ class PrivateHandCollectionCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", ir.status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class PrivateHandCollectionRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    ready = witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

@@ -77,6 +77,7 @@ from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -607,10 +608,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session):
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -787,10 +785,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
     ):
         session = self.session(7011913, players=4)
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["B"] = 1
         target = self.add_skeleton(
             session,

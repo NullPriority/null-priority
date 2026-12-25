@@ -166,9 +166,7 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
 
         # Extended registry compiles exact & strictly binds (and activates the handler in the replacement registry).
         from unittest.mock import patch
-        from quorune.semantic_runtime import components as sr_components
         from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
-        from quorune.semantic_runtime.components import _runtime_component_registries
 
         default_zone_reg = sr_zone_replacements.default_zone_change_replacement_registry()
         self.assertTrue(
@@ -263,9 +261,7 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
     def test_repl4_library_of_leng_effect_discard_optional_library_top_and_privacy(self) -> None:
         from unittest.mock import patch
         from quorune.rules.effect_discard_library_top import collect_effect_discard_library_top_effects
-        from quorune.semantic_runtime import components as sr_components
         from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
-        from quorune.semantic_runtime.components import _runtime_component_registries
 
         session = self._session(84101)
         engine = session.engine

@@ -44,6 +44,7 @@ from quorune.semantic_runtime.ability_fragments import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 QUERY_HANDLER = "ability.static.query-characteristic-modifier.v1"
@@ -1173,12 +1174,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
             seed=122_003_005,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         session.commands.clear()
         session.decisions.clear()
 
@@ -1237,10 +1233,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(schema)
         self.assertNotIn(source.ref, schema["legal_refs"])
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.players["A"].turns_begun = 1
         engine.state.priority_passes = []

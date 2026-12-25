@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { canonicalizeState } from "./support/tableAuth.ts";
 import { expect, test, type Locator } from "@playwright/test";
-import type { GameLifecycle, Room } from "../src/api";
+import type { GameLifecycle, Room } from "../src/api.ts";
 
 test("@browser-rules public battlefield cards and the revealed library remain reachable on short tables", async ({ page }, info) => {
   const roomId = "1".repeat(32);

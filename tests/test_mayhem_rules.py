@@ -16,6 +16,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class MayhemCompilerTests(unittest.TestCase):
@@ -36,6 +37,7 @@ class MayhemCompilerTests(unittest.TestCase):
             with self.assertRaises(FixedCastLifecycleError):replace(spec,**update)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class MayhemRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -43,12 +45,6 @@ class MayhemRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/mayhem-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Mayhem witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def discard_with_real_looting(self,session,card,mana):
         engine=session.engine

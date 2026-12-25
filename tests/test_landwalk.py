@@ -26,6 +26,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -257,6 +258,8 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
         self.assertEqual(1, replay["commands"])
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "ready", "resolve")
 class QualifiedLandwalkRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -276,13 +279,6 @@ class QualifiedLandwalkRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
 
     def test_actual_snow_forestwalker_is_completely_admitted(self):
         from quorune.card_programs import bind_card_program_runtime
@@ -521,6 +517,7 @@ class QualifiedLandwalkValueTests(unittest.TestCase):
             CombatantEvasionCharacteristics(frozenset(),frozenset(),frozenset({'creature'}),2),mixed).reason)
 
 
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "resolve", "checkpoint", "replay")
 class LandwalkAsThoughRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -538,13 +535,6 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
-    import test_bound_effect_programs as _bound
-    session=_bound.BoundEffectProgramRuntimeTests.session
-    add=_bound.BoundEffectProgramRuntimeTests.add
-    ready=_bound.BoundEffectProgramRuntimeTests.ready
-    resolve=_bound.BoundEffectProgramRuntimeTests.resolve
-    checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay=_bound.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_staff_is_fully_admitted_for_native_landwalk_permissions(self):
         from quorune.card_programs import bind_card_program_runtime

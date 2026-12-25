@@ -1,8 +1,10 @@
 """Rules-owned closure and current reads for conditional target preparation."""
 from collections.abc import Mapping
 from .conditional_target_preparation_model import (
-    PreparationCondition, CONDITIONAL_PREPARATION_VERSION, CONDITIONAL_PREPARATION_MECHANIC,
-    CONDITIONAL_PREPARATION_CAPABILITY, validate_preparation_instruction,
+    PreparationCondition,
+    CONDITIONAL_PREPARATION_MECHANIC,
+    CONDITIONAL_PREPARATION_CAPABILITY,
+    validate_preparation_instruction,
 )
 from .resolution_conditions import ResolutionConditionBinding
 

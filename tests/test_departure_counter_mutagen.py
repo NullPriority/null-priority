@@ -66,7 +66,6 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(session, load=True)
 
     def test_another_controlled_permanent_with_counters_leaving_triggers_investigate(self):
-        from quorune.carddb import CardRecord
         from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
         from quorune.oracle_ir import compile_oracle_card
 

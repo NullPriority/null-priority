@@ -9,7 +9,7 @@ import sqlite3
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
@@ -587,92 +587,6 @@ def _playgroup_views(connection: sqlite3.Connection, rows: list[sqlite3.Row]) ->
             "display_name": member["display_name"], "preferred_seat": member["preferred_seat"],
         })
     return list(groups.values())
-
-
-def _list_playgroups(store: ServerStore, guest_id: str, before: str | None) -> dict:
-    with store._connection() as connection:
-        connection.execute("BEGIN")
-        params = {"owner": guest_id, "limit": _PLAYGROUP_PAGE_SIZE + 1}
-        before_clause = ""
-        if before is not None:
-            date, _, group_id = before.partition("/")
-            if not date or not _ID.fullmatch(group_id):
-                raise HTTPException(422, "Invalid playgroup page.")
-            params.update(date=date, group_id=group_id)
-            before_clause = " AND (created_at, playgroup_id) < (:date, :group_id)"
-        rows = connection.execute("""
-            SELECT playgroup_id, name, created_at FROM saved_playgroups WHERE owner_guest_id = :owner
-        """ + before_clause + " ORDER BY created_at DESC, playgroup_id DESC LIMIT :limit", params).fetchall()
-        page = rows[:_PLAYGROUP_PAGE_SIZE]
-        next_page = None
-        if len(rows) > _PLAYGROUP_PAGE_SIZE:
-            final = page[-1]
-            next_page = f"{final['created_at']}/{final['playgroup_id']}"
-        return {
-            "playgroups": _playgroup_views(connection, page),
-            "next_page": next_page,
-            "hosted_tables": _hosted_playgroup_sources(connection, guest_id) if before is None else [],
-        }
-
-
-def _save_playgroup(
-    store: ServerStore, guest_id: str, body: _PlaygroupCreate | _PlaygroupUpdate, playgroup_id: str | None = None,
-) -> dict:
-    if body.name is None and body.room_id is None:
-        raise HTTPException(422, "Provide a name or an owned table roster.")
-    with store._connection(write=True) as connection:
-        if playgroup_id is None:
-            playgroup_id = uuid4().hex
-            connection.execute("""
-                INSERT INTO saved_playgroups (playgroup_id, owner_guest_id, name, created_at) VALUES (?, ?, ?, ?)
-            """, (playgroup_id, guest_id, body.name, _now().isoformat()))
-        else:
-            _require_playgroup(connection, guest_id, playgroup_id)
-            if body.name is not None:
-                connection.execute(
-                    "UPDATE saved_playgroups SET name = ? WHERE playgroup_id = ?", (body.name, playgroup_id),
-                )
-        if body.room_id is not None:
-            roster = _playgroup_roster(connection, guest_id, body.room_id)
-            connection.execute("DELETE FROM saved_playgroup_members WHERE playgroup_id = ?", (playgroup_id,))
-            connection.executemany("""
-                INSERT INTO saved_playgroup_members (playgroup_id, guest_id, preferred_seat) VALUES (?, ?, ?)
-            """, [(playgroup_id, seat["guest_id"], seat["seat"]) for seat in roster])
-        return {"playgroup": _playgroup_views(connection, [_require_playgroup(connection, guest_id, playgroup_id)])[0]}
-
-
-def _remove_playgroup(store: ServerStore, guest_id: str, playgroup_id: str) -> dict:
-    with store._connection(write=True) as connection:
-        removed = connection.execute(
-            "DELETE FROM saved_playgroups WHERE playgroup_id = ? AND owner_guest_id = ?", (playgroup_id, guest_id),
-        )
-        if removed.rowcount == 0:
-            raise HTTPException(404, "Saved playgroup not found.")
-    return {"removed": True}
-
-
-def _invite_playgroup(store: ServerStore, guest_id: str, room_id: str, playgroup_id: str) -> dict:
-    with store._connection(write=True) as connection:
-        _require_playgroup(connection, guest_id, playgroup_id)
-        room = _seated_room(connection, room_id, guest_id)
-        if room is None or room["owner_guest_id"] != guest_id:
-            raise HTTPException(403, "Only a seated room host can invite a saved playgroup.")
-        _require_open_seat(connection, room_id, room["status"])
-        current = _now()
-        recipients = connection.execute("""
-            SELECT p.guest_id, member.preferred_seat
-            FROM saved_playgroup_members member JOIN room_player_presence p ON p.guest_id = member.guest_id
-        """ + _AVAILABLE_PLAYER + " AND member.playgroup_id = :playgroup_id ORDER BY member.preferred_seat", {
-            "now": current.isoformat(), "guest_id": guest_id, "room_id": room_id, "playgroup_id": playgroup_id,
-        }).fetchall()
-        sent = sum(
-            _write_player_invite(
-                connection, room_id, guest_id, recipient["guest_id"], "seat", current,
-                preferred_seat=recipient["preferred_seat"],
-            )
-            for recipient in recipients
-        )
-    return {"sent": sent, "pending": len(recipients) - sent}
 
 
 def _update_room_rule_zero(store: ServerStore, room_id: str, guest_id: str, body: _RuleZero) -> dict:

@@ -24,7 +24,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_or_id
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_10 import shared_effective_type_line
+from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 from .semantic_runtime_helpers_09 import (
     shared_iter_state_cards,
 )
@@ -114,7 +114,7 @@ UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES: tuple[type[Any],
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(
+    return shared_resolve_effective_type_line(
         host_or_query, card, sources=("host_eff", "tl_fn", "rec", "ann"),
         type_line_fn=_card_type_line, record_for_fn=_card_record_for,
         require_strip=True, catch_all=True,

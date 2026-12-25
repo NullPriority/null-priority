@@ -29,6 +29,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class B2w2VisibilityTriggerTests(unittest.TestCase):
@@ -384,10 +385,7 @@ class B2w2CR6072hGuardTests(unittest.TestCase):
 
     def test_b2w2_607_2h_paragraph_guard_fails_closed_on_whitespace_and_non_str(self) -> None:
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=6072801)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.stack.clear()
 

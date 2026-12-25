@@ -22,6 +22,11 @@ from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_tar
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_x_value
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_17_runtime ===
@@ -804,8 +809,7 @@ def legal_graveyard_foretell_cards(
     owner_seat: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of cards with foretell in ``owner_seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(owner_seat)
+    state, player_state = shared_resolve_state_player(host_or_query, owner_seat, _resolve_state)
     if player_state is None:
         return ()
     graveyard = player_state.zones.get("graveyard", ())
@@ -826,12 +830,9 @@ def niko_restricted_mana_entries(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return recorded Niko Defies Destiny chapter II restricted mana entries."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(NIKO_RESTRICTED_MANA_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -977,10 +978,7 @@ def bind_p2_b4_24_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_24_OPS:
         return None
-    if raw_effect.get("p2_b4_24_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_24_version for {op}")
-
-    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_24_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     if op == ZAFFAI_OP:
         bound["_spell_mana_value"] = _resolve_spell_mana_value(host, item, raw_effect)
         context = getattr(item, "context", None)

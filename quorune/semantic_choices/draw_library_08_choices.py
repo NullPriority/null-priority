@@ -101,6 +101,7 @@ from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     _resolve_snow_mana_spent,
     _top_library_refs,
 )
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b2_08_choices ===
@@ -1012,9 +1013,7 @@ class GravenLoreChoiceHandler:
         scry_count = _resolve_snow_mana_spent(effect, item)
         legal_refs = _top_library_refs(host_or_query, controller, scry_count)
         if not legal_refs:
-            cont = dict(effect)
-            cont["controller"] = controller
-            cont["source_ref"] = source_ref
+            cont = shared_bind_continuation_source(effect, controller, source_ref)
             cont["snow_mana_spent"] = scry_count
             return automatic_preparation(
                 reason="no_cards_to_scry",
@@ -1042,9 +1041,7 @@ class GravenLoreChoiceHandler:
                 }
             ),
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["snow_mana_spent"] = scry_count
         return SemanticChoicePreparation(
             request=request,

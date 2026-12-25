@@ -248,7 +248,7 @@ class FixedKeywordEventEffectCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(raw)).status)
         with patch('quorune.compiler.keyword_event_effect_nodes.fixed_keyword_event_effect_spec',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=registry).status)
-        from quorune.semantic_runtime.exploit_intent import ExploitSacrificeIntent,validate_exploit_identity
+        from quorune.semantic_runtime.exploit_intent import ExploitSacrificeIntent
         from quorune.zone_trigger_events import ZoneTransitionKind
         from quorune.semantic_choices.model import SemanticChoiceError
         intent=ExploitSacrificeIntent(actor='A',object_refs=('victim',),expected_zones=('battlefield',),destination='graveyard',

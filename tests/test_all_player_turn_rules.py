@@ -626,8 +626,6 @@ class GiftFishCounterReturnTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.carddb import CardDatabase
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "gift-fish-counter-return.sqlite3"

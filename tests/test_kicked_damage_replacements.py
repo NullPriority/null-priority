@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 614.15/120.2b: the selected fixed damage amount retains its source."""
 
@@ -57,19 +58,9 @@ class KickedDamageReplacementCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=CapabilityRegistry(changed),capability_profile='commander_review').status,cap)
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class KickedDamageReplacementRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     @classmethod
     def setUpClass(cls):

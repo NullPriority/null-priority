@@ -118,7 +118,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_require_version_actor_source
+from .semantic_choice_helpers_03 import shared_require_version_actor_source, shared_selected_max_one
 
 
 # === p2_b2_36_choices ===
@@ -198,9 +198,7 @@ class GallifreyUpkeepPutChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Gallifrey Stands upkeep continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Doctor creature card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one Doctor creature card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]

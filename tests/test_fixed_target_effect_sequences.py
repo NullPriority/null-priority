@@ -69,6 +69,7 @@ from common import assert_saved_fixture_replay
 from engine_advance_support import (
     enter_main_grant_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -1193,10 +1194,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             engine, seat="B", name="Elves of Deep Shadow", ref="angelfire-opposing-target",
         )
         engine.state.players["A"].mana_pool.update({"C": 3, "R": 2, "W": 2})
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.phase_index = 3
         engine._grant_priority("A")
         engine.pump()
@@ -1293,10 +1291,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             )
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         action_id = f"activate:{source.ref}:ab1"
@@ -1370,10 +1365,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             promote_exact_capability_declarations=True,
         )
         stale_engine.state.players["A"].mana_pool["C"] = 1
-        stale_engine.state.active_player = "A"
-        stale_engine.state.started = True
-        stale_engine.state.phase = "precombat_main"
-        stale_engine.state.step = "main"
+        start_precombat_main(stale_engine)
         stale_engine._grant_priority("A")
         stale_engine.pump()
         stale_action = f"activate:{stale_source.ref}:ab1"

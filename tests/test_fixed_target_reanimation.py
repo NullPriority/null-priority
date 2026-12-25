@@ -919,7 +919,6 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'plural-reanimation.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/plural-reanimation-cards.json'],path)
@@ -1100,7 +1099,6 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
 class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         database = Path(cls.temporary.name) / "source-power-reanimation.sqlite3"
@@ -1388,7 +1386,6 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
 
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)

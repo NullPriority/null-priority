@@ -33,6 +33,7 @@ from quorune.semantic_runtime.random_hand_look import (
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
 from session_fixture_support import load_card_fixture, setup_extra_cards_replay_cls
+from tests.engine_card_fixture_support import bind_witness_methods
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -180,16 +181,9 @@ class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
         )
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "resolve", "replay", "binding", "actions")
 class ThreeP1RuntimeReplayTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
 
     @classmethod
     def setUpClass(cls) -> None:

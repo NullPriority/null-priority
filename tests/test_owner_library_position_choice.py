@@ -321,8 +321,6 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
             _ = extended.single_result
 
     def test_run_ashore_modal_library_position_and_bounce_replay(self):
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
 
         cards = [
             {

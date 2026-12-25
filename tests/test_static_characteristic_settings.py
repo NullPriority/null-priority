@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR205/611/613: constant live characteristic settings."""
 
@@ -422,6 +423,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):FixedCharacteristicSettingsHandler().validate(malformed)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StaticSettingRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -819,12 +821,6 @@ class StaticSettingRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/scryfall-exact-lists.json'],path)
         finish_bound_native_database(cls, path, deck_name='Static setting witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_ensoul_offer_animation_counters_source_departure_and_replay(self):
         session=self.session(284001);engine=session.engine

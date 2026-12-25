@@ -181,7 +181,6 @@ class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from tempfile import TemporaryDirectory
-        from quorune.deck import DeckDefinition, DeckEntry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()

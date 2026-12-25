@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { enter as enterGuest, practiceGame } from "./support/tableAuth.ts";
 
 async function openingHand(page: Page) {

@@ -59,10 +59,6 @@ def _paid_sacrifice_mana_value(item):
     return _runtime.paid_sacrifice_mana_value(item)
 
 
-def _reflexive_paid_creature_power(item, spec: ScalarEffectAmountSpec) -> int:
-    return _runtime.reflexive_paid_creature_power(item, spec)
-
-
 def _current_target_hand_count(host, seat):
     return _runtime.current_target_hand_count(host, seat)
 

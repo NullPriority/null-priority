@@ -18,7 +18,7 @@ from ..rules.p2_common import non_empty_str
 from ..trigger_batches import create_pending_trigger_batch
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
-from .semantic_runtime_helpers_10 import shared_active_seats
+from .semantic_runtime_helpers_10 import shared_filtered_active_seats
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
@@ -709,7 +709,7 @@ def galadriel_outcome(ballots: Sequence[tuple[str, str]]) -> str:
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:
-    return shared_active_seats(state, check_direct=False, source="turn_order_or_players", filter_not_lost=True, require_in_players=True, stringify=False)
+    return shared_filtered_active_seats(state, check_direct=False, source="turn_order_or_players", filter_not_lost=True, require_in_players=True, stringify=False)
 
 
 def _elf_entered_this_turn_for(

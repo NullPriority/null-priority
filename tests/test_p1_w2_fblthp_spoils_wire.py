@@ -275,7 +275,6 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
     def test_private_top_staging_and_later_cast_survive_provider_departure(self):
         import json
         from common import advance_fixture_turn
-        from quorune.record import authoritative_state_hash
 
         game = self.session(108021)
         source = self.add(game.engine, FBLTHP_NAME)
@@ -389,7 +388,6 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, cards, next_top
 
     def reject(self, game, actor, command):
-        from quorune.record import authoritative_state_hash
         assert_rejected_action_preserves_state_hash(self, game, "pilot:" + actor, command)
 
     def offers(self, game, seat):

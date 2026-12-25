@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..reflexive_trigger_model import BOUND_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram
 from ..replacement.immutable import FrozenMap, thaw_value
 from .dependency_validators import validate_effect_field_trigger_program
-from .effect_shape_walkers import nested_effects
 from .source_references import SourceReferenceSpec
 
 

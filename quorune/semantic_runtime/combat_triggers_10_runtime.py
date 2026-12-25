@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_card_type_line_query, shared_is_battlefield_creature
 from .semantic_runtime_helpers_12 import (
+    shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -635,8 +636,7 @@ def bind_p2_b4_01_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_01_OPS:
         return None
-    if raw_effect.get("p2_b4_01_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_01_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_01_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     actor = getattr(item, "controller", None) or bound.get("_actor")
@@ -930,8 +930,7 @@ def bind_p2_b6_06_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_06_OPS:
         return None
-    if raw_effect.get("p2_b6_06_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b6_06_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b6_06_version", op)
 
     actor = str(getattr(item, "controller", None) or raw_effect.get("player") or "")
     source_oid = getattr(item, "source_object_id", None)

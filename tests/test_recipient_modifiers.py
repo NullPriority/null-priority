@@ -10,10 +10,7 @@ from common import ROOT
 from quorune.recipient_modifier_model import (RecipientQuantityKind as Kind,RecipientQuantitySpec,
     RECIPIENT_MODIFIER_CAPABILITY as CAP,RECIPIENT_MODIFIER_OPERATION as OP)
 from quorune.continuous_effects import (CharacteristicState,ContinuousEffect,ContinuousOperation,Layer,evaluate_continuous_effects)
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_compound_activation_restrictions as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

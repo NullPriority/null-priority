@@ -30,7 +30,7 @@ from .semantic_runtime_helpers_06 import (
     shared_draw_one_card_via_move,
     shared_move_card_to_zone_zto_fallback,
 )
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source, shared_resolve_state_cards
 
 
 # === p2_b1_17_runtime ===
@@ -1010,10 +1010,7 @@ def bind_p2_b5_32_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_32_OPS:
         return None
-    if raw_effect.get("p2_b5_32_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_32_version for {op}")
-
-    bound = shared_bind_actor_source_optional_ids(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_32_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping) and op == STRATEGIC_INTERVENTION_OP:

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
 
 test("@browser-rules a finite loop uses fresh capabilities and can hold priority afterward", async ({ browser }, info) => {
   const deck = { commander: "Yargle and Multani", cards: "99 Forest" };

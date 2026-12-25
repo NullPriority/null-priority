@@ -252,7 +252,6 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
 
 
     def test_formation_pending_counter_replacement_preserves_the_same_later_keyword_grant(self):
-        from quorune.record import authoritative_state_hash
 
         game = self.session(60131022)
         spell = self.add(game.engine, "Unbreakable Formation", zone="hand")

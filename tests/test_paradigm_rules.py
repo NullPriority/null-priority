@@ -219,7 +219,6 @@ class ParadigmNativeTests(ParadigmFixture, unittest.TestCase):
 
     def test_actual_paid_dissertation_exiles_and_recurs_after_original_card_leaves_exile(self):
         from quorune.model import TurnEntry
-        from quorune.paradigm_model import PARADIGM_TRIGGER_KEY
         s = self.session(702192210); source = self.add(s.engine, 'Decorum Dissertation', zone='hand')
         s.state.current_turn = TurnEntry('paradigm-original-turn-A', 'A'); s.state.last_normal_turn_player = 'A'
         self.assert_closed(s, source); self.prepare(s, mana={'C': 3, 'B': 2}); self.checkpoint(s)
@@ -560,7 +559,6 @@ class TotalManaExileOwnerTests(unittest.TestCase):
 
 
     def test_compiler_and_raw_dependencies_require_exact_total_value_spell_scope(self):
-        from types import SimpleNamespace
         from quorune.compiler.discover_templates import discover_effect_template
         from quorune.rules.discover_capability_shapes import discover_node_capabilities
         from quorune.discover_model import discover_payload_dependencies

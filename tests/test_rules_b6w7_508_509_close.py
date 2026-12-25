@@ -20,6 +20,7 @@ from quorune.rules.variant_spec import Attack, Variant, VariantSpec
 from quorune.zone_object_state import mark_library_card_exiled_face_down
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class RulesB6W7CloseTests(unittest.TestCase):
@@ -184,10 +185,7 @@ class RulesB6W7CloseTests(unittest.TestCase):
             seed=202612202,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.phase_index = 2
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -253,10 +251,7 @@ class RulesB6W7CloseTests(unittest.TestCase):
             seed=202612203,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.phase_index = 2
         engine.state.phase = "precombat_main"
         engine.state.step = "main"

@@ -16,6 +16,7 @@ from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpe
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
@@ -167,6 +168,8 @@ class LiveBattlefieldQuantitySourceTests(unittest.TestCase):
         self.assertTrue(result.failures)
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class LiveBattlefieldQuantityActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -182,13 +185,6 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
     register_fixture_cards_on_add = True
 
     def attack(self, session, attackers):

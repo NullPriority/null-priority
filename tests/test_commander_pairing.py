@@ -72,6 +72,7 @@ from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
     set_phase_step,
+    start_precombat_main,
 )
 
 
@@ -182,10 +183,7 @@ class CommanderPairingTests(unittest.TestCase):
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
         engine.state.players["A"].mana_pool["C"] = 3
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         return session
@@ -220,10 +218,7 @@ class CommanderPairingTests(unittest.TestCase):
             "Named Partner Beta",
             zone="library",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.move_card(
             source.object_id,
             "battlefield",

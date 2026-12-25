@@ -32,6 +32,7 @@ from .semantic_runtime_helpers_08 import shared_append_state_event
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_12 import (
     shared_bind_versioned_actor_source,
+    shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -1306,8 +1307,7 @@ def bind_p2_b5_22_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_22_OPS:
         return None
-    if raw_effect.get("p2_b5_22_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_22_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_22_version", op)
 
     actor = str(raw_effect.get("_actor") or getattr(item, "controller", "") or "")
     source_oid = getattr(item, "source_object_id", None) or getattr(item, "card_object_id", None)

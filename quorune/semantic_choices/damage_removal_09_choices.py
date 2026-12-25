@@ -87,6 +87,7 @@ from .model import choice_source_binding
 
 # === p2_b4_31_choices ===
 from .semantic_choice_helpers_02 import shared_normalize_ref_list, reject_auto_continue_response
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 def _normalize_ref_list(raw: Any, legal_set: set[str], *, field_name: str) -> tuple[str, ...]:
@@ -643,9 +644,7 @@ class WhirlwindDenialChoiceHandler:
                 }
             ),
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["remaining_refs"] = remaining
         return SemanticChoicePreparation(
             request=request,

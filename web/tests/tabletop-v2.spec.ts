@@ -1,8 +1,8 @@
-import { serveOfflinePrints } from "./support/offlinePrints";
+import { serveOfflinePrints } from "./support/offlinePrints.ts";
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod, useQuietTable } from "./support/playtest";
-import { viewRevision } from "./support/progress";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod, useQuietTable } from "./support/playtest.ts";
+import { viewRevision } from "./support/progress.ts";
 
 const showcase = "/tabletop-showcase?showcase=1";
 

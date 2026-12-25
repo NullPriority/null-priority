@@ -9,12 +9,9 @@ from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, ChosenCreatureTypeModifier
-from quorune.rules.capabilities import load_default_capability_registry
 from test_controller_creature_keyword_absence import register_card
 
 

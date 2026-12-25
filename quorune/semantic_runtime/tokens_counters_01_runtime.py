@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_17_runtime ===
@@ -1231,8 +1232,7 @@ def bind_p2_b4_04_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_04_OPS:
         return None
-    if raw_effect.get("p2_b4_04_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b4_04_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_04_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     actor = getattr(item, "controller", None) or bound.get("_actor")

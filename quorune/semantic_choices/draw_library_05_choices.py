@@ -112,6 +112,7 @@ from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 from .semantic_choice_helpers_03 import (
     shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
     shared_validate_version_and_actor,
 )
@@ -1021,11 +1022,9 @@ class MomirVigGreenChoiceHandler:
         )
         spell_ref = _resolve_spell_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if spell_ref:
             cont["spell_ref"] = spell_ref
 
@@ -1127,11 +1126,9 @@ class MomirVigBlueChoiceHandler:
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
         spell_ref = _resolve_spell_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if spell_ref:
             cont["spell_ref"] = spell_ref
         return automatic_preparation(
@@ -1184,11 +1181,9 @@ class OrzhovPontiffHauntChoiceHandler:
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
         bound_target = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if bound_target:
             cont["target_ref"] = bound_target
             return automatic_preparation(
@@ -1270,11 +1265,9 @@ class OrzhovPontiffModalChoiceHandler:
         trigger_reason = str(effect.get("trigger_reason") or "")
         mode = _resolve_pontiff_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if trigger_reason:
             cont["trigger_reason"] = trigger_reason
         if mode is not None:

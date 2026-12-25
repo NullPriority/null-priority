@@ -10,18 +10,16 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.casting_payment_keywords import ASSIST_CAPABILITY
 from quorune.damage_modifier_state import DamageModifierDuration, PreventionMode
 from quorune.damage_prevention_creation import (
     PreventionShieldCreationRequest, PreventionSubjectAllocation,
     commit_prevention_shield_creation, plan_prevention_shield_creation,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.casting.assist_frame import AssistCastFrame
 from quorune.rules.casting.spell_mana_payments import capture_spell_mana_payment
 from quorune.rules.mana_pool_payment import PoolManaUnit

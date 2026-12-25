@@ -9,7 +9,7 @@ from typing import Annotated, Callable, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
-from pydantic import Field, StringConstraints
+from pydantic import StringConstraints
 
 from quorune.card_printing import CardPrinting
 

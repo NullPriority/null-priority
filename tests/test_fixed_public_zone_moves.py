@@ -82,6 +82,7 @@ from quorune.semantic_runtime.zone_replacement_model import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import start_precombat_main
 
 
 def card_record(
@@ -1754,10 +1755,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             engine.move_card(card.object_id, "graveyard", log=False)
             graveyard_cards.append(card)
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.append(
             StackItem(
                 stack_id="jirina-entry-trigger",

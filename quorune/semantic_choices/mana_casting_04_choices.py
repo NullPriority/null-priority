@@ -86,6 +86,7 @@ from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
 from .model import legal_refs_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b3_08_choices ===
@@ -1021,11 +1022,9 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
 
         legal_targets = _legal_any_targets(host_or_query)
         if not legal_targets:
@@ -1145,11 +1144,9 @@ class SettleTheScoreChoiceHandler:
         )
         target_creature_ref = _resolve_target_creature_ref(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if target_creature_ref:
             cont["target_creature_ref"] = target_creature_ref
 

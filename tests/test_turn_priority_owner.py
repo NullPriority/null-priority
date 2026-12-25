@@ -12,6 +12,7 @@ from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan, Pri
 from quorune.turn_step_owner import TURN_STEPS
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 class ContinuingTurnApnapTests(unittest.TestCase):
@@ -117,12 +118,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
             players=2,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         return engine
 
     def test_resolution_rechecks_only_when_final_trigger_processing_can_change_state(self):
@@ -595,10 +591,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.started = True
-        engine.state.active_player = actor
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, actor)
         engine.state.phase_index = 3
         engine.state.players[actor].mana_pool["C"] = 1
         engine._grant_priority(actor)

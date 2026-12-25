@@ -75,6 +75,7 @@ from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -411,10 +412,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
         engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, seat)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -952,10 +950,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             ref="encore-source",
             zone="graveyard",
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["B"] = 1
         engine.state.players["A"].mana_pool["C"] = 2
         engine.permissions.invalidate_current()

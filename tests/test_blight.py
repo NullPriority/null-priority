@@ -10,16 +10,14 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.abilities import CostChoice
-from quorune.carddb import CardDatabase
 from quorune.compiler.blight_templates import fixed_blight_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.rules.blight_model import BLIGHT_CAPABILITY, BLIGHT_CASTING_COST_CAPABILITY
 from quorune.rules.blight_shapes import fixed_blight_node_capabilities
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.selected_counter_costs import BLIGHT_ACTIVATION_COST_CAPABILITY, BLIGHT_ACTIVATION_COST_KIND
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as reflexive_witnesses

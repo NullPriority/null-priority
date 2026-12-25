@@ -1,8 +1,6 @@
 """One controlled creature's committed Connive offers a fixed token payment."""
 from _quorune_rules_native import native_controlled_creature_connive_payment
 from .dependency_validators import require_exact_trigger_effects
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..replacement.immutable import FrozenMap
 
 CAPABILITY='trigger.event.controlled_creature_connive_optional_token'
 TEMPLATE='controlled-creature-connive-optional-robot-token-v1'

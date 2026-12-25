@@ -444,7 +444,6 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             ).status)
 
     def test_prw2_isolation_cell_life_loss_payment_and_fail_closed(self):
-        from quorune.carddb import CardRecord
         from quorune.rules.opponent_event_mana_payment import (
             opponent_event_mana_payment_capabilities,
             opponent_event_mana_payment_effect,

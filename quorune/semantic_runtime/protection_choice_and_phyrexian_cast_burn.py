@@ -24,8 +24,8 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_10 import shared_effective_type_line
-from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
+from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 from .semantic_runtime_helpers_11 import shared_card_data
 
 # ---------------------------------------------------------------------------
@@ -243,7 +243,7 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(
+    return shared_resolve_effective_type_line(
         host_or_query, card, sources=("eff_fn", "tl_fn", "card"),
         eff_data_fn=_effective_data, type_line_fn=_card_type_line, require_strip=True,
     )
@@ -588,7 +588,7 @@ def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> dict[str, i
     if amount <= 0 or card is None:
         return {}
     types, _, _ = _card_types(sink, card)
-    return shared_apply_damage_to_permanent(
+    return shared_apply_noncombat_damage_to_permanent(
         card,
         amount,
         types,

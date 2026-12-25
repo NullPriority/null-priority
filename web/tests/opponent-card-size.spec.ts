@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import type { GameLifecycle } from "../src/api";
-import { openGameMenu } from "./support/startup";
+import type { GameLifecycle } from "../src/api.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { canonicalizeState } from "./support/tableAuth.ts";
 
 const roomId = "a".repeat(32);

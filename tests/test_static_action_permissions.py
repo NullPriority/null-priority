@@ -12,7 +12,7 @@ from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.card_programs import compile_card_program
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler.action_permission_templates import (
     static_action_permission_handler,
 )
@@ -26,7 +26,6 @@ from quorune.continuous_effects import (
     Layer,
 )
 from quorune.model import CardInstance
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import generated_programs, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.land_play_permissions import (

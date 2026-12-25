@@ -83,6 +83,7 @@ from .semantic_choice_helpers_02 import (
     reject_auto_continue_response,
 )
 from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import shared_selected_max_one, shared_unpack_continuation_actor
 
 
 # === p2_b2_18_choices ===
@@ -166,9 +167,7 @@ class MasterFormedAnewBodyThiefChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Body Thief continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature you control")
+        selected = shared_selected_max_one(response, "Choose at most one creature you control")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -809,9 +808,7 @@ class ChangeOfPlansChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         if effect.get("p2_b3_42_version") != 1 or type(actor) is not str or not actor:
             raise SemanticChoiceError("Change of Plans continuation is invalid")
 

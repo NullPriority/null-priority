@@ -1,6 +1,6 @@
 """Host adapter for the native committed-target bounty owner."""
-from _quorune_rules_native import C10Bounty, native_opponent_target_bounty_text
-from .target_announcements import TARGET_ANNOUNCEMENT_EVENT, TARGET_ANNOUNCEMENT_CAPABILITY
+from _quorune_rules_native import C10Bounty
+from .target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY
 
 TARGET_CAP = 'trigger.targeted_opponent_creature_bounty_counter'
 TARGET_DEPS = (TARGET_CAP, TARGET_ANNOUNCEMENT_CAPABILITY, 'trigger.effect.fixed_event',

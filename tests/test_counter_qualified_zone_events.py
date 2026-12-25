@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Independent CR122.2/603.6/603.10/700.4 named-counter occurrence contract.
 
@@ -175,6 +176,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
             semantic_event_condition_matches(host, condition, source=source, context={})
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CounterQualifiedZoneActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -185,12 +187,6 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
-    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_village_pillagers_reads_counters_and_controller_prior_to_simultaneous_death(self):
         # CR 122.2, 603.6c, 603.10a, 700.4. Before departure, the opponent's

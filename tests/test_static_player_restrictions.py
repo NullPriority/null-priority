@@ -10,11 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import ObjectQueryResult
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.static_player_restriction_model import (
     STATIC_PLAYER_RESTRICTION_CAPABILITY as CAPABILITY,
     StaticPlayerRestrictionKind as Kind, StaticPlayerRestrictionSpec as Spec,

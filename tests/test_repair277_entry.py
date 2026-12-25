@@ -145,7 +145,6 @@ class EntryTests(unittest.TestCase):
         import test_cayth_famed_mechanist as grants
         from scripts.build_test_database import read_card_fixture, build_fixture_database
         from quorune.carddb import CardDatabase
-        from quorune.record import authoritative_state_hash
 
         fixture = grants.CaythFabricateGrantTests()
         fixture.setUpClass()

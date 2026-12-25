@@ -1,11 +1,11 @@
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
-import { evidence } from "./support/playtest";
-import { completeCastGesture, startRoomGame } from "./support/startup";
+import { evidence } from "./support/playtest.ts";
+import { completeCastGesture, startRoomGame } from "./support/startup.ts";
 import {
   annotateJourneyMetrics,
   driveUntil,
-} from "./support/progress";
-import { actionIsReady, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
+} from "./support/progress.ts";
+import { actionIsReady, createRoomAndJoinSeatB, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const modalDeck = `Commander:
 1 Modal Choice Witness
@@ -53,13 +53,7 @@ async function startDuel(browser: Browser) {
   });
   await enter(host, "Modal host");
   await enter(opponent, "Modal opponent");
-  await host.getByTestId("room-size").selectOption("2");
-  await host.getByTestId("create-room").click();
-  const invite = await host.getByTestId("room-invite").textContent();
-  expect(invite).toBeTruthy();
-  await opponent.getByTestId("invite-code").fill(invite!);
-  await opponent.getByTestId("seat-select").selectOption("B");
-  await opponent.getByTestId("join-room").click();
+  await createRoomAndJoinSeatB(host, opponent);
   await submitDeck(host, "Modal order", "Modal Choice Witness", modalDeck);
   await submitDeck(opponent, "Modal defender", "Yargle and Multani", defenderDeck);
   await startRoomGame(host);

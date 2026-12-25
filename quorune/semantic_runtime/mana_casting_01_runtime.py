@@ -18,7 +18,7 @@ from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
-from .semantic_runtime_helpers_10 import shared_active_seats, shared_is_permanent_card
+from .semantic_runtime_helpers_10 import shared_filtered_active_seats, shared_is_permanent_card
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
@@ -403,7 +403,7 @@ def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:
-    return shared_active_seats(state, check_direct=False, source="turn_order", filter_eliminated=True, stringify=False)
+    return shared_filtered_active_seats(state, check_direct=False, source="turn_order", filter_eliminated=True, stringify=False)
 
 
 # ---------------------------------------------------------------------------

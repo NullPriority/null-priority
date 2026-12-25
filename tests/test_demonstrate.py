@@ -448,7 +448,6 @@ class DemonstrateContinuationTests(unittest.TestCase):
         from quorune.semantic_choices.defaults import default_semantic_choice_registry
         from quorune.semantic_choices.model import SemanticChoiceContinuation,SemanticChoiceFrame
         from quorune.semantic_choices.demonstrate import prepare_demonstrate,complete_demonstrate
-        from quorune.replacement.immutable import FrozenMap
         from types import SimpleNamespace
         effect,context,query=DemonstrateChoiceTests().fixture(actor='B')
         prepared=prepare_demonstrate(effect,context)

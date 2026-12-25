@@ -6,8 +6,6 @@ from unittest.mock import patch
 
 from bargain_fixture import BargainFixture
 from test_bound_effect_programs import record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.bargain_search import bargain_search_limit

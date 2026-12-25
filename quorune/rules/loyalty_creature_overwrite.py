@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, FixedResolutionCharacteristicsSpec, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
 )

@@ -21,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.face_queries import cast_offer_id
 from test_qualified_zone_event_queries import query_record
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class FrameTests(unittest.TestCase):
@@ -94,13 +95,8 @@ class FrameTests(unittest.TestCase):
             replace(frame, smaller_inset="back").verify(row, self.source)
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CaseRuntimeTests(unittest.TestCase):
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    ready = bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
 
     def run_printing(self, printing):
         fixture = ROOT / "tests/fixtures/bound-effect-program-cards.json"

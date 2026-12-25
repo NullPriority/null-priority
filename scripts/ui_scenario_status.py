@@ -7,7 +7,7 @@ are returned. Never read a raw browser trace or reproduce an answer.
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 import re
 

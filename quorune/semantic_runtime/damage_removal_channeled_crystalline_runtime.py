@@ -33,6 +33,7 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -509,8 +510,7 @@ def bind_p2_b4_26_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_26_OPS:
         return None
-    if raw_effect.get("p2_b4_26_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_26_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_26_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 

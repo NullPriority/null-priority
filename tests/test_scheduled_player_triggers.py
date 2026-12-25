@@ -25,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
@@ -145,6 +146,7 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
                     mechanic_ids=('scheduled-player-event-result',)))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class AdditionalDrawStepRuntimeTests(unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='additional-draw.sqlite3',
@@ -155,10 +157,6 @@ class AdditionalDrawStepRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def enter_draw_step(self,session,seat):
@@ -343,6 +341,7 @@ class AdditionalDrawStepRuntimeTests(unittest.TestCase):
                 self.test_original_kami_draws_for_active_opponent_after_ordinary_draw()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -350,11 +349,6 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scheduled-player-triggers.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Scheduled player')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 

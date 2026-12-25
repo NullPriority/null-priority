@@ -1,5 +1,4 @@
 """Sealed self-cast X reveal and public graveyard partition contract."""
-from collections.abc import Mapping
 from _quorune_rules_native import native_turn_result_fields
 from .dependency_validators import require_native_closed_turn_result
 from ..replacement.immutable import FrozenMap

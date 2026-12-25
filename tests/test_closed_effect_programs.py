@@ -41,7 +41,7 @@ from quorune.rules.closed_effect_program_shapes import (
 )
 from native_database_fixture import native_database_teardown
 from stack_item_support import make_rules_fixture_session
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 _COMPLETE_CARD_LOWER_BOUND = (
@@ -766,10 +766,7 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
                 context={"targets_chosen_at_creation": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.pending_decision = None
         engine.permissions.invalidate_current()
         engine._grant_priority("A")

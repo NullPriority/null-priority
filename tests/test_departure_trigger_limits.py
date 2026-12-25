@@ -18,6 +18,7 @@ from quorune.rules.trigger_limits import (
     trigger_limit_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def source(*,counter=0,controller='A'):
@@ -160,13 +161,9 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         self.assertTrue(any(DEPARTURE_TRIGGER_LIMIT_CAPABILITY in row for row in bound['blockers']))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class DepartureTriggerLimitNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     @classmethod
     def setUpClass(cls):

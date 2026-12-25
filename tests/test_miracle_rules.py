@@ -9,8 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.carddb import CardRecord
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.miracle_nodes import miracle_keyword_nodes
 from quorune.drawing.miracle_model import MIRACLE_CAPABILITY_ID

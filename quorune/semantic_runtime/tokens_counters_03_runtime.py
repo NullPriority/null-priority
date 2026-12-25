@@ -33,6 +33,7 @@ from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b1_18_runtime ===
@@ -751,9 +752,7 @@ def eligible_tayam_graveyard_cards(
 
 
 def _mill_cards(sink: Any, controller: str, count: int) -> tuple[str, ...]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None or count <= 0:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -925,8 +924,7 @@ def bind_p2_b4_30_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_30_OPS:
         return None
-    if raw_effect.get("p2_b4_30_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_30_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_30_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
     ctx = getattr(item, "context", None) or {}

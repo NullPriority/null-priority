@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
 )
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b3_11_runtime ===
@@ -1063,8 +1064,7 @@ def bind_p2_b4_38_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_38_OPS:
         return None
-    if raw_effect.get("p2_b4_38_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_38_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_38_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = bound.get("_actor") or bound.get("player")

@@ -7,11 +7,8 @@ from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 
 
 class CreatedEntryAuraAttachmentTests(InheritedNativeFixture, unittest.TestCase):

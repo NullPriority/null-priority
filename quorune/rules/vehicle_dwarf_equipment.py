@@ -1,6 +1,5 @@
 """Resolve Vehicle animation and an independent two-stage Equipment attachment choice."""
 
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
@@ -8,7 +7,7 @@ from ..continuous_effect_state import (
 )
 from ..errors import GameRuleError
 from ..object_query import ObjectQuerySpec, query_objects
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import thaw_value
 from .dependency_validators import require_resolving_stack_node_capabilities
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
 

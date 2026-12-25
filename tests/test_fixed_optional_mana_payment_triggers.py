@@ -39,6 +39,7 @@ from quorune.semantic_choices.payments import PAYMENT_CHOICE_HANDLERS
 from quorune.semantics import SemanticProgram
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 def payment_record(
@@ -858,11 +859,7 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
             seed=14101,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all)
         engine.state.players["B"].mana_pool["G"] = 1
         program = SemanticProgram(
             key="test:lifecrafters-bestiary-payment",
@@ -1289,10 +1286,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         session.state.pending_decision = None
-        session.state.active_player = "A"
-        session.state.started = True
-        session.state.phase = "precombat_main"
-        session.state.step = "main"
+        start_precombat_main(engine)
         session.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()

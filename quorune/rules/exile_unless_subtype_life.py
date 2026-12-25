@@ -8,7 +8,6 @@ import re
 from typing import Any
 
 from ..errors import GameRuleError
-from ..replacement.immutable import thaw_value
 from ..semantic_runtime.intents import ExilePermanentIntent, LifeChangeIntent
 from .rdup_6_common import (
     build_subtype_marker_effect,

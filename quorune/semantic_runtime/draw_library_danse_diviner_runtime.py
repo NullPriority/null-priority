@@ -26,6 +26,7 @@ from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -313,8 +314,7 @@ def bind_p2_b4_13_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_13_OPS:
         return None
-    if raw_effect.get("p2_b4_13_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_13_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_13_version", op, op_label="op=", repr_op=True)
 
     actor = getattr(item, "controller", None)
     if type(actor) is not str or not actor:

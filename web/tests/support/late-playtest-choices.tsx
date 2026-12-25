@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
-import { ExileCastChoice } from "../../src/ExileCastChoice";
-import { ContextualDecision } from "../../src/ContextualDecision";
-import { CardInspector, FloatingTablePreview } from "../../src/CardSurface";
-import { ChoiceFormView } from "../../src/ChoiceForm";
-import { initialChoices } from "../../src/choices";
-import type { ChoiceForm, Decision, JsonValue, LegalAction } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface.tsx";
+import { ExileCastChoice } from "../../src/ExileCastChoice.tsx";
+import { ContextualDecision } from "../../src/ContextualDecision.tsx";
+import { CardInspector, FloatingTablePreview } from "../../src/CardSurface.tsx";
+import { ChoiceFormView } from "../../src/ChoiceForm.tsx";
+import { initialChoices } from "../../src/choices.ts";
+import type { ChoiceForm, Decision, JsonValue, LegalAction } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 type Surface = "cascade" | "targeted-cascade" | "target" | "graveyard-target" | "player-target" | "printing" | "commander";
 

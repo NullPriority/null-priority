@@ -209,8 +209,6 @@ values:executableChoices(form,values)}))));"""
 import json
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 
 

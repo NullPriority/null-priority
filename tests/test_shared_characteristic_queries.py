@@ -4,6 +4,7 @@ import unittest
 from quorune.compiler.query_characteristic_templates import query_characteristic_quantity
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
@@ -68,6 +69,8 @@ class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
             self.assertIsNone(query_characteristic_quantity(text, source_name='Generic'))
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class SharedCharacteristicQueryActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -83,14 +86,7 @@ class SharedCharacteristicQueryActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
     action = _live.LiveBattlefieldQuantityActionTests.action
     register_fixture_cards_on_add = True
 

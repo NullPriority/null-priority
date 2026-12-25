@@ -30,6 +30,11 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered, shared_top_n_library_cards
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -148,8 +153,7 @@ def living_lore_graveyard_candidates(
     actor: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of instant or sorcery cards in ``actor``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(actor)
+    state, player_state = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if player_state is None:
         return ()
     refs: list[str] = []
@@ -165,12 +169,9 @@ def living_lore_exiled_links(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return all recorded Living Lore exiled-card links for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(LIVING_LORE_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -368,10 +369,7 @@ def bind_p2_b4_20_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_20_OPS:
         return None
-    if raw_effect.get("p2_b4_20_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_20_version for {op}")
-
-    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_20_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     if op == MUSE_VORTEX_OP and "x_value" not in bound:
         item_ctx = getattr(item, "context", None)
         if isinstance(item_ctx, Mapping):

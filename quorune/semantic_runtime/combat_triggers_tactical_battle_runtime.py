@@ -18,6 +18,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -507,8 +508,7 @@ def bind_p2_b5_10_effect(
     op = raw_effect.get("op")
     if op not in P2_B5_10_OPS:
         return None
-    if raw_effect.get("p2_b5_10_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_10_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b5_10_version", op, repr_op=True)
 
     bound = dict(raw_effect)
     actor = str(

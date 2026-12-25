@@ -87,7 +87,6 @@ class TapControllerInformationTests(unittest.TestCase):
 
     def test_source_departure_keeps_result_and_missing_controller_lki_rolls_back(self):
         from quorune.record import authoritative_state_hash
-        from quorune.errors import GameRuleError
         session,aura,land,private=self.original('Corrupted Roots',751913,{'B':1})
         session.engine.change_control(land.object_id,'D');session.engine.move_card(aura.object_id,'graveyard',log=False)
         self.checkpoint(session);session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))

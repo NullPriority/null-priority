@@ -68,7 +68,7 @@ def shared_active_seat(
     return fallback
 
 
-def shared_active_seats(
+def shared_filtered_active_seats(
     host_or_state: Any,
     state: Any | None = None,
     *,
@@ -811,7 +811,7 @@ def shared_host_card_record(
     )
 
 
-def shared_effective_type_line(
+def shared_resolve_effective_type_line(
     host_or_query: Any,
     card: Any,
     *,

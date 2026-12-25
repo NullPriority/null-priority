@@ -39,7 +39,7 @@ from quorune.session import CommanderSession
 from quorune.zone_object_state import mark_library_card_exiled_face_down
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 
 
 class RulesB8w10CR4006And607Tests(unittest.TestCase):
@@ -79,10 +79,7 @@ class RulesB8w10CR4006And607Tests(unittest.TestCase):
             players=2,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         record = self.db.lookup("Darksteel Colossus", fuzzy=False)

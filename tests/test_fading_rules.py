@@ -30,6 +30,7 @@ from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown
 from engine_advance_support import clear_engine_priority
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CAP = "counter.lifecycle.fading"
@@ -124,6 +125,7 @@ class FadingCompilerTests(unittest.TestCase):
             self.assertIn("runtime_effect:invalid_fading_action", binding["blockers"])
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "resolve", "checkpoint", "replay")
 class FadingRuntimeTests(unittest.TestCase):
     setUpClass = native_fixture.bound_native_database_setup(
         filename='fading.sqlite3',
@@ -133,11 +135,6 @@ class FadingRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     def ready(self, session, source, mana):
         # Exercise the full trusted CardProgram path; the compatibility helper

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import type { GameLifecycle, PlayerTableSettings, Room } from "../src/api";
-import { evidence, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import type { GameLifecycle, PlayerTableSettings, Room } from "../src/api.ts";
+import { evidence, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 test("@browser-rules authenticated table preferences restore in a fresh browser context", async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000);

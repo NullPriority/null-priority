@@ -59,6 +59,7 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
     legal_nontoken_artifacts_or_enchantments,
     legal_opponent_creatures,
 )
+from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 # === p2_b2_07_choices ===
@@ -249,9 +250,7 @@ class UnexplainedAbsenceChoiceHandler:
             or not isinstance(candidates, Mapping)
         ):
             raise SemanticChoiceError("Unexplained Absence continuation is malformed")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one nonland permanent per player")
+        selected = shared_selected_max_one(response, "Choose at most one nonland permanent per player")
         if selected:
             ref = selected[0]
             if type(ref) is not str or ref not in candidates:

@@ -4,6 +4,7 @@ import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import clear_engine_priority, set_phase_step
+from tests.engine_card_fixture_support import bind_witness_methods
 """Live end-to-end B6-w6 tests wiring CR 508.1j, 509.1f, and 508.5a into CommanderEngine."""
 
 import tempfile
@@ -49,6 +50,7 @@ def _tap_colorless_ability() -> dict:
 _TAP_C = _tap_colorless_ability()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
     """Live CR 508.1j ordering across enlist, exert, mana, life, and custom non-mana costs."""
 
@@ -65,10 +67,6 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     def _compile(self, engine, name: str):
         program = compile_best_available_card_program(

@@ -11,13 +11,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
 from quorune.composition_characteristics import copiable_source_trigger_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.meld_model import MeldPairSpec, meld_pair_effects
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.meld_pair_shapes import DEPENDENCIES
 from scripts.build_test_database import build_fixture_database
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash

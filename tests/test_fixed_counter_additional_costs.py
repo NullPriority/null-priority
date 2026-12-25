@@ -44,6 +44,7 @@ from native_database_fixture import native_database_teardown
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import reset_session_checkpoint_and_logs
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -260,14 +261,9 @@ class FixedCounterAdditionalCostCompilerTests(unittest.TestCase):
             self.assertEqual(amount, first.amount)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CounterCostReplacementChainTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_witnesses.BoundEffectProgramRuntimeTests.session
-    add = bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='counter-replacement-chain.sqlite3',

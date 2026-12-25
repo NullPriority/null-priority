@@ -5,13 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
 from .dependency_validators import validate_effect_field_trigger_program
-from .effect_shape_walkers import nested_effects
 from .rdup_2_common import clean_effect, validate_resolving_trigger
 from .source_references import SourceReferenceSpec
 

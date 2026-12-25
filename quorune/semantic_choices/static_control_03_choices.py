@@ -80,6 +80,7 @@ from ..semantic_runtime.static_control_02_runtime import (
 from .model import require_choice_version
 from .semantic_choice_helpers_03 import (
     shared_require_version_actor_source_turn_seq,
+    shared_selected_max_one,
     shared_validate_version_and_actor,
 )
 
@@ -312,9 +313,7 @@ class ThreeDogAttackChoiceHandler:
             continuation, query, candidates_key="_aura_candidates",
             error_message="Three Dog attack continuation is invalid",
         )
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Aura attached to Three Dog")
+        selected = shared_selected_max_one(response, "Choose at most one Aura attached to Three Dog")
         if not selected:
             return SemanticChoiceCompletion()
         aura_ref = selected[0]

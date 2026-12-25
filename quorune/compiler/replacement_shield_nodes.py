@@ -7,11 +7,9 @@ from ..rules.combat_damage_reflection import (
     MIRROR_STRIKE_CAPABILITY,
 )
 from ..rules.noncast_creature_entry_exile import (
-    NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
     NONCAST_CREATURE_ENTRY_EXILE_DEPENDENCIES,
 )
 from ..rules.turn_controlled_graveyard_exile_return import (
-    COSMIC_INTERVENTION_CAPABILITY,
     COSMIC_INTERVENTION_DEPENDENCIES,
 )
 from . import regex_working_set as re

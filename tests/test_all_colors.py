@@ -206,10 +206,8 @@ class AllColorsTests(unittest.TestCase):
         self.assertFalse(session.state.stack);self.replay(session,load=True)
 
     def test_current_control_and_timestamps_preserve_live_nonland_scope(self):
-        from quorune.continuous_effect_model import ContinuousEffect,ContinuousOperation,Layer,ContinuousObjectIdentity,ContinuousEffectRelation
+        from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
         from quorune.characteristic_evaluation import evaluate_card_characteristics
-        from quorune.all_colors import AllColorsCharacteristicDefinitionSpec
-        from quorune.ability_fragments import ability_fragment_to_dict
         from quorune.model import CardInstance
         session=self.session(752141);source=self.add(session.engine,'Leyline of the Guildpact')
         own=self.add(session.engine,'Grizzly Bears');foreign=self.add(session.engine,'Grizzly Bears',seat='B',ref='control-all-colors-bear')

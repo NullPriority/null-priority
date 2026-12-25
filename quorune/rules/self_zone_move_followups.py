@@ -1,8 +1,11 @@
 """Exact source-self graveyard entry followed by one independent player effect."""
 from .rdup_5_common import is_closed_node_capabilities_program
 from ..self_zone_move_followups import (
-    FIELD, CAPABILITY, MECHANIC, decode_self_entry_followup,
-    self_entry_followup_effect, self_entry_followup_payload_dependencies,
+    FIELD,
+    MECHANIC,
+    decode_self_entry_followup,
+    self_entry_followup_effect,
+    self_entry_followup_payload_dependencies,
 )
 
 

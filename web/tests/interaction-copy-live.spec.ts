@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { projectedPacket } from "./support/playtest";
+import { projectedPacket } from "./support/playtest.ts";
 import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
 
 test.describe("@interaction-live replicate copies", () => {

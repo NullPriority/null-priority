@@ -41,6 +41,7 @@ from stack_item_support import make_rules_fixture_session
 from engine_advance_support import (
     grant_priority_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -915,10 +916,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         self.assertEqual("21", characteristics["power"])
         self.assertEqual("21", characteristics["toughness"])
 
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_stack(session)

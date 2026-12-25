@@ -20,6 +20,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 def _eligible_library_lands(query: Any, player: str) -> FrozenMap:
@@ -138,9 +139,7 @@ class StrataScytheImprintChoiceHandler:
         ):
             raise SemanticChoiceError("Strata Scythe Imprint continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose up to one land card from your library to exile")
+        selected = shared_selected_max_one(response, "Choose up to one land card from your library to exile")
 
         if not selected:
             # CR 701.23b: Fail to find — still shuffle library.

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
 async function status(page: Page, path: string) {

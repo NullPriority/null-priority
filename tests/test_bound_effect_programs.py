@@ -35,7 +35,6 @@ from quorune.compiler.bound_effect_programs import (
 from quorune.compiler.closed_effect_programs import closed_effect_program_template
 from quorune.compiler.target_player_sequences import TARGET_PLAYER_SEQUENCE_CAPABILITY
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import _reviewed_atomic_effect_template, compile_oracle_card, register_generated_programs
 from quorune.util import stable_json

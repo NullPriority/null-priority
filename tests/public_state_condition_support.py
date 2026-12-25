@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionSnapshot

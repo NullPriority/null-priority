@@ -1,5 +1,4 @@
 """One revalidated spell, nonland permanent, or graveyard card moves by its owner's choice."""
-from collections.abc import Mapping
 from _quorune_rules_native import (
     native_closed_turn_result, native_owner_library_mixed_text, native_owner_library_mixed_target,
     native_turn_result_fields,

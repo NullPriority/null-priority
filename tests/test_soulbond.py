@@ -13,10 +13,8 @@ from unittest.mock import patch
 from common import ROOT
 import test_job_select as actions
 import test_scalar_effect_amounts as combat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
