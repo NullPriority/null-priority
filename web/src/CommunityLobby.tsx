@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { api, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
+import { api, errorMessage, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
 import { useSpectatorRequests } from "./SpectatorAdmission";
@@ -64,7 +64,7 @@ export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: st
         setGames(verified.games);
         setAccessReady(true);
       } catch (caught) {
-        if (!signal.aborted) setProblem(caught instanceof Error ? caught.message : "Couldn’t load games.");
+        if (!signal.aborted) setProblem(errorMessage(caught, "Couldn’t load games."));
       }
     }
     void loadGames();
@@ -79,7 +79,7 @@ export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: st
         : await api.watchPublicGame(game.game_id);
       onGame(result.game_id, result.room_id);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t open this game.");
+      setProblem(errorMessage(caught, "Couldn’t open this game."));
       if (embedded) refreshLiveGames();
     } finally {
       setOpening("");
@@ -91,7 +91,7 @@ export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: st
     try {
       await ask(game.game_id);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t request spectator access.");
+      setProblem(errorMessage(caught, "Couldn’t request spectator access."));
     } finally {
       setOpening("");
     }
@@ -198,7 +198,7 @@ export function PlayerProfileView({ onGame, accountTable, meridian }: {
         setProfile(verified);
         setAccessReady(true);
       } catch (caught) {
-        if (!signal.aborted) setProblem(caught instanceof Error ? caught.message : "Couldn’t load your profile.");
+        if (!signal.aborted) setProblem(errorMessage(caught, "Couldn’t load your profile."));
       } finally {
         if (!signal.aborted) setChecking(false);
       }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  ApiError, api, type PreconDetail as PreconDetailData, type PreconFacets,
+  ApiError, api, errorMessage, type PreconDetail as PreconDetailData, type PreconFacets,
   type PreconReadinessStatus, type PreconSummary, type SavedDeck,
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
@@ -276,7 +276,7 @@ export function PreconDetail({
       setNotice("Saved a personal copy to My Decks.");
       onCopy(response.deck);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t save a copy.");
+      setProblem(errorMessage(error, "Couldn’t save a copy."));
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -291,7 +291,7 @@ export function PreconDetail({
     try {
       await onPlay(detail);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open a table for this precon.");
+      setProblem(errorMessage(error, "Couldn’t open a table for this precon."));
     } finally {
       pending.current = false;
       setBusy(undefined);

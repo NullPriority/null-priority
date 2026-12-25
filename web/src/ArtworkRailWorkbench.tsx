@@ -14,7 +14,7 @@ import { useArtworkSession } from "./ArtworkSession";
 import { artworkPreviewSource, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
 import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
-import { request, type DeckBoard, type DeckPrinting } from "./api";
+import { errorMessage, request, type DeckBoard, type DeckPrinting } from "./api";
 import { compareDeckCards } from "./deckReviewLayout";
 import { deckBoardLabels } from "./DeckEditor";
 import { printingLabel } from "./CardSurface";
@@ -618,7 +618,7 @@ export function ArtworkRailWorkbench({
     }).catch(error => {
       if (transientArtworkError(error)) return; // The exact submission is still being polled.
       updateFace(printKey, old => old.job?.id !== identifier ? old : { ...old,
-        job: { ...old.job, status: "failed", failure: error instanceof Error ? error.message : "The render could not start." } });
+        job: { ...old.job, status: "failed", failure: errorMessage(error, "The render could not start.") } });
     });
     return true;
   }
@@ -666,7 +666,7 @@ export function ArtworkRailWorkbench({
       }, result) }));
       setCorrection(current => current === original ? undefined : current);
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The correction could not be started.");
+      setProblem(errorMessage(error, "The correction could not be started."));
     } finally { setSaving(""); }
   }
 
@@ -682,7 +682,7 @@ export function ArtworkRailWorkbench({
       setDiscarding(undefined);
       await refresh();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The draft could not be discarded.");
+      setProblem(errorMessage(error, "The draft could not be discarded."));
     } finally {
       setSaving("");
     }
@@ -711,7 +711,7 @@ export function ArtworkRailWorkbench({
       setBulkNotice(discarded.size ? `Discarded ${discarded.size} ${discarded.size === 1 ? "draft" : "drafts"}.` : "No completed card drafts to discard.");
       await refresh().catch(() => {});
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The drafts could not be discarded.");
+      setProblem(errorMessage(error, "The drafts could not be discarded."));
     } finally {
       setSaving("");
     }
@@ -749,7 +749,7 @@ export function ArtworkRailWorkbench({
       setPlan({ brief:selectedBrief, name:templateName, waiting, names, skipped:scope.length - waiting.length,
         sources:input.filter(p => waiting.some(f => destination(f) === destination(p))) });
       setBulkAction("generate");
-    } catch (e) { setProblem(e instanceof Error ? e.message : "Couldn’t check which cards need rendering."); }
+    } catch (e) { setProblem(errorMessage(e, "Couldn’t check which cards need rendering.")); }
     finally { setSaving(""); }
   }
 
@@ -812,7 +812,7 @@ export function ArtworkRailWorkbench({
         // Selection succeeded. Keep the exact confirmed image if the follow-up read is unavailable.
       }
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The draft could not be applied.");
+      setProblem(errorMessage(error, "The draft could not be applied."));
     } finally { setSaving(""); }
   }
 
@@ -876,7 +876,7 @@ export function ArtworkRailWorkbench({
         // The new revision already exists. Keep displaying its applied drafts until the workspace reloads.
       }
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "The drafts could not be applied.");
+      setProblem(errorMessage(error, "The drafts could not be applied."));
     } finally { setSaving(""); }
   }
 

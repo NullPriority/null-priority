@@ -39,7 +39,7 @@ from .deck_artwork_media import (
 )
 from .deck_artwork_queue import ArtworkRenderQueue, retry_storage, run_recipe_workers
 from .permissions import has_permission, require_live_permission
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json as _private
 
 _PERMISSION = "artwork.manage_templates"
 _ID = Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
@@ -143,10 +143,6 @@ class CollectionApproval(StrictModel):
 
 def _manager(request: Request, guest: dict, runtime: RequestRuntime) -> None:
     require_live_permission(runtime.store, guest["guest_id"], _bearer(request) or "", _PERMISSION)
-
-
-def _private(result: dict, *, status: int = 200) -> JSONResponse:
-    return JSONResponse(result, status_code=status, headers={"Cache-Control": "private, no-store"})
 
 
 def _changed() -> HTTPException:

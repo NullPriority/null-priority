@@ -14,22 +14,9 @@ from .rules.object_continuation import (
     CastCostProvenance,
     ObjectContinuationError,
     carry_cast_cost_provenance,
+    valid_cast_cost_provenance as _valid_cast_cost_provenance,
 )
 from .stack_resolution_authority_model import permanent_entry_counter
-
-
-def _valid_cast_cost_provenance(card, value) -> bool:
-    if card.zone != "battlefield":
-        return False
-    try:
-        provenance = CastCostProvenance.from_dict(value)
-    except ObjectContinuationError:
-        return False
-    return provenance.binding.matches_current(
-        object_id=card.object_id,
-        zone=card.zone,
-        logical_object_id=card.logical_object_id,
-    )
 
 
 def _closed_recast(engine, seat, card, source, payment, cast):

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, request } from "./api";
+import { api, errorMessage, request } from "./api";
 import { parseLobbyRoute } from "./lobbyRoutes";
 import "./replay-playlists.css";
 
@@ -50,7 +50,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
       if (!controller.signal.aborted) setSummaries(current => current
         ? [...current, ...playlists.filter(item => !current.some(known => known.id === item.id))] : playlists);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t load playlists.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t load playlists."));
     });
     return () => controller.abort();
   }, []);
@@ -63,7 +63,7 @@ export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?
     try {
       await operation();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t update the playlist.");
+      setProblem(errorMessage(error, "Couldn’t update the playlist."));
     } finally {
       setBusy(false);
     }
@@ -231,7 +231,7 @@ export function SharedReplayPlaylist({ token }: { token: string }) {
     readShared(token, controller.signal).then(value => {
       if (!controller.signal.aborted) setPlaylist(value);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setProblem(error instanceof Error ? error.message : "Couldn’t open this playlist.");
+      if (!controller.signal.aborted) setProblem(errorMessage(error, "Couldn’t open this playlist."));
     });
     return () => controller.abort();
   }, [token]);
@@ -243,7 +243,7 @@ export function SharedReplayPlaylist({ token }: { token: string }) {
       await api.watchPublicGame(gameId);
       setPlaylist(await readShared(token));
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t open this public replay.");
+      setProblem(errorMessage(error, "Couldn’t open this public replay."));
     } finally {
       setOpening(false);
     }

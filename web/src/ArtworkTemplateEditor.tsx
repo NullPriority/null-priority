@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
-import { api, request, type CatalogDeckCard } from "./api";
+import { api, errorMessage, request, type CatalogDeckCard } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ArtworkBaseControls, ArtworkSourceImage, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
@@ -119,7 +119,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
       const next = await request<ManagedTemplate>(endpoint + suffix, {method, body:JSON.stringify(await body())});
       onSave(next, text);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Template change failed.");
+      setMessage(errorMessage(error, "Template change failed."));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -144,7 +144,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         setSource({oracle:result.cid, face:0, printing, card_name:result.name});
       }
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Couldn’t choose the source card.");
+      setMessage(errorMessage(caught, "Couldn’t choose the source card."));
     } finally {
       locked.current = false;
       setBusy(false);

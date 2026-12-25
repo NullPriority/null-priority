@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import { readArtworkPreview, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
@@ -650,7 +650,7 @@ export function MatchArtworkMenu() {
     void request<OwnChoices>(path + "/mine").then((value) => {
       if (current) { setOwn(value); setSelected(value.selected ?? (value.original ? "" : SAVED_ARTWORK)); }
     }).catch((caught) => {
-      if (current) setError(caught instanceof Error ? caught.message : "Couldn’t load match artwork.");
+      if (current) setError(errorMessage(caught, "Couldn’t load match artwork."));
     });
     return () => { current = false; };
   }, [opened, path]);
@@ -668,7 +668,7 @@ export function MatchArtworkMenu() {
       scope.update(status);
       setOwn({ ...own, selected: choice?.id ?? null, original: selected === "" });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn’t select match artwork.");
+      setError(errorMessage(caught, "Couldn’t select match artwork."));
     } finally {
       setBusy(false);
     }

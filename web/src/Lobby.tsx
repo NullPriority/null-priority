@@ -3,7 +3,7 @@ import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
-import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
+import { ApiError, api, beginGuestSession, errorMessage, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import type { useAccountTableSettings } from "./useAccountTableSettings";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
@@ -198,7 +198,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       const result = await request();
       onRoom(result.room, result.invite_code);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Couldn’t open the table. Try again.";
+      const message = errorMessage(caught, "Couldn’t open the table. Try again.");
       if (fromInvite && roomJoinRequestPending(caught)) setInviteNotice(message);
       else if (fromInvite) setInviteProblem(message);
       else setError(message);
@@ -226,7 +226,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       await api.signOut();
       onSignOut();
     } catch (caught) {
-      setSignOutProblem(caught instanceof Error ? caught.message : "Couldn’t sign out. Try again.");
+      setSignOutProblem(errorMessage(caught, "Couldn’t sign out. Try again."));
       setSigningOut(false);
     } finally {
       pending.current = false;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import type { preparePrintImages } from "./deckPrintImages";
 import type { PrintBack, PrintOptions } from "./deckPrintPdf";
 
@@ -37,7 +37,7 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
     try {
       await action(controller.signal);
     } catch (caught) {
-      if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "The print request could not finish.");
+      if (!controller.signal.aborted) setError(errorMessage(caught, "The print request could not finish."));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
       submitted.current = undefined;
@@ -86,7 +86,7 @@ export function ManualDeckPrint({ printer, title, back, backFit, offsetX, offset
         });
         if (!signal.aborted) setPage(response.next_page);
       } catch (caught) {
-        throw new Error((caught instanceof Error ? caught.message : "The print request was interrupted.")
+        throw new Error(errorMessage(caught, "The print request was interrupted.")
           + " Check the Windows print queue before submitting this side again.");
       }
     });

@@ -9,14 +9,13 @@ from typing import Annotated, Callable, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
 from quorune.card_printing import CardPrinting
 
 from . import artwork_type_policy as typography
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
-from .request_auth import StrictModel, _csrf
+from .request_auth import StrictModel, _csrf, private_json
 
 def _public_face(item: str, **fields) -> dict:
     oracle, number = recipe_destination(item)
@@ -397,25 +396,22 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
     library = ArtworkRecipeLibrary(store)
     write = [Depends(_csrf)]
 
-    def response(payload: dict, status: int = 200) -> JSONResponse:
-        return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
-
     @router.get("/recipes")
     def read(owned=Depends(owned_deck)):
-        return response(library.read(owned.key))
+        return private_json(library.read(owned.key))
 
     @router.post("/recipes/ingredients", dependencies=write)
     def add_ingredient(body: IngredientRequest, owned=Depends(owned_deck)):
         identifier = library.ingredient(owned.key, body)
-        return response({**library.read(owned.key), "created_ingredient": identifier}, 201)
+        return private_json({**library.read(owned.key), "created_ingredient": identifier}, status=201)
 
     @router.post("/recipes/saved", dependencies=write)
     def save_recipe(body: SavedRecipeRequest, owned=Depends(owned_deck)):
         try:
             library.recipe(owned.key, body)
         except ValueError as exc:
-            return response({"detail": str(exc)}, 422)
-        return response(library.read(owned.key), 201)
+            return private_json({"detail": str(exc)}, status=422)
+        return private_json(library.read(owned.key), status=201)
 
     @router.put("/recipes/assignment", dependencies=write)
     def assign_recipe(body: RecipeAssignmentRequest, owned=Depends(owned_deck)):
@@ -424,10 +420,10 @@ def register_recipe_library(router: APIRouter, store: ArtworkStore, owned_deck: 
         except ValueError as exc:
             if isinstance(exc, (ArtworkConflict, ArtworkNotFound)):
                 raise
-            return response({"detail": str(exc)}, 422)
-        return response(library.read(owned.key))
+            return private_json({"detail": str(exc)}, status=422)
+        return private_json(library.read(owned.key))
 
     @router.delete("/recipes/{kind}/{item}", dependencies=write)
     def remove_item(kind: Literal["ingredients", "recipes"], item: Identifier, owned=Depends(owned_deck)):
         library.remove(owned.key, kind, item)
-        return response(library.read(owned.key))
+        return private_json(library.read(owned.key))

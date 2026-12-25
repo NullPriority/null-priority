@@ -10,6 +10,7 @@ from pydantic import Field
 
 from quorune import CardDatabase, deck_list_fingerprint
 
+from .card_name_search import card_details
 from .deck_discovery import add_commander_art
 from .request_auth import StrictModel, _csrf, _guest, _runtime, _translate_store_error
 from .store_errors import StoreForbidden, StoreNotFound
@@ -24,13 +25,7 @@ def _card_details(
     names: Any,
     card_summary: Callable[[Any], dict[str, Any]],
 ) -> dict[str, Any]:
-    details: dict[str, Any] = {}
-    for name in dict.fromkeys(names):
-        try:
-            details[name] = card_summary(card_db.lookup(name, fuzzy=False))
-        except KeyError:
-            continue
-    return details
+    return card_details(card_db, names, card_summary)
 
 
 def register_precon_routes(app: FastAPI, card_summary: Callable[[Any], dict[str, Any]]) -> None:

@@ -22,6 +22,7 @@ from .codex_artwork_provider import (
     _arguments, _child_environment, _events, _identifier, _object,
 )
 from .openai_artwork_provider import ArtworkGenerationError
+from .strict_json import reject_nonfinite_json, unique_json_object
 
 
 _DEADLINE_SECONDS = 75.0
@@ -252,22 +253,11 @@ def _response_fields(schema: dict) -> dict[str, type]:
     return fields
 
 
-def _unique_pairs(pairs):
-    values = dict(pairs)
-    if len(values) != len(pairs):
-        raise ValueError
-    return values
-
-
-def _nonfinite(_value):
-    raise ValueError
-
-
 def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int = _FINAL_LIMIT) -> dict:
     if type(text) is not str or len(text.encode("utf-8")) > max_bytes:
         raise CodexPilotProviderError("Codex exceeded the response size limit.", kind="response_size")
     try:
-        value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_nonfinite)
+        value = json.loads(text, object_pairs_hook=unique_json_object, parse_constant=reject_nonfinite_json)
     except (ValueError, RecursionError):
         raise CodexPilotProviderError("Codex returned invalid pilot JSON.") from None
     if type(value) is not dict or set(value) != set(fields) or any(type(value[key]) is not kind for key, kind in fields.items()):

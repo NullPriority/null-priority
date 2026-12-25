@@ -16,7 +16,7 @@ from .deck_artwork_direction import (
     ARTWORK_REFERENCE_NOTES_LIMIT, GUIDE_ROLE_LIMIT, GUIDE_STYLE_LIMIT, ArtworkDirectionStore, proposed_direction,
 )
 from .deck_artwork_media import MAX_ARTWORK_BYTES, clean_artwork_png
-from .request_auth import StrictModel, _csrf
+from .request_auth import StrictModel, _csrf, private_json as _private
 
 
 _Style = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=GUIDE_STYLE_LIMIT)]
@@ -45,10 +45,6 @@ class GuideRequest(DirectionRevision):
 class ReferenceRequest(DirectionRevision):
     png: _PNG | None = None
     notes: str = Field(default="", max_length=ARTWORK_REFERENCE_NOTES_LIMIT)
-
-
-def _private(payload: dict) -> JSONResponse:
-    return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
 
 
 def register_artwork_direction_routes(router: APIRouter, store: ArtworkStore, owned_deck) -> None:

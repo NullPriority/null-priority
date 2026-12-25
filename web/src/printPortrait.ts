@@ -1,3 +1,5 @@
+import { triggerBlobDownload } from "./api";
+
 export const cardWidthMm = 63;
 export const cardHeightMm = 88;
 const printPixelsPerMillimetre = 24;
@@ -120,11 +122,6 @@ export async function downloadPrintPortrait(src: string, title: string, fit = fa
   context.fillRect(0, 0, printWidth, printHeight);
   context.drawImage(image, view.left, view.top, view.width, view.height);
   const png = await encodePrintPng(canvas, printPixelsPerMillimetre);
-  const link = document.createElement("a");
   const name = title.replace(/[^\p{L}\p{N}-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 80);
-  const url = URL.createObjectURL(png);
-  link.href = url;
-  link.download = (name || "quorune-card") + "-609.6ppi.png";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  triggerBlobDownload(png, (name || "quorune-card") + "-609.6ppi.png");
 }

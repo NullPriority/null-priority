@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { request, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin, type DeckToken } from "./api";
+import { request, triggerBlobDownload, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeckOrigin, type DeckToken } from "./api";
 import { ManualDeckPrint } from "./DeckManualPrint";
 import { deckEditorText, tokenFaceLabel, useRelatedDeckTokens } from "./DeckEditor";
 import type { PrintArtworkScope } from "./deckPrintImages";
@@ -7,11 +7,7 @@ import type { PrintBack, PrintImage } from "./deckPrintPdf";
 import "./deck-export.css";
 
 function saveFile(data: Blob, name: string, extension: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(data);
-  link.download = (name.trim().replace(/[^\p{L}\p{N}.-]+/gu, "-").replace(/^-+|-+$/g, "") || "null-priority-deck") + extension;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  triggerBlobDownload(data, (name.trim().replace(/[^\p{L}\p{N}.-]+/gu, "-").replace(/^-+|-+$/g, "") || "null-priority-deck") + extension);
 }
 
 function csvCell(value: string | number) {

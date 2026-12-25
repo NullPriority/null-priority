@@ -6,14 +6,13 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Query
-from fastapi.responses import JSONResponse
 from pydantic import Field, StrictBool
 
 from .artwork_recipe_library import Identifier, SavedRecipeRequest
 from .deck_artwork import ArtworkConflict, ArtworkNotFound, ArtworkStore, checked_theme_brief
 from .deck_artwork_faces import _face_fields
 from .deck_artwork_media import FULL_CARD_KIND, artwork_preview_webp
-from .request_auth import StrictModel, _csrf, _guest
+from .request_auth import StrictModel, _csrf, _guest, private_json
 
 
 class TemplateSave(SavedRecipeRequest):
@@ -31,10 +30,6 @@ class TemplateVisibility(StrictModel):
     public: StrictBool
 
 
-def _result(value, status=200):
-    return JSONResponse(value, status_code=status, headers={"Cache-Control": "private, no-store"})
-
-
 def _listing(store, owner, query, offset, template):
     condition = "r.owner=?" if owner is not None else "t.public=1"
     terms = [owner] if owner is not None else []
@@ -48,7 +43,7 @@ def _listing(store, owner, query, offset, template):
             WHERE {condition} AND instr(lower(r.name||' '||t.creator||' '||t.example),lower(?))>0
             ORDER BY t.rowid DESC LIMIT 13 OFFSET ?
         """, (*terms, query.strip(), offset)).fetchall()
-    return _result({"templates": [
+    return private_json({"templates": [
         {"id": row["id"], "name": row["name"], "creator": row["creator"], "example": row["example"],
          "brief": row["brief"], "public": bool(row["public"]), "preview": b64encode(row["preview"]).decode("ascii")}
         for row in rows[:12]
@@ -63,7 +58,7 @@ def register_creator_templates(app: FastAPI, router: APIRouter, store: ArtworkSt
         if owned.key.digest != body.deck_revision:
             raise ArtworkConflict("The deck changed. Reopen Artwork before saving.")
         if bool(body.candidate) == bool(body.revision) or (body.candidate and body.copy_number):
-            return _result({"detail": "Choose exactly one sample."}, 422)
+            return private_json({"detail": "Choose exactly one sample."}, status=422)
         owned.require_face(body.oracle, body.face, body.copy_number)
         if body.candidate:
             with store.connection() as db:
@@ -83,7 +78,7 @@ def register_creator_templates(app: FastAPI, router: APIRouter, store: ArtworkSt
         try:
             brief = checked_theme_brief(brief)
         except ValueError as exc:
-            return _result({"detail": str(exc)}, 422)
+            return private_json({"detail": str(exc)}, status=422)
         example = _face_fields(owned.cards, image.oracle, image.face)["name"]
         # Do not retain any source asset ID, owner ID in public output, or deck references.
         sample = artwork_preview_webp(image.png, image.asset, width=488)
@@ -93,7 +88,7 @@ def register_creator_templates(app: FastAPI, router: APIRouter, store: ArtworkSt
                        (identifier, owned.key.owner, body.name, brief))
             db.execute("INSERT INTO art_creator_templates VALUES (?,?,?,?,?)",
                        (identifier, guest["display_name"], example, int(body.public), sample))
-        return _result({"id": identifier, "public": body.public}, 201)
+        return private_json({"id": identifier, "public": body.public}, status=201)
 
     @app.get("/api/v1/public/artwork/templates")
     def community_templates(template: Identifier | None = None, q: str = Query("", max_length=100), offset: int = Query(0, ge=0)):
@@ -111,7 +106,7 @@ def register_creator_templates(app: FastAPI, router: APIRouter, store: ArtworkSt
                 (int(body.public), guest["display_name"], template, template, guest["guest_id"]))
             if changed.rowcount != 1:
                 raise ArtworkNotFound("Template unavailable.")
-        return _result({"public": body.public})
+        return private_json({"public": body.public})
 
     @app.delete("/api/v1/me/artwork/templates/{template}", dependencies=write)
     def delete_template(template: Identifier, guest=Depends(_guest)):
@@ -120,4 +115,4 @@ def register_creator_templates(app: FastAPI, router: APIRouter, store: ArtworkSt
                     AND EXISTS (SELECT 1 FROM art_creator_templates WHERE recipe=?)""",
                     (template, guest["guest_id"], template)).rowcount != 1:
                 raise ArtworkNotFound("Template unavailable.")
-        return _result({"ok": True})
+        return private_json({"ok": True})

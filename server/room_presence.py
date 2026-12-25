@@ -19,7 +19,7 @@ from .lobby_lifecycle import (
 )
 from .room_codex_backfill import AVAILABLE_SEAT, claim_lobby_seat, has_backfills, seat_for_join
 from .request_auth import (
-    RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, same_http_origin,
+    RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error, private_json as _private, same_http_origin,
 )
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
@@ -163,10 +163,6 @@ async def maintain_lobby_leases(store: ServerStore) -> None:
     while True:
         await asyncio.to_thread(store.expire_lobbies)
         await asyncio.sleep(30)
-
-
-def _private(value: dict) -> JSONResponse:
-    return JSONResponse(value, headers={"Cache-Control": "private, no-store"})
 
 
 def _same_origin(request: Request) -> None:

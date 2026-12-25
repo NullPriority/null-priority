@@ -3,7 +3,7 @@ import "./game-menu.css";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
 import type { useTablePriority } from "./useTablePriority";
-import type { GameLifecycle, SystemStatus } from "./api";
+import { triggerBlobDownload, type GameLifecycle, type SystemStatus } from "./api";
 
 export type MoveFeedback = { interactionId: string; action: string; receipt: string; revision: number; roundTripMs: number };
 
@@ -65,12 +65,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
       lastTableSaveMs: lifecycle?.persistence.last_authoritative_seconds == null
         ? null : Math.round(lifecycle.persistence.last_authoritative_seconds * 1000),
     };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }));
-    const download = document.createElement("a");
-    download.href = url;
-    download.download = "quorune-playtest-feedback.json";
-    download.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }), "quorune-playtest-feedback.json");
   }
 
   return <details className="game-menu" onToggle={event => setExpanded(event.currentTarget.open)} onKeyDown={(event) => {

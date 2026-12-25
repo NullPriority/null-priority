@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -38,6 +39,11 @@ class PrivateResponseHeaders:
             await send(message)
 
         await self.app(scope, receive, send_with_private_headers)
+
+
+def private_json(payload: Any, *, status: int = 200) -> JSONResponse:
+    """Return a JSON response that must not be stored by shared or browser caches."""
+    return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
 
 
 class RequestRuntime(Protocol):

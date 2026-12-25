@@ -4,7 +4,7 @@ import { artworkGalleryImage } from "./artworkGalleryImages";
 import { studioPrintingSource } from "./ArtworkBaseSource";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { useEffect, useState } from "react";
-import { request } from "./api";
+import { errorMessage, request } from "./api";
 import type { ArtworkCard } from "./deckArtworkWorkspace";
 import type { ArtworkInputPrinting } from "./ArtworkBaseSource";
 import { artworkTemplateGroups, readArtworkRecipe, type ArtworkRecipe, type ArtworkTemplateGroup, type RecipeIngredient } from "./artworkTemplates";
@@ -57,7 +57,7 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
     setNotice("");
     try { await operation(); setNotice(message); return true; }
     catch (error) {
-      setProblem(error instanceof Error ? error.message : "Couldn’t update the recipe library.");
+      setProblem(errorMessage(error, "Couldn’t update the recipe library."));
       return false;
     } finally { setPending(false); }
   }
@@ -202,7 +202,7 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
         setSelected(result.map(row => row.category));
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn’t read this reference image.");
+      setError(errorMessage(err, "Couldn’t read this reference image."));
     } finally { setReading(false); }
   }
 

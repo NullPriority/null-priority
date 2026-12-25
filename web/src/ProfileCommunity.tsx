@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { api, type Friendship, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
+import { api, errorMessage, type Friendship, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import "./profile-workflow.css";
 import { SystemAccountsPanel } from "./SystemAccountsPanel";
@@ -76,7 +76,7 @@ export function PrivateProfileCommunity() {
           ? (next ? [{ ...friend, ...next }] : []) : [friend]),
       });
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+      setProblem(errorMessage(caught, "Could not update this friendship."));
     } finally {
       setPending(undefined);
     }
@@ -225,7 +225,7 @@ export function PublicPlayerProfile({ id }: { id: string }) {
         : accept ? api.acceptFriend(current.id) : api.removeFriend(current.id));
       setData((prior) => prior?.profile.id === id ? { ...prior, profile: { ...prior.profile, friendship } } : prior);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not update this friendship.");
+      setProblem(errorMessage(caught, "Could not update this friendship."));
     } finally {
       setSaving(false);
     }
