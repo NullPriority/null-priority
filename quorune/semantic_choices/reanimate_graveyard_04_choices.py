@@ -59,6 +59,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 @dataclass(frozen=True)
@@ -291,9 +292,7 @@ class WizardsSpellbookChoiceHandler:
                 "Copy that card. You may cast the copy."
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["_d20_roll"] = roll
         continuation["_branch"] = branch

@@ -33,6 +33,7 @@ from quorune.zone_trigger_events import (
     normalized_zone_trigger_events,
 )
 from native_database_fixture import native_database_teardown
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -63,18 +64,13 @@ class F2Wave4Tests(InheritedNativeFixture, unittest.TestCase):
         for cap in ("effect.choice.optional_fixed", "library.select.fixed_controller", "life.change.effect"):
             self.assertIn(cap, combat_node.capability_dependencies)
 
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_paired_kicker_entry_life_guards_and_occurrence_propagation(self):
         effect = paired_kicker_entry_life_effect(3)

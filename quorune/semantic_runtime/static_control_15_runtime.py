@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b7_14_runtime ===
@@ -175,8 +176,7 @@ def controlled_equipment_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all Equipment permanents controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -529,8 +529,7 @@ def _apply_eot_pt_mod(
 
 def rookie_mistake_legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -966,8 +965,7 @@ def is_land_controlled_by(
 
 def legal_controlled_land_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of all lands on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()

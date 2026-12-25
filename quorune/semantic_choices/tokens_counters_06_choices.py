@@ -83,12 +83,12 @@ from ..semantic_runtime.tokens_counters_03_runtime import (
     legal_zenith_flare_targets,
     normalize_counter_removals,
 )
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 
 # === p2_b2_30_choices ===
 from .semantic_choice_helpers_02 import shared_continuation_reason as _reason
+from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 
@@ -336,10 +336,7 @@ class NetherbornAltarChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_29_version',
-                               'Unsupported p2_b4_29_version for Netherborn Altar')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_29_version', 'Unsupported p2_b4_29_version for Netherborn Altar')
         lki = effect.get("last_known_soul_counters")
         lki_int = int(lki) if lki is not None else None
 
@@ -397,10 +394,7 @@ class NetherbornAltarChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_29_version',
-                               'Unsupported p2_b4_29_version for Netherborn Altar')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_29_version', 'Unsupported p2_b4_29_version for Netherborn Altar')
         lki = effect.get("last_known_soul_counters")
         lki_int = int(lki) if lki is not None else None
 
@@ -491,10 +485,7 @@ class SelectiveAdaptationChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_29_version',
-                               'Unsupported p2_b4_29_version for Selective Adaptation')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_29_version', 'Unsupported p2_b4_29_version for Selective Adaptation')
 
         revealed = _revealed_cards_for_effect(context, actor, effect)
         revealed_refs = tuple(str(c.ref) for c in revealed)
@@ -595,10 +586,7 @@ class SelectiveAdaptationChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_29_version',
-                               'Unsupported p2_b4_29_version for Selective Adaptation')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_29_version', 'Unsupported p2_b4_29_version for Selective Adaptation')
 
         revealed = _revealed_cards_for_effect(context, actor, effect)
         revealed_refs = tuple(str(c.ref) for c in revealed)
@@ -777,10 +765,7 @@ class TayamEtbVigilanceCounterChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Tayam (ETB vigilance counter)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Tayam (ETB vigilance counter)')
         entering_ref = str(effect.get("entering_ref") or "")
         return automatic_preparation(
             continuation_effect=FrozenMap(
@@ -806,10 +791,7 @@ class TayamEtbVigilanceCounterChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Tayam (ETB vigilance counter)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Tayam (ETB vigilance counter)')
         entering_ref = str(effect.get("entering_ref") or "")
         return intent_completion(
             intent=TayamEtbVigilanceCounterIntent(
@@ -857,10 +839,7 @@ class TayamMillReturnChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Tayam (mill and return)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Tayam (mill and return)')
         phase = str(effect.get("phase") or "mill_and_return")
         removals = normalize_counter_removals(effect.get("counter_removals"))
         return_ref = str(effect.get("return_ref") or "")
@@ -977,10 +956,7 @@ class TayamMillReturnChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Tayam (mill and return)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Tayam (mill and return)')
         phase = str(effect.get("phase") or "return")
         selected = _extract_single_ref(response, "return_ref")
 
@@ -1041,10 +1017,7 @@ class ZenithFlareChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Zenith Flare')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Zenith Flare')
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
@@ -1121,10 +1094,7 @@ class ZenithFlareChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_30_version',
-                               'Unsupported p2_b4_30_version for Zenith Flare')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_30_version', 'Unsupported p2_b4_30_version for Zenith Flare')
         target_ref = _extract_single_ref(response, "target_ref")
         return intent_completion(
             intent=ZenithFlareIntent(

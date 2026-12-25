@@ -87,10 +87,6 @@ def _slug(value: str) -> str:
     return result[:160] or "unknown"
 
 
-def _sorted_strings(values: Iterable[str]) -> list[str]:
-    return sorted({str(value) for value in values if str(value)})
-
-
 def load_json(path: str | Path) -> dict[str, Any]:
     from quorune.frontier_storage import unpack_frontier_document
 

@@ -28,6 +28,12 @@ from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _c
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
 from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b5_37_runtime ===
@@ -208,9 +214,7 @@ def _shuffle_library_deterministic(
     *,
     reason: str = "shuffle",
 ) -> None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return
     try:
@@ -240,9 +244,7 @@ def _shuffle_library_deterministic(
 
 
 def _effective_max_hand_size(sink: Any, seat: str) -> int | None:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return DAYS_UNDOING_DEFAULT_MAX_HAND_SIZE
     stats = getattr(pstate, "stats", None)
@@ -277,9 +279,7 @@ def legal_metamorphose_put_cards(
     opponent: str,
 ) -> tuple[Any, ...]:
     """All artifact, creature, enchantment, or land cards in ``opponent``'s hand."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(opponent)
+    state, pstate = shared_resolve_state_player(host_or_query, opponent, _resolve_state)
     cards = getattr(state, "cards", None) or {}
     hand_ids = list((getattr(pstate, "zones", None) or {}).get("hand", ()))
     result: list[Any] = []
@@ -328,13 +328,9 @@ def was_metamorphose_target_tucked(
     target_ref: str,
 ) -> bool | None:
     """Return True/False if a resolution rider was recorded, else None."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(caster)
-    if pstate is None:
-        return None
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, caster, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return None
     bucket = stats.get(METAMORPHOSE_RIDER_KEY)
     if not isinstance(bucket, Mapping):
@@ -809,8 +805,7 @@ def legal_player_seats(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_returnable_graveyard_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of artifact, instant, or sorcery cards in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -826,8 +821,7 @@ def legal_returnable_graveyard_refs(host_or_query: Any, seat: str) -> tuple[str,
 
 def legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -934,10 +928,7 @@ def bind_p2_b5_39_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_39_OPS:
         return None
-    if raw_effect.get("p2_b5_39_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_39_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_39_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

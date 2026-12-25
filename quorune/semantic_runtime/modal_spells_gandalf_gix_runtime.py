@@ -36,6 +36,11 @@ from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
 from .semantic_runtime_helpers_09 import (
     shared_creature_effective_power,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -243,12 +248,9 @@ def gandalf_chosen_modes(
     source_object_id: str,
     source_ref: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     bucket = stats.get(GANDALF_MODES_STATS_KEY)
     if not isinstance(bucket, Mapping):
@@ -267,8 +269,7 @@ def _record_gandalf_mode(
     source_ref: str,
     mode: str,
 ) -> None:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return
     bucket = _ensure_stats_dict(pstate, GANDALF_MODES_STATS_KEY)
@@ -287,8 +288,7 @@ def _clear_gandalf_modes(
     source_object_id: str,
     source_ref: str,
 ) -> None:
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return
     stats = getattr(pstate, "stats", None)
@@ -306,8 +306,7 @@ def _clear_gandalf_modes(
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_permanents(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -327,8 +326,7 @@ def legal_graveyard_creature_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -420,8 +418,7 @@ def tied_greatest_power_creatures(
     host_or_query: Any,
     seat: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     controlled = [
         card
         for card in cards.values()
@@ -760,8 +757,7 @@ def _execute_gix_counters_lifelink(
                 ann["keywords"] = ["lifelink"]
             details["counters_added"] = int(intent.counters)
             details["granted_lifelink"] = True
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(
@@ -778,8 +774,7 @@ def _execute_gix_destroy_small(
     sink: Any,
     intent: GixDestroySmallIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     targets = [
         card
         for card in cards.values()
@@ -836,8 +831,7 @@ def _execute_gix_return_creatures(
         "mode": GIX_MODE_RETURN_CREATURES,
         "returned_refs": returned_refs,
     }
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(
@@ -868,8 +862,7 @@ def _execute_gix_sacrifice_greatest(
             owner = str(getattr(card, "owner", None) or intent.opponent)
             _move_card_via_engine_or_state(sink, card, "graveyard", owner)
             details["sacrificed_ref"] = str(card.ref)
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is not None:
         _ensure_stats_list(pstate, GIX_STATS_KEY).append(dict(details))
     _log_event(

@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_10 import shared_numeric_power
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -213,8 +214,7 @@ def clear_turtle_duck_eot_effects(state: Any, turn_sequence: int) -> int:
 
 def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creatures controlled by ``seat`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for player in getattr(state, "players", {}).values():
         for oid in player.zones.get("battlefield", ()):

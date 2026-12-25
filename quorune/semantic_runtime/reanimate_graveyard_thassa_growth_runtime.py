@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_05 import (
     shared_can_pay_generic_mana,
     shared_resolve_target_ref_from_effect_or_item,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -158,9 +159,7 @@ from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as 
 
 
 def _count_named_in_graveyard(host_or_query: Any, controller: str, card_name: str) -> int:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return 0
     zones = getattr(pstate, "zones", None) or {}
@@ -231,9 +230,7 @@ def _execute_thassas_intervention_look(
     sink: Any,
     intent: ThassasInterventionLookIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -328,9 +325,7 @@ def _execute_thassas_intervention_counter(
     sink: Any,
     intent: ThassasInterventionCounterIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -417,9 +412,7 @@ def _execute_growth_cycle_pump(
     sink: Any,
     intent: GrowthCyclePumpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

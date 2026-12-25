@@ -29,6 +29,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.combat_triggers_08_runtime import (
     COMMON_GOAL_CAPABILITY,
@@ -528,9 +529,7 @@ class CommonGoalChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_06_version for {COMMON_GOAL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_own = legal_controlled_creatures(context, actor)
         legal_opp = legal_opponent_creatures(context, actor)
 
@@ -1031,9 +1030,7 @@ class DathonTembaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_06_version for {DATHON_NAME} (Temba)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_all_creatures(context)
 
         if "target_ref" in effect:

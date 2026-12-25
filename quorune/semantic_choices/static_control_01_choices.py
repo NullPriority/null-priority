@@ -88,6 +88,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_strict_choice_value,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b1_16_choices ===
@@ -761,9 +762,7 @@ class UnstableExperimentChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_18_version for {UNSTABLE_EXPERIMENT_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_players = legal_players_for_unstable_experiment(context, actor)
         legal_creatures = legal_creatures_for_unstable_experiment(context, actor)
 
@@ -951,9 +950,7 @@ class WeSayTheeNayTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_18_version for {WE_SAY_THEE_NAY_NAME} (teamwork)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "declared" in effect and effect["declared"] is not None:
             declared = bool(effect["declared"])
@@ -1082,9 +1079,7 @@ class WeSayTheeNayChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_18_version for {WE_SAY_THEE_NAY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         used_teamwork = bool(effect.get("used_teamwork", False))
         raw_paid = effect.get("tax_paid")
         tax_paid = bool(raw_paid) if raw_paid is not None else None

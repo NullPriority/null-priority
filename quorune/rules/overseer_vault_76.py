@@ -269,18 +269,6 @@ def lower_overseer_effect(effect: Mapping[str, Any], context: Any) -> OverseerQu
     )
 
 
-def _controlled_quest_permanents(host: Any, actor: str) -> list[tuple[Any, int]]:
-    results: list[tuple[Any, int]] = []
-    for card in host.state.cards.values():
-        if card.zone != "battlefield" or card.phased_out or card.controller != actor:
-            continue
-        qty = int((card.counters or {}).get(OVERSEER_QUEST_COUNTER, 0))
-        if qty > 0:
-            results.append((card, qty))
-    results.sort(key=lambda pair: pair[0].object_id)
-    return results
-
-
 def _resolve_battlefield_ref(host: Any, ref: str) -> Any | None:
     for card in host.state.cards.values():
         if card.ref == ref and card.zone == "battlefield" and not card.phased_out:

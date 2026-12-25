@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -232,8 +236,7 @@ def legal_blatant_thievery_targets_by_opponent(
     controller: str,
 ) -> dict[str, tuple[str, ...]]:
     """Map each active opponent to the refs of legal targetable permanents they control."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: dict[str, tuple[str, ...]] = {}
     for opp in legal_blatant_thievery_opponents(state, controller):
         refs: list[str] = []
@@ -289,8 +292,7 @@ def legal_fireminds_foresight_targets_by_mv(
     controller: str,
 ) -> dict[int, tuple[str, ...]]:
     """Map mana values (3, 2, 1) to refs of matching instant cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     grouped: dict[int, list[str]] = {3: [], 2: [], 1: []}
     for card in cards.values():
         if not _in_library(card):
@@ -348,10 +350,7 @@ def bind_p2_b4_45_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_45_OPS:
         return None
-    if raw_effect.get("p2_b4_45_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_45_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_45_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

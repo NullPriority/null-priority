@@ -18,6 +18,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_10 import shared_numeric_power
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -157,8 +158,7 @@ def _destroy_permanent(sink: Any, card: Any) -> bool:
 
 def legal_battlefield_permanent_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for player in getattr(state, "players", {}).values():
         for oid in player.zones.get("battlefield", ()):

@@ -23,6 +23,10 @@ from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -98,8 +102,7 @@ def _is_equipment_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
 
 def legal_creature_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -112,8 +115,7 @@ def count_controlled_equipment(host_or_query: Any, controller: str) -> int:
     """Count Equipment permanents on the battlefield controlled by ``controller``."""
     if not controller:
         return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return sum(
         1
         for card in cards.values()
@@ -218,10 +220,8 @@ def is_sahagin_unblockable(
     state = _resolve_state(host_or_query)
     controller = str(getattr(card, "controller", "") or "")
     pstate = getattr(state, "players", {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(SAHAGIN_STATS_KEY)
     if not isinstance(riders, list):

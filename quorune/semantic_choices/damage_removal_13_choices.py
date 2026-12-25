@@ -92,6 +92,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_nonempty_str_for_keys,
     shared_extract_normalized_mode_for_keys,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b4_08_choices ===
@@ -490,9 +491,7 @@ class BobReluctantHydraAgentChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_26_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_26_version for {BOB_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = BobReluctantHydraAgentIntent(
             actor=actor,
             source_ref=source_ref,
@@ -519,9 +518,7 @@ class BobReluctantHydraAgentChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_26_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_26_version for {BOB_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = BobReluctantHydraAgentIntent(
             actor=actor,
             source_ref=source_ref,
@@ -583,9 +580,7 @@ class CallDamageControlChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "modes" in effect:
             modes = _extract_str_tuple(effect.get("modes"), "modes")
@@ -675,9 +670,7 @@ class CallDamageControlChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         modes = _extract_str_tuple(response, "modes", "mode")
         self._validate_modes(modes)
@@ -757,9 +750,7 @@ class CallDamageControlReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         modes = _extract_str_tuple(effect.get("modes"), "modes")
         legal = legal_graveyard_cards_for_modes(context, actor, modes)
 
@@ -863,9 +854,7 @@ class CallDamageControlReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_26_version for {CALL_DAMAGE_CONTROL_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         modes = _extract_str_tuple(effect.get("modes"), "modes")
         card_refs = _extract_str_tuple(
             response, "card_refs", "target_refs", "selected_refs", "refs"

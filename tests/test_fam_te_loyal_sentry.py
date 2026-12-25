@@ -15,6 +15,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.occurrence_object_results import block_counterpart_zone_capabilities
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -33,18 +34,13 @@ class FamTriggerEffectLoyalSentryTests(InheritedNativeFixture, unittest.TestCase
         )
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertEqual((), ir.material_residuals)
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
         node = ir.faces[0].nodes[0]
         self.assertEqual(

@@ -29,6 +29,10 @@ from .semantic_runtime_helpers_06 import (
     shared_resolve_mana_value,
 )
 from .semantic_runtime_helpers_10 import shared_mana_value_from_cost
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -276,8 +280,7 @@ def _record_teamwork_on_stack(
 
 def legal_teamwork_creatures(host_or_query: Any, seat: str, source_ref: str = "") -> tuple[str, ...]:
     """Return refs of untapped creatures on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -318,8 +321,7 @@ def legal_cruel_alliance_targets(
     teamwork_used: bool,
 ) -> tuple[str, ...]:
     """Return legal creature target refs for Cruel Alliance."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -362,8 +364,7 @@ def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, .
 
 def hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return all card refs currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_hand(card):
@@ -378,8 +379,7 @@ def hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_nonland_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of nonland cards currently in ``seat``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_hand(card):
@@ -510,10 +510,7 @@ def bind_p2_b5_15_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_15_OPS:
         return None
-    if raw_effect.get("p2_b5_15_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_15_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_15_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

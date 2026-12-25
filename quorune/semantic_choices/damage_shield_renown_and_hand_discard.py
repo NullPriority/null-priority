@@ -51,6 +51,7 @@ from .semantic_choice_helpers_01 import shared_resolve_controller_from_effect_or
 
 
 from .semantic_choice_helpers_02 import shared_resolve_source_ref as _resolve_source_ref
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 @dataclass(frozen=True)
@@ -109,9 +110,7 @@ class EnshroudingMistChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(
@@ -239,9 +238,7 @@ class NightsnareTargetChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_opponents"] = opponents
 
         request = SemanticChoiceRequest(
@@ -371,9 +368,7 @@ class NightsnareChooseNonlandChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["nonland_refs"] = nonland_refs
         continuation["hand_refs"] = all_hand_refs
@@ -508,9 +503,7 @@ class NightsnareOpponentDiscardTwoChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_opponent"] = target_opponent
         continuation["hand_refs"] = all_hand_refs
 

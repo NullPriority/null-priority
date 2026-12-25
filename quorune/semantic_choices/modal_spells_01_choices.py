@@ -83,6 +83,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_for_keys,
 )
 from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b3_20_choices ===
@@ -135,11 +136,7 @@ class BrimazIncubateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Brimaz incubate effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Brimaz incubate requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Brimaz incubate effect version is invalid", "Brimaz incubate requires a valid actor")
         amount = max(0, int(effect.get("_mana_value", 0) or 0))
         source_ref = str(effect.get("_source_ref") or BRIMAZ_NAME)
         return automatic_preparation(
@@ -182,11 +179,7 @@ class BrimazProliferateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Brimaz proliferate effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Brimaz proliferate requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Brimaz proliferate effect version is invalid", "Brimaz proliferate requires a valid actor")
         candidates = _eligible_counter_permanents(context.query)
         if not candidates:
             return automatic_preparation(
@@ -295,11 +288,7 @@ class DromokasCommandChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_80",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_20_version") != 1:
-            raise SemanticChoiceError("Dromoka's Command effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Dromoka's Command requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_20_version", "Dromoka's Command effect version is invalid", "Dromoka's Command requires a valid actor")
         raw_modes = tuple(str(m) for m in (effect.get("_modes") or ()))
         if len(raw_modes) != 2 or len(set(raw_modes)) != 2 or any(m not in DROMOKAS_MODE_ORDER for m in raw_modes):
             raise SemanticChoiceError(

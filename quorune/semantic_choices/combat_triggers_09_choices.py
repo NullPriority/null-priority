@@ -101,7 +101,10 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import choice_source_binding
-from .model import require_choice_version
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+)
 
 
 # === p2_b1_24_choices ===
@@ -739,10 +742,7 @@ class OpenIntoWonderChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_25_version',
-                               'Unsupported p2_b4_25_version for Open into Wonder')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_25_version', 'Unsupported p2_b4_25_version for Open into Wonder')
         x_raw = effect.get("x_value", 0)
         x_value = max(0, int(x_raw)) if x_raw is not None else 0
         turn_seq = _current_turn_sequence(context)
@@ -858,10 +858,7 @@ class OpenIntoWonderChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_25_version',
-                               'Unsupported p2_b4_25_version for Open into Wonder')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_25_version', 'Unsupported p2_b4_25_version for Open into Wonder')
         x_raw = effect.get("x_value", 0)
         x_value = max(0, int(x_raw)) if x_raw is not None else 0
         turn_seq = _current_turn_sequence(context)
@@ -1191,9 +1188,7 @@ class DemonfireChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["x_value"] = x_value
         continuation["prevent_damage"] = prevent_damage
 

@@ -54,6 +54,11 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_resolve_mana_spent
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+)
 from ..semantic_runtime.static_control_wall_gyrus_runtime import (
     GYRUS_ATTACK_CAPABILITY,
     GYRUS_ATTACK_HANDLER_ID,
@@ -647,11 +652,7 @@ class WallOfStolenIdentityChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Wall of Stolen Identity')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Wall of Stolen Identity', _current_turn_sequence)
 
         # Pre-supplied choice or explicit decline skips prompt.
         if "chosen_ref" in effect:
@@ -739,10 +740,7 @@ class WallOfStolenIdentityChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Wall of Stolen Identity')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Wall of Stolen Identity')
         legal = legal_copy_targets_for_wall(context, source_ref)
         chosen_ref = _extract_optional_ref(response, "chosen_ref")
         if chosen_ref is not None and chosen_ref not in legal:
@@ -796,10 +794,7 @@ class GyrusEtbCountersChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
         mana_spent = _resolve_mana_spent(effect, context)
         turn_seq = _current_turn_sequence(context)
         intent = GyrusEtbCountersIntent(
@@ -829,10 +824,7 @@ class GyrusEtbCountersChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
         mana_spent = _resolve_mana_spent(effect, context)
         turn_seq = _current_turn_sequence(context)
         intent = GyrusEtbCountersIntent(
@@ -894,10 +886,7 @@ class GyrusAttackReanimateChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
         defending_player = (
             str(effect["defending_player"])
             if effect.get("defending_player")
@@ -1001,10 +990,7 @@ class GyrusAttackReanimateChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_35_version',
-                               'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_35_version', 'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
         defending_player = (
             str(effect["defending_player"])
             if effect.get("defending_player")
@@ -1043,7 +1029,6 @@ from .semantic_choice_helpers_02 import (
 )
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 
 
 def _extract_target_pair(response: Any) -> tuple[str, str]:
@@ -1107,9 +1092,7 @@ class RookieMistakeChoiceHandler:
                 intent=intent,
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
 
         if isinstance(boost_ref, str) and boost_ref in legal_refs:
             remaining = tuple(r for r in legal_refs if r != boost_ref)

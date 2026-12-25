@@ -34,6 +34,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
 )
 from .model import capability_choice_context
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -108,9 +109,7 @@ class SoulParryChoiceHandler:
             )
 
         max_targets = min(SOUL_PARRY_MAX_TARGETS, len(legal_refs))
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["legal_refs"] = legal_refs
 
         request = SemanticChoiceRequest(

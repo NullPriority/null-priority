@@ -94,6 +94,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b3_31_choices ===
@@ -464,11 +465,7 @@ class ChaosMutationChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_92",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_32_version") != 1:
-            raise SemanticChoiceError("Chaos Mutation effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Chaos Mutation requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_32_version", "Chaos Mutation effect version is invalid", "Chaos Mutation requires a valid actor")
 
         raw_targets = effect.get("_targets") or ()
         parsed_targets: list[tuple[str, str | None]] = []
@@ -570,11 +567,7 @@ class FalkenrathGorgerDiscardChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Falkenrath Gorger discard effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Falkenrath Gorger discard requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Falkenrath Gorger discard effect version is invalid", "Falkenrath Gorger discard requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Falkenrath Gorger discard requires a valid source_ref")
@@ -748,11 +741,7 @@ class FloodOfTearsChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Flood of Tears effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Flood of Tears requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Flood of Tears effect version is invalid", "Flood of Tears requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Flood of Tears requires a valid source_ref")
@@ -803,11 +792,7 @@ class FloodOfTearsPutChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_02_version") != 1:
-            raise SemanticChoiceError("Flood of Tears put effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Flood of Tears put requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_02_version", "Flood of Tears put effect version is invalid", "Flood of Tears put requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Flood of Tears put requires a valid source_ref")

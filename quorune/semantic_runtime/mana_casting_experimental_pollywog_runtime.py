@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -117,8 +118,7 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 
 def _discard_one_card(sink: Any, controller: str, card_oid: str) -> bool:
     """Move ``card_oid`` from ``controller``'s hand to graveyard."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return False
     hand = pstate.zones.get("hand") or []
@@ -141,8 +141,7 @@ def _discard_one_card(sink: Any, controller: str, card_oid: str) -> bool:
 
 def _move_card_to_hand(sink: Any, controller: str, card_oid: str) -> bool:
     """Move ``card_oid`` from graveyard to ``controller``'s hand."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return False
     graveyard = pstate.zones.get("graveyard") or []
@@ -194,8 +193,7 @@ def _move_card_to_exile(sink: Any, controller: str, card_oid: str) -> bool:
 
 def legal_hand_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -224,8 +222,7 @@ def graveyard_instant_sorcery_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of instant and sorcery cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cards = getattr(state, "cards", None) or {}
@@ -256,9 +253,7 @@ def _create_weird_token(
     """Create an X/X blue and red Weird creature token under ``controller``."""
     from ..entity_models import CardInstance
 
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None)
@@ -357,8 +352,7 @@ def is_mutate_creature_spell(
 
 def pollywog_symbiote_count(host_or_query: Any, controller: str) -> int:
     """Return the number of Pollywog Symbiotes controlled by ``controller`` on the battlefield."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return 0
     cards = getattr(state, "cards", None) or {}

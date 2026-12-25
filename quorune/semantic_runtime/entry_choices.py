@@ -23,6 +23,7 @@ from .zone_replacement_model import (
     ZoneChangeSubjectSnapshot,
     ZoneDestinationIntent,
 )
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,12 +90,15 @@ class RiotEntryChoiceHandler:
             },
             field="Riot entry choice",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Riot entry handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported Riot entry schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Riot must handle a zone change")
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Riot entry handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Riot entry schema version",
+            event=self.event,
+            event_msg="Riot must handle a zone change",
+        )
         return RiotEntryChoiceNode(
             counter_name=descriptor["counter_name"],
             amount=descriptor["amount"],
@@ -266,14 +270,15 @@ class ReadAheadEntryChoiceHandler:
             },
             field="Read Ahead entry choice",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Read Ahead entry handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported Read Ahead entry schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Read Ahead must handle a zone change")
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Read Ahead entry handler identity changed",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Read Ahead entry schema version",
+            event=self.event,
+            event_msg="Read Ahead must handle a zone change",
+        )
         raw_chapters = descriptor["chapter_numbers"]
         if not isinstance(raw_chapters, (list, tuple)):
             raise SemanticNodeError(

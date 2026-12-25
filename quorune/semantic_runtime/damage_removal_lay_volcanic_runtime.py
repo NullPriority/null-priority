@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_legal_zone_card_refs,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -150,8 +154,7 @@ def _draw_one_card(sink: Any, controller: str) -> str | None:
 
 def count_plains_controlled(host_or_query: Any, controller: str) -> int:
     """Count battlefield permanents controlled by ``controller`` with subtype Plains."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -183,8 +186,7 @@ def legal_lay_down_arms_targets(host_or_query: Any, controller: str) -> tuple[st
 
 def legal_volcanic_spite_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures, planeswalkers, and battles."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not getattr(card, "ref", None):
@@ -201,8 +203,7 @@ def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 def volcanic_spite_did_fizzle(host_or_query: Any, controller: str, source_ref: str) -> bool:
     """Return True if the preceding damage intent for ``source_ref`` fizzled."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return False
     stats = getattr(pstate, "stats", None) or {}

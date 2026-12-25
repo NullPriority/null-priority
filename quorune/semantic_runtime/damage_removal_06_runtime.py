@@ -35,6 +35,10 @@ from .semantic_runtime_helpers_06 import shared_shuffle_library
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 
 # === p2_b5_03_runtime ===
@@ -220,8 +224,7 @@ def legal_any_targets_for_chain_lightning(host_or_query: Any) -> tuple[str, ...]
 
 def controlled_land_count(host_or_query: Any, seat: str) -> int:
     """Count lands currently on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if not _on_battlefield(card):
@@ -327,10 +330,7 @@ def bind_p2_b5_03_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_03_OPS:
         return None
-    if raw_effect.get("p2_b5_03_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_03_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_03_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -856,8 +856,7 @@ def legal_graveyard_cards_for_mode(
     """Return refs of cards in ``seat``'s graveyard matching ``mode``."""
     if mode not in CALL_DAMAGE_CONTROL_MODES:
         return ()
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -978,10 +977,7 @@ def bind_p2_b5_26_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_26_OPS:
         return None
-    if raw_effect.get("p2_b5_26_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_26_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_26_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

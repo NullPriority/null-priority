@@ -71,6 +71,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b3_55_choices ===
@@ -666,9 +667,7 @@ class ChainLightningChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {CHAIN_LIGHTNING_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_any_targets_for_chain_lightning(context)
 
         if "target_ref" in effect:
@@ -1013,9 +1012,7 @@ class EdgeOfAutumnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         land_count = controlled_land_count(context, actor)
 
         if land_count > EDGE_OF_AUTUMN_MAX_LANDS:
@@ -1136,9 +1133,7 @@ class EdgeOfAutumnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         land_count = controlled_land_count(context, actor)
         if land_count > EDGE_OF_AUTUMN_MAX_LANDS:
             return intent_completion(
@@ -1216,9 +1211,7 @@ class EdgeOfAutumnCyclingChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_03_version for {EDGE_OF_AUTUMN_NAME} (cycling)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_lands_controlled_by(context, actor)
 
         if "sacrifice_land_ref" in effect:

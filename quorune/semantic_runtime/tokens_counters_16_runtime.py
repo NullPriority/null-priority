@@ -22,6 +22,11 @@ from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
 from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_43_runtime ===
@@ -701,12 +706,9 @@ def axgard_artisan_already_triggered_this_turn(
     """Return True if this Axgard Artisan object already triggered this turn (CR 400.7)."""
     if not source_object_id:
         return False
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     record = stats.get(AXGARD_ARTISAN_STATS_KEY)
     if not isinstance(record, Mapping):
@@ -744,8 +746,7 @@ def should_trigger_axgard_artisan(
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -758,8 +759,7 @@ def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_graveyard_mv3_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of cards in ``controller``'s graveyard with mana value >= 3."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":

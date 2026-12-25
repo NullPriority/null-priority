@@ -106,3 +106,63 @@ def place_source_on_battlefield(
         },
     )[0]
     return engine._resolve_object(seat, worker_ref, zones={"battlefield"})
+
+
+def compile_and_bind_capability_closed_program(
+    case: Any,
+    record: Any,
+    *,
+    compile_fn: Callable[..., Any],
+    semantic_registry_cls: type[Any],
+    bind_fn: Callable[..., Any],
+    profile: str = "commander_review",
+) -> tuple[Any, Any]:
+    """Compile a capability-closed card program, bind its runtime, and assert zero blockers."""
+    program = compile_fn(
+        case.pinned_db,
+        record,
+        semantic_registry=semantic_registry_cls(),
+        capability_registry=case.registry,
+        capability_profile=profile,
+    )
+    case.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
+    case.assertEqual([], program.trust_closure.get("blockers"))
+    bound = bind_fn(
+        program,
+        capability_registry=case.registry,
+        profile=profile,
+    )
+    case.assertEqual([], bound.get("blockers"))
+    return program, bound
+
+
+def compile_exact_card_and_programs(
+    case: Any,
+    record: Any,
+    *,
+    registry: Any,
+    compile_fn: Callable[..., Any],
+    programs_fn: Callable[..., Any],
+    profile: str = "commander_review",
+    trust_level: str | None = None,
+    include_residuals_msg: bool = False,
+) -> tuple[Any, Any]:
+    """Compile an oracle card, assert exact status, and return ``(ir, programs)``."""
+    ir = compile_fn(
+        record,
+        capability_registry=registry,
+        capability_profile=profile,
+    )
+    if include_residuals_msg:
+        case.assertEqual("exact", ir.status, ir.material_residuals)
+    else:
+        case.assertEqual(ir.status, "exact")
+        case.assertEqual(ir.material_residuals, ())
+    prog_kwargs: dict[str, Any] = {
+        "capability_registry": registry,
+        "capability_profile": profile,
+    }
+    if trust_level is not None:
+        prog_kwargs["trust_level"] = trust_level
+    programs = programs_fn(case.db, record, **prog_kwargs)
+    return ir, programs

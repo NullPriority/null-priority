@@ -23,6 +23,11 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -139,9 +144,7 @@ from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 def _exile_top_library_card(sink: Any, seat: str) -> Any | None:
     """Exile the top card of ``seat``'s library (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None)
@@ -276,8 +279,7 @@ def legal_target_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_target_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _on_battlefield(card) and _card_is_creature(host_or_query, card):
@@ -404,10 +406,7 @@ def bind_p2_b5_38_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_38_OPS:
         return None
-    if raw_effect.get("p2_b5_38_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_38_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_38_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

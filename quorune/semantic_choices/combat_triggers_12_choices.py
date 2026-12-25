@@ -55,8 +55,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
+from .semantic_choice_helpers_03 import shared_require_version_actor_source_turn_seq
 
 
 # === p2_b4_28_choices ===
@@ -113,11 +113,7 @@ class EverAfterChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Ever After')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Ever After', _current_turn_sequence)
 
         preset_targets = tuple(
             str(r) for r in (effect.get("target_refs") or ()) if r
@@ -203,11 +199,7 @@ class EverAfterChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Ever After')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Ever After', _current_turn_sequence)
 
         selected = _extract_selected_refs(response, "target_refs")
         legal_refs = {str(c.ref) for c in legal_ever_after_targets(context, actor)}
@@ -275,11 +267,7 @@ class NascentMetamorphChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Nascent Metamorph')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Nascent Metamorph', _current_turn_sequence)
 
         opponents = legal_opponents(context, actor)
         preset_opponent = str(effect.get("target_opponent") or "").strip()
@@ -359,11 +347,7 @@ class NascentMetamorphChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_28_version',
-                               'Unsupported p2_b4_28_version for Nascent Metamorph')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_28_version', 'Unsupported p2_b4_28_version for Nascent Metamorph', _current_turn_sequence)
 
         opponents = set(legal_opponents(context, actor))
         selected = _extract_player(response, "target_opponent")

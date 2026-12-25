@@ -21,6 +21,10 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -162,8 +166,7 @@ def parse_any_target(host_or_query: Any, raw_target: str) -> tuple[str, str]:
 
 def legal_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -177,9 +180,7 @@ def legal_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def library_top_ref(host_or_query: Any, seat: str) -> str | None:
     """Return the ref of the top card of ``seat``'s library, or ``None`` if empty."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return None
     library = list(getattr(player, "zones", {}).get("library", ()) or ())

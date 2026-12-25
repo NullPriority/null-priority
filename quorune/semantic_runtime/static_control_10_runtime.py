@@ -28,6 +28,10 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
 from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_34_runtime ===
@@ -753,8 +757,7 @@ P2_B7_29_OPS: frozenset[str] = frozenset(
 
 
 def _card_by_oid(host_or_query: Any, oid: str) -> Any | None:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return cards.get(oid)
 
 
@@ -777,8 +780,7 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
 
 
 def count_controlled_lands(host_or_query: Any, controller: str) -> int:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     count = 0
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -834,9 +836,7 @@ def _resolve_spells_cast_this_turn(
         raw = context.get("spells_cast_this_turn")
         if isinstance(raw, int) and not isinstance(raw, bool):
             return max(0, raw)
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     stats = getattr(pstate, "stats", None) if pstate is not None else None
     if isinstance(stats, Mapping):
         for key in (FIRES_SPELLS_CAST_STATS_KEY, "spells_cast_this_turn"):
@@ -1090,9 +1090,7 @@ def _execute_fires_restriction(
     sink: Any,
     intent: FiresOfInventionRestrictionIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {FIRES_OF_INVENTION_NAME}: {intent.controller!r}"
@@ -1124,9 +1122,7 @@ def _execute_fires_free_cast(
     sink: Any,
     intent: FiresOfInventionFreeCastIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {FIRES_OF_INVENTION_NAME}: {intent.controller!r}"
@@ -1182,9 +1178,7 @@ def _execute_lucky_clover(
     sink: Any,
     intent: LuckyCloverCopyIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {LUCKY_CLOVER_NAME}: {intent.controller!r}"

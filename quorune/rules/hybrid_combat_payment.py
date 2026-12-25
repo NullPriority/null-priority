@@ -1,5 +1,5 @@
 """Host adapter for the native hybrid-combat payment owner."""
-from _quorune_rules_native import C10Neyith, native_hybrid_combat_child, native_hybrid_combat_payment_text
+from _quorune_rules_native import C10Neyith, native_hybrid_combat_payment_text
 
 CAPABILITY = 'combat.resolution.hybrid_double_power_must_be_blocked'
 OPERATION = 'double_power_require_block_this_combat'

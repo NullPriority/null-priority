@@ -78,6 +78,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -168,9 +169,7 @@ class ScoutTheCityChooseOneChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "mode" in effect and effect.get("mode") is not None:
             mode = str(effect["mode"])
@@ -302,9 +301,7 @@ class ScoutTheCityLookAroundChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Look Around)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = ScoutTheCityLookAroundIntent(
             actor=actor,
             source_ref=source_ref,
@@ -338,9 +335,7 @@ class ScoutTheCityLookAroundChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         return intent_completion(
             intent=ScoutTheCityLookAroundIntent(
                 actor=actor,
@@ -391,9 +386,7 @@ class ScoutTheCityLookAroundPickChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Look Around pick)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = last_milled_refs_for_scout(context, actor)
 
         if "card_ref" in effect:
@@ -542,9 +535,7 @@ class ScoutTheCityBringDownChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {SCOUT_THE_CITY_NAME} (Bring Down)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_flying_creatures(context)
 
         if "target_ref" in effect:
@@ -726,9 +717,7 @@ class TrickstersStratagemChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {TRICKSTERS_STRATAGEM_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_opponent_creatures(context, actor)
 
         if "target_creature_ref" in effect:
@@ -1078,9 +1067,7 @@ class TrickstersStratagemConniveChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_17_version for {TRICKSTERS_STRATAGEM_NAME} (connive)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_own_creatures(context, actor)
 
         if "connive_target_ref" in effect:

@@ -64,6 +64,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_extract_bool_strict
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b3_04_choices ===
@@ -673,9 +674,7 @@ class GenesisChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {GENESIS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         # CR 603.4 intervening-if check.
         if not genesis_in_owner_graveyard(context, source_ref, actor):
@@ -850,9 +849,7 @@ class GenesisReturnChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {GENESIS_NAME} (return)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_graveyard_creatures_for_player(context, actor)
 
         if "card_ref" in effect:
@@ -1017,9 +1014,7 @@ class LightYearsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {LIGHT_YEARS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_targets_for_light_years(context)
 
         if "target_ref" in effect:
@@ -1183,9 +1178,7 @@ class LightYearsSearchChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_04_version for {LIGHT_YEARS_NAME} (search)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_basic_lands_in_library(context, actor)
 
         if effect.get("decline") is True:

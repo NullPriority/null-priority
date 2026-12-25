@@ -24,6 +24,10 @@ from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _car
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_11 import shared_source_identity_for_item
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b1_14_runtime ===
@@ -804,9 +808,7 @@ def _is_eligible_recruitment_card(host_or_query: Any, card: Any) -> bool:
 
 def _library_list(host_or_query: Any, seat: str) -> list[str]:
     """Return mutable library object-id list (index 0 is top of library)."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return []
     zones = getattr(pstate, "zones", None)
@@ -863,8 +865,7 @@ def top_four_library_cards(
     count: int = RECRUITMENT_LOOK_COUNT,
 ) -> tuple[Any, ...]:
     """Return up to ``count`` cards from the top of ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     lib = _library_list(state, controller)
     out: list[Any] = []
     for oid in lib[: max(0, count)]:
@@ -894,8 +895,7 @@ def eligible_recruitment_refs(
 
 def legal_bleed_dry_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":

@@ -16,6 +16,7 @@ from capability_registry_support import (
     build_wired_capability_registry,
     registry_without_cap,
 )
+from card_setup_support import compile_exact_card_and_programs
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 SPEAR_CAPS: tuple[str, ...] = (
     'monarch.become_controller',
@@ -160,18 +161,9 @@ class P2WireSa29CompilerTests(unittest.TestCase):
         for card_name in (*FAMILY_CARDS, *ALREADY_EXACT_CARDS):
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 for prog in programs:

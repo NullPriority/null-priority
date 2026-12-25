@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -252,8 +253,7 @@ def legal_players_for_atlantis_attacks(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_nonland_permanents_for_atlantis_attacks(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all nonland permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -275,8 +275,7 @@ def legal_teamwork_creature_identities(
     """Return untapped creatures controlled by ``seat`` eligible for Teamwork."""
     from ..rules.activation_costs import FixedTapCostCandidate
 
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[FixedTapCostCandidate] = []
     for card in cards.values():
         if not _on_battlefield(card):

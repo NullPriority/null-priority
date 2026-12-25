@@ -43,6 +43,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_optional_str_ba64c083 as _extract_optional_str
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------
@@ -87,9 +88,7 @@ class LostDaysChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_49_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_49_version for {LOST_DAYS_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_lost_days_target_refs(context)
 
         if "target_ref" in effect and "position" in effect:
@@ -195,9 +194,7 @@ class LostDaysChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_49_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_49_version for {LOST_DAYS_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         target_ref = _extract_optional_str(
             response, "target_ref", "selected_ref"
@@ -260,9 +257,7 @@ class MatchTheOddsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_49_version for {MATCH_THE_ODDS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = MatchTheOddsIntent(
             actor=actor,
             source_ref=source_ref,
@@ -291,9 +286,7 @@ class MatchTheOddsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_49_version for {MATCH_THE_ODDS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         intent = MatchTheOddsIntent(
             actor=actor,
             source_ref=source_ref,

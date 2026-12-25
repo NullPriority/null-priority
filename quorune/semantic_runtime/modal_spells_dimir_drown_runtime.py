@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -191,9 +192,7 @@ def _top_library_refs(host_or_query: Any, seat: str, count: int) -> tuple[str, .
     """Return refs of the top ``count`` cards in ``seat``'s library (top-first)."""
     if count <= 0:
         return ()
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -250,9 +249,7 @@ from .semantic_runtime_helpers_05 import (
 
 
 def _count_lands_in_graveyard(host_or_query: Any, seat: str) -> int:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return 0
     zones = getattr(pstate, "zones", None) or {}
@@ -320,9 +317,7 @@ def _execute_dimir_charm_counter(
     sink: Any,
     intent: DimirCharmCounterSorceryIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -387,9 +382,7 @@ def _execute_dimir_charm_destroy(
     sink: Any,
     intent: DimirCharmDestroyIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 
@@ -589,9 +582,7 @@ def _execute_drown_in_filth(
     sink: Any,
     intent: DrownInFilthIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(f"Unknown controller seat '{intent.controller}'")
 

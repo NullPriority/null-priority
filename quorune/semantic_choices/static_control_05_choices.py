@@ -95,6 +95,10 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_58_choices ===
@@ -133,11 +137,7 @@ class RiskyMoveUpkeepChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move upkeep effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move upkeep requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move upkeep effect version is invalid", "Risky Move upkeep requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move upkeep requires a valid source_ref")
@@ -187,11 +187,7 @@ class RiskyMoveGainControlChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move gain-control effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move gain-control requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move gain-control effect version is invalid", "Risky Move gain-control requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move gain-control requires a valid source_ref")
@@ -317,11 +313,7 @@ class RiskyMoveChooseOpponentChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Risky Move choose-opponent effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Risky Move choose-opponent requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Risky Move choose-opponent effect version is invalid", "Risky Move choose-opponent requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Risky Move choose-opponent requires a valid source_ref")
@@ -424,11 +416,7 @@ class SqueesRevengeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_118",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_58_version") != 1:
-            raise SemanticChoiceError("Squee's Revenge effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Squee's Revenge requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_58_version", "Squee's Revenge effect version is invalid", "Squee's Revenge requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Squee's Revenge requires a valid source_ref")
@@ -558,9 +546,7 @@ class VowToEreborChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_13_version for {VOW_TO_EREBOR_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_controlled_by(context, actor)
         eq_refs = legal_equipment_controlled_by(context, actor)
         equipment_ref = str(effect.get("equipment_ref") or "") or None
@@ -875,9 +861,7 @@ class GoNutsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_13_version for {GO_NUTS_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         teamwork_declared = bool(effect.get("teamwork_declared", False))
         raw_tap_refs = effect.get("teamwork_tap_refs") or ()
         teamwork_tap_refs = tuple(str(r) for r in raw_tap_refs)

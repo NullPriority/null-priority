@@ -17,6 +17,11 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -110,8 +115,7 @@ def _has_creature_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
 
 
 def legal_creature_targets(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if _on_battlefield(card) and _is_creature(host_or_query, card):
@@ -168,8 +172,7 @@ def _apply_scry(
     bottom_refs: Sequence[str] = (),
 ) -> tuple[list[str], list[str]]:
     """Apply scry ``amount`` for ``seat`` returning ``(top_refs, bottom_refs)``."""
-    state = _resolve_state(sink)
-    player = (getattr(state, "players", None) or {}).get(seat)
+    state, player = shared_resolve_state_player(sink, seat, _resolve_state)
     if player is None or amount <= 0:
         return [], []
     library = player.zones.setdefault("library", [])
@@ -260,10 +263,7 @@ def bind_p2_b5_46_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_46_OPS:
         return None
-    if raw_effect.get("p2_b5_46_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_46_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_46_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

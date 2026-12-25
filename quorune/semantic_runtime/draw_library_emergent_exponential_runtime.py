@@ -24,6 +24,10 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_card_type_parts_resolved,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -114,9 +118,7 @@ def _legal_basic_land_library_refs(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     zones = getattr(pstate, "zones", None) or {}
@@ -135,8 +137,7 @@ def _legal_basic_land_library_refs(
 
 
 def _legal_creature_battlefield_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if str(getattr(card, "zone", "")) != "battlefield":
@@ -410,9 +411,7 @@ def _execute_emergent_sequence(
 ) -> tuple[str, dict[str, Any]]:
     controller = intent.controller
     selected_ref = intent.selected_ref
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
 
     entered_oid: str | None = None
     entered_ref: str | None = None
@@ -479,9 +478,7 @@ def _execute_exponential_growth(
     controller = intent.controller
     target_ref = intent.target_ref
     x_value = max(0, int(intent.x_value)) if isinstance(intent.x_value, int) and not isinstance(intent.x_value, bool) else 0
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
 
     card = _card_by_ref(sink, target_ref)
     if card is None or str(getattr(card, "zone", "")) != "battlefield":

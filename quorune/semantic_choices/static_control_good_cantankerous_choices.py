@@ -48,6 +48,7 @@ from .model import automatic_preparation, intent_completion
 
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # ---------------------------------------------------------------------------
@@ -95,9 +96,7 @@ class AGoodDayToDieChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_05_version for {A_GOOD_DAY_TO_DIE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_creatures_for_a_good_day_to_die(context)
 
         if "target_ref" in effect:
@@ -340,9 +339,7 @@ class CantankerousCaptainChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_05_version for {CANTANKEROUS_CAPTAIN_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal = legal_controlled_creatures_for_cantankerous_captain(context, actor)
 
         if "target_ref" in effect:

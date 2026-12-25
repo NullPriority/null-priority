@@ -29,6 +29,11 @@ from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_23_runtime ===
@@ -728,8 +733,7 @@ def can_pay_generic(host_or_query: Any, seat: str, amount: int) -> bool:
     """Return True if ``seat``'s mana pool has at least ``amount`` total mana."""
     if amount <= 0:
         return True
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -772,8 +776,7 @@ def _pay_generic(host_or_query: Any, seat: str, amount: int) -> bool:
 
 def can_pay_3rgw(host_or_query: Any, seat: str) -> bool:
     """Return True if ``seat``'s mana pool can pay ``{3}{R}{G}{W}``."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return False
     pool = getattr(pstate, "mana_pool", None)
@@ -815,8 +818,7 @@ def _marath_plus_counters(card: Any) -> int:
 
 def legal_creatures_for_marath(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -855,8 +857,7 @@ def mayael_top_five_and_eligible(
     """Return ``(top_five_refs, eligible_creature_power5_refs)`` from top of
     ``actor``'s library (top card is ``library[-1]``, ordered top-to-bottom).
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return ((), ())
     zones = getattr(pstate, "zones", None) or {}
@@ -931,10 +932,7 @@ def bind_p2_b4_52_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_52_OPS:
         return None
-    if raw_effect.get("p2_b4_52_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_52_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_52_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

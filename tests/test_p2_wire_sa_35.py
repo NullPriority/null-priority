@@ -7,6 +7,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import registry_without_cap, build_wired_capability_registry
+from card_setup_support import compile_exact_card_and_programs
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 LOREHOLD_ARCHIVIST_CAPABILITY = 'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared'
 LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = (
@@ -171,18 +172,9 @@ class P2WireSA35CompilerTests(unittest.TestCase):
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
                 self.assertEqual(record.oracle_id, CARD_ORACLE_IDS[card_name])
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
+                ir, programs = compile_exact_card_and_programs(
+                    self, record, registry=self.reg_with_caps,
+                    compile_fn=compile_oracle_card, programs_fn=generated_programs,
                 )
                 self.assertIsInstance(programs, list)
                 if card_name == "Mana Bloom":

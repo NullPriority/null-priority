@@ -24,6 +24,10 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
 from .semantic_runtime_helpers_11 import shared_top_library_refs
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -356,8 +360,7 @@ def legal_dominion_saboteur_copy_targets(
     Note: Dominion Saboteur does NOT target (shroud/hexproof/protection do not
     restrict choosing a permanent to copy). Exclude the entering source itself.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -372,9 +375,7 @@ def legal_dominion_saboteur_copy_targets(
 
 def _player_spells_cast_this_game(host_or_query: Any, actor: str) -> int:
     """Count spells cast by ``actor`` in this game across known engine trackers."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is not None:
         stats = getattr(pstate, "stats", None) or {}
         for key in ("spells_cast_game", "spells_cast_this_game", "total_spells_cast"):

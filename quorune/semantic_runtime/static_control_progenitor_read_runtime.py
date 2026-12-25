@@ -22,6 +22,11 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_copied_profile
 from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -264,9 +269,7 @@ def _draw_cards_from_library(
 
     Returns ``(drawn_refs, empty_draw_attempts)``.
     """
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(sink, controller, _resolve_state)
     if pstate is None or count <= 0:
         return [], 0
     zones = getattr(pstate, "zones", None)
@@ -334,8 +337,7 @@ def legal_sacrifice_permanents(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all permanents on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -353,9 +355,7 @@ def legal_discard_cards(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all cards currently in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     cards = getattr(state, "cards", None) or {}
     refs: list[str] = []
     if pstate is not None:
@@ -589,10 +589,7 @@ def bind_p2_b4_42_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_42_OPS:
         return None
-    if raw_effect.get("p2_b4_42_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_42_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_42_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

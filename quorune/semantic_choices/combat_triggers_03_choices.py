@@ -88,6 +88,7 @@ from .semantic_choice_helpers_02 import (
     shared_row_mana_value_with_cmc,
     reject_auto_continue_response,
 )
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b2_04_choices ===
@@ -805,9 +806,7 @@ class StunningShotChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_33_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         followup = _stunning_shot_tap_stun_followup(
             actor=actor,
             source_ref=source_ref,
@@ -902,9 +901,7 @@ class StunningShotChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_33_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         ally_ref = _extract_optional_ref(
             response,
@@ -980,9 +977,7 @@ class StunningShotTapStunChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME} (tap/stun)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "opponent_target_ref" in effect or "opponent_target_refs" in effect:
             raw = (
@@ -1072,9 +1067,7 @@ class StunningShotTapStunChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_33_version for {STUNNING_SHOT_NAME} (tap/stun)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         opp_ref = _extract_optional_ref(
             response,

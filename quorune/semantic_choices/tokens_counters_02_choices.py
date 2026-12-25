@@ -81,6 +81,10 @@ from ..semantic_runtime.tokens_counters_05_runtime import (
 # === p2_b5_38_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
+)
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -186,9 +190,7 @@ class CaseyRaphHotheadsChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         players = legal_target_players(context)
 
         if "modes" in effect:
@@ -276,9 +278,7 @@ class CaseyRaphHotheadsChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         modes = _extract_str_tuple(response, "modes", "mode", "value")
         exile_target = (
             _extract_optional_str(response, "exile_target")
@@ -360,9 +360,7 @@ class CaseyRaphExileTopChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         eligible = self._eligible_players(effect, context)
 
         if "target_player" in effect and effect.get("target_player") is not None:
@@ -427,9 +425,7 @@ class CaseyRaphExileTopChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         eligible = self._eligible_players(effect, context)
         target = _extract_optional_str(response, "target_player", "player", "value")
         if not target or target not in eligible:
@@ -486,9 +482,7 @@ class CaseyRaphTreasuresChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         eligible = self._eligible_players(effect, context)
 
         if "target_player" in effect and effect.get("target_player") is not None:
@@ -553,9 +547,7 @@ class CaseyRaphTreasuresChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {CASEY_RAPH_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         eligible = self._eligible_players(effect, context)
         target = _extract_optional_str(response, "target_player", "player", "value")
         if not target or target not in eligible:
@@ -613,9 +605,7 @@ class DonatelloScienceLessonChoiceHandler:
     ) -> SemanticChoicePreparation:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {DONATELLO_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "creature_refs" in effect and "target_players" in effect:
             creature_refs = _extract_str_tuple(effect.get("creature_refs"), "creature_refs")
@@ -689,9 +679,7 @@ class DonatelloScienceLessonChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_38_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_38_version for {DONATELLO_NAME}")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         creature_refs = _extract_str_tuple(response, "creature_refs", "creatures", "target_refs")
         target_players = (
             _extract_str_tuple(response, "target_players", "players")
@@ -732,9 +720,7 @@ def _bounce_player_preparation(
     also_create_token: bool,
 ) -> SemanticChoicePreparation:
     legal_values = (*legal_in_game_players(host_or_query), OPTION_DECLINE)
-    continuation = dict(effect)
-    continuation["controller"] = controller
-    continuation["source_ref"] = source_ref
+    continuation = shared_bind_continuation_source(effect, controller, source_ref)
     continuation["also_create_token"] = bool(also_create_token)
     request = SemanticChoiceRequest(
         prompt=f"{MULTIPLE_CHOICE_NAME}: You may choose a player to return a creature they control to its owner's hand.",
@@ -862,9 +848,7 @@ class MultipleChoiceChoiceHandler:
             )
 
         if do_scry_draw and player_has_library_cards(host_or_query, controller):
-            continuation = dict(effect)
-            continuation["controller"] = controller
-            continuation["source_ref"] = source_ref
+            continuation = shared_bind_continuation_source(effect, controller, source_ref)
             continuation["x_value"] = x_value
             request = SemanticChoiceRequest(
                 prompt=f"{MULTIPLE_CHOICE_NAME}: Scry 1 — put the top card of your library on the top or bottom.",

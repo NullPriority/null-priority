@@ -18,6 +18,7 @@ from ..unearth import (
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,16 +50,17 @@ class OrdinaryUnearthAbilityHandler:
             },
             field="ordinary Unearth handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Unearth handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported Unearth handler schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Unearth ability handler must use activate")
-        if descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True:
-            raise SemanticNodeError(
-                "Unearth requires complete-card program admission"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Unearth handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Unearth handler schema version",
+            event=self.event,
+            event_msg="Unearth ability handler must use activate",
+            complete_card_field=REQUIRES_COMPLETE_CARD_PROGRAM_FIELD,
+            complete_card_msg="Unearth requires complete-card program admission",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError("Unearth ability must be an object")

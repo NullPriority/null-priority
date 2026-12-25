@@ -21,6 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -133,8 +134,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 def legal_voltage_surge_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures and planeswalkers."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -150,8 +150,7 @@ def legal_voltage_surge_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_controlled_artifacts(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield artifacts controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_permanent(card):
@@ -180,8 +179,7 @@ def is_legal_banishing_slash_target(host_or_query: Any, card: Any) -> bool:
 
 def legal_banishing_slash_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of legal Banishing Slash destroy targets."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -192,8 +190,7 @@ def legal_banishing_slash_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def controller_has_artifact_and_enchantment(host_or_query: Any, controller: str) -> tuple[bool, bool]:
     """Return ``(has_artifact, has_enchantment)`` for permanents ``controller`` controls."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     has_artifact = False
     has_enchantment = False
     for card in cards.values():

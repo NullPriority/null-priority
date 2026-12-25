@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -145,8 +149,7 @@ def _next_token_object_id(state: Any, prefix: str = "tok_spirit") -> str:
 
 
 def _controlled_permanents(host_or_query: Any, controller: str) -> list[Any]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     result: list[Any] = []
     for card in cards.values():
         if (
@@ -167,8 +170,7 @@ def _controlled_creatures(host_or_query: Any, controller: str) -> list[Any]:
 
 def legal_meteor_swarm_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return all legal creature/planeswalker refs on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -468,9 +470,7 @@ def _execute_meteor_swarm(
     sink: Any,
     intent: MeteorSwarmIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     division = validate_meteor_swarm_division(intent.x_value, intent.damage_division)
 
     results: list[dict[str, Any]] = []

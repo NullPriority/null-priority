@@ -31,6 +31,11 @@ from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_
 from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b5_06_runtime ===
@@ -247,8 +252,7 @@ def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by opponents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):
@@ -435,10 +439,7 @@ def bind_p2_b5_06_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_06_OPS:
         return None
-    if raw_effect.get("p2_b5_06_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_06_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_06_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -814,9 +815,7 @@ def _move_card(
 
 def bison_whistle_top_card(host_or_query: Any, seat: str) -> Any | None:
     """Return the top card of ``seat``'s library (index ``-1``), or ``None``."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None) or {}
@@ -868,8 +867,7 @@ def legal_chong_and_lily_sagas(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def total_lore_counters_among_sagas(host_or_query: Any, seat: str) -> int:
     """Return the total number of lore counters on Sagas controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     total = 0
     for card in cards.values():
         if not _on_battlefield(card):
@@ -942,10 +940,7 @@ def bind_p2_b5_53_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_53_OPS:
         return None
-    if raw_effect.get("p2_b5_53_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_53_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_53_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

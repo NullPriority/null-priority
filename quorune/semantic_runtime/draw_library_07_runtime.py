@@ -31,6 +31,10 @@ from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import shared_shuffle_library
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+)
 
 
 # === p2_b3_05_runtime ===
@@ -457,10 +461,8 @@ def has_become_tapped_this_turn(
     turn_seq = _current_turn_sequence(state) if turn_sequence is None else turn_sequence
     players = getattr(state, "players", None) or {}
     pstate = players.get(actor)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     by_turn = stats.get(KATARA_TOPH_TAPPED_STATS_KEY)
     if not isinstance(by_turn, Mapping):
@@ -583,10 +585,8 @@ def creature_left_battlefield_this_turn(
     turn_seq = _current_turn_sequence(state) if turn_sequence is None else turn_sequence
     players = getattr(state, "players", None) or {}
     pstate = players.get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     by_turn = stats.get(TALE_OF_MOMO_LEFT_BF_STATS_KEY)
     if isinstance(by_turn, Mapping):
@@ -700,10 +700,7 @@ def bind_p2_b5_51_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_51_OPS:
         return None
-    if raw_effect.get("p2_b5_51_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_51_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_51_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

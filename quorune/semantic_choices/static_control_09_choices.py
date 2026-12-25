@@ -118,6 +118,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_03 import shared_require_version_actor_source
 
 
 # === p2_b2_36_choices ===
@@ -567,10 +568,7 @@ class RecklessEndeavorChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        require_choice_version(effect, 'p2_b4_16_version',
-                               'Unsupported p2_b4_16_version for Reckless Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_16_version', 'Unsupported p2_b4_16_version for Reckless Endeavor')
         if not actor:
             raise SemanticChoiceError("Reckless Endeavor requires an actor")
 
@@ -626,10 +624,7 @@ class RecklessEndeavorChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_16_version',
-                               'Unsupported p2_b4_16_version for Reckless Endeavor')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_16_version', 'Unsupported p2_b4_16_version for Reckless Endeavor')
         pair = _validate_die_pair(effect.get("_die_results"))
         if pair is None:
             raise SemanticChoiceError(

@@ -12,6 +12,7 @@ from ..counter_keyword_abilities import (
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,18 +41,15 @@ class FixedCounterKeywordAbilityHandler:
             {"handler_id", "schema_version", "event", "ability"},
             field="fixed counter-keyword activation handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "Counter-keyword activation handler ID mismatch"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported counter-keyword activation handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Counter-keyword activation handler must use activate"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Counter-keyword activation handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported counter-keyword activation handler schema version",
+            event=self.event,
+            event_msg="Counter-keyword activation handler must use activate",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError(

@@ -79,6 +79,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 from .semantic_choice_helpers_02 import build_auto_prepare_with_source
+from .semantic_choice_helpers_03 import shared_choice_source_binding_and_target
 
 
 # === p2_b4_36_choices ===
@@ -853,11 +854,7 @@ class DrownInFilthChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         return intent_completion(
             intent=DrownInFilthIntent(
                 controller=controller,

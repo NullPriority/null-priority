@@ -25,6 +25,11 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_08 import shared_draw_one_card_zto_top
 from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b1_15_runtime ===
@@ -930,8 +935,7 @@ def is_non_human_creature(host_or_query: Any, card: Any) -> bool:
 
 def controls_the_blue_spirit(host_or_query: Any, actor: str) -> bool:
     """Return True if ``actor`` controls The Blue Spirit on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if not _on_battlefield(card):
             continue
@@ -1010,9 +1014,7 @@ def pending_animal_attendant_riders(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return pending Animal Attendant mana riders stored on ``actor``'s stats."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return ()
     stats = getattr(pstate, "stats", None)
@@ -1103,10 +1105,7 @@ def bind_p2_b5_52_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_52_OPS:
         return None
-    if raw_effect.get("p2_b5_52_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_52_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_52_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

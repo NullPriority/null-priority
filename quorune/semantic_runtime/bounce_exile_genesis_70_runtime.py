@@ -21,6 +21,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -155,8 +160,7 @@ def _mana_pool_dict(pstate: Any) -> dict[str, int] | None:
 
 def can_pay_genesis_cost(host_or_query: Any, actor: str) -> bool:
     """Return True if ``actor`` can pay ``{2}{G}`` from their mana pool."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     if pstate is None:
         return False
     pool = _mana_pool_dict(pstate)
@@ -171,8 +175,7 @@ def can_pay_genesis_cost(host_or_query: Any, actor: str) -> bool:
 
 def _pay_genesis_cost(sink: Any, actor: str) -> bool:
     """Deduct ``{2}{G}`` from ``actor``'s mana pool. Returns False if unable."""
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(actor)
+    state, pstate = shared_resolve_state_player(sink, actor, _resolve_state)
     if pstate is None:
         return False
     pool = _mana_pool_dict(pstate)
@@ -297,8 +300,7 @@ def legal_basic_lands_in_library(
     owner_seat: str,
 ) -> tuple[str, ...]:
     """Return refs of all basic land cards in ``owner_seat``'s library."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_library(card):
@@ -370,10 +372,7 @@ def bind_p2_b5_04_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_04_OPS:
         return None
-    if raw_effect.get("p2_b5_04_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_04_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_04_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

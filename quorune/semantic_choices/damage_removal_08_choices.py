@@ -99,6 +99,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b5_44_choices ===
@@ -346,9 +347,7 @@ class BumiBashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_44_version for {BUMI_BASH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         available_modes = legal_bumi_bash_modes(context)
         land_count = count_controlled_lands(context, actor)
 
@@ -461,9 +460,7 @@ class BumiBashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_44_version for {BUMI_BASH_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         available_modes = legal_bumi_bash_modes(context)
 
         mode = _validate_bumi_bash_mode(_extract_str(response, "mode", "value"))

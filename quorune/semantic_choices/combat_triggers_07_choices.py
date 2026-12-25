@@ -83,6 +83,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
 )
 from .model import legal_refs_choice_context
 from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b1_w02_choices ===
@@ -987,9 +988,7 @@ class ThwipChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {THWIP_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         target_ref = effect.get("target_ref")
         if target_ref is None and response is not None:
             target_ref = _extract_optional_ref(response, "target_ref")
@@ -1074,9 +1073,7 @@ class TimelineInquiryChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {TIMELINE_INQUIRY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         used_teamwork = bool(effect.get("used_teamwork", False))
         teamwork_refs = _extract_teamwork_refs(effect.get("teamwork_refs"))
         tap_teamwork = bool(effect.get("tap_teamwork_creatures", True))
@@ -1198,9 +1195,7 @@ class TimelineInquiryDiscardChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_24_version for {TIMELINE_INQUIRY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         discard_ref = effect.get("discard_ref")
         if discard_ref is None and response is not None:
             discard_ref = _extract_optional_ref(response, "discard_ref")

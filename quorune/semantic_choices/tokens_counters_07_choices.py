@@ -86,6 +86,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
 
 
 # === p2_b3_06_choices ===
@@ -972,9 +973,7 @@ class TheBlueSpiritFlashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {THE_BLUE_SPIRIT_NAME} (flash)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         if "creature_spells_cast" in effect:
             cast_count = int(effect["creature_spells_cast"])
         else:
@@ -1017,9 +1016,7 @@ class TheBlueSpiritFlashChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {THE_BLUE_SPIRIT_NAME} (flash)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         cast_count = int(
             effect.get(
                 "creature_spells_cast",
@@ -1211,9 +1208,7 @@ class AnimalAttendantChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {ANIMAL_ATTENDANT_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "color" in effect:
             color = _validate_color(_extract_str(effect, "color"))
@@ -1274,9 +1269,7 @@ class AnimalAttendantChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_52_version for {ANIMAL_ATTENDANT_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         color = _validate_color(_extract_str(response, "color", "value"))
         intent = AnimalAttendantManaIntent(
             actor=actor,

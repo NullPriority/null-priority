@@ -33,6 +33,10 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_08 import shared_create_clue_token_instance
 from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,8 +214,7 @@ def record_clue_sacrifice(
     reason and regardless of whether Briarbridge Patrol is currently on the
     battlefield (ruling 37924), including non-token Clue artifacts (ruling 37926).
     """
-    state = _resolve_state(state_or_sink)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(state_or_sink, controller, _resolve_state)
     if pstate is None or not object_id:
         return False
     tseq = (
@@ -246,12 +249,9 @@ def clues_sacrificed_this_turn(
     turn_sequence: int | None = None,
 ) -> int:
     """Count distinct Clue artifacts sacrificed by ``controller`` this turn."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return 0
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return 0
     records = stats.get(CLUE_SACRIFICES_STATS_KEY)
     if not isinstance(records, list):
@@ -331,8 +331,7 @@ def should_trigger_briarbridge_damage_once(
 
 def legal_hand_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``controller``'s hand."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     hand_ids = set((getattr(pstate, "zones", None) or {}).get("hand") or ())

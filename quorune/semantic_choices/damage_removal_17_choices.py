@@ -58,9 +58,12 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
 from .semantic_choice_helpers_02 import shared_extract_str_pair_for_keys
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+)
 
 
 # === p2_b4_44_choices ===
@@ -124,10 +127,7 @@ class AwakenSkyTyrantChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         source_oid = str(effect.get("_source_object_id") or "")
         if not source_oid and source_ref:
             card = _card_by_object_id_or_ref(context, source_ref)
@@ -179,10 +179,7 @@ class AwakenSkyTyrantChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         source_oid = str(effect.get("_source_object_id") or "")
         if not source_oid and source_ref:
             card = _card_by_object_id_or_ref(context, source_ref)
@@ -260,11 +257,7 @@ class BiomanticMasteryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Biomantic Mastery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Biomantic Mastery', _current_turn_sequence)
         legal = legal_biomantic_mastery_players(context, active_seat=actor)
 
         if "first_target_player" in effect and "second_target_player" in effect:
@@ -375,10 +368,7 @@ class BiomanticMasteryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_44_version',
-                               'Unsupported p2_b4_44_version for Biomantic Mastery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_44_version', 'Unsupported p2_b4_44_version for Biomantic Mastery')
         legal = legal_biomantic_mastery_players(context, active_seat=actor)
         first, second = _extract_two_players(response)
         if first not in legal or second not in legal:

@@ -29,6 +29,10 @@ from .semantic_runtime_helpers_06 import (
 )
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_09_runtime ===
@@ -839,8 +843,7 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_controlled_lands(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -863,8 +866,7 @@ def latest_spark_exile_record(
     source_ref: str,
     target_ref: str,
 ) -> Mapping[str, Any] | None:
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return None
     stats = getattr(pstate, "stats", None) or {}
@@ -883,8 +885,7 @@ def latest_spark_exile_record(
 
 def spark_play_permissions_for(host_or_query: Any, controller: str) -> tuple[Mapping[str, Any], ...]:
     """Return active end-of-turn play permissions granted by Spark of Creativity."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return ()
     cur_turn = _current_turn_sequence(state)

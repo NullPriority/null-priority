@@ -37,6 +37,10 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_opponent_seats_query,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_cards,
+)
 
 
 # === p2_b4_44_runtime ===
@@ -232,8 +236,7 @@ def legal_biomantic_mastery_players(
 
 def count_creatures_controlled_by(host_or_query: Any, seat: str) -> int:
     """Count creatures currently on the battlefield controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     return sum(
         1
         for card in cards.values()
@@ -902,8 +905,7 @@ def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
 
 def legal_graveyard_cards_for_controller(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of all cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _in_graveyard(card):
@@ -1063,10 +1065,7 @@ def bind_p2_b5_01_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_01_OPS:
         return None
-    if raw_effect.get("p2_b5_01_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_01_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_01_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

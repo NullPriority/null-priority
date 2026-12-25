@@ -27,6 +27,11 @@ from .semantic_runtime_helpers_06 import (
     shared_card_has_keyword,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -285,8 +290,7 @@ def legal_hulk_smash_source_creatures(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by ``actor`` targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -309,8 +313,7 @@ def legal_hulk_smash_opponent_creatures(
     actor: str,
 ) -> tuple[str, ...]:
     """Return refs of creatures controlled by opponents targetable by HULK SMASH!"""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys()):
         card = cards[oid]
@@ -715,13 +718,9 @@ def jessica_jones_play_permissions(
     seat: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return active, unexpired, unconsumed CR 400.7 play-this-turn permissions."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return ()
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host_or_query, seat, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return ()
     riders = stats.get(JESSICA_JONES_PLAY_STATS_KEY)
     if not isinstance(riders, list):
@@ -749,13 +748,9 @@ def consume_jessica_jones_play_permission(
     object_id_or_ref: str,
 ) -> bool:
     """Consume an active play-this-turn permission for ``object_id_or_ref``."""
-    state = _resolve_state(host)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, pstate = shared_resolve_state_player(host, seat, _resolve_state)
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(JESSICA_JONES_PLAY_STATS_KEY)
     if not isinstance(riders, list):

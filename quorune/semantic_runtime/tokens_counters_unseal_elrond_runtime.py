@@ -25,6 +25,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,8 +211,7 @@ def legal_graveyard_creature_cards(
     host_or_query: Any,
     controller: str,
 ) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":

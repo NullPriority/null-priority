@@ -27,6 +27,10 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_card_power
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
 from .semantic_runtime_helpers_11 import shared_ensure_counters
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -197,8 +201,7 @@ def _legal_any_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _legal_controlled_planeswalker_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -460,9 +463,7 @@ def _execute_settle_the_score_resolve(
     sink: Any,
     intent: SettleTheScoreResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {SETTLE_THE_SCORE_NAME}: {intent.controller!r}"

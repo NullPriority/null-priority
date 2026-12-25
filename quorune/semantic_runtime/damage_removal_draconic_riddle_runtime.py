@@ -24,6 +24,10 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,8 +214,7 @@ def draconic_roar_controls_dragon(
     host_or_query: Any,
     controller: str,
 ) -> bool:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -223,8 +226,7 @@ def draconic_roar_controls_dragon(
 
 
 def draconic_roar_legal_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for oid in sorted(cards.keys(), key=str):
         card = cards[oid]
@@ -241,10 +243,8 @@ def draconic_roar_cast_rider(
     source_ref: str,
 ) -> Mapping[str, Any] | None:
     pstate = _player_state(host_or_query, controller)
-    if pstate is None:
-        return None
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return None
     riders = stats.get(DRACONIC_ROAR_RIDER_KEY)
     if not isinstance(riders, Mapping):
@@ -348,8 +348,7 @@ def _execute_draconic_roar_reveal_cost(
     sink: Any,
     intent: DraconicRoarRevealCostIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     pstate = _player_state(sink, intent.controller)
 
     revealed_valid = False
@@ -485,8 +484,7 @@ def _execute_riddle_of_lightning(
     sink: Any,
     intent: RiddleOfLightningIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(sink, _resolve_state)
     players = getattr(state, "players", None) or {}
     pstate = players.get(intent.controller)
 

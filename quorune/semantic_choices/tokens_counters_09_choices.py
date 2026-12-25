@@ -100,6 +100,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_strict_ref_tuple_for_keys,
 )
 from .semantic_choice_helpers_02 import reject_auto_continue_response
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b1_15_choices ===
@@ -256,11 +257,7 @@ class DenryKlinEntersWithChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_105",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_45_version") != 1:
-            raise SemanticChoiceError("Denry Klin enters-with effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Denry Klin enters-with requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_45_version", "Denry Klin enters-with effect version is invalid", "Denry Klin enters-with requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Denry Klin enters-with requires a valid source_ref")
@@ -486,11 +483,7 @@ class ExoticPetsChoiceHandler:
         )
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_45_version") != 1:
-            raise SemanticChoiceError("Exotic Pets effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Exotic Pets requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_45_version", "Exotic Pets effect version is invalid", "Exotic Pets requires a valid actor")
 
         raw_token_refs = effect.get("_token_refs")
         if isinstance(raw_token_refs, (list, tuple)) and len(raw_token_refs) > 0:

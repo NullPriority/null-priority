@@ -23,6 +23,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -213,8 +214,7 @@ def _effective_name(card: Any) -> str:
 
 def legal_moonlight_hunt_targets(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of battlefield creatures not controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_creature(host_or_query, card):
@@ -229,8 +229,7 @@ def legal_moonlight_hunt_targets(host_or_query: Any, controller: str) -> tuple[s
 
 def controlled_wolves_and_werewolves(host_or_query: Any, controller: str) -> tuple[Any, ...]:
     """Return battlefield Wolf/Werewolf creatures controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     matches: list[Any] = []
     for card in cards.values():
         if getattr(card, "controller", None) != controller:
@@ -245,8 +244,7 @@ def legal_pirated_copy_targets(
     exclude_ref: str = "",
 ) -> tuple[str, ...]:
     """Return refs of all other creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_battlefield_creature(host_or_query, card):

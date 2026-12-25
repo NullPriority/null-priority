@@ -31,6 +31,10 @@ from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b5_57_runtime ===
@@ -225,8 +229,7 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def legal_sac_artifacts_or_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -243,8 +246,7 @@ def legal_waterbend_tap_candidates(host_or_query: Any, controller: str) -> tuple
     Per ruling 12911 for waterbend, creatures with summoning sickness may be
     tapped to help pay a waterbend cost.
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs = [
         str(card.ref)
         for card in cards.values()
@@ -813,8 +815,7 @@ def legal_graveyard_reanimate_candidates(
     max_mana_value: int,
 ) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``controller``'s graveyard with MV <= ``max_mana_value``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "graveyard":
@@ -903,8 +904,7 @@ def record_spell_cast_for_alania(
 
     Returns ``(triggers, newly_first_categories)``.
     """
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if pstate is None:
         return (False, ())
     cur_turn = _current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
@@ -985,8 +985,7 @@ def _draw_one_card_for_player(sink: Any, seat: str) -> str | None:
         except Exception:
             pass
 
-    state = _resolve_state(sink)
-    pstate = (getattr(state, "players", None) or {}).get(seat)
+    state, pstate = shared_resolve_state_player(sink, seat, _resolve_state)
     if pstate is None:
         return None
     zones = getattr(pstate, "zones", None)

@@ -14,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -44,18 +45,13 @@ class FamTriggerEffectWave4CavalierTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(["opponents", "opponents"], [g.get("relation") or g.get("controller_relation") for g in groups])
         self.assertEqual(["planeswalker"], groups[1]["query"]["types_all"])
 
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_fam_te4_cavalier_damage_group_guards_fail_closed(self):
         tpl = fixed_damage_effect_template(

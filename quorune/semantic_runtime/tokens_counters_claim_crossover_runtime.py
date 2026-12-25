@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_active_seat
+from .semantic_runtime_helpers_12 import shared_player_stats
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -317,10 +318,8 @@ def is_crossover_collaboration_card_playable(
     oid = str(getattr(card, "object_id", "") or "")
     players = getattr(state, "players", None) or {}
     pstate = players.get(actor)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, Mapping):
+    stats = shared_player_stats(pstate)
+    if stats is None:
         return False
     riders = stats.get(CROSSOVER_COLLABORATION_STATS_KEY)
     if not isinstance(riders, list):

@@ -42,6 +42,7 @@ from .semantic_runtime_helpers_11 import (
     shared_deduct_generic_mana_pool,
     shared_extract_target_ref_from_item,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b3_21_runtime ===
@@ -920,8 +921,7 @@ def legal_targets_for_death_mutation(
     controller: str = "",
 ) -> tuple[str, ...]:
     """Return refs of legal target nonblack creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .semantic_runtime_helpers_12 import shared_validate_descriptor_fields
 
 """Runtime validation for typed Class level activation descriptors."""
 
@@ -43,16 +44,15 @@ class ClassLevelActivationHandler:
             {"handler_id", "schema_version", "event", "ability"},
             field="Class level activation handler",
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Class level activation handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported Class level activation handler version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Class level activation handler must use activate"
-            )
+        shared_validate_descriptor_fields(
+            descriptor,
+            handler_id=self.handler_id,
+            handler_id_msg="Class level activation handler ID mismatch",
+            schema_version=self.schema_version,
+            schema_version_msg="Unsupported Class level activation handler version",
+            event=self.event,
+            event_msg="Class level activation handler must use activate",
+        )
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError(

@@ -64,10 +64,6 @@ BEAM_ME_UP_CARDS = (
 PARTNER_CAP = "format.commander.pairing.partner"
 
 
-def _prune_residuals_for_text(face: OracleFaceIR, lowered_texts: set[str]):
-    return [r for r in face.residuals if r.text not in lowered_texts]
-
-
 def _compile_beam_me_up_keyword_faces(
     faces: Sequence[OracleFaceIR],
     *,

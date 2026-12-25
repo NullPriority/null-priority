@@ -28,6 +28,9 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from .semantic_runtime_helpers_10 import shared_active_seat, shared_zone_list
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -285,8 +288,7 @@ def _zone_list(pstate: Any, zone_name: str) -> list[str] | None:
 
 def _hand_card_refs(host_or_query: Any, player: str) -> tuple[str, ...]:
     """Return refs of all cards currently in ``player``'s hand."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     players = getattr(state, "players", None) or {}
     pstate = players.get(player)
     refs: list[str] = []
@@ -365,8 +367,7 @@ def legal_targets_for_tempt_with_reflections(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):

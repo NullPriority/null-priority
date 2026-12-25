@@ -23,6 +23,10 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_11 import shared_parse_int
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,8 +113,7 @@ def _creature_power(host_or_query: Any, card: Any) -> int | None:
 
 
 def _controller_has_ferocious(host_or_query: Any, controller: str) -> bool:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
             continue
@@ -129,8 +132,7 @@ def _is_targetable_by(card: Any, caster: str) -> bool:
 
 
 def _legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -146,8 +148,7 @@ def _legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[
 
 
 def _legal_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if getattr(card, "zone", None) != "battlefield":
@@ -202,9 +203,7 @@ def _execute_flames_of_the_raze_boar(
     sink: Any,
     intent: FlamesOfTheRazeBoarResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {FLAMES_OF_THE_RAZE_BOAR_NAME}: {intent.controller!r}"
@@ -276,9 +275,7 @@ def _execute_homing_lightning(
     sink: Any,
     intent: HomingLightningResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {HOMING_LIGHTNING_NAME}: {intent.controller!r}"

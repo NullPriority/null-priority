@@ -110,6 +110,11 @@ from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_59_choices ===
@@ -134,11 +139,7 @@ class StitchInTimeChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_59_version") != 1:
-            raise SemanticChoiceError("Stitch in Time effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Stitch in Time requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_59_version", "Stitch in Time effect version is invalid", "Stitch in Time requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -178,11 +179,7 @@ class CollisionOfRealmsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_119",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_59_version") != 1:
-            raise SemanticChoiceError("Collision of Realms effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Collision of Realms requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_59_version", "Collision of Realms effect version is invalid", "Collision of Realms requires a valid actor")
         source_ref = effect.get("_source_ref")
         if not isinstance(source_ref, str):
             source_ref = ""
@@ -390,9 +387,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME} (cost reduction)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         left_bf = creature_left_battlefield_this_turn(context, actor, turn_sequence=turn_seq)
         reduction = (
             int(effect.get("generic_reduction", TALE_OF_MOMO_GENERIC_REDUCTION))
@@ -435,9 +430,7 @@ class TaleOfMomoCostReductionChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME} (cost reduction)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         reduction = tale_of_momo_cost_reduction(context, actor, turn_sequence=turn_seq)
         left_bf = reduction > 0
         effective_cost = "{W}" if reduction >= TALE_OF_MOMO_GENERIC_REDUCTION else "{2}{W}"
@@ -498,9 +491,7 @@ class TaleOfMomoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         search_mode = _resolve_search_mode(effect)
         searched_library = _searched_library_for_mode(
             search_mode, effect.get("searched_library")
@@ -612,9 +603,7 @@ class TaleOfMomoChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_51_version for {TALE_OF_MOMO_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         resp_map = response if isinstance(response, Mapping) else None
         search_mode = _resolve_search_mode(effect, resp_map)
         override_lib = (
@@ -1238,11 +1227,7 @@ class OrzhovPontiffHauntChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         if not target_ref and response is not None:
             target_ref = _extract_optional_ref(response, "target_ref")
         legal_refs = effect.get("legal_creature_refs")

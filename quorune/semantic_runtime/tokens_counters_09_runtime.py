@@ -33,6 +33,7 @@ from .semantic_runtime_helpers_06 import (
     shared_draw_one_card_via_move,
     shared_move_card_to_zone_zto_fallback,
 )
+from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 
 # === p2_b1_17_runtime ===
@@ -943,8 +944,7 @@ def legal_defending_creatures(
     defending_player: str = "",
 ) -> tuple[str, ...]:
     """Return sorted refs of creatures controlled by ``defending_player`` (or any opponent)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _on_battlefield(card):

@@ -76,10 +76,14 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .model import require_choice_version
 from .semantic_choice_helpers_02 import (
     shared_extract_recursive_strict_refs,
     reject_auto_continue_response,
+)
+from .semantic_choice_helpers_03 import (
+    shared_require_version_actor_source,
+    shared_require_version_actor_source_turn_seq,
+    shared_validate_version_and_actor,
 )
 
 
@@ -511,11 +515,7 @@ class ZurzothDrawDevilChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Zurzoth draw-devil effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Zurzoth draw-devil requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Zurzoth draw-devil effect version is invalid", "Zurzoth draw-devil requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Zurzoth draw-devil requires a valid source_ref")
@@ -570,11 +570,7 @@ class ZurzothDevilAttackChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Zurzoth devil-attack effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Zurzoth devil-attack requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Zurzoth devil-attack effect version is invalid", "Zurzoth devil-attack requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Zurzoth devil-attack requires a valid source_ref")
@@ -654,11 +650,7 @@ class CrookedScalesFlipChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_112",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_52_version") != 1:
-            raise SemanticChoiceError("Crooked Scales effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Crooked Scales requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_52_version", "Crooked Scales effect version is invalid", "Crooked Scales requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Crooked Scales requires a valid source_ref")
@@ -1003,11 +995,7 @@ class BlatantThieveryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               'Unsupported p2_b4_45_version for Blatant Thievery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_45_version', 'Unsupported p2_b4_45_version for Blatant Thievery', _current_turn_sequence)
 
         targets_by_opp = legal_blatant_thievery_targets_by_opponent(context, actor)
         opponents_with_targets = tuple(
@@ -1119,10 +1107,7 @@ class BlatantThieveryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               'Unsupported p2_b4_45_version for Blatant Thievery')
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_45_version', 'Unsupported p2_b4_45_version for Blatant Thievery')
         targets_by_opp = legal_blatant_thievery_targets_by_opponent(context, actor)
         chosen_refs = _extract_refs_list(response, "target_refs")
         validated = _validate_blatant_thievery_targets(targets_by_opp, chosen_refs)
@@ -1179,11 +1164,7 @@ class FiremindsForesightChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               "Unsupported p2_b4_45_version for Firemind's Foresight")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_require_version_actor_source_turn_seq(effect, context, 'p2_b4_45_version', "Unsupported p2_b4_45_version for Firemind's Foresight", _current_turn_sequence)
         legal_by_mv = legal_fireminds_foresight_targets_by_mv(context, actor)
         all_legal = tuple(
             ref for mv in FIREMIND_MANA_VALUES for ref in legal_by_mv[mv]
@@ -1291,10 +1272,7 @@ class FiremindsForesightChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        require_choice_version(effect, 'p2_b4_45_version',
-                               "Unsupported p2_b4_45_version for Firemind's Foresight")
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
+        actor, source_ref = shared_require_version_actor_source(effect, context, 'p2_b4_45_version', "Unsupported p2_b4_45_version for Firemind's Foresight")
         legal_by_mv = legal_fireminds_foresight_targets_by_mv(context, actor)
 
         if isinstance(response, Mapping) and any(

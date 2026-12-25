@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
-from _quorune_rules_native import native_borg_assimilation_text
 from ..replacement.immutable import FrozenMap
 from ..rules.event_subscriptions import FixedEventSubscription,fixed_event_subscription_condition
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX,validate_linked_ability_binding

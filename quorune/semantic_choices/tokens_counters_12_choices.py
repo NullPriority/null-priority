@@ -99,6 +99,7 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_bool_strict, shared_extract_unique_str_refs
+from .semantic_choice_helpers_03 import shared_validate_version_and_actor
 
 
 # === p2_b3_36_choices ===
@@ -169,11 +170,7 @@ class HorusHeresyChapter1ChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_96",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_36_version") != 1:
-            raise SemanticChoiceError("The Horus Heresy Chapter I version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("The Horus Heresy Chapter I requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_36_version", "The Horus Heresy Chapter I version is invalid", "The Horus Heresy Chapter I requires a valid actor")
 
         selections = tuple(effect.get("_selections") or ())
         if "_remaining_opponents" in effect:
@@ -296,11 +293,7 @@ class HorusHeresyChapter3ChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_96",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_36_version") != 1:
-            raise SemanticChoiceError("The Horus Heresy Chapter III version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("The Horus Heresy Chapter III requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_36_version", "The Horus Heresy Chapter III version is invalid", "The Horus Heresy Chapter III requires a valid actor")
 
         chosen_refs = tuple(str(r) for r in (effect.get("_chosen_refs") or ()) if r)
         if "_remaining_players" in effect:

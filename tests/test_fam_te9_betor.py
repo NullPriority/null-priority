@@ -19,6 +19,7 @@ from quorune.rules import end_step_total_toughness as rules
 from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from native_database_fixture import native_database_teardown
+from card_setup_support import compile_and_bind_capability_closed_program
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -44,18 +45,13 @@ class FamTriggerEffectWave9BetorTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual((rules.instruction(),), node.effects)
         self.assertTrue(set(rules.CAPABILITIES).issubset(node.capability_dependencies))
 
-        program = compile_best_available_card_program(
-            self.pinned_db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        program, bound = compile_and_bind_capability_closed_program(
+            self,
+            record,
+            compile_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry,
+            bind_fn=bind_card_program_runtime,
         )
-        self.assertEqual("capability_closed", program.trust_closure.get("trust_basis"))
-        self.assertEqual([], program.trust_closure.get("blockers"))
-        bound = bind_card_program_runtime(
-            program, capability_registry=self.registry, profile="commander_review",
-        )
-        self.assertEqual([], bound.get("blockers"))
 
     def test_fam_te9_betor_dependencies_fail_closed(self):
         from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE

@@ -78,6 +78,10 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_39_choices ===
@@ -595,11 +599,7 @@ class ProtectionRacketChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_110",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b3_50_version") != 1:
-            raise SemanticChoiceError("Protection Racket effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Protection Racket requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_50_version", "Protection Racket effect version is invalid", "Protection Racket requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Protection Racket requires a valid source_ref")
@@ -749,11 +749,7 @@ class SizzlingSoloistChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_110",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b3_50_version") != 1:
-            raise SemanticChoiceError("Sizzling Soloist effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Sizzling Soloist requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b3_50_version", "Sizzling Soloist effect version is invalid", "Sizzling Soloist requires a valid actor")
         source_ref = effect.get("_source_ref")
         if type(source_ref) is not str or not source_ref:
             raise SemanticChoiceError("Sizzling Soloist requires a valid source_ref")
@@ -892,9 +888,7 @@ class BisonWhistleChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {BISON_WHISTLE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         top_card = bison_whistle_top_card(context, actor)
         if top_card is None:
             intent = BisonWhistleIntent(
@@ -988,9 +982,7 @@ class BisonWhistleChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {BISON_WHISTLE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         top_card = bison_whistle_top_card(context, actor)
         if top_card is None:
             intent = BisonWhistleIntent(
@@ -1061,9 +1053,7 @@ class ChongAndLilyNomadsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {CHONG_AND_LILY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         if "mode" in effect:
             mode = _extract_str(effect, "mode").strip().lower()
@@ -1181,9 +1171,7 @@ class ChongAndLilyNomadsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {CHONG_AND_LILY_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
 
         mode = _extract_str(response, "mode", "value", "choice").strip().lower()
         if mode not in CHONG_AND_LILY_MODES:
@@ -1257,9 +1245,7 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {CHONG_AND_LILY_NAME} (saga targets)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_sagas = legal_chong_and_lily_sagas(context, actor)
 
         if "saga_refs" in effect or "target_refs" in effect:
@@ -1349,9 +1335,7 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_53_version for {CHONG_AND_LILY_NAME} (saga targets)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        turn_seq = _current_turn_sequence(context)
+        actor, source_ref, turn_seq = shared_actor_source_turn_seq(effect, context, _current_turn_sequence)
         legal_sagas = legal_chong_and_lily_sagas(context, actor)
 
         saga_refs = _extract_str_tuple(

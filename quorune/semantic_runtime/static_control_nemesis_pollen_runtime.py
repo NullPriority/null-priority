@@ -22,6 +22,9 @@ from typing import Any, Iterable, Mapping
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_colors
 from .semantic_runtime_helpers_05 import shared_next_state_seq
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -343,8 +346,7 @@ def nemesis_trap_can_use_alt_cost(
     """Return True iff at least one white creature is currently attacking
     (allowing Nemesis Trap to be cast for ``{B}{B}``).
     """
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     for card in cards.values():
         if not _is_creature_card(host_or_query, card):
             continue
@@ -361,8 +363,7 @@ def legal_targets_for_nemesis_trap(
     attacker_refs: Iterable[str] | None = None,
 ) -> tuple[str, ...]:
     """Return refs of all legal attacking creature targets for Nemesis Trap."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
+    state, cards = shared_resolve_state_cards(host_or_query, _resolve_state)
     refs: list[str] = []
     for card in cards.values():
         if not _is_creature_card(host_or_query, card):

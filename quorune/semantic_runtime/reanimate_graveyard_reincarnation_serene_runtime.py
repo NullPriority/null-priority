@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -446,10 +447,7 @@ def bind_p2_b4_54_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_54_OPS:
         return None
-    if raw_effect.get("p2_b4_54_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_54_version for {op}")
-
-    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
+    bound, controller, source_ref = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_54_version", op=op, bind_fn=shared_bind_actor_source_fields)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

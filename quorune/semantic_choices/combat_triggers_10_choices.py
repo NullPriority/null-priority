@@ -116,6 +116,11 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import choice_source_binding
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b2_25_choices ===
@@ -519,11 +524,7 @@ class SmokeSpiritsAidChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Spirits' Aid effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Spirits' Aid requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Spirits' Aid effect version is invalid", "Smoke Spirits' Aid requires a valid actor")
         source_ref = str(effect.get("_source_ref") or "")
         x_value = max(0, int(effect.get("_x_value", effect.get("x_value", 0)) or 0))
         target_refs = tuple(str(r) for r in (effect.get("_target_refs") or ()))
@@ -569,11 +570,7 @@ class SmokeBlessingDeathChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Smoke Blessing death trigger version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Smoke Blessing death trigger requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Smoke Blessing death trigger version is invalid", "Smoke Blessing death trigger requires a valid actor")
         enchanted_controller = str(effect.get("_enchanted_controller") or "")
         intent = SmokeBlessingDeathIntent(
             actor=actor,
@@ -615,11 +612,7 @@ class DonalHeraldOfWingsChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_121",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_01_version") != 1:
-            raise SemanticChoiceError("Donal, Herald of Wings effect version is invalid")
-        actor = effect.get("_actor") or getattr(context, "actor", None)
-        if type(actor) is not str or not actor:
-            raise SemanticChoiceError("Donal, Herald of Wings requires a valid actor")
+        actor = shared_validate_version_and_actor(effect, context, "p2_b4_01_version", "Donal, Herald of Wings effect version is invalid", "Donal, Herald of Wings requires a valid actor")
         source_oid = str(effect.get("_source_object_id") or "")
         source_stack_ref = str(effect.get("_source_stack_ref") or "")
         snap = dict(effect.get("_spell_snapshot") or {})
@@ -1129,9 +1122,7 @@ class SweepAwayChoiceHandler:
                 ),
             )
 
-        continuation = dict(effect)
-        continuation["controller"] = controller
-        continuation["source_ref"] = source_ref
+        continuation = shared_bind_continuation_source(effect, controller, source_ref)
         continuation["target_ref"] = target_ref
         continuation["was_attacking"] = True
 
@@ -1296,11 +1287,7 @@ class VigorMortisChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = str(effect.get("target_ref") or _resolve_target_ref(effect, item))
+        controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         green_spent = _was_green_spent(effect, item)
         intent = VigorMortisIntent(
             controller=controller,
