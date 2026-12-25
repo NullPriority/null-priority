@@ -123,6 +123,7 @@ def _attach_card(
         ref_suffix_mode="id_suffix6",
         owner=seat,
         ref=ref,
+        zone_seat_is_controller_on_bf=True,
     )
 
 

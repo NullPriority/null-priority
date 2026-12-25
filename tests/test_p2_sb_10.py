@@ -142,6 +142,17 @@ def _build_session(db: CardDatabase, seed: int = 101) -> tuple[CommanderSession,
             or (prog.oracle_id == SYNTH_ORACLE_ID and prog.event == "activate")
         ),
     )
+    engine = session.engine
+    engine._p2_sb10_synth = {}  # type: ignore[attr-defined]
+    orig_card_record = engine.card_record
+
+    def _card_record(card):
+        oid = getattr(card, "oracle_id", None) if not isinstance(card, str) else card
+        if oid in engine._p2_sb10_synth:  # type: ignore[attr-defined]
+            return engine._p2_sb10_synth[oid]  # type: ignore[attr-defined]
+        return orig_card_record(card)
+
+    engine.card_record = _card_record  # type: ignore[method-assign]
     return session, cap_reg
 
 
