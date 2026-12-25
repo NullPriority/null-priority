@@ -44,7 +44,7 @@ class HandArtifactManaDiagnosticTests(unittest.TestCase):
             with self.subTest(blockers=blockers):
                 residuals = [prefix]
                 gate = DependencyGate(blockers, (ARTIFACT_HAND_MANA_CAPABILITY,))
-                with patch("quorune.compiler.artifact_hand_mana_nodes.explicit_capabilities_gate", return_value=gate):
+                with patch("quorune.compiler.gated_node.explicit_capabilities_gate", return_value=gate):
                     compiled, node = artifact_hand_mana_activated_node(
                         ability, "n2", line, span, None, "commander_review", residuals,
                     )
