@@ -73,7 +73,8 @@ class StorageSpec:
 
 
 def split(pair, x, output):
-    from _quorune_rules_native import storage_split
+    from ..native_rules import native
+    storage_split = native.storage_split
 
     if (type(x) is not int or x < 0 or not isinstance(output, Mapping)
             or set(output).difference(ORDER)

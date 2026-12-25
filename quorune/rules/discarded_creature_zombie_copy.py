@@ -1,5 +1,6 @@
 """Optional payment and copy of the exact committed discarded card incarnation."""
-from _quorune_rules_native import native_discard_copy_commit
+from ..native_rules import native
+native_discard_copy_commit = native.native_discard_copy_commit
 from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap

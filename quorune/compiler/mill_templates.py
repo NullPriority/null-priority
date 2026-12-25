@@ -125,7 +125,8 @@ def committed_mill_card_template(text):
                     return ("mill-filtered-hand-then-life-v1", (first, life), None,
                             (CLOSED_EFFECT_PROGRAM_MECHANIC, MILL_MECHANIC_ID, "cr-119-life"))
     if normalized.startswith("mill ") and normalized.endswith("your hand."):
-        from _quorune_rules_native import ScopedCommittedMill
+        from ..native_rules import native
+        ScopedCommittedMill = native.ScopedCommittedMill
 
         if matched := ScopedCommittedMill.filtered_hand(normalized):
             from ..rules.milled_creature_land_to_hand import FilteredMillHandChoice

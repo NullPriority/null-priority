@@ -132,7 +132,7 @@ def card_permanent_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_minimal_event
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -280,7 +280,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_minimal(sink, actor, code, summary, details, require_events_list=False)
+    log_minimal_event(sink, actor, code, summary, details, require_events_list=False)
 
 
 # ---------------------------------------------------------------------------

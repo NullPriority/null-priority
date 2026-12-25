@@ -1,5 +1,7 @@
 """Copy one revalidated low-mana-value instant or sorcery spell."""
-from _quorune_rules_native import native_bounded_stack_copy, native_turn_result_fields
+from ..native_rules import native
+native_bounded_stack_copy = native.native_bounded_stack_copy
+native_turn_result_fields = native.native_turn_result_fields
 from .dependency_validators import require_native_closed_turn_result
 from ..stack_spell_copy_model import FixedStackSpellCopySpec,STACK_SPELL_COPY_MECHANIC,STACK_SPELL_COPY_CAPABILITY
 from .rdup_5_common import is_closed_native_program

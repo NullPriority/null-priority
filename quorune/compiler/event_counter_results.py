@@ -182,7 +182,8 @@ def public_event_target_counter_result(binding, body, *, effect_template, card_n
 def is_discard_batch_source_damage_body(body):
     if "deals that much damage" not in body.casefold():
         return False
-    from _quorune_rules_native import native_discard_batch_damage_text
+    from ..native_rules import native
+    native_discard_batch_damage_text = native.native_discard_batch_damage_text
 
     return native_discard_batch_damage_text(body)
 

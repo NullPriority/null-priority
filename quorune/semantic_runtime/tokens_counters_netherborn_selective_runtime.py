@@ -93,7 +93,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_minimal_event
 
 
 def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
@@ -138,7 +138,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_minimal(
+    log_minimal_event(
         sink,
         actor,
         code,

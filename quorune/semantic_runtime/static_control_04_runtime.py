@@ -35,7 +35,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_08 import shared_append_state_event
+from .event_logging import append_state_event
 from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
 
 
@@ -952,7 +952,7 @@ def _append_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_append_state_event(
+    append_state_event(
         state,
         code=code,
         summary=summary,

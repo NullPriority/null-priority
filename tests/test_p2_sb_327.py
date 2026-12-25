@@ -47,7 +47,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from fake_runtime_support import FakeLogsSink
 
 KERAL_OID = "0a865453-ddc8-4403-8f1e-5752e3582458"
@@ -110,11 +110,17 @@ def _add_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, counters=dict(counters or {}),
-        zone_owner_mode='controller', str_object_id=True,
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        counters=counters or {},
     )
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_trigger_item(

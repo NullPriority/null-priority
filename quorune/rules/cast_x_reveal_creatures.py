@@ -1,5 +1,6 @@
 """Sealed self-cast X reveal and public graveyard partition contract."""
-from _quorune_rules_native import native_turn_result_fields
+from ..native_rules import native
+native_turn_result_fields = native.native_turn_result_fields
 from .dependency_validators import require_native_closed_turn_result
 from ..replacement.immutable import FrozenMap
 from .discover_capability_shapes import original_source_cast_condition

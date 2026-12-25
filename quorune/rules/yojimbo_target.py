@@ -1,5 +1,7 @@
 """The chapter targets an opponent's artifact, enchantment, or tapped creature."""
-from _quorune_rules_native import native_yojimbo_exile_text, native_opponent_artifact_enchantment_or_tapped_creature
+from ..native_rules import native
+native_yojimbo_exile_text = native.native_yojimbo_exile_text
+native_opponent_artifact_enchantment_or_tapped_creature = native.native_opponent_artifact_enchantment_or_tapped_creature
 from ..replacement.immutable import FrozenMap
 from .dependency_validators import has_plain_battlefield_event
 PREDICATE='opponent_artifact_enchantment_or_tapped_creature'

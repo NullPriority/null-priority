@@ -44,7 +44,7 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
     build_teamwork_declaration,
     validate_teamwork_payment,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_history_state as _make_history_state
 from stack_item_support import make_stack_item as _build_stack_item
 from fake_runtime_support import CurrentStateEventSink
@@ -94,11 +94,18 @@ def _add_card(
         annotations["power"] = power
     if toughness is not None:
         annotations["toughness"] = toughness
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=annotations, tapped=tapped,
-        str_object_id=True, zone_owner_mode="controller", zone_storage="zones_if_present",
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=annotations,
+        tapped=tapped,
     )
+    return place_zone_card(state, card, seat=card.controller, if_present=True)
 
 
 def _stack_item(

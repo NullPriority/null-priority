@@ -640,7 +640,7 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -747,7 +747,7 @@ def _emit_event(
     *,
     actor: str,
 ) -> None:
-    shared_emit_log_event(sink, code, summary, details, actor=actor)
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _append_state_annotation(sink: Any, payload: dict[str, Any]) -> None:

@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 
@@ -202,7 +202,7 @@ def _eligible_milled_spell_refs(host: Any, milled_cards: Sequence[Any], x_value:
 
 
 def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(host, ref, unwrap_state=True, guard_empty_ref=False)
+    return lookup_card_by_ref(host, ref, unwrap_state=True, guard_empty_ref=False)
 
 
 def can_cast_summons_from_graveyard_with_flashback(

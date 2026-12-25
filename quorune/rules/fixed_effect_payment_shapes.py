@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
-from _quorune_rules_native import FixedPaymentShapes
+from ..native_rules import native
+FixedPaymentShapes = native.FixedPaymentShapes
 from .damage_capability_shapes import damageable_target_schema
 
 

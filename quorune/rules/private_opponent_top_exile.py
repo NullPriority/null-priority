@@ -41,7 +41,8 @@ def current_private_top_exile_permission(state, seat, card):
 
 
 def private_permanent_cast_face(record, card):
-    from _quorune_rules_native import native_private_permanent_face
+    from ..native_rules import native
+    native_private_permanent_face = native.native_private_permanent_face
     if record is None:
         return False
     if not record.faces:

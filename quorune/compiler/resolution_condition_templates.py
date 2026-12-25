@@ -302,7 +302,8 @@ def _removal_value_threshold(text, compile_component):
     """The amount belongs to one revalidated target, even after it changes zones."""
     if "mana value" not in text.casefold():
         return None
-    from _quorune_rules_native import native_removal_value_threshold
+    from ..native_rules import native
+    native_removal_value_threshold = native.native_removal_value_threshold
 
     parsed = native_removal_value_threshold(" ".join(text.split()))
     if parsed is None:
@@ -391,7 +392,8 @@ def _sacrifice_then_planeswalker_discard_template(text, compile_component):
 
 
 def _subtype_pump_cantrip_template(text):
-    from _quorune_rules_native import native_subtype_pump_cantrip_text
+    from ..native_rules import native
+    native_subtype_pump_cantrip_text = native.native_subtype_pump_cantrip_text
     from ..creature_subtypes import canonical_creature_subtype
     from ..rules.ferocious_keyword_append import (
         SUBTYPE_PUMP_CANTRIP_MECHANICS, SUBTYPE_PUMP_CANTRIP_TEMPLATE,

@@ -7,6 +7,7 @@ from enum import Enum
 from . import regex_working_set as re
 from typing import Any, Mapping
 
+from ..native_rules import native
 from ..attachment_references import (
     AttachmentReferenceKind,
     AttachmentReferenceSpec,
@@ -1165,12 +1166,12 @@ def _fixed_counter_set_query(
         return None
     phrase = phrase[5:]
     if phrase.startswith("non") and phrase.endswith(" creature"):
-        from _quorune_rules_native import counter_set_excluded_creature_color
+        counter_set_excluded_creature_color = native.counter_set_excluded_creature_color
 
         if color := counter_set_excluded_creature_color(phrase):
             return _color_excluded_creature_counter_set(color), None
     if "vehicle" in phrase:
-        from _quorune_rules_native import native_artifact_creature_or_vehicle_counter_receiver
+        native_artifact_creature_or_vehicle_counter_receiver = native.native_artifact_creature_or_vehicle_counter_receiver
 
         if native_artifact_creature_or_vehicle_counter_receiver(phrase):
             return _controlled_artifact_creature_or_vehicle_counter_set(), None

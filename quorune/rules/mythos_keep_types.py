@@ -1,5 +1,6 @@
 """Select the correct keeper chooser from this spell's committed B/R payment."""
-from _quorune_rules_native import native_mythos_controller_chooses
+from ..native_rules import native
+native_mythos_controller_chooses = native.native_mythos_controller_chooses
 from ..replacement.immutable import FrozenMap
 from .keep_permanents_by_type import KeepPermanentsByType
 from .spell_closure_common import is_unconditional_direct_spell_program

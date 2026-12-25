@@ -675,7 +675,7 @@ def _optional_single_result_capabilities(effects, target_schema, mechanics, mech
     if airbend_target := target_announcement_airbend_dependencies(effects, target_schema):
         return airbend_target
     if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
-        from _quorune_rules_native import EventPlayerTargets
+        EventPlayerTargets = native.EventPlayerTargets
 
         return EventPlayerTargets.damage_return_node(effects, target_schema, mechanics)
     from .searched_library_pairs import searched_pair_node_capabilities

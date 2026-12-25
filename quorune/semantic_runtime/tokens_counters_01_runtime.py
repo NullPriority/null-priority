@@ -18,7 +18,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
@@ -1056,7 +1056,7 @@ def _is_active_player(player: Any) -> bool:
 
 
 def _find_card_by_ref(sink: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(sink, ref, unwrap_state=True, require_mapping=True, direct_lookup=True, match_object_id=True)
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, require_mapping=True, direct_lookup=True, match_object_id=True)
 
 
 

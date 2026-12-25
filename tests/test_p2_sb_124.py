@@ -48,7 +48,8 @@ from quorune.semantic_runtime.tokens_counters_01_runtime import (
     bind_p2_b4_04_effect,
     execute_p2_b4_04_intent,
 )
-from session_fixture_support import create_uniform_commander_engine, place_card_instance
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -96,11 +97,18 @@ def _put_card_in_zone(
     type_line: str,
     oracle_id: str,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=f"obj_{ref}", ref=ref, oracle_id=oracle_id, printed_name=name,
-        owner=owner, controller=controller, zone=zone, annotations={"type_line": type_line},
-        zone_owner_mode="bf_controller", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj_{ref}",
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        annotations={"type_line": type_line},
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _find_card_by_ref(engine: CommanderEngine, ref: str) -> CardInstance:

@@ -31,7 +31,7 @@ from quorune.semantic_runtime.combat_triggers_19_runtime import (
     bind_p2_b6_47_effect,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
 SMELTER_OID = "dd645241-2992-4c4e-a6a8-c2215d2340ae"
@@ -73,11 +73,17 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        zone_owner_mode="bf_controller",
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb287(unittest.TestCase):

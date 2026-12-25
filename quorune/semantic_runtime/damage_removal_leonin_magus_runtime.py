@@ -40,7 +40,7 @@ from .semantic_runtime_helpers_10 import shared_current_turn_sequence
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
-from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from ..mana import shared_deduct_generic_mana_pool
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:

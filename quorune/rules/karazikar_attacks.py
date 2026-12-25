@@ -1,5 +1,7 @@
 """Two grouped direct-player attack triggers with separate participant roles."""
-from _quorune_rules_native import native_attack_pair_choice, native_karazikar_recipients
+from ..native_rules import native
+native_attack_pair_choice = native.native_attack_pair_choice
+native_karazikar_recipients = native.native_karazikar_recipients
 from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT,DIRECT_PLAYER_ATTACK_CAPABILITY,direct_player_attack_condition

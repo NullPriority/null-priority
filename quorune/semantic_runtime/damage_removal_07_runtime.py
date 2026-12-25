@@ -18,7 +18,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
 from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_26_runtime ===
@@ -110,7 +110,7 @@ def _extract_target_ref(raw: Any) -> str:
 
 
 def _find_card_by_ref(host: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True, match_object_id=True)
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True, match_object_id=True)
 
 
 def legal_cruel_revival_zombie_refs(host: Any, controller: str) -> tuple[str, ...]:

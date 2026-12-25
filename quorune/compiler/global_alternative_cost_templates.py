@@ -27,7 +27,8 @@ def turn_limited_global_alternative_cost_handler(text):
     prefix = "once each turn, you may pay {0} rather than pay the mana cost for "
     scope = _TURN_LIMITED_ALTERNATIVES.get(material.removeprefix(prefix)) if material.startswith(prefix) else None
     if material.startswith("once during "):
-        from _quorune_rules_native import own_turn_life_price_scope
+        from ..native_rules import native
+        own_turn_life_price_scope = native.own_turn_life_price_scope
 
         if life_scope := own_turn_life_price_scope(material):
             scope = TurnLimitedAlternativeScope(life_scope)

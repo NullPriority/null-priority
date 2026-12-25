@@ -398,7 +398,8 @@ def _fixed_token_batch_creation_effect_template(
 def _created_token_haste_template(text):
     if "haste until end of turn" not in text.casefold():
         return None
-    from _quorune_rules_native import native_created_token_haste_prefix
+    from ..native_rules import native
+    native_created_token_haste_prefix = native.native_created_token_haste_prefix
 
     parsed = native_created_token_haste_prefix(text)
     if parsed is None:

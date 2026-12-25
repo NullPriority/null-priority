@@ -1,6 +1,8 @@
 """Loot and life change gated by the actual selected discard transaction."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_loot_discard_spell_life_text,native_discarded_spell_qualifies
+from ..native_rules import native
+native_loot_discard_spell_life_text = native.native_loot_discard_spell_life_text
+native_discarded_spell_qualifies = native.native_discarded_spell_qualifies
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, freeze_value
 from .committed_quantity_followups import CommittedQuantityFollowup

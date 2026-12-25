@@ -1,6 +1,8 @@
 """One target player and a bounded set of cards from that player's graveyard."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_bind_selected_graveyard_shuffle, native_player_graveyard_shuffle_text
+from ..native_rules import native
+native_bind_selected_graveyard_shuffle = native.native_bind_selected_graveyard_shuffle
+native_player_graveyard_shuffle_text = native.native_player_graveyard_shuffle_text
 from ..replacement.immutable import FrozenMap
 from .rdup_5_common import is_closed_native_program
 

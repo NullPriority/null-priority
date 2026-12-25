@@ -22,7 +22,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_merged,
 )
 from .semantic_runtime_helpers_06 import shared_card_colors_query
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 
 
 # === p2_b3_36_runtime ===
@@ -158,7 +158,7 @@ def _find_battlefield_card_by_id(state: Any, object_id: str, logical_object_id: 
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    shared_emit_log_event(
+    emit_log_event(
         sink, code, summary, details, actor_from_details_keys=("actor",), cast_actor_str=True
     )
 

@@ -45,7 +45,7 @@ from quorune.semantic_runtime.static_control_dominion_first_runtime import (
     top_library_refs,
 )
 from session_fixture_support import create_uniform_commander_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card
 
 
 def _make_engine(seed: int = 187) -> CommanderEngine:
@@ -73,12 +73,19 @@ def _add_card(
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=annotations,
-        tapped=tapped, counters=dict(counters or {}),
-        zone_storage="zones_get_list", dedup_zone=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=annotations,
+        counters=dict(counters or {}),
+        tapped=tapped,
     )
+    return place_attr_zone_card(engine.state, card, seat=card.owner, use_zones_get=True, dedup=True)
 
 
 def _make_context(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

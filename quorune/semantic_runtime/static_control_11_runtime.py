@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
@@ -719,7 +719,7 @@ def _emit_event(
     actor: str,
     importance: int = 2,
 ) -> None:
-    shared_emit_log_event(sink, event_code, summary, details, actor=actor, importance=importance)
+    emit_log_event(sink, event_code, summary, details, actor=actor, importance=importance)
 
 
 

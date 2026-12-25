@@ -338,7 +338,9 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
 
     entry = re.fullmatch(r"Whenever another creature you control enters, (?P<body>.+)", material_line, re.I)
     if entry is not None and card_name:
-        from _quorune_rules_native import native_entrant_current_power_counters_text, native_entrant_power_counter_text
+        from ..native_rules import native as _native_rules_mod
+        native_entrant_current_power_counters_text = _native_rules_mod.native_entrant_current_power_counters_text
+        native_entrant_power_counter_text = _native_rules_mod.native_entrant_power_counter_text
 
         if native_entrant_current_power_counters_text(entry["body"]):
             return _spec("creature.enter", ENTRANT_CURRENT_POWER_COUNTERS_VARIANT, entry["body"],

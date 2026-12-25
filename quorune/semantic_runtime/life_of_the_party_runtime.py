@@ -25,7 +25,7 @@ from ..entity_models import CardInstance
 from .context import SemanticNodeError, shared_require_version_flag
 from .permanent_goad_control import _apply_permanent_goad
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"
@@ -60,7 +60,7 @@ LIFE_OF_THE_PARTY_INTENT_TYPES = (LifeOfThePartyEtbIntent,)
 
 
 def _find_card_by_ref(sink: Any, ref: str) -> CardInstance | None:
-    return shared_find_card_by_ref(sink, ref, unwrap_state=True, guard_empty_ref=False)
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, guard_empty_ref=False)
 
 
 def _active_opponents_apnap(sink: Any, actor: str) -> tuple[str, ...]:

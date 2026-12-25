@@ -54,7 +54,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     tally_galadriel_votes,
 )
 from session_fixture_support import create_uniform_commander_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_14.json"
@@ -93,12 +93,19 @@ def _add_card(
     ann: dict[str, object] = {"type_line": type_line}
     if entered_turn is not None:
         ann["entered_turn"] = entered_turn
-    return place_state_card(
-        engine.state, object_id=f"obj_sb74_{_CARD_SEQ}", ref=f"c:sb74:{_CARD_SEQ}",
-        oracle_id=oracle_id, printed_name=name, zone=zone, owner=seat, controller=seat,
-        known_to=[seat] if zone == "hand" else [], revealed_to=[],
-        annotations=ann, zone_storage="zones_if_present", insert_front=(position == "top"),
+    card = _build_card_instance(
+        object_id=f"obj_sb74_{_CARD_SEQ}",
+        ref=f"c:sb74:{_CARD_SEQ}",
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=seat,
+        controller=seat,
+        known_to=[seat] if zone == "hand" else [],
+        revealed_to=[],
+        annotations=ann,
     )
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True, insert_front=position == "top")
 
 
 def _fake_query(engine: CommanderEngine, active_seats: tuple[str, ...]):

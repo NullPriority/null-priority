@@ -1,6 +1,6 @@
 from __future__ import annotations
 from quorune.native_rules import native as _native
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger

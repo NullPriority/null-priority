@@ -22,10 +22,8 @@ from typing import Any
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_11 import (
-    shared_deterministic_shuffle,
-    shared_top_library_refs,
-)
+from .revealed_library_top import shared_top_library_refs
+from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

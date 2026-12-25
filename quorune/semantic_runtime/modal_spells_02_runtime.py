@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
 )
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
-from .semantic_runtime_helpers_11 import shared_top_library_refs
+from .revealed_library_top import shared_top_library_refs
 
 
 # === p2_b4_36_runtime ===

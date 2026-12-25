@@ -1,6 +1,7 @@
 """Native source-spanned event-player target compiler."""
 
-from _quorune_rules_native import EventPlayerTargets
+from ..native_rules import native
+EventPlayerTargets = native.EventPlayerTargets
 
 
 def event_player_target_result(binding, body, *, compile_result, card_name=None):

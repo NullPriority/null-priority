@@ -36,7 +36,8 @@ def queue_paid_counter_child(host, parent, paid_x):
 
 
 def _slots(total, shares, targets):
-    from _quorune_rules_native import native_counter_slots
+    from ..native_rules import native
+    native_counter_slots = native.native_counter_slots
 
     if (not isinstance(shares, (list, tuple)) or len(shares) != len(targets)
             or any(type(value) is not int or not 0 <= value <= 0xffffffff for value in shares)):

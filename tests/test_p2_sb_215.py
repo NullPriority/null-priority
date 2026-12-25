@@ -37,7 +37,7 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
     collect_x23_deadly_weapon_triggers,
     is_other_mutant_entered_for_x23,
 )
-from tests.engine_card_fixture_support import make_gamestate, place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card
 from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -88,12 +88,18 @@ def _add_card(
     counters: dict[str, int] | None = None,
     marked_damage: int = 0,
 ) -> CardInstance:
-    card = place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, marked_damage=marked_damage,
-        counters=dict(counters or {}), copy_counters_direct=True,
-        str_object_id=True, zone_owner_mode="controller",
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        marked_damage=marked_damage,
     )
+    card.counters = dict(counters or {})
+    place_zone_card(state, card, seat=card.controller)
     _TEST_CARD_META[str(object_id)] = {
         "name": printed_name, "type_line": type_line, "power": power,
         "toughness": toughness, "keywords": [], "colors": [],

@@ -20,7 +20,8 @@ _RESULT = re.compile(
 def targeted_exile_token_template(text: str, *, compile_literal, cast_x_available: bool):
     material = " ".join(text.split())
     if material.casefold().startswith("exile up to one target non-salamander"):
-        from _quorune_rules_native import FixedTargetSet
+        from ..native_rules import native
+        FixedTargetSet = native.FixedTargetSet
         from .fixed_homogeneous_target_sets import FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC
 
         if FixedTargetSet.non_salamander_token_exile_text(material):

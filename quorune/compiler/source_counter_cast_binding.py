@@ -1,5 +1,6 @@
 """Adapt native source-counter cast parsing to the compiler's binding model."""
-from _quorune_rules_native import parse_source_counter_cast
+from ..native_rules import native
+parse_source_counter_cast = native.parse_source_counter_cast
 
 from ..rules.source_counter_cast_value import SourceCounterCastValueSpec
 from .regex_working_set import fullmatch
@@ -24,7 +25,8 @@ def source_counter_cast_binding_spec(text, *, card_name=None):
 def source_threshold_cast_counter_node(
     *, node_id, line, material_line, span, card_name, capability_registry, capability_profile, residuals, **_,
 ):
-    from _quorune_rules_native import native_source_threshold_grammar
+    from ..native_rules import native
+    native_source_threshold_grammar = native.native_source_threshold_grammar
     from ..rules.source_counter_cast_value import (
         SOURCE_THRESHOLD_CAST_COVERAGE, SOURCE_THRESHOLD_CAST_DEPENDENCIES, SOURCE_THRESHOLD_CAST_TEMPLATE,
     )

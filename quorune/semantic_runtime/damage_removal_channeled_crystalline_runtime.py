@@ -192,9 +192,7 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 
 
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_08 import (
-    shared_log_event_custom_id,
-)
+from .event_logging import log_event_with_id
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -221,14 +219,14 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,
         summary,
         details,
         event_id_mode="int",
-        revision_default_next_id=True,
+        revision_mode="state_or_next_id",
         turn_sequence_fn=_current_turn_sequence,
         turn_seq_arg="sink",
         active_player_mode="or_actor",

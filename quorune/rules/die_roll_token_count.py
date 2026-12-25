@@ -144,7 +144,8 @@ def bind_die_token_count(host, item, effect, *, instruction_pointer):
         raise ValueError("A die token count cannot reuse a different resolving instruction's roll")
     quantity = outcome["result"]
     if attack:
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
 
         quantity = OutcomeTemplates.attack_treasure_d20_quantity(quantity)
     if quantity <= 0:

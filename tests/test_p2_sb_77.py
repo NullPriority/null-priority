@@ -62,7 +62,8 @@ from quorune.semantic_runtime.mana_casting_08_runtime import (
     prepare_summons_flashback_exile,
 )
 from quorune.token_creation import create_tokens
-from session_fixture_support import make_filler_deck as _make_deck, place_card_instance
+from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from stack_item_support import make_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -90,12 +91,20 @@ def _put_card(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
-    return place_card_instance(
-        engine, object_id=engine._stable_runtime_id("card", ref), ref=ref,
-        oracle_id=rec.oracle_id, printed_name=rec.name, owner=owner, controller=owner,
-        zone=zone, is_commander=is_commander, known_to=list(engine.seats), revealed_to=[],
-        zone_owner_mode="owner", zone_storage="non_stack",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id("card", ref),
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=owner,
+        zone=zone,
+        is_commander=is_commander,
+        known_to=list(engine.seats),
+        revealed_to=[],
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _make_stack_item(

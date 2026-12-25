@@ -33,7 +33,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import build_exact_promoted_session, place_card_instance
+from session_fixture_support import build_exact_promoted_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -59,16 +60,23 @@ def _add_card(
     engine._tezzeret_test_seq = seq  # type: ignore[attr-defined]
     safe = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
-    return place_card_instance(
-        engine, object_id=f"tezobj{seq:08d}", ref=ref or f"{seat}-{safe}-{seq:04d}",
-        oracle_id=record.oracle_id, printed_name=record.name, owner=seat, controller=seat,
-        zone=zone, initial_identity=IdentitySnapshot.capture(record),
-        zone_timestamp=engine._next_zone_timestamp(), counters=dict(counters or {}),
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"tezobj{seq:08d}",
+        ref=ref or f"{seat}-{safe}-{seq:04d}",
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=seat,
+        controller=seat,
+        zone=zone,
+        initial_identity=IdentitySnapshot.capture(record),
+        zone_timestamp=engine._next_zone_timestamp(),
+        counters=counters,
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
-        entered_turn=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
-        zone_owner_mode="owner", zone_storage="strict",
+        entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _build_session(

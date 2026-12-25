@@ -243,7 +243,8 @@ def _combat_damage_entry_binding(match, *, card_name, compile_binding):
 def _second_main_tapped_hand_entry_binding(match, *, card_name, compile_binding):
     if match["prefix"].casefold() != "at the beginning of your second main phase":
         return None
-    from _quorune_rules_native import native_survival_hand_entry_body
+    from ..native_rules import native
+    native_survival_hand_entry_body = native.native_survival_hand_entry_body
     from ..rules.second_main_tapped_hand_entry import CAPABILITY, TEMPLATE
     from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
     from ..rules.trigger_source_information import tapped_draw_source_condition
@@ -375,7 +376,8 @@ def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
 
 
 def _departure_fact_binding(match, *, card_name, compile_binding):
-    from _quorune_rules_native import native_departure_predicate
+    from ..native_rules import native
+    native_departure_predicate = native.native_departure_predicate
     from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
     from .qualified_zone_event_bindings import public_binding_from_spec

@@ -1,6 +1,7 @@
 """Native authority for one controlled-creature combat recipient's goad set."""
 
-from _quorune_rules_native import CombatRecipientGoad
+from ..native_rules import native
+CombatRecipientGoad = native.CombatRecipientGoad
 from .rdup_5_common import is_closed_native_program
 
 CAPABILITY = "combat.goad.combat_damage_recipient_creatures"

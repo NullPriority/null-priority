@@ -51,7 +51,8 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     execute_p2_b3_12_intent,
 )
 from quorune.token_creation import create_tokens
-from session_fixture_support import make_filler_deck as _make_deck, place_card_instance
+from session_fixture_support import make_filler_deck as _make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from stack_item_support import make_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -78,12 +79,20 @@ def _put_permanent(
 ) -> CardInstance:
     rec = engine.card_db.lookup(name)
     ref = engine._next_ref("C")
-    return place_card_instance(
-        engine, object_id=engine._stable_runtime_id("card", ref), ref=ref,
-        oracle_id=rec.oracle_id, printed_name=rec.name, owner=owner, controller=owner,
-        zone="battlefield", tapped=tapped, known_to=list(engine.seats), revealed_to=[],
-        zone_owner_mode="owner", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=engine._stable_runtime_id("card", ref),
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=owner,
+        zone="battlefield",
+        tapped=tapped,
+        known_to=list(engine.seats),
+        revealed_to=[],
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _make_stack_item(

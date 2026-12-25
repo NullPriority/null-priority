@@ -1,5 +1,6 @@
 """Draw then choose one owned land from private hand or public graveyard."""
-from _quorune_rules_native import native_draw_hand_or_graveyard_land_text
+from ..native_rules import native
+native_draw_hand_or_graveyard_land_text = native.native_draw_hand_or_graveyard_land_text
 from ..replacement.immutable import FrozenMap
 CAPABILITY='zone.move.optional_hand_or_graveyard_land'
 MECHANIC='optional-hand-or-graveyard-land-entry'

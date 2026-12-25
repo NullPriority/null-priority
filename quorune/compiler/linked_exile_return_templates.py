@@ -410,7 +410,8 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
                                       source_is_permanent: bool | None = None,
                                       allow_owner_transform: bool = False) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     normalized = " ".join(text.strip().removeprefix("• ").split())
-    from _quorune_rules_native import DestructionCompiler
+    from ..native_rules import native
+    DestructionCompiler = native.DestructionCompiler
     from ..rules.linked_return_subtype_counter import linked_subtype_counter_effects, linked_subtype_counter_target
 
     if source_is_permanent is not True and DestructionCompiler.linked_return_subtype_draw_text(normalized):

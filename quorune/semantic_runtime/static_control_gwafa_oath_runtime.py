@@ -35,7 +35,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
+from .event_logging import log_event_dict_fallback
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -149,7 +149,7 @@ def _add_counter(sink: Any, card: Any, kind: str, amount: int = 1) -> int:
 
 
 def _log_event(sink: Any, actor: str, kind: str, message: str, details: dict[str, Any]) -> None:
-    shared_log_event_dict_fallback(sink, actor, kind, message, details, log_method="_log")
+    log_event_dict_fallback(sink, actor, kind, message, details, log_method="_log")
 
 
 def _move_card(

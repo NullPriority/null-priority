@@ -25,7 +25,8 @@ DEPENDENCIES = (
 
 
 def cast_exceeds_experience(host, source, context):
-    from _quorune_rules_native import experience_spell_qualifies
+    from ..native_rules import native
+    experience_spell_qualifies = native.experience_spell_qualifies
 
     mana_value = context.get("mana_value")
     if type(mana_value) not in {int, float} or context.get("controller") != source.controller:

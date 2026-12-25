@@ -20,8 +20,8 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
-from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import (

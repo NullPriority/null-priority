@@ -76,7 +76,7 @@ def _resolve_db(host_or_query: Any) -> Any:
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .library_shuffle import shuffle_library_with_method
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_minimal_event
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -242,7 +242,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_minimal(sink, actor, code, summary, details, cast_turn_sequence=True)
+    log_minimal_event(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
 # ---------------------------------------------------------------------------

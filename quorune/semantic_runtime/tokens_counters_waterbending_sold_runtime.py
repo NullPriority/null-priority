@@ -135,7 +135,7 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_08 import shared_create_clue_token_instance
+from ..token_creation_identity import create_clue_token_instance
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
@@ -196,7 +196,7 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
 
 def _create_clue_token(sink: Any, controller: str) -> str:
     """Create a Clue artifact token under ``controller`` (CR 111.10f)."""
-    return shared_create_clue_token_instance(
+    return create_clue_token_instance(
         _resolve_state(sink),
         controller,
         oid_prefix="tok_clue_",

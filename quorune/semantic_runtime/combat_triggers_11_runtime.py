@@ -551,7 +551,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_08 import shared_log_event_custom_id
+from .event_logging import log_event_with_id
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -583,7 +583,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,

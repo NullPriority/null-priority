@@ -136,7 +136,8 @@ def controlled_creature_threshold_mana_template(text: str) -> PublicQuantityMana
 
 
 def controlled_creature_power_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:
-    from _quorune_rules_native import native_controlled_power_mana
+    from ..native_rules import native
+    native_controlled_power_mana = native.native_controlled_power_mana
 
     result = native_controlled_power_mana(" ".join(text.split()))
     if result is None:

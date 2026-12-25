@@ -109,7 +109,8 @@ def fixed_control_effect_template(
 ) -> FixedControlTemplate | None:
     normalized = " ".join(text.casefold().split())
     if normalized.startswith("gain control of target creature. it becomes "):
-        from _quorune_rules_native import TargetAnimation
+        from ..native_rules import native
+        TargetAnimation = native.TargetAnimation
 
         from ..creature_subtypes import canonical_creature_subtype
 

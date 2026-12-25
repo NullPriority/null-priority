@@ -94,7 +94,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_or_record_event
 
 
 def _is_artifact(host: Any, card: Any) -> bool:
@@ -148,7 +148,7 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     actor: str | None = None,
 ) -> None:
-    shared_emit_log_event(
+    emit_log_or_record_event(
         sink,
         code,
         summary,
@@ -156,7 +156,6 @@ def _emit_event(
         actor=actor,
         changed_players=changed_players,
         actor_from_details_keys=("controller", "player"),
-        fallback_record_event=True,
     )
 
 

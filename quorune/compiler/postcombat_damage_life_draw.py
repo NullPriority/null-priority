@@ -1,5 +1,6 @@
 """Compile the complete postcombat damaged-opponent life-draw trigger."""
-from _quorune_rules_native import native_tymna_postcombat
+from ..native_rules import native
+native_tymna_postcombat = native.native_tymna_postcombat
 from ..rules.postcombat_damage_life_draw import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

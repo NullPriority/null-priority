@@ -317,7 +317,8 @@ def _disjunctive_selector(quality, *, destination, mana_value):
 def _counted_search_selector(match, *, destination):
     quality = match["quality"] or ""
     if quality.casefold().startswith("colorless "):
-        from _quorune_rules_native import native_counted_search_colorless_creature
+        from ..native_rules import native
+        native_counted_search_colorless_creature = native.native_counted_search_colorless_creature
 
         query = (ObjectQuerySpec(types_all=("creature",), colorless=True)
                  if native_counted_search_colorless_creature(quality) else None)

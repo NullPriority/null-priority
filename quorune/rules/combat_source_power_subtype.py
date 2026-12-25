@@ -1,6 +1,7 @@
 """Native source-power counters and subtype addition for one optional combat target."""
 
-from _quorune_rules_native import CombatSourcePowerSubtype
+from ..native_rules import native
+CombatSourcePowerSubtype = native.CombatSourcePowerSubtype
 
 
 CAPABILITY = "counter.producer.source_power_optional_target_subtype"

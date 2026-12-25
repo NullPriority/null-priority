@@ -48,9 +48,9 @@ from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_ensure_annotations_1c056b46 as _ensure_annotations,
     shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,

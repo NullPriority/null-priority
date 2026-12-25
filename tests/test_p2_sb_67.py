@@ -46,7 +46,7 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     role_token_characteristics,
 )
 from session_fixture_support import create_direct_state_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from tests.fake_query_host_support import EngineQueryStub
 
 CARD_DB_PATH = os.environ.get(
@@ -86,17 +86,23 @@ def _add_card(
 ) -> CardInstance:
     visible = zone in {"battlefield", "graveyard", "exile"}
     seats = list(engine.state.turn_order)
-    return place_state_card(
-        engine.state, object_id=object_id, ref=object_id,
-        oracle_id=oracle_id or f"test-{object_id}", printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, is_token=is_token, tapped=tapped,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=object_id,
+        oracle_id=oracle_id or f"test-{object_id}",
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        is_token=is_token,
+        tapped=tapped,
         zone_timestamp=1,
         entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else 0,
         known_to=seats if visible else [owner],
         revealed_to=seats if visible else [],
         annotations={"type_line": type_line, "oracle_text": oracle_text},
-        zone_owner_mode="bf_controller", zone_storage="zones_strict",
     )
+    return place_zone_card(engine.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _push_resolving_item(

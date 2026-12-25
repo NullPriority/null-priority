@@ -43,7 +43,7 @@ from quorune.semantic_runtime.static_control_13_runtime import (
 )
 from runtime_assertion_support import make_history_state
 from fake_runtime_support import CurrentStateEventSink
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_29.json"
@@ -68,8 +68,7 @@ def _add_card(
     controller: str | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -78,8 +77,8 @@ def _add_card(
         owner=owner,
         controller=controller or owner,
         tapped=tapped,
-        zone_owner_mode="owner" if zone in ("graveyard", "hand", "library", "command") else "controller",
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "owner" if zone in ("graveyard", "hand", "library", "command") else "controller"))
 
 
 def _strip_reminder(text: str) -> str:

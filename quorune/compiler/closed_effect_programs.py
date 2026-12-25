@@ -126,7 +126,8 @@ def _candidate_partitions(text: str) -> tuple[tuple[str, ...], ...]:
     if sentences is not None:
         candidates.append(sentences)
         if len(sentences) == 2:
-            from _quorune_rules_native import independent_clause_separator
+            from ..native_rules import native
+            independent_clause_separator = native.independent_clause_separator
 
             for index, sentence in enumerate(sentences):
                 if not (separator := independent_clause_separator(sentence)):

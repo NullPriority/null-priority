@@ -548,7 +548,8 @@ def _entry_faction_handler(text: str):
     if selected is None and material.startswith(("as this enchantment enters, choose khans ",
                                                   "as this creature enters, choose believe ",
                                                   "as this enchantment enters, choose mirran ")):
-        from _quorune_rules_native import native_paired_faction_entry_kind
+        from ..native_rules import native
+        native_paired_faction_entry_kind = native.native_paired_faction_entry_kind
 
         kind = native_paired_faction_entry_kind(material)
         if kind is not None:

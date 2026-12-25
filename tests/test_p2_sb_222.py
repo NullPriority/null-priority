@@ -40,7 +40,7 @@ from quorune.semantic_runtime.damage_removal_08_runtime import (
     TurtleTracksSearchIntent,
     bind_p2_b5_42_effect,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_history_state as _make_history_state
 from fake_runtime_support import CurrentStateEventSink
 
@@ -88,12 +88,18 @@ def _add_card(
     ann = dict(annotations or {})
     if type_line:
         ann["type_line"] = type_line
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
         counters=dict(counters or {}),
-        zone_owner_mode="owner" if zone in ("library", "hand", "graveyard") else "controller",
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "owner" if zone in ("library", "hand", "graveyard") else "controller"))
 
 
 class TestP2Sb222(unittest.TestCase):

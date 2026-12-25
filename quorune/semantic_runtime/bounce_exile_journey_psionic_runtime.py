@@ -104,7 +104,7 @@ _INSTANT_OR_SORCERY_TYPES: frozenset[str] = frozenset({"instant", "sorcery"})
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 
 
 def _card_type_line(host: Any, card: Any) -> str:
@@ -176,7 +176,7 @@ def _emit_event(
     actor: str = "system",
     importance: int = 1,
 ) -> None:
-    shared_emit_log_event(
+    emit_log_event(
         sink,
         code,
         summary,
@@ -185,8 +185,6 @@ def _emit_event(
         changed_objects=changed_objects,
         changed_players=changed_players,
         importance=importance,
-        pass_changed_objects=True,
-        pass_changed_players=True,
     )
 
 

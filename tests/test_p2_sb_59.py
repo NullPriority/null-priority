@@ -56,7 +56,8 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     execute_ghost_of_ramirez_return_intent,
 )
 from quorune.turn_history_model import TurnHistoryEvent
-from session_fixture_support import build_registered_uniform_engine, place_card_instance
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_51.json"
@@ -109,11 +110,18 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name or "Island")
     assert rec is not None, f"Card not found: name={name!r}, oracle_id={oracle_id!r}"
-    return place_card_instance(
-        engine, object_id=object_id, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=owner, controller=controller, zone=zone, zone_change_counter=1,
-        zone_owner_mode="bf_controller", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        zone_change_counter=1,
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 def _record_history(

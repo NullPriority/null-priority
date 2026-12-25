@@ -1,8 +1,10 @@
 """One mana restriction permits instant/sorcery casting or a genuine Class level."""
-from _quorune_rules_native import (
-    native_class_level_candidate, native_class_payment_profile, native_class_restricted_mana_program,
-    native_sorcerer_mana_allowed, native_sorcerer_mana_restriction,
-)
+from ..native_rules import native
+native_class_level_candidate = native.native_class_level_candidate
+native_class_payment_profile = native.native_class_payment_profile
+native_class_restricted_mana_program = native.native_class_restricted_mana_program
+native_sorcerer_mana_allowed = native.native_sorcerer_mana_allowed
+native_sorcerer_mana_restriction = native.native_sorcerer_mana_restriction
 CAPABILITY='mana.spend.instant_sorcery_or_class_level'
 CONTEXT='mana-class-level-v1'
 RESTRICTION='mana-restriction-v1|class_level.any=*|spell.types_any=instant,sorcery'

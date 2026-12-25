@@ -1562,3 +1562,28 @@ def card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]
             except Exception:
                 pass
     return set(), set(), set()
+
+
+def shared_is_historic_type_line(
+    type_line: str | None,
+    *,
+    type_parts_fn: Callable[[str], Any] | None = None,
+    casefold: bool = True,
+    require_strip: bool = False,
+) -> bool:
+    """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
+    if require_strip:
+        if not isinstance(type_line, str) or not type_line.strip():
+            return False
+    elif not type_line:
+        return False
+    if type_parts_fn is None:
+        type_parts_fn = type_parts
+    card_types, subtypes, supertypes = type_parts_fn(str(type_line))
+    if casefold:
+        return (
+            "artifact" in {v.casefold() for v in card_types}
+            or "legendary" in {v.casefold() for v in supertypes}
+            or "saga" in {v.casefold() for v in subtypes}
+        )
+    return "artifact" in card_types or "legendary" in supertypes or "saga" in subtypes

@@ -62,7 +62,8 @@ _CHOSEN_SUBTYPE_PREFIX = re.compile(
 
 
 def _chosen_creature_type_result_template(text: str):
-    from _quorune_rules_native import native_chosen_creature_type_result
+    from ..native_rules import native
+    native_chosen_creature_type_result = native.native_chosen_creature_type_result
 
     normalized = " ".join(text.casefold().replace("’", "'").split())
     signed = re.fullmatch(

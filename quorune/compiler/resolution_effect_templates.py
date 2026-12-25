@@ -153,7 +153,8 @@ def _attachment_or_zone_result(
     if attached_characteristic is not None:
         return attached_characteristic
     if source_attachment_relation is AttachmentReferenceKind.EQUIPPED:
-        from _quorune_rules_native import native_equipped_creature_phase_out_text
+        from ..native_rules import native
+        native_equipped_creature_phase_out_text = native.native_equipped_creature_phase_out_text
 
         if native_equipped_creature_phase_out_text(text):
             from ..phasing_model import PHASE_OUT_MECHANIC, equipped_creature_phase_out_effect
@@ -1056,14 +1057,16 @@ def typed_resolution_effect_template(
         if untap := controller_subtype_stat_untap_template(equivalent, spell=True):
             return untap
     if source_is_permanent is False and "hexproof" in text.casefold():
-        from _quorune_rules_native import TemporaryInteractionCompiler
+        from ..native_rules import native
+        TemporaryInteractionCompiler = native.TemporaryInteractionCompiler
 
         if TemporaryInteractionCompiler.controller_color_damage_protection_text(text):
             from ..rules.controller_color_damage_protection import MECHANICS, TEMPLATE, controller_color_damage_protection_effects
 
             return TEMPLATE, controller_color_damage_protection_effects(), None, MECHANICS
     if source_is_permanent is False and "revolt" in text.casefold():
-        from _quorune_rules_native import DestructionCompiler
+        from ..native_rules import native
+        DestructionCompiler = native.DestructionCompiler
 
         if DestructionCompiler.revolt_mana_value_destruction_text(text):
             from ..rules.revolt_destruction import TEMPLATE, revolt_destruction_effect, revolt_destruction_schema

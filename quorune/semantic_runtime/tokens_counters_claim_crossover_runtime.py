@@ -27,7 +27,7 @@ from .context import SemanticNodeError, shared_bind_versioned_actor_source, shar
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
-from .semantic_runtime_helpers_10 import shared_active_seat
+from ..rules.p2_host_helpers import active_seat
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -97,7 +97,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 
 
 def _active_seat(host_or_query: Any, fallback: str = "") -> str:
-    return shared_active_seat(host_or_query, resolve_state_fn=_resolve_state, use_turn_order=False, fallback=fallback)
+    return active_seat(host_or_query, resolve_state_fn=_resolve_state, use_turn_order=False, fallback=fallback)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref

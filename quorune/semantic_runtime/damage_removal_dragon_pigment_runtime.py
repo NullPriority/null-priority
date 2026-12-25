@@ -458,7 +458,8 @@ def _compute_excess_damage(
     """Compute excess damage using native rules helper when available."""
     if damage <= 0:
         return 0
-    from _quorune_rules_native import committed_lethal_excess
+    from ..native_rules import native
+    committed_lethal_excess = native.committed_lethal_excess
 
     raw_excess = committed_lethal_excess(
         damage,

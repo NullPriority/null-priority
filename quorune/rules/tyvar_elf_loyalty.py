@@ -1,5 +1,6 @@
 """One optional Elf target receives counter, untap and deathtouch in order."""
-from _quorune_rules_native import native_tyvar_elf_plus
+from ..native_rules import native
+native_tyvar_elf_plus = native.native_tyvar_elf_plus
 from ..replacement.immutable import FrozenMap
 from .rdup_5_common import is_closed_native_program
 CAPABILITY='activation.loyalty.optional_elf_counter_untap_deathtouch'

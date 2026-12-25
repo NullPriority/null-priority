@@ -1,7 +1,8 @@
 """Source-scoped noncopiable Borg entry, without a global type-menu update."""
 from dataclasses import dataclass,replace
 from collections.abc import Mapping
-from _quorune_rules_native import native_borg_entry_line
+from ..native_rules import native
+native_borg_entry_line = native.native_borg_entry_line
 from ..replacement.immutable import FrozenMap
 from ..continuous_effect_model import ContinuousEffect,ContinuousEffectDuration,ContinuousEffectOrigin,ContinuousObjectIdentity,ContinuousOperation,Layer
 from .entry_subtype_grants import commit_entry_effects, entry_clock

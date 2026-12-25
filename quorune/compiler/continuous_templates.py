@@ -1471,7 +1471,8 @@ def controlled_characteristic_until_end_of_turn_effect(
     )
     if existing is not None:
         return existing
-    from _quorune_rules_native import TemporaryInteractionCompiler
+    from ..native_rules import native as _native_rules_mod
+    TemporaryInteractionCompiler = _native_rules_mod.TemporaryInteractionCompiler
 
     if TemporaryInteractionCompiler.controlled_treefolk_and_forests_indestructible_text(body):
         from .fixed_resolution_characteristic_queries import CONTROLLED_TREEFOLK_AND_FORESTS_QUERY

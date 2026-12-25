@@ -1,5 +1,7 @@
 """Compile two independent lookback triggers on death or exile."""
-from _quorune_rules_native import native_other_creature_death_or_exile,native_self_power_death_or_exile
+from ..native_rules import native
+native_other_creature_death_or_exile = native.native_other_creature_death_or_exile
+native_self_power_death_or_exile = native.native_self_power_death_or_exile
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.death_or_exile import (OTHER_DEPENDENCIES,OTHER_TEMPLATE,SELF_DEPENDENCIES,SELF_TEMPLATE,
                                     other_condition,other_effects,self_condition,self_effects,self_target)

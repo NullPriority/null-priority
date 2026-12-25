@@ -92,7 +92,8 @@ def fixed_declaration_fragment_sequence(
 
     normalized = normalized_oracle_line(text, card_name=card_name)
     component_lines: tuple[str, ...] = ()
-    from _quorune_rules_native import native_nonspirit_block_clause
+    from ..native_rules import native
+    native_nonspirit_block_clause = native.native_nonspirit_block_clause
     if native_nonspirit_block_clause(normalized):
         component_lines = (
             "This creature can't block non-Spirit creatures.",

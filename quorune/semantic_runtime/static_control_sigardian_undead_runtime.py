@@ -112,7 +112,7 @@ def _emit_event(
     changed_objects: list[str] | tuple[str, ...] = (),
     changed_players: list[str] | tuple[str, ...] = (),
 ) -> Event:
-    return shared_build_and_append_event(
+    return build_and_append_event(
         sink,
         actor,
         code,
@@ -151,7 +151,7 @@ from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 
 
 
 from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
-from .semantic_runtime_helpers_08 import shared_build_and_append_event
+from .event_logging import build_and_append_event
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:

@@ -7,7 +7,9 @@ from .gated_node import build_gated_triggered_node
 def mirran_phyrexian_face_compiler(fallback, source):
     if len(source) != 3:
         return fallback
-    from _quorune_rules_native import native_mirran_phyrexian_branch, native_mirran_phyrexian_family
+    from ..native_rules import native
+    native_mirran_phyrexian_branch = native.native_mirran_phyrexian_branch
+    native_mirran_phyrexian_family = native.native_mirran_phyrexian_family
 
     if not native_mirran_phyrexian_family(*source):
         return fallback

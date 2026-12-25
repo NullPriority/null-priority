@@ -34,7 +34,7 @@ from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
     shared_card_mana_value_query,
 )
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item
 
 # ---------------------------------------------------------------------------
@@ -398,7 +398,7 @@ def _extract_target_ref(item: Any, *, field_label: str) -> str:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True)
+    return lookup_card_by_ref(state, ref, guard_empty_ref=False, direct_lookup=True)
 
 
 def _default_opponent_for(state: Any, controller: str) -> str | None:

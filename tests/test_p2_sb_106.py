@@ -59,7 +59,8 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     resolve_familys_favor_combat_damage,
     trigger_identity_thief_end_step_returns,
 )
-from session_fixture_support import create_uniform_commander_engine, place_card_instance
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -92,12 +93,22 @@ def _place_on_battlefield(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        owner=owner, controller=controller, zone="battlefield", is_token=is_token,
-        attacking=attacking, annotations=annotations, counters=dict(counters or {}),
-        zone_owner_mode="controller", zone_storage="setdefault", dedup_zone=True,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        is_token=is_token,
+        annotations=annotations,
+        counters=counters,
     )
+    if attacking:
+        card.attacking = True
+    return place_zone_card(target, card, seat=card.controller, dedup=True)
 
 
 class TestP2SB106(unittest.TestCase):

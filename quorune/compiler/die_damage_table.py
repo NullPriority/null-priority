@@ -50,7 +50,8 @@ def compile_attack_treasure_table_face(
         return None
     if not material_rows[0][1].casefold().startswith("whenever this creature attacks"):
         return None
-    from _quorune_rules_native import OutcomeTemplates
+    from ..native_rules import native
+    OutcomeTemplates = native.OutcomeTemplates
 
     if not OutcomeTemplates.attack_treasure_d20_table([row[1].strip() for row in material_rows]):
         return None

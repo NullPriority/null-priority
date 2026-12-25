@@ -314,7 +314,8 @@ def fixed_keyword_event_effect_spec(
 def source_scaled_keyword_event_mechanics(material_line: str, source_name: str) -> tuple[str, ...] | None:
     from ..rules.graveyard_mobilize import MECHANIC as GRAVEYARD_MOBILIZE_MECHANIC
 
-    from _quorune_rules_native import native_graveyard_scaled_mobilize_text
+    from ..native_rules import native
+    native_graveyard_scaled_mobilize_text = native.native_graveyard_scaled_mobilize_text
 
     if native_graveyard_scaled_mobilize_text(material_line):
         return (GRAVEYARD_MOBILIZE_MECHANIC,)

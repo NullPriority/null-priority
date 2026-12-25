@@ -1,6 +1,7 @@
 """The actual cast spell, current or last known, deals a turn-counted damage batch."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_controller_instant_sorcery_cast_count
+from ..native_rules import native
+native_controller_instant_sorcery_cast_count = native.native_controller_instant_sorcery_cast_count
 from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_source import DamageSourceSnapshot

@@ -346,7 +346,8 @@ def _announced_x_spell_compiler(fallback):
     from .announced_x_token_threshold import announced_x_token_threshold_template
 
     def compile_announced_x(text, **context):
-        from _quorune_rules_native import native_announced_radiation_stat_projection
+        from ..native_rules import native as _native_rules_mod
+        native_announced_radiation_stat_projection = _native_rules_mod.native_announced_radiation_stat_projection
 
         if projection := native_announced_radiation_stat_projection(text):
             return fallback(projection, **context)
@@ -378,7 +379,8 @@ def _announced_x_spell_compiler(fallback):
 
 
 def _cast_locked_draw_life_compiler(fallback):
-    from _quorune_rules_native import parse_cast_locked_draw_life
+    from ..native_rules import native as _native_rules_mod
+    parse_cast_locked_draw_life = _native_rules_mod.parse_cast_locked_draw_life
 
     from ..cast_event_amounts import CAST_LOCKED_MECHANICS, CAST_LOCKED_TEMPLATE, cast_locked_draw_life_effects
     from .public_characteristic_aggregates import public_characteristic_aggregate
@@ -412,7 +414,8 @@ def _printed_inset_x(record, face_name, oracle_text):
         return False
     from .oracle_source_text import without_parenthetical_reminder
 
-    from _quorune_rules_native import native_announced_inset_text
+    from ..native_rules import native as _native_rules_mod
+    native_announced_inset_text = _native_rules_mod.native_announced_inset_text
 
     return native_announced_inset_text(without_parenthetical_reminder(oracle_text).strip(), re)
 
@@ -740,7 +743,8 @@ def is_closed_declared_amount_program(program: Any, *, required_dependencies: Se
     from ..cast_event_amounts import CAST_LOCKED_TEMPLATE
 
     if program.provenance.get("template_id") == CAST_LOCKED_TEMPLATE:
-        from _quorune_rules_native import cast_locked_promotion_native
+        from ..native_rules import native as _native_rules_mod
+        cast_locked_promotion_native = _native_rules_mod.cast_locked_promotion_native
 
         from ..rules.casting.spell_context import cast_locked_program_dependencies
 

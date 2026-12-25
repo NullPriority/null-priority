@@ -1,83 +1,52 @@
-"""Shared draw, shuffle, and event-logging helpers for semantic_runtime.
+"""Canonical event emission and logging helpers for ``quorune.semantic_runtime``.
 
-Consolidates repeated draw-one-card, library-shuffle, and event emission/logging
-implementations while preserving exact RNG source/seeding, return modes,
-event payload keys, deterministic ordering, and CR rules.
+Replaces the retired event/logging helper bucket with cohesive,
+mechanic-named helpers that preserve exact ``Event`` vs dict fallback
+contracts, ``importance``, ``visibility``, ``changed_objects``,
+``changed_players``, and ``event_sequence`` increments.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-import random
-from typing import Any
+from typing import Any, Literal
 
 from ..entity_models import Event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
 
+_OMIT: Any = object()
 
-def shared_shuffle_library_with_method(
-    sink: Any,
-    player_id: str,
-    reason: str,
+
+def _resolve_event_actor(
+    actor: str | None,
+    details: Mapping[str, Any],
+    actor_keys: tuple[str, ...],
     *,
-    seed_fn: Callable[[Any, Any, list[Any]], Any],
-    rng_source: str = "both",
-    skip_if_len_le_one: bool = False,
-    resolve_state: bool = True,
-) -> bool:
-    """Shuffle ``player_id``'s library via ``sink.shuffle_library`` or RNG fallback."""
-    shuffle = getattr(sink, "shuffle_library", None)
-    if callable(shuffle):
-        shuffle(player_id, reason=reason)
-        return True
-    state = shared_resolve_state_87928090(sink) if resolve_state else sink.state
-    player = state.players.get(player_id)
-    if player is None:
-        return False
-    lib = list(player.zones.get("library", ()))
-    if skip_if_len_le_one and len(lib) <= 1:
-        return True
-    if rng_source == "sink":
-        rng = getattr(sink, "rng", None)
-    elif rng_source == "state":
-        rng = getattr(state, "rng", None)
-    else:
-        rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and hasattr(rng, "shuffle"):
-        rng.shuffle(lib)
-    else:
-        random.Random(seed_fn(sink, state, lib)).shuffle(lib)
-    player.zones["library"] = lib
-    return True
+    cast_str: bool = False,
+) -> str | None:
+    if actor is not None or not actor_keys:
+        return actor
+    found: Any = None
+    for key in actor_keys:
+        found = details.get(key)
+        if found:
+            break
+    if cast_str:
+        return str(found) if found is not None else None
+    return str(found or "")
 
 
-def shared_log_event_minimal(
-    sink: Any,
-    actor: str,
+def _append_minimal_event(
+    state: Any,
     code: str,
     summary: str,
-    details: Mapping[str, Any],
+    payload: dict[str, Any],
     *,
-    changed_objects: list[str] | tuple[str, ...] | None = None,
     require_events_list: bool = True,
     cast_turn_sequence: bool = False,
-    use_sink_state: bool = False,
     turn_sequence_fn: Callable[[Any], int] | None = None,
     increment_event_sequence: bool = False,
     default_turn_sequence: int = 0,
 ) -> None:
-    """Log via ``sink._log`` or append a minimal ``Event`` to ``state.events``."""
-    payload = dict(details)
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        if changed_objects is not None:
-            try:
-                log_fn(actor, code, summary, payload, changed_objects=list(changed_objects))
-                return
-            except TypeError:
-                pass
-        log_fn(actor, code, summary, payload)
-        return
-    state = sink.state if use_sink_state else shared_resolve_state_87928090(sink)
     if increment_event_sequence and hasattr(state, "event_sequence"):
         state.event_sequence = int(getattr(state, "event_sequence", 0)) + 1
     events = getattr(state, "events", None)
@@ -98,24 +67,88 @@ def shared_log_event_minimal(
     )
 
 
-def shared_log_event_custom_id(
+def log_minimal_event(
     sink: Any,
     actor: str,
     code: str,
     summary: str,
     details: Mapping[str, Any],
     *,
-    event_id_mode: str = "code_dash",
-    revision_from_next_id: bool = False,
-    check_log_event: bool = False,
     turn_sequence_fn: Callable[[Any], int] | None = None,
-    turn_seq_arg: str = "state",
+    cast_turn_sequence: bool = False,
+    require_events_list: bool = True,
+) -> None:
+    """Log via ``sink._log`` or append a minimal ``Event`` to the resolved state."""
+    payload = dict(details)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, code, summary, payload)
+        return
+    state = shared_resolve_state_87928090(sink)
+    _append_minimal_event(
+        state,
+        code,
+        summary,
+        payload,
+        require_events_list=require_events_list,
+        cast_turn_sequence=cast_turn_sequence,
+        turn_sequence_fn=turn_sequence_fn,
+    )
+
+
+def log_sink_state_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    changed_objects: list[str] | tuple[str, ...] | None = None,
+    cast_turn_sequence: bool = False,
+    increment_event_sequence: bool = False,
+    default_turn_sequence: int = 0,
+) -> None:
+    """Log via ``sink._log`` or append a minimal ``Event`` directly to ``sink.state``."""
+    payload = dict(details)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        if changed_objects is not None:
+            try:
+                log_fn(actor, code, summary, payload, changed_objects=list(changed_objects))
+                return
+            except TypeError:
+                pass
+        log_fn(actor, code, summary, payload)
+        return
+    _append_minimal_event(
+        sink.state,
+        code,
+        summary,
+        payload,
+        require_events_list=True,
+        cast_turn_sequence=cast_turn_sequence,
+        increment_event_sequence=increment_event_sequence,
+        default_turn_sequence=default_turn_sequence,
+    )
+
+
+def log_event_with_id(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    event_id_mode: Literal["int", "code_dash", "evt_underscore"] = "code_dash",
+    revision_mode: Literal["state", "next_id", "state_or_next_id"] = "state",
+    active_player_mode: Literal["or_actor", "or_active_seat_or_actor", "raw"] = "or_actor",
+    turn_sequence_fn: Callable[[Any], int] | None = None,
+    turn_seq_arg: Literal["state", "sink"] = "state",
     default_phase: str = "main",
     default_step: str = "main",
-    revision_default_next_id: bool = False,
-    active_player_mode: str = "or_actor",
+    check_log_event: bool = False,
 ) -> None:
-    """Log via ``sink._log`` (and optionally ``log_event``) or append a custom-ID ``Event``."""
+    """Log via ``sink._log`` (and optionally ``log_event``) or append a numbered ``Event``."""
     payload = dict(details)
     log_fn = getattr(sink, "_log", None)
     if callable(log_fn):
@@ -135,9 +168,9 @@ def shared_log_event_custom_id(
         event_id = f"{code}-{next_id}"
     else:
         event_id = next_id
-    if revision_from_next_id:
+    if revision_mode == "next_id":
         revision = next_id
-    elif revision_default_next_id:
+    elif revision_mode == "state_or_next_id":
         revision = int(getattr(state, "revision", next_id) or next_id)
     else:
         revision = int(getattr(state, "revision", 0) or 0)
@@ -171,81 +204,101 @@ def shared_log_event_custom_id(
     )
 
 
-def shared_emit_log_event(
+def emit_log_event(
     sink: Any,
     code: str,
     summary: str,
     details: Mapping[str, Any],
     *,
     actor: str | None = None,
-    changed_objects: Sequence[str] | None = None,
-    changed_players: Sequence[str] | None = None,
-    importance: int | None = None,
-    pass_changed_objects: bool = False,
-    pass_changed_players: bool = False,
-    omit_none_changed_kwargs: bool = False,
-    fallback_on_type_error: bool = False,
     actor_from_details_keys: tuple[str, ...] = (),
     cast_actor_str: bool = False,
-    fallback_record_event: bool = False,
-    fallback_annotations: bool = False,
-    annotation_include_summary: bool = False,
-    annotation_include_players: bool = False,
-    always_append_annotations: bool = False,
+    changed_objects: Sequence[str] | None = _OMIT,
+    changed_players: Sequence[str] | None = _OMIT,
+    importance: int | None = None,
+    omit_none_changed: bool = False,
+    fallback_on_type_error: bool = False,
 ) -> None:
-    """Emit an event via ``sink._log`` with optional record_event / annotations fallbacks."""
-    resolved_actor: str | None = actor
-    if resolved_actor is None and actor_from_details_keys:
-        found: Any = None
-        for key in actor_from_details_keys:
-            found = details.get(key)
-            if found:
-                break
-        if cast_actor_str:
-            resolved_actor = str(found) if found is not None else None
-        else:
-            resolved_actor = str(found or "")
+    """Emit an event via ``sink._log``, forwarding only requested metadata kwargs."""
+    log_fn = getattr(sink, "_log", None)
+    if not callable(log_fn):
+        return
+    resolved_actor = _resolve_event_actor(actor, details, actor_from_details_keys, cast_str=cast_actor_str)
+    payload = dict(details)
+    kwargs: dict[str, Any] = {}
+    if importance is not None:
+        kwargs["importance"] = importance
+    if changed_objects is not _OMIT and (not omit_none_changed or changed_objects is not None):
+        kwargs["changed_objects"] = list(changed_objects) if changed_objects is not None else []
+    if changed_players is not _OMIT and (not omit_none_changed or changed_players is not None):
+        kwargs["changed_players"] = list(changed_players) if changed_players is not None else []
+    if fallback_on_type_error and kwargs:
+        try:
+            log_fn(resolved_actor, code, summary, payload, **kwargs)
+        except TypeError:
+            log_fn(resolved_actor, code, summary, payload)
+    else:
+        log_fn(resolved_actor, code, summary, payload, **kwargs)
+
+
+def emit_log_or_record_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    actor_from_details_keys: tuple[str, ...] = (),
+    changed_players: Sequence[str] | None = None,
+) -> None:
+    """Emit via ``sink._log``, falling back to ``sink.record_event`` when absent."""
+    resolved_actor = _resolve_event_actor(actor, details, actor_from_details_keys)
+    payload = dict(details)
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(resolved_actor, code, summary, payload)
+        return
+    record = getattr(sink, "record_event", None)
+    if callable(record):
+        record(code, summary, details, changed_players=list(changed_players or ()))
+
+
+def emit_log_with_annotation(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    changed_players: Sequence[str] | None = None,
+    include_summary: bool = False,
+    include_players: bool = False,
+    always_annotate: bool = False,
+) -> None:
+    """Emit via ``sink._log`` and append a structured entry to ``state.annotations``."""
     payload = dict(details)
     log_fn = getattr(sink, "_log", None)
     logged = False
     if callable(log_fn):
-        kwargs: dict[str, Any] = {}
-        if importance is not None:
-            kwargs["importance"] = importance
-        if pass_changed_objects and (not omit_none_changed_kwargs or changed_objects is not None):
-            kwargs["changed_objects"] = list(changed_objects) if changed_objects is not None else []
-        if pass_changed_players and (not omit_none_changed_kwargs or changed_players is not None):
-            kwargs["changed_players"] = list(changed_players) if changed_players is not None else []
-        if fallback_on_type_error and kwargs:
-            try:
-                log_fn(resolved_actor, code, summary, payload, **kwargs)
-            except TypeError:
-                log_fn(resolved_actor, code, summary, payload)
-        else:
-            log_fn(resolved_actor, code, summary, payload, **kwargs)
+        log_fn(actor, code, summary, payload)
         logged = True
-    if not logged and fallback_record_event:
-        record = getattr(sink, "record_event", None)
-        if callable(record):
-            record(code, summary, details, changed_players=list(changed_players or ()))
-            return
-    if fallback_annotations and (always_append_annotations or not logged):
+    if always_annotate or not logged:
         state = shared_resolve_state_87928090(sink)
         annotations = getattr(state, "annotations", None)
         if isinstance(annotations, list):
             entry: dict[str, Any] = {
                 "code": code,
-                "actor": resolved_actor,
+                "actor": actor,
                 "details": payload,
             }
-            if annotation_include_summary:
+            if include_summary:
                 entry["summary"] = summary
-            if annotation_include_players:
+            if include_players:
                 entry["changed_players"] = list(changed_players or ())
             annotations.append(entry)
 
 
-def shared_build_and_append_event(
+def build_and_append_event(
     sink: Any,
     actor: str | None,
     code: str,
@@ -306,7 +359,7 @@ def shared_build_and_append_event(
     return event
 
 
-def shared_emit_event_with_fallback(
+def emit_event_with_fallback(
     sink: Any,
     actor: str | None,
     code: str,
@@ -350,14 +403,14 @@ def shared_emit_event_with_fallback(
     )
 
 
-def shared_log_event_dict_fallback(
+def log_event_dict_fallback(
     sink: Any,
     actor: str,
     kind: str,
     message: str,
     details: Mapping[str, Any],
     *,
-    log_method: str = "_log",
+    log_method: Literal["_log", "log_event"] = "_log",
 ) -> None:
     """Log via ``sink._log`` or ``sink.log_event``, falling back to a dict entry in ``state.events``."""
     payload = dict(details)
@@ -384,7 +437,7 @@ def shared_log_event_dict_fallback(
         )
 
 
-def shared_emit_event_safe_log_or_event(
+def emit_event_safe_log_or_event(
     sink: Any,
     code: str,
     summary: str,
@@ -406,14 +459,7 @@ def shared_emit_event_safe_log_or_event(
                 return
             except TypeError:
                 pass
-    resolved_actor = actor
-    if resolved_actor is None:
-        val: Any = ""
-        for key in actor_keys:
-            val = payload.get(key)
-            if val:
-                break
-        resolved_actor = str(val or "")
+    resolved_actor = _resolve_event_actor(actor, payload, actor_keys)
     log_fn = getattr(sink, "_log", None)
     if callable(log_fn):
         try:
@@ -447,70 +493,7 @@ def shared_emit_event_safe_log_or_event(
     events.append({"code": code, "summary": summary, "details": payload})
 
 
-def shared_shuffle_library_in_place(
-    sink: Any,
-    seat: str,
-    *,
-    seed_fn: Callable[[Any, list[Any]], Any],
-    pstate_override: Any = None,
-    skip_if_len_le_one: bool = False,
-    try_engine_or_sink_method: bool = False,
-    rng_order: str = "sink_then_state",
-) -> bool:
-    """Shuffle ``seat``'s library list in place, preserving RNG lookup order and list identity."""
-    state = shared_resolve_state_87928090(sink)
-    pstate = pstate_override if pstate_override is not None else (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    zones = getattr(pstate, "zones", None)
-    if not isinstance(zones, Mapping):
-        return False
-    library = zones.get("library")
-    if not isinstance(library, list):
-        return False
-    if skip_if_len_le_one and len(library) <= 1:
-        return True
-    if try_engine_or_sink_method:
-        engine = getattr(sink, "engine", None)
-        shuffle_fn = (
-            getattr(engine, "shuffle_library", None)
-            if engine is not None
-            else getattr(sink, "shuffle_library", None)
-        )
-        if callable(shuffle_fn):
-            try:
-                shuffle_fn(seat)
-                return True
-            except Exception:
-                pass
-    if rng_order == "state":
-        rng = getattr(state, "rng", None)
-    elif rng_order == "sink":
-        rng = getattr(sink, "rng", None)
-    elif rng_order == "sink_then_engine":
-        rng = getattr(sink, "rng", None)
-        if rng is None:
-            engine = getattr(sink, "engine", None)
-            rng = getattr(engine, "rng", None) if engine is not None else None
-    else:
-        rng = getattr(sink, "rng", None) or getattr(state, "rng", None)
-    if rng is not None and callable(getattr(rng, "shuffle", None)):
-        rng.shuffle(library)
-        return True
-    random.Random(seed_fn(state, library)).shuffle(library)
-    return True
-
-
-def shared_next_token_object_id_from_len(state: Any, prefix: str) -> str:
-    """Return the next unused ``{prefix}_{seq}`` id starting at ``len(state.cards) + 1``."""
-    cards = getattr(state, "cards", None) or {}
-    seq = len(cards) + 1
-    while f"{prefix}_{seq}" in cards:
-        seq += 1
-    return f"{prefix}_{seq}"
-
-
-def shared_append_state_event(
+def append_state_event(
     state: Any,
     *,
     code: str,
@@ -547,51 +530,16 @@ def shared_append_state_event(
     events.append(Event(**kwargs))
 
 
-def shared_create_clue_token_instance(
-    state: Any,
-    controller: str,
-    *,
-    oid_prefix: str,
-    ref_prefix: str,
-    oracle_id: str,
-    type_line: str,
-    extra_annotations: Mapping[str, Any],
-    set_is_token_attr: bool = False,
-) -> str:
-    """Create a Clue token ``CardInstance`` directly in ``state.cards`` and controller's battlefield."""
-    from ..entity_models import CardInstance
-
-    cards = getattr(state, "cards", None)
-    if not isinstance(cards, dict):
-        return ""
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None and not set_is_token_attr:
-        return ""
-    seq = len(cards) + 1
-    while f"{oid_prefix}{seq}" in cards:
-        seq += 1
-    oid = f"{oid_prefix}{seq}"
-    ref = f"{ref_prefix}{seq}"
-    annotations: dict[str, Any] = {"is_token": True, "type_line": type_line}
-    annotations.update(extra_annotations)
-    token = CardInstance(
-        object_id=oid,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name="Clue",
-        marked_damage=0,
-        annotations=annotations,
-        zone="battlefield",
-        owner=controller,
-        controller=controller,
-    )
-    if set_is_token_attr and hasattr(token, "is_token"):
-        try:
-            token.is_token = True
-        except Exception:
-            pass
-    cards[oid] = token
-    if pstate is not None:
-        pstate.zones.setdefault("battlefield", []).append(oid)
-    return ref
-
+__all__ = [
+    "append_state_event",
+    "build_and_append_event",
+    "emit_event_safe_log_or_event",
+    "emit_event_with_fallback",
+    "emit_log_event",
+    "emit_log_or_record_event",
+    "emit_log_with_annotation",
+    "log_event_dict_fallback",
+    "log_event_with_id",
+    "log_minimal_event",
+    "log_sink_state_event",
+]

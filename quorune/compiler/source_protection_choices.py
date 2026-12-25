@@ -33,7 +33,8 @@ def source_color_choice(bonus):
 def source_protection_choice_template(text, *, source_is_permanent, source_card_types, source_name):
     material = " ".join(text.strip().split())
     if source_is_permanent is False and material.casefold().startswith("choose a color. white creatures"):
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
         from ..rules.source_protection_choice_shapes import white_creature_protection_choice
 
         if OutcomeTemplates.white_creature_protection_spell_text(material):

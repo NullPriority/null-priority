@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import OpponentEventManaPayment
+from ..native_rules import native
+OpponentEventManaPayment = native.OpponentEventManaPayment
 
 from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 

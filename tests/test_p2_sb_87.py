@@ -47,7 +47,7 @@ from quorune.semantic_runtime.damage_removal_enter_explosion_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
 from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -84,11 +84,17 @@ def _add_card(
     zone: str = "battlefield",
     annotations: dict | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state, object_id=ref, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller or owner, annotations=dict(annotations or {}),
-        zone_storage='none',
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        annotations=annotations,
     )
+    return place_card_only(engine.state, card)
 
 
 class _FakeQueryRow:

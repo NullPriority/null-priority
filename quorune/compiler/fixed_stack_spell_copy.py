@@ -107,7 +107,8 @@ def cast_event_spell_copy_template(binding,text):
     from ..stack_spell_copy_model import beast_or_bird_creature_cast_condition
 
     if binding.event_condition == second_controller_cast_condition():
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
 
         if OutcomeTemplates.second_cast_nonlegendary_spell_copy_text(" ".join(text.split())):
             spec = PermanentSpellCopySpec("second_cast_nonlegendary", schema_version=3)

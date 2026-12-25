@@ -94,7 +94,8 @@ def is_closed_announced_x_token_threshold(program):
 
 
 def bound_announced_x_token_threshold_branch(effect, actor, stack_controller):
-    from _quorune_rules_native import native_announced_token_threshold_branch_count
+    from ..native_rules import native
+    native_announced_token_threshold_branch_count = native.native_announced_token_threshold_branch_count
 
     if actor != stack_controller:
         raise ValueError("The announced-X token threshold belongs to the resolving spell's controller")

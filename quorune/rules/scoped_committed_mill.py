@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import ScopedCommittedMill
+from ..native_rules import native
+ScopedCommittedMill = native.ScopedCommittedMill
 
 from .milled_permanent_battlefield import MillOnePermanentToBattlefield
 

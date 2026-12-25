@@ -1,5 +1,6 @@
 """Private optional subtype slots over the existing library-selection owner."""
-from _quorune_rules_native import native_three_subtype_private_selection
+from ..native_rules import native
+native_three_subtype_private_selection = native.native_three_subtype_private_selection
 from ..object_predicate import ObjectQuerySpec
 
 

@@ -27,7 +27,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants

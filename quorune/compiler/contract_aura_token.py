@@ -1,7 +1,8 @@
 """Build the attached Contract token and its independently admitted child trigger."""
 from dataclasses import replace
 from functools import partial
-from _quorune_rules_native import native_contract_token_trigger_source
+from ..native_rules import native
+native_contract_token_trigger_source = native.native_contract_token_trigger_source
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.contract_aura_token import ATTACK_DEPS, TOKEN_CAP, TOKEN_DEPS, attack_template, token, target
 from .attached_granted_ability_nodes import attached_granted_ability_plan

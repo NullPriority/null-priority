@@ -53,7 +53,7 @@ from quorune.semantic_runtime.static_control_elrond_fear_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -91,11 +91,18 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = owner if controller is None else controller
-    return place_state_card(
-        state, object_id=object_id, ref=f'obj:{object_id}', oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=ctrl, annotations={'type_line': type_line},
-        marked_damage=marked_damage, zone_owner_mode='controller',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f'obj:{object_id}',
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={'type_line': type_line},
+        marked_damage=marked_damage,
     )
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(

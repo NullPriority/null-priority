@@ -1,7 +1,9 @@
 """Pinned target exile followed by simultaneous copy creation for other players."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_exile_copy_recipients, native_exile_copy_shape
+from ..native_rules import native
+native_exile_copy_recipients = native.native_exile_copy_recipients
+native_exile_copy_shape = native.native_exile_copy_shape
 from ..util import stable_json
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value

@@ -38,7 +38,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import IndexedStateEventSink
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -69,8 +69,7 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -79,10 +78,10 @@ def _add_card(
         owner=owner or controller,
         controller=controller,
         annotations=annotations,
-        counters=counters or None,
-        copy_counters_direct=True,
-        zone_owner_mode="owner",
     )
+    if counters is not None:
+        card.counters = dict(counters or None)
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(

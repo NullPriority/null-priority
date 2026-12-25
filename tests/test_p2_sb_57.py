@@ -53,7 +53,8 @@ from quorune.semantic_runtime.mana_casting_03_runtime import (
 )
 from quorune.zone_object_state import turn_card_face_up
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import create_deck_spec_engine, place_card_instance
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -92,12 +93,19 @@ def _spawn_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     oid = object_id or f"{owner}-{name.lower().replace(' ', '-')}-{len(engine.state.cards) + 1}"
-    return place_card_instance(
-        engine, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=owner, controller=controller, zone=zone, tapped=tapped,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=oid,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        tapped=tapped,
         zone_timestamp=engine._next_zone_timestamp(),
-        zone_owner_mode="bf_controller", zone_storage="if_present",
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 def _push_resolving_stack_item(

@@ -804,3 +804,14 @@ def dispatch_zone_move(
 
     return move_card_in_minimal_state(sink, card, request)
 
+
+def remove_from_all_player_zones(state: Any, object_id: str) -> None:
+    """Remove stale entries for ``object_id`` across every player's zone lists."""
+    for pstate in (getattr(state, "players", None) or {}).values():
+        zones = getattr(pstate, "zones", None)
+        if not isinstance(zones, Mapping):
+            continue
+        for zone_list in zones.values():
+            if isinstance(zone_list, list) and object_id in zone_list:
+                zone_list.remove(object_id)
+

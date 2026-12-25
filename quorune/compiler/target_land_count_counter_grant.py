@@ -25,7 +25,8 @@ def is_target_land_count_counter_grant(effects):
 def target_land_count_counter_grant_template(text, *, compile_effect):
     if "lands you control" not in text.casefold():
         return None
-    from _quorune_rules_native import native_target_land_count_counter_grant
+    from ..native_rules import native
+    native_target_land_count_counter_grant = native.native_target_land_count_counter_grant
     from .public_query_effect_amounts import PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC
 
     if not native_target_land_count_counter_grant(text):

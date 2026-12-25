@@ -1,6 +1,8 @@
 """Attached Contract token and its current-attacker or controller result."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_contract_attack_body,native_contract_attacks_opponent
+from ..native_rules import native
+native_contract_attack_body = native.native_contract_attack_body
+native_contract_attacks_opponent = native.native_contract_attacks_opponent
 from ..ability_fragments import GrantedTriggeredAbilitySpec,ability_fragment_to_dict,canonical_ability_fragments
 from ..enchant_spec import SimpleEnchantSpec
 from ..replacement.immutable import FrozenMap

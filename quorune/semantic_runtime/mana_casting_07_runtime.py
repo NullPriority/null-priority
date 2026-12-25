@@ -32,7 +32,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
 )
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_08 import shared_log_event_custom_id
+from .event_logging import log_event_with_id
 from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
@@ -819,7 +819,7 @@ def _is_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,

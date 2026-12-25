@@ -1805,6 +1805,7 @@
       "test_p2_sb_82",
       "test_p2_sb_94",
       "test_p2_wire_aura_flicker",
+      "test_neutral_face_handler_registry",
       "test_p2_wire_b34_saboteur_util",
       "test_p2_wire_b46",
       "test_p2_wire_helpers_and_specs",

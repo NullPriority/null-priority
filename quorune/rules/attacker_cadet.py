@@ -1,5 +1,7 @@
 """Actual attacker source damage and ordered Cadet then haste activation."""
-from _quorune_rules_native import native_attacker_each_opponent_damage,native_cadet_then_haste
+from ..native_rules import native
+native_attacker_each_opponent_damage = native.native_attacker_each_opponent_damage
+native_cadet_then_haste = native.native_cadet_then_haste
 from ..event_damage_source_model import EventDamageSourceReference
 from ..keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
 from ..replacement.immutable import FrozenMap

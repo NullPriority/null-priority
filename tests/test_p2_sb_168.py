@@ -44,7 +44,7 @@ from quorune.semantic_runtime.tokens_counters_lorthos_promise_runtime import (
 )
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
 from session_fixture_support import create_deck_spec_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -77,10 +77,17 @@ def _add_card(
     tapped: bool = False,
 ) -> CardInstance:
     ctrl = controller if controller is not None else owner
-    return place_state_card(
-        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, tapped=tapped, zone_owner_mode='controller',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        tapped=tapped,
     )
+    return place_zone_card(engine.state, card, seat=card.controller)
 
 
 class TestP2Sb168(unittest.TestCase):

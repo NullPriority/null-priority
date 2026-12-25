@@ -1,6 +1,8 @@
 """Closed per-opponent total-mana exile and turn-limited cast authority."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_opponent_total_exile_only_body, native_opponent_total_free_cast_body
+from ..native_rules import native
+native_opponent_total_exile_only_body = native.native_opponent_total_exile_only_body
+native_opponent_total_free_cast_body = native.native_opponent_total_free_cast_body
 from ..replacement.immutable import FrozenMap
 from .spell_closure_common import is_unconditional_direct_spell_program
 

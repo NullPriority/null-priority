@@ -27,7 +27,7 @@ from quorune.zone_object_subtype_grants import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from session_fixture_support import place_card_instance
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _FIXTURE_CARDS = [
@@ -158,11 +158,18 @@ def _put_permanent(
     oid: str,
     is_token: bool = False,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=oid, ref=f"card:{oid}", oracle_id=record.oracle_id, printed_name=record.name,
-        owner=seat, controller=seat, zone="battlefield", is_token=is_token,
-        zone_owner_mode="owner", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=f"card:{oid}",
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=seat,
+        controller=seat,
+        zone="battlefield",
+        is_token=is_token,
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _create_blood_token(engine, seat: str) -> str:

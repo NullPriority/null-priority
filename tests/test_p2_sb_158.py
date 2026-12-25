@@ -42,7 +42,8 @@ from quorune.semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
     queue_kindred_charge_end_step_triggers,
 )
-from session_fixture_support import create_seeded_engine, place_card_instance, make_filler_deck
+from session_fixture_support import create_seeded_engine, make_filler_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card
 
 # Real pinned DB oracle_ids
 OID_PLAINS = "bc71ebf6-2056-41f7-be35-b2e5c34afa99"
@@ -84,12 +85,21 @@ def _add_card(
     annotations: dict | None = None,
     temporary_keywords: list[str] | None = None,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        owner=owner, controller=controller, zone=zone, annotations=annotations,
-        temporary_keywords=temporary_keywords, zone_owner_mode="controller",
-        zone_storage="bf_only", dedup_zone=True,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        annotations=annotations,
+        temporary_keywords=temporary_keywords,
     )
+    if card.zone == "battlefield":
+        return place_zone_card(target, card, seat=card.controller, if_present=True, dedup=True)
+    return place_card_only(target, card)
 
 
 def _ctx(engine: CommanderEngine, actor: str, *, continuation_effect=None):

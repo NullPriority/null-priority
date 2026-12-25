@@ -45,7 +45,7 @@ from quorune.semantic_runtime.draw_library_blatant_firemind_runtime import (
     legal_fireminds_foresight_targets_by_mv,
 )
 from session_fixture_support import create_uniform_commander_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card
 
 
 def _make_engine(seed: int = 165) -> CommanderEngine:
@@ -72,11 +72,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    return place_state_card(
-        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
-        zone_storage='zones_get_list', dedup_zone=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=dict(annotations or {}),
     )
+    return place_attr_zone_card(engine.state, card, seat=card.owner, use_zones_get=True, dedup=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

@@ -35,7 +35,7 @@ from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -85,12 +85,19 @@ def _add_card(
     if indestructible:
         ann["indestructible"] = True
         ann["keywords"] = ["indestructible"]
-    return place_state_card(
-        state, object_id=object_id, ref=f"obj:{object_id}", oracle_id=oracle_id,
-        printed_name=printed_name, zone=zone, owner=owner, controller=controller,
-        annotations=ann, counters={"loyalty": loyalty} if loyalty is not None else None,
-        copy_counters_direct=loyalty is not None, zone_owner_mode="bf_controller",
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f'obj:{object_id}',
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
     )
+    if loyalty is not None:
+        card.counters = {'loyalty': loyalty}
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(

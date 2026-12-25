@@ -1,6 +1,7 @@
 """Bind an original occurrence seat through the native target authority."""
 
-from _quorune_rules_native import EventPlayerTargets
+from ..native_rules import native
+EventPlayerTargets = native.EventPlayerTargets
 
 
 DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY = "zone.exile.damaged_player_graveyard_targets"

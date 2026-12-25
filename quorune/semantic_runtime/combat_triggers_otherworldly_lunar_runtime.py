@@ -30,7 +30,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_09 import shared_card_by_ref
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -123,6 +122,7 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
     return shared_find_resolving_item(
         sink,
         stack_ref,

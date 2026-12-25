@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
+from ..util import parse_optional_int as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 from ..combat import resolve_defending_player as _combat_resolve_defending_player

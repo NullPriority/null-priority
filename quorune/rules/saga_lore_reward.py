@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import SagaLoreReward
+from ..native_rules import native
+SagaLoreReward = native.SagaLoreReward
 from ..continuous_effect_model import ContinuousObjectIdentity
 
 

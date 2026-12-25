@@ -1,5 +1,6 @@
 """Compile the exact source-bound grouped graveyard-origin entry result."""
-from _quorune_rules_native import native_graveyard_creature_entry_counter
+from ..native_rules import native
+native_graveyard_creature_entry_counter = native.native_graveyard_creature_entry_counter
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.graveyard_entry_counters import DEPENDENCIES,TEMPLATE,condition,effect

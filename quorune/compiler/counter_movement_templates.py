@@ -59,7 +59,8 @@ _DEPARTURE_MUTAGEN_BODY = "create a Mutagen token for each +1/+1 counter on it."
 
 
 def departure_counter_token_binding(text, *, binding_type, event_type):
-    from _quorune_rules_native import native_departure_plus_counter_mutagen_text
+    from ..native_rules import native
+    native_departure_plus_counter_mutagen_text = native.native_departure_plus_counter_mutagen_text
     from ..rules.departure_counter_copy import departure_counter_mutagen_condition
 
     if not native_departure_plus_counter_mutagen_text(text):

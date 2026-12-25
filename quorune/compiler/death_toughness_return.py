@@ -1,6 +1,7 @@
 """Source-spanned ingress for the original controlled-creature death."""
 
-from _quorune_rules_native import native_death_toughness_return_body
+from ..native_rules import native as _native_rules_mod
+native_death_toughness_return_body = _native_rules_mod.native_death_toughness_return_body
 
 from ..rules.death_toughness_return import (
     DEPENDENCIES, EVENT, MECHANIC, TEMPLATE, death_toughness_condition,

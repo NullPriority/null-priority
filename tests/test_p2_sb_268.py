@@ -41,7 +41,7 @@ from quorune.semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -108,11 +108,17 @@ def _add_card(
     type_line: str = "",
 ) -> CardInstance:
     annotations = {"type_line": type_line} if type_line else {}
-    return place_state_card(
-        sink.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=annotations,
-        zone_owner_mode='bf_controller', zone_storage='zones_strict',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=annotations,
     )
+    return place_zone_card(sink.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'), strict=True)
 
 
 def _make_stack_item(

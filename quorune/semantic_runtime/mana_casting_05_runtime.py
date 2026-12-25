@@ -32,7 +32,6 @@ from .semantic_runtime_helpers_05 import (
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import shared_card_power
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_24_runtime ===
@@ -99,6 +98,7 @@ P2_B2_24_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
     return shared_find_resolving_item(
         sink,
         stack_ref,

@@ -609,7 +609,8 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
         )
 
     if not source_is_class and normalized.endswith(" have riot"):
-        from _quorune_rules_native import fixed_riot_grant_scope
+        from ..native_rules import native
+        fixed_riot_grant_scope = native.fixed_riot_grant_scope
 
         scope = fixed_riot_grant_scope(normalized)
         if scope is not None:

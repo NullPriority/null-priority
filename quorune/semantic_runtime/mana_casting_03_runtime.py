@@ -39,10 +39,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_11 import (
-    shared_find_resolving_item,
-    shared_parse_int,
-)
+from .semantic_runtime_helpers_11 import shared_parse_int
 
 
 # === p2_b2_47_runtime ===
@@ -92,6 +89,7 @@ P2_B2_47_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
     return shared_find_resolving_item(
         sink,
         stack_ref,

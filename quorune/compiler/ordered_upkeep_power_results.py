@@ -1,6 +1,7 @@
 """Build one original upkeep node with independently gated ordered results."""
 
-from _quorune_rules_native import native_ordered_upkeep_power_thresholds
+from ..native_rules import native
+native_ordered_upkeep_power_thresholds = native.native_ordered_upkeep_power_thresholds
 
 from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
 from ..rules.cumulative_object_upkeep import CONTROLLER_UPKEEP

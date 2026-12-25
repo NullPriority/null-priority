@@ -236,7 +236,8 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     if binding.variant == result.TEMPLATE and body == binding.body:
         return (result.TEMPLATE, result.effects(), None, (SCHEDULED_PLAYER_MECHANIC,)), False
     if binding.variant in {"your first main phase", "your precombat main phase"} and body == binding.body:
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
+        EventPlayerTargets = native.EventPlayerTargets
 
         if EventPlayerTargets.first_main_charge_mana_text(body):
             from ..rules.first_main_charge_removal_mana import MECHANICS, TEMPLATE, first_main_charge_mana_effect
@@ -256,7 +257,8 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
                 (ENERGY_SOURCE_MAINTENANCE_MECHANIC,),
             ), True
     if binding.variant in {"each end step", "the end step"} and body == binding.body:
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
+        EventPlayerTargets = native.EventPlayerTargets
 
         if EventPlayerTargets.enchanted_player_graveyard_mill(body):
             from ..rules.enchanted_player_graveyard_mill import TEMPLATE, enchantment_end_step_mill_effect
@@ -279,7 +281,8 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
                 return ("scheduled-player-fixed-mana-v1", effects, None,
                         (SCHEDULED_PLAYER_MECHANIC, FIXED_RESOLUTION_MANA_MECHANIC)), False
     if binding.variant == "each_opponent_upkeep" and body == binding.body:
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
+        EventPlayerTargets = native.EventPlayerTargets
 
         if EventPlayerTargets.upkeep_dungeon_untap_text(body):
             from ..rules.upkeep_dungeon_creature_untap import MECHANIC, TEMPLATE, upkeep_dungeon_untap_effect
@@ -373,7 +376,8 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
             from ..rules.paid_upkeep_untap import MECHANIC as PAID_MECHANIC, effect as paid_untap
             return ("scheduled-paid-untap-nonfliers-v1", (paid_untap(),), None,
                     (SCHEDULED_PLAYER_MECHANIC, PAID_MECHANIC, "tap-and-untap")), True
-        from _quorune_rules_native import EventPlayerTargets
+        from ..native_rules import native
+        EventPlayerTargets = native.EventPlayerTargets
 
         if EventPlayerTargets.upkeep_random_discard_text(body):
             from ..random_discard import RANDOM_DISCARD_MECHANIC

@@ -1,7 +1,8 @@
 """Bind a targeted first-nonland scan and grant its exact committed card."""
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_opponent_nonland_free_cast_body
+from ..native_rules import native
+native_opponent_nonland_free_cast_body = native.native_opponent_nonland_free_cast_body
 
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap

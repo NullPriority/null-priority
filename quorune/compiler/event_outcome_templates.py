@@ -15,7 +15,9 @@ def fixed_target_player_loss_template(text):
 
 
 def _combat_dealer_toughness_life_template(binding, body):
-    from _quorune_rules_native import native_combat_dealer_matches_condition, native_combat_dealer_text
+    from ..native_rules import native as _native_rules_mod
+    native_combat_dealer_matches_condition = _native_rules_mod.native_combat_dealer_matches_condition
+    native_combat_dealer_text = _native_rules_mod.native_combat_dealer_text
     from ..replacement.immutable import freeze_value, thaw_value
     from ..rules.event_damage_sources import COMBAT_DEALER_TOUGHNESS_RESULT, combat_dealer_toughness_effect
 
@@ -62,7 +64,8 @@ def _equipped_damage_window(binding, body):
 
 
 def _source_damage_unless_paid(binding, body, card_name):
-    from _quorune_rules_native import FixedPaymentShapes
+    from ..native_rules import native as _native_rules_mod
+    FixedPaymentShapes = _native_rules_mod.FixedPaymentShapes
     from .damage_templates import fixed_damage_effect_template
     from .fixed_effect_payment_templates import fixed_effect_payment_template
 

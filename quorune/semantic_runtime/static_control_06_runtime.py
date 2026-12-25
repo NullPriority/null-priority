@@ -32,7 +32,7 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_11 import shared_spend_generic_mana
+from ..mana import shared_spend_generic_mana
 
 
 # === p2_b2_26_runtime ===

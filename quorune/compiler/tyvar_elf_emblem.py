@@ -1,5 +1,6 @@
 """Compile the exact command-zone Elf-cast emblem child."""
-from _quorune_rules_native import native_tyvar_elf_emblem
+from ..native_rules import native
+native_tyvar_elf_emblem = native.native_tyvar_elf_emblem
 from ..rules.tyvar_elf_emblem import DEPENDENCIES,condition,effects
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode

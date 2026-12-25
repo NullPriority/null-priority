@@ -964,12 +964,111 @@ def _complete_stack_resolution(
         card.annotations.pop(GIFT_CARD_PROMISE_FIELD, None)
 
 
+def shared_resolve_item_source_identity(
+    host: Any,
+    item: Any,
+    *,
+    scan_by_ref: bool = False,
+    context_ref_key: str = "source_ref",
+    require_label: str | None = None,
+) -> tuple[str, str, str]:
+    """Resolve ``(object_id, logical_object_id, card_ref)`` for a stack item."""
+    ctx = getattr(item, "context", None)
+    ctx_map = ctx if isinstance(ctx, Mapping) else {}
+    source_oid = getattr(item, "source_object_id", None)
+    if scan_by_ref:
+        source_oid = source_oid or getattr(item, "card_object_id", None)
+        if type(source_oid) is not str or not source_oid:
+            source_ref = ctx_map.get("source")
+            if isinstance(source_ref, str) and source_ref:
+                found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
+                if found is not None:
+                    source_oid = found.object_id
+        if require_label and (type(source_oid) is not str or not source_oid):
+            raise ValueError(f"{require_label} requires source object identity")
+    else:
+        source_oid = str(source_oid or "")
+    card = host.state.cards.get(source_oid) if source_oid else None
+    if scan_by_ref:
+        logical = (
+            getattr(item, "source_logical_object_id", None)
+            or ctx_map.get("source_logical_object_id")
+            or (card.logical_object_id if card is not None else None)
+        )
+        ref = card.ref if card is not None else (ctx_map.get("source") or source_oid)
+        if require_label and (type(logical) is not str or not logical):
+            raise ValueError(f"{require_label} requires source logical identity")
+        return source_oid, logical, str(ref)
+    source_logical = str(ctx_map.get("source_logical_object_id") or "")
+    source_ref = str(ctx_map.get(context_ref_key) or "")
+    if card is not None:
+        if not source_logical:
+            source_logical = str(card.logical_object_id or "")
+        if not source_ref:
+            source_ref = str(card.ref or "")
+    return source_oid, source_logical, source_ref
+
+
+def shared_find_resolving_item(
+    sink: Any,
+    stack_ref: str,
+    actor: str,
+    *,
+    error_cls: type[Exception],
+    error_message: str | None = None,
+    top_only: bool = False,
+    require_currently_resolving: bool = True,
+    allowed_kinds: frozenset[str] | None = None,
+    per_field_errors: bool = False,
+) -> Any:
+    """Find and validate a resolving stack item on ``sink.state.stack``."""
+    stack = sink.state.stack
+    if top_only:
+        item = stack[-1] if stack else None
+        if (
+            item is None
+            or item.ref != stack_ref
+            or item.controller != actor
+            or (allowed_kinds is not None and item.kind not in allowed_kinds)
+            or (
+                require_currently_resolving
+                and item.context.get("currently_resolving") is not True
+            )
+        ):
+            raise error_cls(error_message or f"Expected resolving stack item {stack_ref!r}")
+        return item
+    for item in reversed(stack):
+        if item.ref == stack_ref:
+            if per_field_errors:
+                if item.controller != actor:
+                    raise error_cls("Stack item controller does not match actor")
+                if allowed_kinds is not None and item.kind not in allowed_kinds:
+                    raise error_cls(f"Unexpected stack item kind {item.kind!r}")
+                return item
+            if item.controller != actor or (
+                require_currently_resolving
+                and item.context.get("currently_resolving") is not True
+            ):
+                raise error_cls(error_message or f"Expected resolving stack item {stack_ref!r}")
+            return item
+    raise error_cls(
+        error_message
+        or (
+            f"Resolving stack item {stack_ref!r} not found"
+            if per_field_errors
+            else f"Expected resolving stack item {stack_ref!r}"
+        )
+    )
+
+
 __all__ = [
     "arbiter_resolution_effects",
     "arbiter_resolution_program_key",
     "complete_stack_resolution",
     "EmptyStackResolution",
     "GenericStackResolutionQuery",
+    "shared_find_resolving_item",
+    "shared_resolve_item_source_identity",
     "StackResolutionCompletionHost",
     "trusted_generic_empty_resolution",
 ]

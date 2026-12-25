@@ -75,7 +75,8 @@ def _original_attacker(context):
 
 
 def _current_attack_recipient(host, transition, attacker):
-    from _quorune_rules_native import native_live_equipped_attack_scope
+    from ..native_rules import native
+    native_live_equipped_attack_scope = native.native_live_equipped_attack_scope
 
     if host.state.phase != "combat" or host.state.turn_sequence != transition.turn_sequence:
         return None

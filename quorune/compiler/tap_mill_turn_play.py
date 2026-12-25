@@ -1,6 +1,8 @@
 """The tap-only ingress into the common committed Mill play grant."""
 
-from _quorune_rules_native import ScopedCommittedMill, native_tap_mill_turn_play_body
+from ..native_rules import native
+ScopedCommittedMill = native.ScopedCommittedMill
+native_tap_mill_turn_play_body = native.native_tap_mill_turn_play_body
 
 from ..rules.owner_library_position_shapes import has_exact_tap_price
 from ..rules.scoped_committed_mill import (

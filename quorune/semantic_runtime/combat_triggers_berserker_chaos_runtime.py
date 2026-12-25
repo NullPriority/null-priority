@@ -152,7 +152,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_minimal(sink, actor, code, summary, details, cast_turn_sequence=True)
+    log_minimal_event(sink, actor, code, summary, details, cast_turn_sequence=True)
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
@@ -163,7 +163,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_minimal_event
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:

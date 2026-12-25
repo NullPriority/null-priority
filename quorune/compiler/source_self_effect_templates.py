@@ -375,7 +375,8 @@ def _entry_condition_mechanics(mechanics, condition):
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
     if event_phrase == "enters":
-        from _quorune_rules_native import native_surveil_return_body
+        from ..native_rules import native
+        native_surveil_return_body = native.native_surveil_return_body
         from ..semantic_choices.energy_entry import PREFIX, TAILS, instruction
 
         # Material Oracle lines can already have lost parenthetical reminders.

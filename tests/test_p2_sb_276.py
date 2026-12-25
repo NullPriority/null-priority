@@ -45,7 +45,7 @@ from quorune.semantic_runtime.modal_spells_gandalf_gix_runtime import (
     gandalf_chosen_modes,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
 GANDALF_OID = "dfd12e3c-2b2a-4461-a08d-09d4e6c4626e"
@@ -86,11 +86,18 @@ def _add_card(
         ann["power"] = power
     if keywords:
         ann["keywords"] = list(keywords)
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
-        zone_owner_mode="bf_controller",
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
+        tapped=tapped,
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb276(unittest.TestCase):

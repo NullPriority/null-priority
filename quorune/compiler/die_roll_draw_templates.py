@@ -48,7 +48,8 @@ def combat_die_graveyard_reanimation_result(binding, body):
     if normalized == printed:
         return TEMPLATE, (die_graveyard_reanimation_effect(),), None, (MECHANIC,)
     if normalized.startswith("roll a d20. when you do, put x +1/+1 counters "):
-        from _quorune_rules_native import native_rolled_combat_counter_text
+        from ..native_rules import native
+        native_rolled_combat_counter_text = native.native_rolled_combat_counter_text
         from ..rules.rolled_combat_counters import MECHANIC as COUNTER_MECHANIC, die_counter_result_effect
 
         if native_rolled_combat_counter_text(normalized):

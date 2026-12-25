@@ -3,7 +3,8 @@ from __future__ import annotations
 """Whole ordinary external entry-counter clauses, without runtime source text."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import native_external_entry_amount_text
+from ..native_rules import native
+native_external_entry_amount_text = native.native_external_entry_amount_text
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..external_entry_counter_model import (
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,

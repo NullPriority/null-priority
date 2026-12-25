@@ -48,7 +48,7 @@ from quorune.semantic_runtime.mana_casting_01_runtime import (
     spell_colors_p2_b3_39,
     sync_archpriest_of_iona_power,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_39.json"
@@ -88,8 +88,7 @@ def _place_card(
     counters: dict | None = None,
     phased_out: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=object_id,
         oracle_id=oracle_id,
@@ -104,9 +103,8 @@ def _place_card(
         entered_battlefield_turn_sequence=1,
         known_to=list(engine.state.turn_order),
         revealed_to=list(engine.state.turn_order),
-        zone_owner_mode="controller",
-        zone_storage="zones_strict",
     )
+    return place_zone_card(engine.state, card, seat=card.controller, strict=True)
 
 
 def _choice_context(engine: CommanderEngine, actor: str = "P1", stack_ref: str = "S1"):

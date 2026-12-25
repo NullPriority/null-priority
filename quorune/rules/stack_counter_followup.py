@@ -578,7 +578,8 @@ def _bind_stack_mana_delay(effect, resolve, source):
     amount = effect["mana_value"]
     condition = {"player": "controller", "step": "main"}
     if result is StackManaValueResult.NEXT_MAIN_COLORLESS:
-        from _quorune_rules_native import next_main_colorless_mana
+        from ..native_rules import native
+        next_main_colorless_mana = native.next_main_colorless_mana
 
         return next_main_colorless_mana(resolve("$controller"), amount, source)
     elif result is StackManaValueResult.NEXT_PRECOMBAT_COLORS:

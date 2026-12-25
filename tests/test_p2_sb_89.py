@@ -53,7 +53,7 @@ from quorune.semantic_runtime.static_control_03_runtime import (
 )
 from session_fixture_support import make_filler_deck as _make_deck
 from stack_item_support import make_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_29.json"
@@ -83,8 +83,7 @@ def _place_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     rec = card_db.lookup(name)
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=rec.oracle_id,
@@ -95,10 +94,8 @@ def _place_card(
         is_token=is_token,
         phased_out=phased_out,
         counters=counters or {},
-        zone_owner_mode="owner",
-        zone_storage="zones_if_present",
-        dedup_zone=True,
     )
+    return place_zone_card(engine.state, card, seat=card.owner, if_present=True, dedup=True)
 
 
 def _make_stack_item(

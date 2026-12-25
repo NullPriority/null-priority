@@ -2,6 +2,7 @@
 
 from typing import Any, Iterable, Mapping, Sequence
 
+from ..native_rules import native
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..keyword_counters import keyword_counter_mechanic
 from ..zone_object_keyword_model import ZONE_OBJECT_KEYWORDS
@@ -122,7 +123,7 @@ def fixed_target_effect_sequence_node_capabilities(
         return ()
     assert target_schema is not None
     if len(effects) > 4:
-        from _quorune_rules_native import fixed_counter_keyword_sequence_width
+        fixed_counter_keyword_sequence_width = native.fixed_counter_keyword_sequence_width
 
         if (fixed_counter_keyword_sequence_width(target_schema, effects[0]) != len(effects) - 1
                 or any(effect.get("op") != "grant_keyword_until_end_of_turn" for effect in effects[1:])):

@@ -1,6 +1,7 @@
 """Native target-payment receipt for a counter and post-counter Wizard condition."""
 
-from _quorune_rules_native import CounterPaidWizard
+from ..native_rules import native
+CounterPaidWizard = native.CounterPaidWizard
 from ..semantic_choices.model import SemanticChoiceError
 from .rdup_5_common import is_closed_native_program
 

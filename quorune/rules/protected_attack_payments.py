@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_player_only_attack_tax
+from ..native_rules import native
+native_player_only_attack_tax = native.native_player_only_attack_tax
 
 from ..continuous_effect_model import Layer
 from ..continuous_effect_state import commit_continuous_effect

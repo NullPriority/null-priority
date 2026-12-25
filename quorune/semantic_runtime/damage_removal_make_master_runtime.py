@@ -93,7 +93,7 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _i
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_with_annotation
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -155,16 +155,15 @@ def _emit_event(
     changed_players: list[str],
     actor: str,
 ) -> None:
-    shared_emit_log_event(
+    emit_log_with_annotation(
         sink,
         code,
         summary,
         details,
         actor=actor,
         changed_players=changed_players,
-        fallback_annotations=True,
-        annotation_include_players=True,
-        always_append_annotations=True,
+        include_players=True,
+        always_annotate=True,
     )
 
 

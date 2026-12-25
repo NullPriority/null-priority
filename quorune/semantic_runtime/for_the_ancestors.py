@@ -43,7 +43,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats
+from ..rules.p2_host_helpers import filtered_active_seats
 
 FOR_THE_ANCESTORS_NAME = "For the Ancestors"
 FOR_THE_ANCESTORS_TEMPLATE_ID = "for-the-ancestors-choose-type-look-six-v1"
@@ -128,7 +128,7 @@ def _all_seats(host: Any, state: Any) -> list[str]:
 
 
 def _active_seats(host: Any, state: Any) -> set[str]:
-    return shared_filtered_active_seats(host, state, filter_in_game=True, return_type=set)
+    return filtered_active_seats(host, state, filter_in_game=True, return_type=set)
 
 
 def _card_key(card: Any) -> str:

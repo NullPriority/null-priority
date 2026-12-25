@@ -1,5 +1,6 @@
 """Next-end-step reveal bound to actual simultaneous exiles."""
-from _quorune_rules_native import native_reveal_until_count
+from ..native_rules import native
+native_reveal_until_count = native.native_reveal_until_count
 from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation, select_affected_permanents
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_matches_query

@@ -98,7 +98,7 @@ P2_B2_13_OPS: frozenset[str] = frozenset({
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_sink_state_event
 
 
 def _card_is_land(host: Any, card: Any) -> bool:
@@ -926,14 +926,13 @@ def _log_event(
     *,
     changed_objects: list[str] | tuple[str, ...] = (),
 ) -> None:
-    shared_log_event_minimal(
+    log_sink_state_event(
         sink,
         actor,
         code,
         summary,
         details,
         changed_objects=changed_objects,
-        use_sink_state=True,
     )
 
 

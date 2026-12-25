@@ -37,7 +37,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -80,8 +80,7 @@ def _add_card(
     controller: str,
     tapped: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -89,11 +88,9 @@ def _add_card(
         zone=zone,
         owner=owner,
         controller=controller,
-        tapped=tapped,
-        set_tapped_after=True,
-        zone_owner_mode="glh_owner",
-        zone_storage="zones_setdefault",
     )
+    card.tapped = tapped
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "glh_owner"))
 
 
 class TestP2SB318(unittest.TestCase):

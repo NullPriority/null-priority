@@ -27,7 +27,7 @@ from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_is_on_battlefield,
 )
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats
+from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -176,7 +176,7 @@ def _battlefield_cards(state: Any) -> list[Any]:
 
 
 def _active_seats(host: Any, state: Any) -> tuple[str, ...]:
-    return shared_filtered_active_seats(host, state, direct_if_not_none=False, filter_eliminated=True)
+    return filtered_active_seats(host, state, direct_if_not_none=False, filter_eliminated=True)
 
 
 def _seed_for_sink(sink: Any, state: Any) -> Any:

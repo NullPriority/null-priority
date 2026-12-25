@@ -671,10 +671,12 @@ def fixed_creature_power_damage_effect_template(
     if reciprocal is not None:
         return reciprocal
     normalized = " ".join(_REMINDER.sub("", text).split())
-    from _quorune_rules_native import native_bite_excess_elf_warrior_text
+    from ..native_rules import native
+    native_bite_excess_elf_warrior_text = native.native_bite_excess_elf_warrior_text
 
     if normalized.casefold().endswith("to target creature with flying."):
-        from _quorune_rules_native import native_flying_bite_text
+        from ..native_rules import native
+        native_flying_bite_text = native.native_flying_bite_text
 
         if native_flying_bite_text(normalized):
             return flying_bite_template()

@@ -58,7 +58,8 @@ from quorune.semantic_runtime.static_control_mogg_planar_runtime import (
     execute_p2_b3_57_intent,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from session_fixture_support import create_uniform_commander_engine, place_card_instance
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -100,11 +101,20 @@ def _add_card(
 ) -> CardInstance:
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    return place_card_instance(
-        engine, object_id=ref, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        owner=owner, controller=controller, zone=zone, annotations=ann,
-        zone_owner_mode="controller", zone_storage="known_zones",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        annotations=ann,
     )
+    if card.zone in {"battlefield", "graveyard", "hand", "library", "exile"}:
+        return place_zone_card(target, card, seat=card.controller)
+    return place_card_only(target, card)
 
 
 class TestP2Sb117(unittest.TestCase):

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 """Narrow current-source capture for an external entry-counter replacement."""
 
-from _quorune_rules_native import native_external_entry_source_amount
+from ..native_rules import native
+native_external_entry_source_amount = native.native_external_entry_source_amount
 
 from ..external_entry_counter_model import (
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER, EXTERNAL_SUBTYPE_COUNT_AMOUNT,

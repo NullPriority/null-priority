@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
-from _quorune_rules_native import native_counter_stack_schemas, native_stack_counter_schema_closed
+from ..native_rules import native
+native_counter_stack_schemas = native.native_counter_stack_schemas
+native_stack_counter_schema_closed = native.native_stack_counter_schema_closed
 
 from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD, split_next_turn_effect
 from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities, fixed_counter_placement_set_node_capabilities

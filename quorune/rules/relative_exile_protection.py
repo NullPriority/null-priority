@@ -1,6 +1,7 @@
 """Native source-relative exile and retained battlefield-color protection."""
 
-from _quorune_rules_native import RelativeExileProtection
+from ..native_rules import native
+RelativeExileProtection = native.RelativeExileProtection
 from ..errors import GameRuleError
 from ..replacement_effects import ReplacementChoiceRequired
 from .rdup_5_common import is_closed_native_program

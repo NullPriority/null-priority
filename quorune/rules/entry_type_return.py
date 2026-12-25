@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from _quorune_rules_native import (
-    native_bound_land_entry_mana, native_entry_has_land_subtype, native_entry_land_mana_observation,
-    native_entry_observation_identifies, native_entry_observation_identity,
-)
+from ..native_rules import native
+native_bound_land_entry_mana = native.native_bound_land_entry_mana
+native_entry_has_land_subtype = native.native_entry_has_land_subtype
+native_entry_land_mana_observation = native.native_entry_land_mana_observation
+native_entry_observation_identifies = native.native_entry_observation_identifies
+native_entry_observation_identity = native.native_entry_observation_identity
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError

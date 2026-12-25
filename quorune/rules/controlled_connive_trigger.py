@@ -1,5 +1,6 @@
 """One controlled creature's committed Connive offers a fixed token payment."""
-from _quorune_rules_native import native_controlled_creature_connive_payment
+from ..native_rules import native
+native_controlled_creature_connive_payment = native.native_controlled_creature_connive_payment
 from .dependency_validators import require_exact_trigger_effects
 
 CAPABILITY='trigger.event.controlled_creature_connive_optional_token'

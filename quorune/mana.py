@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Iterable, Mapping, Sequence, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .activation_mana_cost import ActivationManaCostOption
@@ -1325,3 +1325,114 @@ def _mana_plan_step(source, mode, payment, departed):
         if selection is not None:
             activation[TRIGGERED_MANA_OPTION_FIELD] = selection
     return activation
+
+
+def shared_spend_generic_mana(
+    pstate: Any,
+    amount: int,
+    *,
+    total_fn: Callable[[Any], int],
+    key_order: Sequence[str] | None = None,
+    strict_int: bool = False,
+    return_mode: str = "bool",
+) -> str | bool | None:
+    """Spend ``amount`` generic mana from ``pstate.mana_pool``."""
+    if amount <= 0:
+        return "" if return_mode == "keys" else True
+    pool = getattr(pstate, "mana_pool", None)
+    if not isinstance(pool, dict) or total_fn(pstate) < amount:
+        return None if return_mode == "keys" else False
+    if key_order is not None:
+        ordered_keys = list(key_order) + [
+            str(k) for k in sorted(pool.keys()) if k not in key_order
+        ]
+    else:
+        ordered_keys = ["C"] + [k for k in pool.keys() if k != "C"]
+    remaining = amount
+    spent_keys: list[str] = []
+    for key in ordered_keys:
+        if remaining <= 0:
+            break
+        raw = pool.get(key, 0)
+        if strict_int:
+            if not isinstance(raw, int) or isinstance(raw, bool) or raw <= 0:
+                continue
+            avail = raw
+        else:
+            avail = int(raw or 0)
+            if avail <= 0:
+                continue
+        take = min(avail, remaining)
+        pool[key] = avail - take
+        remaining -= take
+        spent_keys.append(key)
+    if return_mode == "keys":
+        return ",".join(spent_keys) if remaining == 0 else None
+    return remaining == 0
+
+
+def shared_deduct_generic_mana_pool(
+    pool: dict[str, Any],
+    amount: int,
+    *,
+    payment_order: Sequence[str] = ("C",),
+    strict_type_int: bool = False,
+    coerce_int: bool = False,
+    allow_shortfall: bool = False,
+    rollback_on_shortfall: bool = False,
+    error_cls: type[Exception] | None = None,
+    insufficient_message: str | None = None,
+    settle_message: str | None = None,
+) -> dict[str, int]:
+    """Deterministically deduct ``amount`` generic mana from ``pool``."""
+    if amount <= 0:
+        return {}
+    if not allow_shortfall and not rollback_on_shortfall:
+        if strict_type_int:
+            available = sum(v for v in pool.values() if type(v) is int and v > 0)
+        else:
+            available = sum(
+                v for v in pool.values() if isinstance(v, int) and not isinstance(v, bool) and v > 0
+            )
+        if available < amount:
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}} (have {available})"
+            )
+    ordered_keys = [k for k in payment_order if (not rollback_on_shortfall or k in pool)] + sorted(
+        k for k in pool if k not in payment_order
+    )
+    remaining = amount
+    spent: dict[str, int] = {}
+    for key in ordered_keys:
+        if remaining <= 0:
+            break
+        raw = pool.get(key, 0)
+        if coerce_int:
+            try:
+                have = int(raw)
+            except (TypeError, ValueError):
+                have = 0
+        elif strict_type_int:
+            have = raw if type(raw) is int else 0
+        elif isinstance(raw, int) and not isinstance(raw, bool):
+            have = raw
+        else:
+            have = 0
+        if have <= 0:
+            continue
+        take = min(have, remaining)
+        pool[key] = have - take
+        spent[key] = spent.get(key, 0) + take
+        remaining -= take
+    if remaining > 0:
+        if rollback_on_shortfall:
+            for sym, taken in spent.items():
+                pool[sym] = int(pool.get(sym, 0)) + taken
+            raise (error_cls or ValueError)(
+                insufficient_message or f"Insufficient mana to pay {{{amount}}}"
+            )
+        if not allow_shortfall:
+            raise (error_cls or ValueError)(
+                settle_message or f"Failed to settle generic mana cost {{{amount}}}"
+            )
+    return spent

@@ -3,9 +3,10 @@ from __future__ import annotations
 """Closed source and controlled-creature target occurrence subscriptions."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import (
-    native_target_announcing_player_damage_text, native_target_occurrence_text, native_target_tax_text,
-)
+from ..native_rules import native
+native_target_announcing_player_damage_text = native.native_target_announcing_player_damage_text
+native_target_occurrence_text = native.native_target_occurrence_text
+native_target_tax_text = native.native_target_tax_text
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (

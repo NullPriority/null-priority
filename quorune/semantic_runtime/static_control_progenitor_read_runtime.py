@@ -27,7 +27,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_copied_profile
-from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
+from ..token_creation_identity import next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -398,7 +398,7 @@ def _create_mimic_token_copy(
     copied_profile["oracle_text"] = _append_granted_upkeep_text(
         copied_profile.get("oracle_text", "")
     )
-    token_oid = shared_next_token_object_id_from_len(state, "mimic_tok")
+    token_oid = next_token_object_id_from_len(state, "mimic_tok")
     token_ref = f"token:{token_oid}"
     source_oid = str(getattr(source, "object_id", "") or "")
     source_ref = str(getattr(source, "ref", "") or "")

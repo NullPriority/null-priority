@@ -49,7 +49,7 @@ from quorune.semantic_runtime.player_burn_discard_and_reanimate_mana_anthem impo
     torrent_of_souls_power_bonus_for_turn,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item as _build_stack_item
 from stub_state_support import MappingFixtureHost as _FakeHost
@@ -86,11 +86,18 @@ def _add_card(
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
     ann.setdefault("name", name)
-    card = place_state_card(
-        state, object_id=ref, ref=ref, oracle_id=f"oid-{ref}", printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        counters=dict(counters or {}), key_by="ref", zone_owner_mode="bf_controller",
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=f"oid-{ref}",
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
+        counters=counters or {},
     )
+    place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), key_by="ref")
     if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
         state.oracle_cache[ref] = {"name": name, "type_line": type_line}
     return card

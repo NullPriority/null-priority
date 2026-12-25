@@ -18,7 +18,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_card_name_query,
@@ -644,7 +644,7 @@ def _emit_event(
     changed_players: Sequence[str] = (),
     actor: str | None = None,
 ) -> None:
-    shared_emit_log_event(
+    emit_log_event(
         sink,
         code,
         summary,
@@ -652,7 +652,6 @@ def _emit_event(
         actor=actor,
         changed_players=changed_players,
         importance=2,
-        pass_changed_players=True,
     )
 
 

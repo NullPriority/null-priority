@@ -315,7 +315,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_08 import shared_log_event_custom_id
+from .event_logging import log_event_with_id
 
 
 def bind_steamboat_etb_exile(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -824,7 +824,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,
