@@ -27,23 +27,19 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
 import json
 from pathlib import Path
 import re
 import unittest
-import uuid
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
 from common import minimal_card_record
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -63,7 +59,6 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     CLAVILENO_NAME,
     CLAVILENO_ORACLE_ID,
     DEEPROOT_HISTORIAN_CAPABILITY,
-    DEEPROOT_HISTORIAN_NAME,
     DEEPROOT_HISTORIAN_ORACLE_ID,
     DEEPROOT_HISTORIAN_TEMPLATE_ID,
     WARP_WORLD_CAPABILITY,
@@ -74,13 +69,10 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     deeproot_historian_retrace_grant,
     ensure_clavileno_demon_dies_program,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
 from session_fixture_support import (
     build_promoted_uniform_session,
-    pass_until_choice_or_clear as _pass_until_choice_or_clear,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

@@ -25,7 +25,6 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
     WATERBENDERS_RESTORATION_COST_OP,
     WATERBENDERS_RESTORATION_NAME,
     WATERBENDERS_RESTORATION_OP,
-    WATERBENDERS_RESTORATION_ORACLE_ID,
     WATERBENDERS_RESTORATION_STATS_KEY,
     VengefulVillagersSacStunIntent,
     VengefulVillagersTapIntent,

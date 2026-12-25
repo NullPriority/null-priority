@@ -2,7 +2,6 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

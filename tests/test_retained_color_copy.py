@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
 from quorune.rules.copied_flip_faces import COPIED_FLIP_FACES, FLIPPED_STATUS

@@ -16,7 +16,7 @@ import optional_result_followup_fixture as turns
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry,capability_dependencies_for_node
+from quorune.rules.capabilities import load_default_capability_registry, capability_dependencies_for_node
 from quorune.rules.modal_capability_shapes import fixed_choose_one_modal_branches,_choose_one_target_schema
 from quorune.targets import target_plan,mode_effects
 from quorune.card_programs.binding import bind_semantic_program_runtime

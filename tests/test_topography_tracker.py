@@ -17,7 +17,6 @@ from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.explore_replacements import (
     EXPLORE_APPLIED_REPLACEMENTS_FIELD,
@@ -29,7 +28,7 @@ from quorune.semantic_runtime.explore_replacements import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
-from tests.common import keep_all, resolve_pinned_card_db
+from tests.common import resolve_pinned_card_db
 from capability_registry_support import registry_appending_fragment
 from session_fixture_support import place_card_instance
 

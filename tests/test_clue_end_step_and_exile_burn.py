@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.clue_end_step_and_exile_burn import (
@@ -24,7 +24,6 @@ from quorune.semantic_runtime.clue_end_step_and_exile_burn import (
     BURN_FROM_WITHIN_ORACLE_ID,
     EXILE_ON_DEATH_ANNOTATION_KEY,
     INDESTRUCTIBLE_LOST_ANNOTATION_KEY,
-    BriarbridgeEndStepPutCreatureIntent,
     BriarbridgeInvestigateIntent,
     BurnFromWithinIntent,
     bind_clue_end_step_and_exile_burn_effect,

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
@@ -44,7 +43,6 @@ from quorune.semantic_runtime.tokens_counters_casey_donatello_runtime import (
     P2_B5_38_INTENT_TYPES,
     P2_B5_38_OPS,
     CaseyRaphExileTopIntent,
-    CaseyRaphHotheadsIntent,
     CaseyRaphTreasuresIntent,
     DonatelloScienceLessonIntent,
     bind_p2_b5_38_effect,

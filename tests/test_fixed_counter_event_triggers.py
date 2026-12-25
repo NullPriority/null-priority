@@ -12,7 +12,7 @@ from typing import Mapping
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT
 from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
@@ -25,16 +25,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.counter_placement import place_counters_on_refs
-from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.damage_modifier_state import (
-    DamageModifierDuration,
-    DamagePreventionShield,
-    DamageSubject,
-    GainLifePreventionAftermath,
-    PreventionMode,
-)
-from quorune.effect_runtime import dispatch_effect
 from quorune.rules.event_subscriptions import (
     EventSubscriptionError,
     FixedEventSubscription,
@@ -64,10 +54,7 @@ from quorune.compiler.fixed_counter_trigger_nodes import (
 from quorune.compiler.target_effect_corpus_assurance import (
     TargetEffectCorpusCollector,
 )
-from quorune.deck import DeckLoader
-from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.model import CardInstance, CombatState, GameConfig, GameState
-from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import (
     compile_oracle_card,
     generated_programs,
@@ -78,11 +65,8 @@ from quorune.player_result_events import (
     LifeGainEvent,
     PlayerResultEventError,
 )
-from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
@@ -99,8 +83,6 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.optional_counter_placement import (
     OptionalCounterPlacementHandler,
 )
-from quorune.semantic_runtime import LifeChangeIntent
-from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.tap_state import dispatch_tapped_cost_group, set_permanent_tapped, tap_declared_attackers
 from quorune.rules.tap_state_event_capability_shapes import tap_state_event_player_node_capabilities
 from types import SimpleNamespace

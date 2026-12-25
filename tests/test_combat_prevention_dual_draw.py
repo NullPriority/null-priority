@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.compiler.activated_costs import parse_compiled_activation_line
 from quorune.oracle_ir import compile_oracle_card
 

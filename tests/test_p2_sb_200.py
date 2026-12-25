@@ -15,7 +15,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.rules.activation_costs import FixedTapCostCandidate
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry

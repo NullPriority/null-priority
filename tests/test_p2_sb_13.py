@@ -24,14 +24,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import scenario_protocol_fixture as scenario
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -41,14 +38,12 @@ from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
 )
 from quorune.rules.casting.escape_grants import (
     compiled_granted_escape_permission,
@@ -59,19 +54,15 @@ from quorune.semantic_runtime import default_semantic_handler_registry, executor
 from quorune.semantic_runtime.draw_library_02_runtime import (
     CASE_VISAGE_COPY_CAPABILITY,
     CASE_VISAGE_COPY_OP,
-    CASE_VISAGE_COPY_RUNTIME_DEPS,
     CASE_VISAGE_COPY_TEMPLATE_ID,
     CASE_VISAGE_ORACLE_ID,
     CASE_VISAGE_SOLVED_ANNOTATION,
     CASE_VISAGE_SOLVE_CAPABILITY,
     CASE_VISAGE_SOLVE_OP,
-    CASE_VISAGE_SOLVE_RUNTIME_DEPS,
     CASE_VISAGE_SOLVE_TEMPLATE_ID,
     DISCOVERY_DISPERSAL_ORACLE_ID,
-
     DISPERSAL_CAPABILITY,
     DISPERSAL_OP,
-    DISPERSAL_RUNTIME_DEPS,
     DISPERSAL_TEMPLATE_ID,
     LOCKER_ESCAPE_EXILE_COUNT,
     LOCKER_ESCAPE_MANA_COST,
@@ -79,10 +70,8 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
     LOCKER_ESCAPE_USE_FIELD,
     LOCKER_GRANT_ESCAPE_CAPABILITY,
     LOCKER_GRANT_ESCAPE_OP,
-    LOCKER_GRANT_ESCAPE_RUNTIME_DEPS,
     LOCKER_GRANT_ESCAPE_TEMPLATE_ID,
     LOCKER_ORACLE_ID,
-
     P2_B1_19_ORACLE_IDS,
     is_case_solved,
     validate_locker_escape_option,
@@ -90,7 +79,6 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.engine_card_fixture_support import attach_engine_record_card
 from tests.session_fixture_support import build_promoted_uniform_session
 from engine_advance_support import set_phase_step

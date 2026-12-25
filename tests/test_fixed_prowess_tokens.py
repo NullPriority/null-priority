@@ -17,7 +17,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Goblin Wizardry', 'Elemental Eruption', 'Monastery Mentor', "Stormchaser's Talent")

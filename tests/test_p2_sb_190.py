@@ -15,7 +15,7 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry

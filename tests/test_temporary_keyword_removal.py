@@ -15,7 +15,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.compiler.temporary_keyword_removal_templates import temporary_keyword_removal_template
-from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash

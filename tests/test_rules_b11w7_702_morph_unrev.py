@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import DB_PATH, ROOT, keep_all, load_assets, load_fixture_decks, make_rules_fixture_session, make_session
+from common import DB_PATH, keep_all, load_assets, load_fixture_decks, make_rules_fixture_session, make_session
 from quorune.carddb import CardDatabase
 from quorune.compiled_morph import compiled_fixed_mana_face_down_method_spec, current_face_down_spell_is_trusted
 from quorune.compiler.echo_nodes import parse_variable_echo_cost, reevaluate_variable_echo_instance
@@ -64,7 +64,7 @@ from quorune.rules.aura_swap import aura_swap_variable_cost, parse_aura_swap_lin
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.additional_tap_costs import reject_unbound_cast_declarations
 from quorune.rules.casting.commit import commit_cast
-from quorune.rules.casting.model import CastProposalError, CastProposalRequest
+from quorune.rules.casting.model import CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_offer, build_cast_proposal
 from quorune.rules.combat_keyword_share import shared_creature_keywords
 from quorune.rules.keyword_meta import (

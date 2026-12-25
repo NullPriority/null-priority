@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import FixedDamageRecipient, fixed_damage_effect_template

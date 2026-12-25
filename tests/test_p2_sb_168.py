@@ -13,9 +13,8 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.tokens_counters_12_choices import (
@@ -28,12 +27,10 @@ from quorune.semantic_runtime.creation_execution import (
 )
 from quorune.semantic_runtime.tokens_counters_lorthos_promise_runtime import (
     LORTHOS_CAPABILITY,
-    LORTHOS_HANDLER_ID,
     LORTHOS_NAME,
     LORTHOS_OP,
     LORTHOS_ORACLE_ID,
     PROMISE_CAPABILITY,
-    PROMISE_HANDLER_ID,
     PROMISE_MODE_BOTH,
     PROMISE_MODE_DRAW,
     PROMISE_MODE_TOKEN,

@@ -14,13 +14,10 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.loyalty_zombie_graveyard import (
     GrantTurnSubtypeGraveyardCastChoiceHandler,
-    LOYALTY_SUBTYPE_GRAVEYARD_CHOICE_HANDLERS,
     LoyaltySubtypeShrinkChoiceHandler,
     MillConditionalSubtypeDrainChoiceHandler,
 )
@@ -33,7 +30,6 @@ from quorune.semantic_runtime.loyalty_zombie_graveyard import (
     MILL_ZOMBIE_DRAIN_CAPABILITY,
     MILL_ZOMBIE_DRAIN_EVENT,
     MILL_ZOMBIE_DRAIN_OP,
-    MILL_ZOMBIE_DRAIN_STATS_KEY,
     MillConditionalSubtypeDrainIntent,
     TURN_SUBTYPE_GY_CAST_CAPABILITY,
     TURN_SUBTYPE_GY_CAST_OP,

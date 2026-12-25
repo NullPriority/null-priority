@@ -11,7 +11,6 @@ from quorune.excess_damage import ExcessThreshold, committed_recipient_excess
 from quorune.replacement.applicability import replacement_choice
 from quorune.replacement.application import apply_replacement
 from quorune.replacement.model import (
-    AffectedObject,
     ReplaceableEvent,
     ReplacementClass,
     ReplacementEffect,

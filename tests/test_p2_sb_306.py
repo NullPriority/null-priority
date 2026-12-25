@@ -10,19 +10,17 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.draw_library_02_runtime import (
-    AEGAR_CAPABILITY,
     AEGAR_EVENT,
     AEGAR_OP,
     AEGAR_STATS_KEY,
     ARCANE_INVESTIGATOR_BRANCH_DRAW,
     ARCANE_INVESTIGATOR_BRANCH_LOOK,
-    ARCANE_INVESTIGATOR_CAPABILITY,
     ARCANE_INVESTIGATOR_EVENT,
     ARCANE_INVESTIGATOR_OP,
     ARCANE_INVESTIGATOR_STATS_KEY,

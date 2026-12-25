@@ -1,7 +1,6 @@
 """Compiler-wiring and Scryfall-ruling tests for ``quorune.compiler.p2_wire_flash_tricks``."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -27,7 +26,6 @@ SEHTS_TIGER_TEMPLATE_ID = 'sehts-tiger-protection-chosen-color-v1'
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.p2_flash_tricks import (

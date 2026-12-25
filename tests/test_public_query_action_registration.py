@@ -14,7 +14,7 @@ import unittest
 
 from common import ROOT
 import test_bound_effect_programs as helpers
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.compiler.program_generation import generated_programs, _is_closed_effect_program
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.permissions import CapabilityManager

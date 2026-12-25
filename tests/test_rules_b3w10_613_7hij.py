@@ -8,12 +8,12 @@ from dataclasses import replace
 from pathlib import Path
 
 from quorune.command_sources import Ability as CommandAbility
-from quorune.conspiracies import ConspiracyGame, ConspiracyPlacement, ConspiracyTable
+from quorune.conspiracies import ConspiracyPlacement, ConspiracyTable
 from quorune.draft import DraftPreparation
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.hidden_agenda import SecretNameCommitment
-from quorune.model import CardInstance, GameConfig, GameState, OwnerControlledCommandCard
+from quorune.model import GameConfig, GameState
 from quorune.planar import PlanarSetup
 from quorune.rules.planes import (
     Ability as PlanarAbilityKind,
@@ -26,10 +26,10 @@ from quorune.rules.planes import (
     Position,
     next_planar_timestamp,
 )
-from quorune.schemes import Exposure, Function, SchemeEngine, SchemeText
+from quorune.schemes import Exposure, Function, SchemeText
 from quorune.variant_setup import Card, Kind, Profile, Seat, VariantSetup
-from quorune.vanguard import Avatar, VanguardEngine, VanguardTable
-from tests.test_schemes import BLANK, main as scheme_main, table as scheme_table
+from quorune.vanguard import VanguardEngine, VanguardTable
+from tests.test_schemes import BLANK, table as scheme_table
 from tests.test_vanguard_avatar import EmptyCatalog, fixture as vanguard_fixture
 from runtime_assertion_support import make_basic_state as _make_basic_state
 

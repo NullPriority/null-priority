@@ -2,9 +2,8 @@
 
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 

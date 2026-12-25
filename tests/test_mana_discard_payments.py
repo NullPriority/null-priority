@@ -19,7 +19,7 @@ from common import (
 from quorune.compiler.fixed_effect_payment_templates import is_closed_fixed_effect_payment_program
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.model import CardInstance
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
 from quorune.rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
 from quorune.carddb import CardDatabase

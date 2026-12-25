@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.token_templates import (
     static_creature_token_definition_replacement_handler,

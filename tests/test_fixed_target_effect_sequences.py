@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, change_permanent_counter, make_rules_fixture_session
+from common import ROOT, change_permanent_counter, make_rules_fixture_session
 from common import add_fixture_permanent
 from common import load_fixture_decks
 from common import minimal_card_record

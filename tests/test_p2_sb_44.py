@@ -27,12 +27,9 @@ from __future__ import annotations
 
 from stack_item_support import push_resolving_stack_item
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -40,41 +37,29 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.permissions import CapabilityManager
 from quorune.semantic_runtime.tokens_counters_05_runtime import (
-    ARTIFACT_ACTIVATIONS_TURN_STATS_KEY,
     P2_B2_29_CAPABILITIES,
     P2_B2_29_OPS,
     SORIN_NAME,
     SORIN_ORACLE_ID,
     SORIN_ULTIMATE_CAPABILITY,
-    SORIN_ULTIMATE_HANDLER_ID,
     SORIN_ULTIMATE_OP,
-    SORIN_ULTIMATE_RUNTIME_DEPS,
-    SORIN_ULTIMATE_TEMPLATE_ID,
     TEZZERET_ANIMATE_CAPABILITY,
-    TEZZERET_ANIMATE_HANDLER_ID,
     TEZZERET_ANIMATE_OP,
-    TEZZERET_ANIMATE_RUNTIME_DEPS,
-    TEZZERET_ANIMATE_TEMPLATE_ID,
     TEZZERET_DISCOUNT_CAPABILITY,
     TEZZERET_DISCOUNT_HANDLER_ID,
     TEZZERET_DISCOUNT_PROGRAM_KEY,
-    TEZZERET_DISCOUNT_RUNTIME_DEPS,
-    TEZZERET_DISCOUNT_TEMPLATE_ID,
     TEZZERET_NAME,
     TEZZERET_ORACLE_ID,
     TezzeretArtifactDiscountHandler,
@@ -88,12 +73,10 @@ from quorune.semantic_runtime.tokens_counters_05_runtime import (
     tezzeret_artifact_activation_generic_discount,
     tezzeret_discount_descriptor,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

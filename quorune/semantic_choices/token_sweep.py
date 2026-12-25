@@ -1,7 +1,6 @@
 """Resume a committed-token sweep through the physical owners' orders."""
 
 from collections.abc import Mapping
-from dataclasses import replace
 
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders

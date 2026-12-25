@@ -2,7 +2,6 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 import json
 import unittest
 from unittest.mock import patch

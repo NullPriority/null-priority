@@ -20,7 +20,6 @@ from quorune.activation_cost_modifiers import (
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
 from quorune.compiler.activated_costs import parse_compiled_activation_line
 from quorune.continuous_conditions import FixedPublicStateConditionKind as Kind, FixedPublicStateConditionSpec
 from quorune.object_predicate import ObjectQuerySpec

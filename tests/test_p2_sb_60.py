@@ -7,10 +7,8 @@ Run target:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -19,10 +17,8 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
-from quorune.oracle_ir import register_generated_programs
+from quorune.model import CardInstance, IdentitySnapshot, StackItem
 from quorune.permissions import CapabilityManager
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -37,7 +33,6 @@ from quorune.semantic_choices.tokens_counters_14_choices import (
     SierraFoodSacrificeTargetChoiceHandler,
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
-from quorune.semantic_runtime.context import ReadOnlyHandlerContext
 from quorune.semantic_runtime.tokens_counters_12_runtime import (
     P2_B2_53_CAPABILITIES,
     SENTRY_BOT_COMBAT_CAPABILITY,
@@ -61,7 +56,6 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     SIERRA_NAME,
     SIERRA_ORACLE_ID,
     SIERRA_ORACLE_TEXT_HASH,
-    SentryBotCombatEnergyIntent,
     SentryBotEtbEnergyIntent,
     SierraCombatDamageIntent,
     SierraFoodSacrificePumpIntent,
@@ -74,7 +68,6 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     sierra_combat_damage_batch_matches,
     sierra_food_sacrifice_matches,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import build_promoted_uniform_session

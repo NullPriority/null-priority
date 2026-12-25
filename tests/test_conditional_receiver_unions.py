@@ -17,8 +17,6 @@ from test_fixed_direct_target_predicates import record
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from common import ROOT
 from scripts.build_test_database import build_fixture_database
 import test_mixed_permanent_targets as native_mixed

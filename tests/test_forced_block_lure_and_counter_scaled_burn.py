@@ -30,7 +30,6 @@ from quorune.semantic_runtime.forced_block_lure_and_counter_scaled_burn import (
     BRING_LOW_EVENT,
     BRING_LOW_NAME,
     BRING_LOW_OP,
-    BRING_LOW_ORACLE_ID,
     AvalancheTuskerIntent,
     BringLowIntent,
     bind_forced_block_lure_and_counter_scaled_burn_effect,

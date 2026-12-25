@@ -5,7 +5,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
-from types import SimpleNamespace
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.continuous_effects import CharacteristicState,ContinuousEffect,ContinuousOperation,Layer,evaluate_continuous_effects

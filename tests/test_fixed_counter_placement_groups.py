@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,7 +11,6 @@ from unittest.mock import patch
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_group_templates import (
-    FixedCounterPlacementGroupTemplate,
     fixed_counter_placement_group_effect_template,
 )
 from quorune.errors import GameRuleError
@@ -22,7 +20,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,

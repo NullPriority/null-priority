@@ -16,7 +16,6 @@ from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.counter_placement import PreparedCounterPlacements
-from quorune.engine import GameRuleError
 from quorune.entry_counters import (
     EntryCounterError,
     intrinsic_entry_counter_effects,
@@ -28,7 +27,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.replacement import (
     AffectedObject,

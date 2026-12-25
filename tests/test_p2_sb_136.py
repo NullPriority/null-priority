@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,13 +25,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, TurnHistory, TurnHistoryEvent
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, TurnHistory, TurnHistoryEvent
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -43,13 +37,11 @@ from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES
 from quorune.semantic_runtime.static_control_14_runtime import (
     P2_B4_16_INTENT_TYPES,
     P2_B4_16_OPS,
-    RECKLESS_ENDEAVOR_CAPABILITY,
     RECKLESS_ENDEAVOR_DIE_ROLLED_EVENT,
     RECKLESS_ENDEAVOR_EVENT,
     RECKLESS_ENDEAVOR_NAME,
     RECKLESS_ENDEAVOR_OP,
     RECKLESS_ENDEAVOR_ORACLE_ID,
-    REVIVIFY_CAPABILITY,
     REVIVIFY_DIE_ROLLED_EVENT,
     REVIVIFY_EVENT,
     REVIVIFY_NAME,

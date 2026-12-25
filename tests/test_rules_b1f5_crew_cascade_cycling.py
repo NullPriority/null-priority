@@ -16,17 +16,14 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.crew import (
     CrewAbilityError,
-    CrewCostPlan,
     CrewPaymentReceipt,
     has_crewed_source_this_turn,
-    prepare_crew_cost,
 )
-from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.static_cast_rules import default_static_cast_rule_registry
 from quorune.tap_state import set_permanent_tapped
-from quorune.turn_history_model import CREW_PAYMENT_HISTORY, CREW_RESOLVED_HISTORY
+from quorune.turn_history_model import CREW_PAYMENT_HISTORY
 import test_cascade_rules as cascade_cases
 import test_cycle_or_discard_events as cycle_discard_cases
 import test_impl241_37 as crew_payments

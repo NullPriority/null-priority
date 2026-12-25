@@ -22,10 +22,8 @@ from __future__ import annotations
 
 from stack_item_support import push_resolving_stack_item
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -35,10 +33,8 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem, TurnHistoryEvent
+from quorune.model import CardInstance, IdentitySnapshot, StackItem, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
@@ -46,27 +42,16 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
-    ESCORT_DESTROY_CAPABILITY,
-    ESCORT_DESTROY_DEPS,
     ESCORT_DESTROY_OP,
-    ESCORT_DIES_RETURN_CAPABILITY,
-    ESCORT_DIES_RETURN_DEPS,
     ESCORT_DIES_RETURN_OP,
-    ESCORT_NAME,
     ESCORT_ORACLE_ID,
-    LUNAR_ESCAPE_CAPABILITY,
-    LUNAR_ESCAPE_DEPS,
     LUNAR_ESCAPE_OP,
-    LUNAR_LANDCYCLING_CAPABILITY,
-    LUNAR_LANDCYCLING_DEPS,
     LUNAR_LANDCYCLING_OP,
-    LUNAR_NAME,
     LUNAR_ORACLE_ID,
     LunarHatchlingBasicLandcyclingIntent,
     LunarHatchlingEscapeIntent,
@@ -81,10 +66,9 @@ from quorune.semantic_runtime.combat_triggers_otherworldly_lunar_runtime import 
     is_spirit_type_line,
     lunar_hatchling_can_escape,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_session
 from tests.session_fixture_support import build_promoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]

@@ -221,7 +221,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime

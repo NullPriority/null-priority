@@ -15,7 +15,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,14 +24,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -43,14 +36,11 @@ from quorune.semantic_choices.model import (
 from quorune.semantic_runtime.tokens_counters_denry_exotic_runtime import (
     DENRY_KLIN_COUNTER_CHOICES,
     DENRY_KLIN_COUNTERS_COPIED_EVENT,
-    DENRY_KLIN_ENTERS_WITH_CAPABILITY,
     DENRY_KLIN_ENTERS_WITH_EVENT,
     DENRY_KLIN_ENTERS_WITH_OP,
-    DENRY_KLIN_ETB_TRIGGER_CAPABILITY,
     DENRY_KLIN_ETB_TRIGGER_OP,
     DENRY_KLIN_NAME,
     DENRY_KLIN_ORACLE_ID,
-    EXOTIC_PETS_CAPABILITY,
     EXOTIC_PETS_EVENT,
     EXOTIC_PETS_NAME,
     EXOTIC_PETS_OP,
@@ -62,7 +52,6 @@ from quorune.semantic_runtime.tokens_counters_denry_exotic_runtime import (
     bind_p2_b3_45_effect,
     execute_p2_b3_45_intent,
 )
-from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card

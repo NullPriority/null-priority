@@ -12,26 +12,23 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.static_control_battlefield_misthios_runtime import (
     BATTLEFIELD_IMPROVISATION_ATTACH_EVENT,
     BATTLEFIELD_IMPROVISATION_ATTACH_OP,
-    BATTLEFIELD_IMPROVISATION_CAPABILITY,
     BATTLEFIELD_IMPROVISATION_EVENT,
     BATTLEFIELD_IMPROVISATION_NAME,
     BATTLEFIELD_IMPROVISATION_OP,
     BATTLEFIELD_IMPROVISATION_ORACLE_ID,
     BATTLEFIELD_IMPROVISATION_STATS_KEY,
-    MISTHIOSS_FURY_CAPABILITY,
     MISTHIOSS_FURY_EVENT,
     MISTHIOSS_FURY_NAME,
     MISTHIOSS_FURY_OP,
     MISTHIOSS_FURY_ORACLE_ID,
     P2_B6_23_OPS,
-    BattlefieldImprovisationAttachIntent,
     BattlefieldImprovisationPumpIntent,
     MisthiossFuryIntent,
 )

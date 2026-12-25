@@ -16,8 +16,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,26 +25,17 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, Event, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, Event, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
-    BRIMAZ_INCUBATE_CAPABILITY,
     BRIMAZ_INCUBATE_OP,
     BRIMAZ_NAME,
     BRIMAZ_ORACLE_ID,
-    BRIMAZ_PROLIFERATE_CAPABILITY,
     BRIMAZ_PROLIFERATE_OP,
     BrimazIncubateIntent,
     BrimazProliferateIntent,
-    DROMOKAS_COMMAND_CAPABILITY,
     DROMOKAS_COMMAND_MODAL_OP,
     DROMOKAS_COMMAND_NAME,
     DROMOKAS_COMMAND_ORACLE_ID,
@@ -61,7 +50,7 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
     is_phyrexian_or_artifact_creature_spell,
     phyrexian_died_under_control_this_turn,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card

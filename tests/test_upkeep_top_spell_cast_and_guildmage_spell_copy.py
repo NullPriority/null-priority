@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.upkeep_top_spell_cast_and_guildmage_spell_copy import (

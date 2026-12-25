@@ -11,7 +11,8 @@ from common import ROOT
 from quorune.damage import DamageEvent, DamageBatchResult, _collect_damage_result_triggers
 from quorune.damage_received_events import received_damage_occurrences
 from quorune.received_damage_model import (
-    ReceivedDamageOccurrence, RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAGE_EVENT,
+    RECEIVED_DAMAGE_EVENT,
+    RECEIVED_COMBAT_DAMAGE_EVENT,
     RECEIVED_DAMAGE_CAPABILITY,
 )
 from test_qualified_zone_event_queries import query_record

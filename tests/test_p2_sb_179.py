@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance, make_simple_move_sink
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.static_control_09_choices import (
@@ -46,7 +46,6 @@ from quorune.semantic_runtime.static_control_nemesis_pollen_runtime import (
     POLLEN_LULLABY_SHIELD_STATS_KEY,
     POLLEN_LULLABY_UNTAP_STATS_KEY,
     NemesisTrapAltCostIntent,
-    NemesisTrapDelayedExileIntent,
     NemesisTrapResolveIntent,
     P2_B4_59_INTENT_TYPES,
     PollenLullabyIntent,

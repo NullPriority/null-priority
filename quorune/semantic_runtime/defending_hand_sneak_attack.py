@@ -23,7 +23,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..replacement.immutable import FrozenMap
 from ..rules.p2_b1_w02 import CAP_ZARA_RENEGADE_RECRUITER
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan

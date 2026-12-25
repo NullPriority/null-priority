@@ -21,31 +21,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import CREATION_INTENT_TYPES, execute_creation_intent
 from quorune.semantic_runtime.mana_casting_01_runtime import (
-    DESECRATE_ADAMANT_CAPABILITY,
     DESECRATE_ADAMANT_OP,
-    DESECRATE_EXILE_CAPABILITY,
     DESECRATE_EXILE_OP,
     DESECRATE_REALITY_NAME,
     DESECRATE_REALITY_ORACLE_ID,
     DesecrateRealityAdamantReturnIntent,
     DesecrateRealityExileIntent,
-    P2_B3_08_OPS,
-    UMBRA_MYSTIC_CAPABILITY,
     UMBRA_MYSTIC_NAME,
     UMBRA_MYSTIC_ORACLE_ID,
     bind_p2_b3_08_effect,

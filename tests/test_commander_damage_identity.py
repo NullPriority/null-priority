@@ -17,7 +17,6 @@ from quorune.model import CardInstance, CombatState, GameConfig, GameState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay

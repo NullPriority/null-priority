@@ -1,8 +1,6 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
 import unittest
 
@@ -38,7 +36,6 @@ from quorune.rules.p2_gy_command import (
     profane_style_shared_x_modal_spec,
     resolve_counter_threshold_exile_and_gain_life,
     resolve_player_commander_return,
-    resolve_shared_x_modal,
     validate_graveyard_self_to_library_top,
     validate_sacrifice_x_reanimate,
 )

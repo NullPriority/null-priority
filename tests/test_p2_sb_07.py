@@ -45,8 +45,7 @@ from quorune.continuous_effect_state import (
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import destroy_permanent_refs
 from quorune.engine import CommanderEngine
-from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (

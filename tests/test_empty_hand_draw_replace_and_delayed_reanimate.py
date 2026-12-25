@@ -31,7 +31,6 @@ from quorune.semantic_runtime.empty_hand_draw_replace_and_delayed_reanimate impo
     resolve_empty_hand_draw_sequence,
     resolve_rescue_upkeep_trigger,
 )
-from stub_state_support import StubFiveZonePlayer
 
 
 @dataclass

@@ -4,13 +4,12 @@ import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import FrozenInstanceError
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase

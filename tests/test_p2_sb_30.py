@@ -15,24 +15,18 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.conspire_model import CONSPIRE_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.impulse_access import temporary_play_permission_is_current
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing import commit_untap_phasing, plan_untap_phasing
 from quorune.projection import StateProjector
@@ -40,7 +34,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.casting.conspire_costs import (
     conspire_candidates,
@@ -59,28 +52,19 @@ from quorune.rules.zone_action_permissions import (
 )
 from quorune.semantic_runtime.mana_casting_06_runtime import (
     P2_B2_15_CAPABILITIES,
-    RASSILON_CONSPIRE_CAPABILITY,
-    RASSILON_CONSPIRE_RUNTIME_DEPS,
     RASSILON_NAME,
     RASSILON_ORACLE_ID,
-    RASSILON_UPKEEP_CAPABILITY,
     RASSILON_UPKEEP_OP,
-    RASSILON_UPKEEP_RUNTIME_DEPS,
-    RENEGADE_SILENT_CAPABILITY,
     RENEGADE_SILENT_END_STEP_OP,
     RENEGADE_SILENT_NAME,
     RENEGADE_SILENT_ORACLE_ID,
-    RENEGADE_SILENT_RUNTIME_DEPS,
-    RETURN_THE_PAST_CAPABILITY,
     RETURN_THE_PAST_NAME,
     RETURN_THE_PAST_ORACLE_ID,
-    RETURN_THE_PAST_RUNTIME_DEPS,
     RenegadeSilentEndStepIntent,
     execute_renegade_silent_end_step_intent,
     rassilon_conspire_specs,
     return_the_past_flashback_grants,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from session_fixture_support import (

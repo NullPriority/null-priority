@@ -29,30 +29,23 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.permissions import CapabilityManager
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, StackItem, TurnHistory
+from quorune.model import CardInstance, StackItem, TurnHistory
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.ravenous_model import ENTRY_X_FIELD, EntryXInformation
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
-    load_default_capability_registry,
     read_capability_registry_document,
 )
 from quorune.semantic_choices.static_control_09_choices import DECLINE_CHOICE, GhostOfRamirezChoiceHandler
 from quorune.semantic_runtime.static_control_02_runtime import (
-    CYBER_CONTROLLER_CAPABILITY,
-    CYBER_CONTROLLER_DEPS,
     CYBER_CONTROLLER_NAME,
-    CYBER_CONTROLLER_OP,
     CYBER_CONTROLLER_ORACLE_ID,
     CYBER_CONTROLLER_TEMPLATE_ID,
     CyberControllerEtbIntent,
     GhostOfRamirezReturnIntent,
     P2_B2_51_CAPABILITIES,
-    RAMIREZ_CAPABILITY,
     RAMIREZ_DEPS,
     RAMIREZ_NAME,
     RAMIREZ_OP,
@@ -62,7 +55,6 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     execute_cyber_controller_etb_intent,
     execute_ghost_of_ramirez_return_intent,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.turn_history_model import TurnHistoryEvent
 from session_fixture_support import build_registered_uniform_engine, place_card_instance
 

@@ -33,7 +33,6 @@ from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb_characteristics import _copy_values
 from quorune.damage_source import DamageSourceSnapshot
-from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.damage_snapshots import source_snapshot
 from quorune.rules.enduring_story import has_story, synchronize_enduring_story
 from quorune.rules.source_references import (

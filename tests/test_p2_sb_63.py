@@ -14,7 +14,6 @@ Covers 2 single-card bundles:
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -25,9 +24,8 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.villainous_choice import Action, VillainousInstruction, VillainousProgram
 from quorune.compiler.vote import compile_vote
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -39,7 +37,6 @@ from quorune.semantic_runtime.static_control_twelfth_valeyard_runtime import (
     TWELFTH_DOCTOR_NAME,
     TWELFTH_DOCTOR_ORACLE_ID,
     TwelfthDoctorCopyCounterIntent,
-    TwelfthDoctorDemonstrateIntent,
     VALEYARD_NAME,
     VALEYARD_ORACLE_ID,
     VALEYARD_VILLAINOUS_OP,

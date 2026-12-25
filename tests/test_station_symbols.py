@@ -1,6 +1,5 @@
 """Independent CR721 threshold, cumulative grant and characteristic boundaries."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 import json

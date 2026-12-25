@@ -3,6 +3,7 @@ import type { ReplayChapterIndex } from "../src/api";
 import { clickMove, driveTo, evidence, projectedState, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 import { openGameMenu } from "./support/startup";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 test("@browser-lifecycle shares ordered notes over real chapters through normal spectator access", async ({ browser }, info) => {
   test.setTimeout(240_000);
@@ -11,12 +12,7 @@ test("@browser-lifecycle shares ordered notes over real chapters through normal 
     page => page.route("**/api/v1/cards/*/image?*", route => route.abort()),
     async page => {
       await page.getByLabel("Table visibility").selectOption("public");
-      await page.evaluate(async () => {
-        const module = "/src/api.ts";
-        const { api } = await import(module);
-        const { guest_id: guest } = await api.tableSettings();
-        await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-      });
+      await disableAutoPass(page);
     });
   const viewerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   contexts.push(viewerContext);

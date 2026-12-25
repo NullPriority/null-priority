@@ -13,7 +13,7 @@ from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 import test_life_gain_prohibitions as native
 from quorune import stack_counter as stack_counter_module
 from quorune.carddb import CardDatabase

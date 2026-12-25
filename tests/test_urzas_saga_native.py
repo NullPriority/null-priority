@@ -15,7 +15,7 @@ from quorune.engine import TURN_STEPS
 from quorune.library_search_model import PRINTED_MANA_COST_ARTIFACT_SEARCH_CAPABILITY_ID
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.saga_chapter_grants import SAGA_CHAPTER_GRANT_CAPABILITY
 from quorune.saga_progression import advance_active_player_sagas

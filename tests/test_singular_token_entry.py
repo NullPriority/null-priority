@@ -1,6 +1,5 @@
 """CR 603.2c: singular token entry does not coalesce a simultaneous batch."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 import unittest

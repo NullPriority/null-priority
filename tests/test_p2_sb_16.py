@@ -19,29 +19,22 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.mana_provenance import ManaProvenanceLot, mana_origin_lots
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.mana_provenance import ManaProvenanceLot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.die_roll_occurrence import (
     FixedDieRollOccurrence,
@@ -53,21 +46,17 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_11_runtime import (
     CAMP_ORACLE_ID,
     MR_HOUSE_ACTIVATE_CAPABILITY,
-    MR_HOUSE_ACTIVATE_DEPS,
     MR_HOUSE_ACTIVATE_OP,
     MR_HOUSE_ORACLE_ID,
     MR_HOUSE_TREASURE_MANA_CONTEXT,
     MR_HOUSE_TRIGGER_CAPABILITY,
-    MR_HOUSE_TRIGGER_DEPS,
     MR_HOUSE_TRIGGER_OP,
     TAGGERDY_BATTALION_OP,
     TAGGERDY_CAPABILITY,
     TAGGERDY_LKI_POWER_CONTEXT,
     TAGGERDY_ORACLE_ID,
-    TAGGERDY_RUNTIME_DEPS,
     count_consumed_treasure_mana,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_promoted_uniform_session

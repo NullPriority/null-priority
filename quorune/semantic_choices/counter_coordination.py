@@ -44,7 +44,6 @@ from ..semantic_runtime import (
     ProliferateIntent,
     SurveilLibraryIntent,
     ZoneMoveIntent,
-    execute_intent_plan,
 )
 from .defaults import default_semantic_choice_registry
 from .intent_replacement import (

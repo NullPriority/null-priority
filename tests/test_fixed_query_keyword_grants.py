@@ -68,7 +68,7 @@ from quorune.menace import current_menace_restriction
 from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,

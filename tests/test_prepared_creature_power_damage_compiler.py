@@ -6,7 +6,7 @@ import unittest
 from common import ROOT
 import test_fixed_creature_power_damage as controls
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.prepared_creature_power_damage_shapes import (
     PREPARED_POWER_DAMAGE_CAPABILITY, prepared_creature_power_damage_capabilities,
 )

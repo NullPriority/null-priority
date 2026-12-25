@@ -38,7 +38,6 @@ from quorune.compiler.p2_wire_b44 import (
     SUMMON_MAGUS_SISTERS_NAME,
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b44 import (
     MogXIIState,
     ValigarmandaState,

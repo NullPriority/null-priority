@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import mana_value_from_cost
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref

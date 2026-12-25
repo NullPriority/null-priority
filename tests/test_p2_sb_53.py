@@ -18,22 +18,17 @@ Covers 2 single-card bundles:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
@@ -42,26 +37,18 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
     read_capability_registry_document,
 )
-from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_bronzebeak_strax_runtime import (
-    BRONZEBEAK_ACTIVATE_CAPABILITY,
-    BRONZEBEAK_ACTIVATE_DEPS,
     BRONZEBEAK_ACTIVATE_OP,
-    BRONZEBEAK_ETB_CAPABILITY,
-    BRONZEBEAK_ETB_DEPS,
-    BRONZEBEAK_ETB_OP,
     BRONZEBEAK_NAME,
     BRONZEBEAK_ORACLE_ID,
     P2_B2_39_OPS,
-    STRAX_GRENADES_CAPABILITY,
-    STRAX_GRENADES_DEPS,
     STRAX_GRENADES_OP,
     STRAX_NAME,
     STRAX_ORACLE_ID,
     bronzebeak_linked_exiled_cards,
     deterministic_random_player_p2_b2_40,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry

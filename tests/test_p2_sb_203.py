@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
 from tests.common import resolve_pinned_card_db
-from quorune.model import CardInstance, PlayerState, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.static_control_03_choices import (

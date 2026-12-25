@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_ability_source_counter_targets as fixtures
 from copy import deepcopy
 from dataclasses import replace

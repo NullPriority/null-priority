@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from common import load_assets, make_rules_fixture_session
 from quorune.errors import GameRuleError, StateInvariantError
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.turn_priority_owner import commit_confirmed_concession
 from quorune.turn_step_owner import TURN_STEPS
 from common import assert_saved_fixture_replay

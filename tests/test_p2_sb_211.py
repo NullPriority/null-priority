@@ -16,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -32,13 +28,11 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.damage_removal_powerful_rhino_runtime import (
     P2_B5_31_INTENT_TYPES,
     P2_B5_31_OPS,
-    POWERFUL_BROKER_CAPABILITY,
     POWERFUL_BROKER_EVENT,
     POWERFUL_BROKER_NAME,
     POWERFUL_BROKER_OP,
     POWERFUL_BROKER_ORACLE_ID,
     RHINOS_OPTION_DECLINE,
-    RHINOS_RAMPAGE_CAPABILITY,
     RHINOS_RAMPAGE_DESTROY_EVENT,
     RHINOS_RAMPAGE_DESTROY_OP,
     RHINOS_RAMPAGE_EVENT,
@@ -48,7 +42,6 @@ from quorune.semantic_runtime.damage_removal_powerful_rhino_runtime import (
     RHINOS_RAMPAGE_RIVAL_OP,
     PowerfulBrokerIntent,
     RhinosRampageDestroyArtifactIntent,
-    RhinosRampageIntent,
     bind_p2_b5_31_effect,
     can_activate_powerful_broker_sorcery,
     compute_rhinos_rampage_excess,

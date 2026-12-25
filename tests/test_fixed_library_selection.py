@@ -14,7 +14,7 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -28,7 +28,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,

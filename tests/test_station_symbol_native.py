@@ -5,7 +5,6 @@ import unittest
 import station_symbol_fixture as station_fixtures
 import optional_result_followup_fixture as actions
 from quorune.record import authoritative_state_hash
-from quorune.station import station_cost_choice
 
 
 class StationSymbolNativeTests(station_fixtures.StationSymbolFixture, unittest.TestCase):

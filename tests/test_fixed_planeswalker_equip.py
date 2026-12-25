@@ -23,9 +23,7 @@ from quorune.rules.attachment_actions import (
     PLANESWALKER_EQUIP_SEMANTIC_KEY,
     fixed_equip_ability_spec,
 )
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.evidence import validate_capability_evidence_index
-from quorune.rules.evidence_storage import read_evidence_document
+from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 

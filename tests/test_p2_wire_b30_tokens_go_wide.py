@@ -52,7 +52,6 @@ GAHIJI_TEMPLATE_ID = "gahiji-honored-one-attack-pump-v1"
 DRUID_OF_PURIFICATION_TEMPLATE_ID = "druid-of-purification-etb-apnap-destroy-v1"
 DRUIDIC_SATCHEL_TEMPLATE_ID = "druidic-satchel-reveal-top-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b30_tokens_go_wide import (
     cycle_decree_of_justice,
     decree_of_justice_cast_cost,

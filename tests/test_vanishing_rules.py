@@ -6,8 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from collections.abc import Mapping
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -18,13 +16,11 @@ from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_removal import CounterRemoval, commit_counter_removals, plan_counter_removals, CounterRemovalError
 from quorune.counter_removal_events import capture_counter_removal_events
-from quorune.counter_state import CounterTransition
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 import test_fading_rules as fading_witnesses
 from native_database_fixture import native_database_teardown
 

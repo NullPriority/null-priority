@@ -4,7 +4,6 @@ from __future__ import annotations
 from capability_registry_support import registry_without_caps, upsert_card_spec_registry
 
 import json
-import os
 from pathlib import Path
 import unittest
 

@@ -19,7 +19,6 @@ from quorune.replacement_effects import (
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.projection import StateProjector

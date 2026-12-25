@@ -18,24 +18,21 @@ from __future__ import annotations
 
 from stack_item_support import push_engine_spell
 
-from dataclasses import replace
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent,
     ResolutionEffectSource,
     create_resolution_continuous_effect_components,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.linked_ability_exile_state import exile_for_linked_ability
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.block_prohibitions import block_prohibition_verdict
 from quorune.rules.capabilities import load_default_capability_registry
@@ -80,7 +77,6 @@ from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
     river_song_draws_from_bottom,
     river_songs_diary_imprint_trigger_items,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
 from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck, place_card_instance

@@ -1,5 +1,4 @@
 """Private top-window choice using the canonical library arrangement intent."""
-from collections.abc import Mapping
 from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.florian_top_selection import CAPABILITY,DESTINATION,OPERATION

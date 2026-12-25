@@ -13,7 +13,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameState
+from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import CapabilityRegistry
@@ -31,12 +31,10 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.escalate_stat_modifiers import (
-    BORROWED_GRACE_CAPABILITY,
     BORROWED_GRACE_EVENT,
     BORROWED_GRACE_OP,
     BORROWED_GRACE_ORACLE_ID,
     BORROWED_GRACE_SPEC,
-    BORROWED_MALEVOLENCE_CAPABILITY,
     BORROWED_MALEVOLENCE_EVENT,
     BORROWED_MALEVOLENCE_FIZZLE_EVENT,
     BORROWED_MALEVOLENCE_OP,

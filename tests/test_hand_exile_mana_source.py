@@ -18,7 +18,7 @@ from quorune.errors import GameRuleError
 from quorune.fixed_mana_abilities import HAND_EXILE_MANA_CAPABILITY, HAND_EXILE_MANA_HANDLER_ID
 from quorune.mana_source_discovery import capture_hand_mana_window
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.mana_abilities import HandExileActivatedManaHandler, FixedActivatedManaAbilityHandler

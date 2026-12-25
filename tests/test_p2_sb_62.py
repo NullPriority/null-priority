@@ -16,9 +16,8 @@ from types import SimpleNamespace
 from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import CapabilityRegistry
@@ -43,9 +42,6 @@ from quorune.semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     THE_TOYMAKERS_TRAP_PICK_OPPONENT_OP,
     THE_TOYMAKERS_TRAP_UPKEEP_OP,
     TheSixthDoctorCopyIntent,
-    ToymakersTrapOpponentPickedIntent,
-    ToymakersTrapResolveGuessIntent,
-    ToymakersTrapSecretChosenIntent,
     bind_p2_b3_02_effect,
     capture_spell_copy_snapshot_p2_b3_02,
     execute_p2_b3_02_intent,

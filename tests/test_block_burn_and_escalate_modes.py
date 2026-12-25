@@ -11,9 +11,9 @@ from pathlib import Path
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState
+from quorune.model import CardInstance, GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.block_burn_and_escalate_modes import (
     BlessedAllianceModesChoiceHandler,

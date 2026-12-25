@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -23,7 +22,7 @@ RITE_OF_ASCENSION_CAPS = ('token.creation.fixed_definition', 'trigger.attack.bat
 SHUTTLECRAFT_GALILEO_CAPABILITY = 'continuous.resolution.fixed_target_characteristic_set'
 SHUTTLECRAFT_GALILEO_CAPS = ('combat.block.flying', 'continuous.ability.fixed_query_keyword_grant', 'continuous.resolution.fixed_target_characteristic_set', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.p2_sa_08 import (
     FAMILY_CARDS,
     RESIDUAL_CARDS,

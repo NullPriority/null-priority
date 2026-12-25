@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
+from native_database_fixture import native_database_teardown, bound_native_database_setup
 from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import with_checked_source_residuals

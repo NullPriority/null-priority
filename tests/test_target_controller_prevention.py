@@ -1,8 +1,6 @@
 """A targeted source controller is separate from the shield's creator (CR 615)."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
-from dataclasses import replace
 from types import SimpleNamespace
 import json
 import unittest

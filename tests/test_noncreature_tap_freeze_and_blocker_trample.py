@@ -35,7 +35,6 @@ from quorune.semantic_runtime.noncreature_tap_freeze_and_blocker_trample import 
     QUIET_CONTEMPLATION_NAME,
     QUIET_CONTEMPLATION_OP,
     QUIET_CONTEMPLATION_ORACLE_ID,
-    QUIET_CONTEMPLATION_STATS_KEY,
     RIDE_DOWN_CAPABILITY,
     RIDE_DOWN_NAME,
     RIDE_DOWN_OP,

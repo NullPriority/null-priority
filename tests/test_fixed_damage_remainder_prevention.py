@@ -18,7 +18,7 @@ from quorune.counter_placement_sets import PAIRED_PLANESWALKER_LOYALTY_CAPABILIT
 from quorune.emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import FIXED_DAMAGE_REMAINDER_CAPABILITY, FixedDamageRemainderScope
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 

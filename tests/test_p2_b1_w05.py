@@ -32,9 +32,7 @@ from quorune.rules.p2_b1_w05 import (
     should_enter_with_flying_counter,
     state_replay_hash,
 )
-import atexit
 from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
 from tests.session_fixture_support import open_recovery_db
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"

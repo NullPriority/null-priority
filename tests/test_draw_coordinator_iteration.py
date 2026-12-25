@@ -13,7 +13,7 @@ from quorune.drawing import (
     QueuedDraw,
     validate_prepared_draw,
 )
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.replacement import (
     PreventDraw,
     ReplacementClass,

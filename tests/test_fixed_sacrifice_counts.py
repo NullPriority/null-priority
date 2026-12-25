@@ -1,6 +1,5 @@
 """Printed sacrifice counts use existing APNAP choices and ordered results."""
 import scenario_protocol_fixture as scenario
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path

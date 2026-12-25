@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameState, StackItem

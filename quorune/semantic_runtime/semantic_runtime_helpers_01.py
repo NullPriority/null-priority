@@ -610,16 +610,7 @@ def shared_resolve_x_value_0c7b331e(effect: Mapping[str, Any], item: Any) -> int
     return 0
 
 
-def shared_emit_log_fbd20abb(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: Mapping[str, Any],
-) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+shared_emit_log_fbd20abb = shared_log_event_01936d56
 
 
 def shared_card_type_line_0336cdd9(host: Any, card: Any) -> str:

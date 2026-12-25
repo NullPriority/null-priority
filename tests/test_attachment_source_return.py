@@ -8,7 +8,9 @@ import unittest
 from quorune.attachment_source_return_model import (
     AttachmentSourceReturnSpec,
     compile_attachment_source_return_body,
-    AttachmentDepartureSource, OPERATION, SOURCE_FIELD, validate_attachment_source_return,
+    AttachmentDepartureSource,
+    OPERATION,
+    validate_attachment_source_return,
 )
 
 

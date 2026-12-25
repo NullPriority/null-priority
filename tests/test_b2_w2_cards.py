@@ -8,7 +8,6 @@ import tempfile
 import unittest
 
 from common import keep_all, make_session, pass_current
-from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.spell_additional_cost_templates import (
     FixedZoneChangeAdditionalCostTemplate,

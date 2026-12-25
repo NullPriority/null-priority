@@ -1,6 +1,5 @@
 """CR118.7a/601.2f: locked next-eligible-spell discounts, never preview consumption."""
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 import tempfile

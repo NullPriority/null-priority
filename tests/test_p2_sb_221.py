@@ -16,12 +16,8 @@ from tests.common import resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -39,7 +35,6 @@ from quorune.semantic_runtime.modal_spells_splinter_study_runtime import (
     SPLINTER_LEO_STATS_KEY,
     SPLINTER_LEO_TOKEN_OP,
     SPLINTER_MODE_BOTH,
-    SPLINTER_MODE_COUNTERS_ONLY,
     SPLINTER_MODE_TOKEN_ONLY,
     STUDY_CLASSICS_NAME,
     STUDY_CLASSICS_OP,

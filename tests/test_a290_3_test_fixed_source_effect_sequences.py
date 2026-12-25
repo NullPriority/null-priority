@@ -1,9 +1,7 @@
 from __future__ import annotations
 from dataclasses import replace
-from pathlib import Path
 import tempfile
 import unittest
-from common import ROOT
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry

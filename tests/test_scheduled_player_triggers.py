@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 from quorune.rules.trigger_source_information import (
     TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY, tapped_draw_damage_condition,
 )

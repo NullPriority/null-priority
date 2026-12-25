@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from common import ROOT,keep_all
 from quorune.carddb import CardDatabase
-from quorune.commander import initial_commander_state
 from quorune.commander_pairing import (COMMANDER_PAIRING_TEMPLATE_ID,CommanderPairingError,
     CommanderPairingKind,commander_pairing_declaration,validate_commander_pair)
 from quorune.deck import DeckDefinition,DeckEntry,DeckLoader

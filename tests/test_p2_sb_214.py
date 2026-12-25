@@ -10,9 +10,8 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
 
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem, TurnHistory
+from quorune.model import StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.mana_casting_07_choices import (
@@ -36,8 +35,6 @@ from quorune.semantic_runtime.mana_casting_04_runtime import (
     TOO_EVIL_TO_STAY_DEAD_OP,
     TOO_EVIL_TO_STAY_DEAD_ORACLE_ID,
     TOO_EVIL_TO_STAY_DEAD_THRESHOLD,
-    TheFantasticFourIntent,
-    TooEvilToStayDeadIntent,
     bind_p2_b5_34_effect,
     build_teamwork_declaration,
     legal_fantastic_four_modes,

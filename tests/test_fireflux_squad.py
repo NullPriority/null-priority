@@ -13,14 +13,13 @@ from tests.common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.fireflux_squad import FirefluxSquadChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceError, SemanticChoiceRequest
+from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.fireflux_squad import (
     FIREFLUX_SQUAD_CAPABILITY,
     FIREFLUX_SQUAD_EVENT,
-    FIREFLUX_SQUAD_HANDLER_ID,
     FIREFLUX_SQUAD_NAME,
     FIREFLUX_SQUAD_OP,
     FIREFLUX_SQUAD_STATS_KEY,

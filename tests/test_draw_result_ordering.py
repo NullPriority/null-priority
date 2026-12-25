@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
@@ -50,7 +48,6 @@ from quorune.oracle_ir import generated_programs
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
     load_default_capability_registry,

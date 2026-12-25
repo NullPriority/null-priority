@@ -1,7 +1,6 @@
 """Zero chosen targets differ from chosen targets becoming illegal (CR 608.2b)."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from types import SimpleNamespace
 import json
 from pathlib import Path

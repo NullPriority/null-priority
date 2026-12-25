@@ -1,7 +1,6 @@
 """Compiler wiring and Scryfall-rulings tests for ``quorune.compiler.p2_wire_pw_loyalty``."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os

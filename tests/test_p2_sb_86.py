@@ -41,7 +41,6 @@ from quorune.semantic_runtime.damage_removal_07_runtime import (
     CRUEL_REVIVAL_OP,
     CRUEL_REVIVAL_ORACLE_ID,
     P2_B3_26_INTENT_TYPES,
-    P2_B3_26_OPS,
     PHYRESIS_OUTBREAK_NAME,
     PHYRESIS_OUTBREAK_OP,
     PHYRESIS_OUTBREAK_ORACLE_ID,

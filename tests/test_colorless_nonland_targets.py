@@ -1,7 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -15,7 +14,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_modal_activation_admission as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='target.permanent.characteristic_predicate'

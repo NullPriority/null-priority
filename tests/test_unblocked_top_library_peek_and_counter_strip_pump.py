@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from fake_query_host_support import RecordingCardHost
@@ -21,12 +21,10 @@ from quorune.semantic_choices.unblocked_top_library_peek_and_counter_strip_pump 
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump import (
-    CORAL_FIGHTERS_CAPABILITY,
     CORAL_FIGHTERS_EVENT,
     CORAL_FIGHTERS_OP,
     CORAL_FIGHTERS_STATS_KEY,
     CoralFightersIntent,
-    HEX_PARASITE_CAPABILITY,
     HEX_PARASITE_EVENT,
     HEX_PARASITE_OP,
     HEX_PARASITE_STATS_KEY,

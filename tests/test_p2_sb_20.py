@@ -17,15 +17,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 from importlib.machinery import EXTENSION_SUFFIXES
 import json
 from pathlib import Path
 import unittest
-import uuid
 
 from tests.common import resolve_pinned_card_db
 
@@ -34,9 +30,8 @@ from quorune import native_rules
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
@@ -59,27 +54,23 @@ from quorune.semantic_runtime.draw_library_04_runtime import (
     KNOWLEDGE_IS_POWER_HANDLER_ID,
     KNOWLEDGE_IS_POWER_NAME,
     KNOWLEDGE_IS_POWER_ORACLE_ID,
-    KNOWLEDGE_IS_POWER_RUNTIME_DEPS,
     KNOWLEDGE_IS_POWER_TEMPLATE_ID,
     MISSION_BRIEFING_CAPABILITY,
     MISSION_BRIEFING_NAME,
     MISSION_BRIEFING_OP,
     MISSION_BRIEFING_ORACLE_ID,
-    MISSION_BRIEFING_RUNTIME_DEPS,
     MISSION_BRIEFING_TEMPLATE_ID,
     MOB_VERDICT_CAPABILITY,
     MOB_VERDICT_NAME,
     MOB_VERDICT_OP,
     MOB_VERDICT_ORACLE_ID,
     MOB_VERDICT_REVEAL_EVENT,
-    MOB_VERDICT_RUNTIME_DEPS,
     MOB_VERDICT_TEMPLATE_ID,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card

@@ -14,7 +14,6 @@ from quorune.mana_spending_model import ManaSpendingMode as Mode,ManaSpendingPol
 from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_myrel_composition as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='mana.spending.as_though'

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -150,7 +149,7 @@ FISHERS_TALENT_UPKEEP_DEPS: tuple[str, ...] = (
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_59 import (
     CAPABILITY_CACHE_GRAB,
     CAPABILITY_COMMUNAL_BREWING_CAST,

@@ -1,7 +1,6 @@
 import unittest
 from types import SimpleNamespace
 
-from common import ROOT
 from quorune.errors import GameRuleError
 from quorune.selection.copy_targets import (
     copy_target_public_schema, original_copy_groups, prepare_copy_targets,

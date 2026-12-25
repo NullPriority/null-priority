@@ -1,11 +1,8 @@
 """P1-22 slice: War's Toll front:n2 opponent conditional all-or-nothing attack rule."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -28,7 +25,6 @@ from quorune.rules.wars_toll_attack_rule import (
     ConditionalAllOrNothingAttackGroup,
     WARS_TOLL_ATTACK_CAPABILITY,
     WARS_TOLL_ATTACK_DEPENDENCIES,
-    WARS_TOLL_ATTACK_EFFECT,
     WARS_TOLL_ATTACK_EVENT,
     WARS_TOLL_ATTACK_TEMPLATE,
     evaluate_conditional_all_or_nothing_attack,

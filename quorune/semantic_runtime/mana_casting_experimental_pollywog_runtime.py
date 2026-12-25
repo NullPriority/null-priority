@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from .context import card_has_semantic_capability, SemanticNodeError
+from .context import card_has_semantic_capability
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,

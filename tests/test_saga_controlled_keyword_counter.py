@@ -3,9 +3,8 @@
 import scenario_protocol_fixture as scenario
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.permanent_resolution_choices import permanent_resolution_choice_capabilities

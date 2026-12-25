@@ -1,7 +1,6 @@
 """Known fixed mana leaves retain normal ordered/optional/chapter timing."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from dataclasses import replace

@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,14 +23,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -39,15 +32,12 @@ from quorune.semantic_choices.model import (
     SemanticChoiceRequest,
 )
 from quorune.semantic_runtime.tokens_counters_11_runtime import (
-    BESS_ATTACK_CAPABILITY,
     BESS_ATTACK_EVENT,
     BESS_ATTACK_OP,
-    BESS_ETB_CAPABILITY,
     BESS_ETB_EVENT,
     BESS_ETB_OP,
     BESS_NAME,
     BESS_ORACLE_ID,
-    CHANGE_OF_PLANS_CAPABILITY,
     CHANGE_OF_PLANS_CONNIVE_EVENT,
     CHANGE_OF_PLANS_EVENT,
     CHANGE_OF_PLANS_NAME,
@@ -58,7 +48,6 @@ from quorune.semantic_runtime.tokens_counters_11_runtime import (
     execute_p2_b3_42_intent,
     is_base_1_1_creature,
 )
-from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
 from tests.engine_card_fixture_support import place_state_card

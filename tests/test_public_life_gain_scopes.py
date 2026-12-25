@@ -27,7 +27,6 @@ from scripts.build_test_database import build_fixture_database
 import test_life_effect_runtime as life_controls
 import test_public_condition_self_replacements as controls
 import test_fixed_player_life_effects as compiler_controls
-import inherited_composition_fixture as combat
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/public-life-gain-scopes-cards.json'

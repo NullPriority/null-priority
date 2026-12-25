@@ -21,7 +21,7 @@ from quorune.continuous_effects import (
     evaluate_continuous_effects,
 )
 from quorune.model import StackItem
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.semantic_runtime import (
     ContinuousEffectSourceContext,
     FixedQueryAbilityGrantHandler,

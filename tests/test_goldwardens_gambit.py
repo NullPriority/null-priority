@@ -16,8 +16,6 @@ from quorune.entity_models import CardInstance, Event, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.goldwardens_gambit_runtime import (

@@ -17,7 +17,7 @@ from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import GameConfig, StackItem
+from quorune.model import StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ScalarChoice
 from quorune.semantic_runtime.creation_execution import execute_creation_intent

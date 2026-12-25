@@ -18,7 +18,7 @@ from quorune.compiler.optional_effect_templates import (
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,

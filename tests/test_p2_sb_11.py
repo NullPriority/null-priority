@@ -20,29 +20,23 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 import _quorune_rules_native
-from quorune.attack_transition_engine_adapter import attack_transition_stack_items
 from quorune.attachments import PLAYER_ATTACHMENT_PREFIX
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cascade import cascade_trigger_items
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.maximum_hand_size import effective_maximum_hand_size
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.activation.query import current_activation_catalog
 from quorune.rules.capabilities import (
@@ -57,8 +51,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     BIGGER_ON_THE_INSIDE_ABILITY_PREFIX,
     BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
     BIGGER_ON_THE_INSIDE_CAPABILITY,
-    BIGGER_ON_THE_INSIDE_HANDLER_ID,
-    BIGGER_ON_THE_INSIDE_NAME,
     BIGGER_ON_THE_INSIDE_OP,
     BIGGER_ON_THE_INSIDE_ORACLE_ID,
     BIGGER_ON_THE_INSIDE_RUNTIME_DEPS,
@@ -68,7 +60,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     NERD_RAGE_ATTACK_OP,
     NERD_RAGE_ATTACK_SEMANTIC_KEY,
     NERD_RAGE_CAPABILITY,
-    NERD_RAGE_NAME,
     NERD_RAGE_ORACLE_ID,
     NERD_RAGE_RUNTIME_DEPS,
     NERD_RAGE_STATIC_SEMANTIC_KEY,
@@ -82,7 +73,6 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     OVERENCUMBERED_ETB_OP,
     OVERENCUMBERED_ETB_RUNTIME_DEPS,
     OVERENCUMBERED_ETB_TEMPLATE_ID,
-    OVERENCUMBERED_NAME,
     OVERENCUMBERED_NO_ATTACKS_OP,
     OVERENCUMBERED_ORACLE_ID,
     OverencumberedCombatTaxIntent,
@@ -104,12 +94,10 @@ from quorune.semantic_runtime.static_control_01_runtime import (
     overencumbered_blocks_combat_attacks,
     pending_bigger_on_the_inside_cascade_count,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.util import normalize_mana_bundle
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

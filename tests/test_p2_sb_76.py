@@ -14,7 +14,6 @@ from fake_query_host_support import filter_query_rows
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, StackItem
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.draw_library_01_choices import (
@@ -33,14 +32,9 @@ from quorune.semantic_runtime.draw_library_plea_sail_runtime import (
     PLEA_FOR_POWER_NAME,
     PLEA_FOR_POWER_OP,
     PLEA_FOR_POWER_ORACLE_ID,
-    PleaForPowerDrawIntent,
-    PleaForPowerExtraTurnIntent,
     SAIL_INTO_THE_WEST_NAME,
     SAIL_INTO_THE_WEST_OP,
     SAIL_INTO_THE_WEST_ORACLE_ID,
-    SailEmbarkChoiceIntent,
-    SailExileSelfIntent,
-    SailReturnGraveyardIntent,
     apnap_order,
     bind_p2_b3_16_effect,
     plea_outcome,

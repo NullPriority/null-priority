@@ -14,8 +14,6 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.card_programs import bind_card_program_runtime
-from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.entry_type_scopes import EntryTypeScope, entry_type_scopes
 from quorune.external_entry_state_model import ExternalEntryStateSpec
 from quorune.object_predicate import ObjectQuerySpec

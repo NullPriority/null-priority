@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import json,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.library_order_model import FixedTopLibraryOrderSpec,TOP_ORDER_OPERATION,TOP_ORDER_CAPABILITY,SHUFFLE_CAPABILITY,fixed_shuffle_effect,validate_fixed_shuffle_effect
+from quorune.library_order_model import FixedTopLibraryOrderSpec, TOP_ORDER_CAPABILITY, SHUFFLE_CAPABILITY, fixed_shuffle_effect, validate_fixed_shuffle_effect
 from quorune.semantic_choices.fixed_top_order import FIXED_TOP_ORDER_HANDLERS
 from quorune.semantic_choices.ordering import LibraryOrderingHandler
 from quorune.semantic_choices.model import SemanticChoiceError

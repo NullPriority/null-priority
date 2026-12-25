@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 """CR701.10e: place existing counts at this instruction, before replacements."""
 
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path

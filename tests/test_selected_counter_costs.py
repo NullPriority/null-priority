@@ -21,7 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.selected_counter_costs import SELECTED_PLUS_COUNTER_COST_KIND, SELECTED_COUNTER_COST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
-from native_database_fixture import native_database_setup, native_database_teardown
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Ray Fillet, Man Ray', 'Shapers of Nature', 'Spike Rogue', 'Bolrac-Clan Crusher',
          'Sunstar Chaplain', 'Ghave, Guru of Spores', 'Korozda Gorgon')

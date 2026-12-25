@@ -6,8 +6,6 @@ real linked exile annotations, and real CR 701.59 collect evidence 9 payments.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -18,7 +16,6 @@ from quorune.model import CardInstance, StackItem
 from quorune.rules.memory_vampire import (
     MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
     MEMORY_VAMPIRE_MARKER_FIELD,
-    MEMORY_VAMPIRE_OPERATION,
     MEMORY_VAMPIRE_OPTION_FIELD,
     MEMORY_VAMPIRE_ORACLE_ID,
     MemoryVampireTriggerBinding,

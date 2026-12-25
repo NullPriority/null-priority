@@ -10,7 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.public_exile_result_model import PUBLIC_EXILE_RESULT_CAPABILITY, PublicExileFollowup
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record

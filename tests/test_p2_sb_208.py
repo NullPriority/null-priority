@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
-from quorune.model import CardInstance, Event, PlayerState
+from quorune.model import CardInstance, PlayerState
 from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -33,10 +33,8 @@ from quorune.semantic_runtime.reanimate_graveyard_01_runtime import (
     HULKS_THUNDERCLAP_EVENT_DAMAGE,
     HULKS_THUNDERCLAP_EVENT_DESTROYED,
     HULKS_THUNDERCLAP_OP,
-    HULKS_THUNDERCLAP_ORACLE_ID,
     P2_B5_28_OPS,
     GrimReaperReanimateIntent,
-    HulksThunderclapBeholdIntent,
     HulksThunderclapResolveIntent,
     bind_p2_b5_28_effect,
     build_hulks_thunderclap_behold_cost,

@@ -15,7 +15,7 @@ from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHe
 from server.room_presence import initialize_room_presence, register_room_presence_routes
 from server.spectator_admission import initialize_spectator_admission
 from server.spectator_admission_routes import register_spectator_admission_routes
-from server.store import RoomJoinNeedsApproval, ServerStore, StoreConflict, StoreForbidden, StoreNotFound, token_hash
+from server.store import RoomJoinNeedsApproval, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
 
 PUBLIC = "/api/v1/public/rooms"

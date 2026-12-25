@@ -17,8 +17,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import unittest
@@ -26,36 +24,26 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.sacrifice_prohibition_model import sacrifice_is_prohibited
 from quorune.semantic_choices import default_semantic_choice_registry
-from quorune.semantic_choices.model import AutoContinue, SemanticChoiceError, SemanticChoiceRequest
+from quorune.semantic_choices.model import AutoContinue, SemanticChoiceRequest
 from quorune.semantic_runtime.static_control_14_runtime import (
     GILRAEN_BLINK_OP,
-    GILRAEN_CAPABILITY,
     GILRAEN_DELAYED_RETURN_OP,
     GILRAEN_NAME,
     GILRAEN_ORACLE_ID,
-    HITHLAIN_ROPE_DRAW_CAPABILITY,
     HITHLAIN_ROPE_DRAW_OP,
     HITHLAIN_ROPE_NAME,
     HITHLAIN_ROPE_ORACLE_ID,
-    HITHLAIN_ROPE_RAMP_CAPABILITY,
     HITHLAIN_ROPE_RAMP_OP,
-    HITHLAIN_ROPE_STATIC_CAPABILITY,
     P2_B3_15_OPS,
     bind_p2_b3_15_effect,
     execute_p2_b3_15_intent,
 )
-from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind
 from quorune.zone_transition_model import sacrifice_transition_is_prohibited
 from tests.capability_registry_support import integrated_registry as _integrated_registry

@@ -9,7 +9,7 @@ from quorune.mana_ability_runtime import declared_production
 from quorune.mana_activation import _observe_resolved_production, requested_mana_step, _consume_mana_request
 from quorune.mana_provenance import ManaProvenanceHostMixin, mana_origin_lots, transfer_unspent_mana
 from quorune.object_query import ObjectDescription, ObjectQueryError, ObjectQuerySpec, query_objects
-from quorune.triggered_mana import ManaProduction, TapManaSource
+from quorune.triggered_mana import TapManaSource
 from tests.test_repair275_identity import make, row
 
 

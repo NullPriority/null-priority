@@ -14,7 +14,7 @@ from common import ROOT
 from quorune.object_predicate import ObjectQueryError,ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from test_granted_skulk import record

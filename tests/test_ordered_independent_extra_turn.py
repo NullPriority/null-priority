@@ -14,7 +14,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.engine import CommanderEngine
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.closed_effect_program_shapes import (
     GROUPED_DESTROY_DRAW_TURN_CAPABILITY,
     grouped_destroy_draw_turn_dependencies,

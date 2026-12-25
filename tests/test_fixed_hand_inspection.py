@@ -32,7 +32,6 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    capability_dependencies_for_node,
 )
 from quorune.rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,

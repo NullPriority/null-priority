@@ -15,7 +15,7 @@ from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
 from quorune.compiler.target_announcement_bindings import target_announcement_binding_spec
 from quorune.oracle_ir import _effect_template, compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from card_setup_support import compile_exact_card_and_programs
 
 

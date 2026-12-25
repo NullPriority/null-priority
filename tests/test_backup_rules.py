@@ -10,7 +10,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-from quorune.rules.temporary_ability_grant import BACKUP_CAPABILITY,decode_temporary_ability_grant,backup_node_capabilities
+from quorune.rules.temporary_ability_grant import decode_temporary_ability_grant, backup_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses

@@ -17,9 +17,7 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import os
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture

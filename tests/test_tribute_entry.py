@@ -8,7 +8,6 @@ import tribute_native_fixture as fixtures
 from quorune.tribute_model import TributeSpec,TRIBUTE_CAPABILITY,TRIBUTE_HANDLER
 from quorune.semantic_runtime.tribute import TributeEntryHandler
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 
 

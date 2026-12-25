@@ -107,10 +107,8 @@ from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_gra
 from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
-from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line

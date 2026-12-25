@@ -978,14 +978,7 @@ def shared_destroy_permanent_14fb7c7d(sink: Any, card: Any) -> bool:
     return True
 
 
-def shared_is_creature_a9791df8(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_53d94f30(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_creature") is True:
-        return True
-    return False
+shared_is_creature_a9791df8 = shared_is_creature_card_ae813483
 
 
 def shared_is_land_card_8c729111(host_or_query: Any, card: Any) -> bool:
@@ -1095,14 +1088,7 @@ def shared_card_is_creature_7c9639e3(host_or_query: Any, card: Any) -> bool:
     return False
 
 
-def shared_is_land_64c1fcf1(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_53d94f30(host_or_query, card)
-    if tl and "land" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_land") is True:
-        return True
-    return False
+shared_is_land_64c1fcf1 = shared_is_land_card_8c729111
 
 
 def shared_is_legal_battlefield_creature_d5c06a33(host_or_query: Any, card: Any) -> bool:

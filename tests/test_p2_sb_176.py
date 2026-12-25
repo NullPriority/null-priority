@@ -33,7 +33,6 @@ from quorune.semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     WIDESPREAD_PANIC_SKIPPED_EVENT,
     WIDESPREAD_PANIC_STATS_KEY,
     TemptWithReflectionsIntent,
-    WidespreadPanicIntent,
     bind_p2_b4_56_effect,
     legal_cards_for_widespread_panic,
     legal_targets_for_tempt_with_reflections,

@@ -18,7 +18,7 @@ from quorune.impulse_access_model import (
     validate_impulse_exile_source_power,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from card_setup_support import compile_exact_card_and_programs
 
 

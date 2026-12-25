@@ -19,10 +19,8 @@ Cards covered (3):
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 from collections import UserDict
-import copy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -37,11 +35,10 @@ import _quorune_rules_native
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.explore_action_model import CREATURE_EXPLORE_EVENT
 from quorune.impulse_access import expire_temporary_play_permissions
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.opponent_library_exile import opponent_library_exile_spend_context
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
@@ -49,7 +46,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import dispatch_saga_chapters, dispatch_saga_entry_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -59,32 +55,20 @@ from quorune.semantic_runtime import (
     stack_effect_binding,
 )
 from quorune.semantic_runtime.bounce_exile_04_runtime import (
-    HAKBAL_ATTACK_CAPABILITY,
-    HAKBAL_ATTACK_DEPS,
     HAKBAL_ATTACK_OP,
     HAKBAL_ATTACK_TEMPLATE_ID,
-    HAKBAL_COMBAT_EXPLORE_CAPABILITY,
-    HAKBAL_COMBAT_EXPLORE_DEPS,
     HAKBAL_COMBAT_EXPLORE_OP,
     HAKBAL_COMBAT_EXPLORE_TEMPLATE_ID,
     HAKBAL_ORACLE_ID,
-    NARFI_CH1_CAPABILITY,
-    NARFI_CH1_DEPS,
     NARFI_CH1_EXILE_OP,
     NARFI_CH1_MILL_OP,
     NARFI_CH1_TEMPLATE_ID,
-    NARFI_CH23_CAPABILITY,
-    NARFI_CH23_DEPS,
     NARFI_CH23_OP,
     NARFI_CH23_TEMPLATE_ID,
     NARFI_EXILE_SOURCE_KEY,
     NARFI_ORACLE_ID,
-    NICANZIL_LAND_CAPABILITY,
-    NICANZIL_LAND_DEPS,
     NICANZIL_LAND_OP,
     NICANZIL_LAND_TEMPLATE_ID,
-    NICANZIL_NONLAND_CAPABILITY,
-    NICANZIL_NONLAND_DEPS,
     NICANZIL_NONLAND_OP,
     NICANZIL_NONLAND_TEMPLATE_ID,
     NICANZIL_ORACLE_ID,

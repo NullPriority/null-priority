@@ -5,10 +5,9 @@ from copy import deepcopy
 from dataclasses import replace
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities

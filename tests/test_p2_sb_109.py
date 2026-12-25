@@ -23,9 +23,9 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     ObjectChoice,
@@ -45,7 +45,6 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     PARNESSE_ORACLE_ID,
     PARNESSE_TAX_OP,
     ObscuraCharmIntent,
-    ParnesseCopyIntent,
     ParnesseTaxIntent,
     bind_p2_b3_49_effect,
     collect_obscura_counter_targets,
@@ -53,7 +52,6 @@ from quorune.semantic_runtime.modal_spells_01_runtime import (
     collect_obscura_return_targets,
     execute_p2_b3_49_intent,
 )
-from tests.engine_card_fixture_support import place_state_card
 from session_fixture_support import create_seeded_engine, make_deck
 
 

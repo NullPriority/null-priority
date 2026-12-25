@@ -15,7 +15,6 @@ Covers 2 single-card bundles:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import unittest
@@ -47,7 +46,6 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     ButterburEndStepFoodIntent,
     CallForAidIntent,
     P2_B3_12_INTENT_TYPES,
-    P2_B3_12_OPS,
     bind_p2_b3_12_effect,
     controller_controls_food,
     execute_p2_b3_12_intent,

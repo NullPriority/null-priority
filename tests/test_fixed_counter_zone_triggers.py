@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from copy import deepcopy
-from dataclasses import FrozenInstanceError, replace
 import json
-from pathlib import Path
 import tempfile
 from typing import Mapping
 import unittest
@@ -12,8 +9,7 @@ from unittest.mock import patch
 
 from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
-from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -23,74 +19,25 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.counter_placement import place_counters_on_refs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.damage_modifier_state import (
-    DamageModifierDuration,
-    DamagePreventionShield,
-    DamageSubject,
-    GainLifePreventionAftermath,
-    PreventionMode,
-)
-from quorune.effect_runtime import dispatch_effect
 from quorune.compiler.fixed_counter_trigger_nodes import (
-    FIXED_COUNTER_EVENT_TRIGGER_MECHANIC,
     FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS,
-    FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC,
-    FIXED_TYPED_EVENT_EFFECT_TRIGGER_MECHANIC,
     FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS,
-    OPTIONAL_COUNTER_PLACEMENT_OPERATION,
-    OPTIONAL_FIXED_COUNTER_EVENT_TRIGGER_MECHANIC,
-    FixedCounterTriggerBinding,
-    FixedCounterTriggerEvent,
-    FixedCounterZoneController,
-    FixedCounterZoneSubject,
-    FixedSpellCastController,
-    FixedSpellCastCharacteristicKind,
-    FixedSpellCastCharacteristicQuery,
-    FixedSpellCastCharacteristicTerm,
-    FixedSpellCastQuality,
-    FixedSpellCastSubject,
-    fixed_counter_trigger_binding,
 )
-from quorune.compiler.target_effect_corpus_assurance import (
-    TargetEffectCorpusCollector,
-)
-from quorune.kicker import KICKER_CAST_OPTION_ID
-from quorune.model import CardInstance, CombatState
+from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import (
-    compile_oracle_card,
     generated_programs,
     register_generated_programs,
-)
-from quorune.player_result_events import (
-    CardDrawEvent,
-    LifeGainEvent,
-    PlayerResultEventError,
 )
 from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from quorune.rules.capabilities import (
-    CapabilityRegistry,
     load_default_capability_registry,
 )
-from quorune.rules.entry_return_capability_shapes import (
-    fixed_entry_return_node_capabilities,
-)
-from quorune.semantic_choices.context import (
-    SemanticChoiceContext,
-    SnapshotSemanticChoiceQuery,
-)
-from quorune.semantic_choices.model import SemanticChoiceError
-from quorune.semantic_choices.optional_counter_placement import (
-    OptionalCounterPlacementHandler,
-)
-from quorune.semantic_runtime import LifeChangeIntent
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.turn_history import record_creature_attack_history
 from fixture_db_support import build_fixture_card_database

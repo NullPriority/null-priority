@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight import (
@@ -14,12 +13,10 @@ from quorune.semantic_choices.upkeep_life_threshold_loss_and_etb_creature_fight 
     VampireLaceratorChoiceHandler,
 )
 from quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight import (
-    GRUUL_RAGEBEAST_CAPABILITY,
     GRUUL_RAGEBEAST_OP,
     GruulRagebeastFightIntent,
     UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_INTENT_TYPES,
     UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_OPS,
-    VAMPIRE_LACERATOR_CAPABILITY,
     VAMPIRE_LACERATOR_OP,
     VampireLaceratorUpkeepIntent,
     bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect,

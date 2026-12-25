@@ -74,7 +74,6 @@ class FixedPutbackCompilerTests(unittest.TestCase):
 
 from types import SimpleNamespace
 from quorune.object_query import ObjectQueryResult
-from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_choices.context import SnapshotSemanticChoiceQuery
 from quorune.semantic_choices.fixed_hand_putback import FixedHandPutbackHandler
 from quorune.semantic_choices.model import SemanticChoiceError

@@ -24,7 +24,6 @@ from quorune.rules.p2_b1_w02 import (
     breeches_can_play_exiled,
     breeches_damage_event_triggers,
     davros_qualifying_opponents,
-    fathom_fleet_captain_intervening_if,
     fathom_fleet_captain_should_trigger,
     resolve_breeches_trigger,
     resolve_davros_end_step,

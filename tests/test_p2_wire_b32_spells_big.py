@@ -61,7 +61,6 @@ DIVINE_RECKONING_TEMPLATE_ID = "divine-reckoning-apnap-keep-one-wipe-v1"
 HEAVEN_TEMPLATE_ID = "heaven-split-flying-x-damage-v1"
 EARTH_TEMPLATE_ID = "earth-aftermath-nonflying-x-damage-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b32_spells_big import (
     CLAN_DEFIANCE_MODES,
     CLOUDS_LIMIT_BREAK_MANA_VALUE,

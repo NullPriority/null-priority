@@ -1,6 +1,5 @@
 """CR 113.7a, 702.6 and 702.122: additional fixed Equip/Crew activations."""
 import scenario_protocol_fixture as scenario
-from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile

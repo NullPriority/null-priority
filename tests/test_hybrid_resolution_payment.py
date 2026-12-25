@@ -16,7 +16,7 @@ from quorune.activation_mana_cost import fixed_complex_activation_mana_options
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec, fixed_payment_payload_dependencies
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_CAPABILITY
 from native_database_fixture import native_database_teardown
 

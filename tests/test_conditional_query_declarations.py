@@ -14,11 +14,10 @@ from common import ROOT
 from quorune.compiler.declaration_nodes import fixed_static_declaration_grant_handler
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.conditional_continuous import ConditionalDeclarationGrantHandler
 from quorune.semantic_runtime.ability_fragments import BoundStaticDeclarationRulesHandler
 from quorune.ability_fragments import ability_fragment_to_dict
-from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_ascend_city_blessing as ascend_actions

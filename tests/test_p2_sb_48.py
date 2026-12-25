@@ -27,34 +27,28 @@ Covers 2 Doctor Who (WHO) ``counter.lifecycle`` (Vanishing) cards:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.counter_removal import (
     CounterRemoval,
     commit_counter_removals,
     plan_counter_removals,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.bounce_exile_02_runtime import (
@@ -62,12 +56,10 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     IDRIS_IMPRINT_CAPABILITY,
     IDRIS_IMPRINT_HANDLER_ID,
     IDRIS_IMPRINT_OP,
-    IDRIS_IMPRINT_RUNTIME_DEPS,
     IDRIS_IMPRINT_TEMPLATE_ID,
     IDRIS_NAME,
     IDRIS_ORACLE_ID,
     IDRIS_STATIC_CAPABILITY,
-    IDRIS_STATIC_RUNTIME_DEPS,
     IDRIS_STATIC_TEMPLATE_ID,
     P2_B2_33_OPS,
     REGENERATIONS_CAPABILITY,
@@ -77,10 +69,8 @@ from quorune.semantic_runtime.bounce_exile_02_runtime import (
     REGENERATIONS_EXTRA_TURN_OP,
     REGENERATIONS_NAME,
     REGENERATIONS_ORACLE_ID,
-    REGENERATIONS_RUNTIME_DEPS,
     REGENERATIONS_TEMPLATE_ID,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
@@ -88,7 +78,6 @@ from tests.capability_registry_support import integrated_registry as _integrated
 from runtime_assertion_support import refresh_priority as _refresh_priority
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
 

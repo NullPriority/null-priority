@@ -11,7 +11,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
-from quorune.rules.evidence_storage import read_evidence_document
 
 
 class AdditionalTokenStatusTests(unittest.TestCase):

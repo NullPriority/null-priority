@@ -20,7 +20,7 @@ from test_granted_skulk import record
 
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.power_toughness_switch import SWITCH_CAPABILITY, SWITCH_SCHEMA_VERSION
 from quorune.target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
 from scripts.build_test_database import build_fixture_database

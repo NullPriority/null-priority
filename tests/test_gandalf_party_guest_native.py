@@ -5,7 +5,6 @@ from dataclasses import replace
 import json
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY, LEGENDARY_WIZARD_HAND_CAST_CAPABILITY

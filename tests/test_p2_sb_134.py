@@ -7,21 +7,15 @@ Cards covered:
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.damage_removal_12_choices import (
@@ -35,13 +29,11 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_05_runtime import (
-    GRAVE_ENDEAVOR_CAPABILITY,
     GRAVE_ENDEAVOR_EVENT,
     GRAVE_ENDEAVOR_NAME,
     GRAVE_ENDEAVOR_OP,
     GRAVE_ENDEAVOR_ORACLE_ID,
     GRAVE_ENDEAVOR_RETURN_OP,
-    HELLISH_REBUKE_CAPABILITY,
     HELLISH_REBUKE_EVENT,
     HELLISH_REBUKE_NAME,
     HELLISH_REBUKE_OP,
@@ -58,7 +50,6 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
     enqueue_hellish_rebuke_triggers_for_damage,
     roll_two_d10,
 )
-from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine, place_card_instance
 

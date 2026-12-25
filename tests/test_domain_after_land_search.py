@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID

@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 import unittest
 
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardRecord
 from common import minimal_card_record
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import _CAPABILITY_FIELDS, load_default_capability_registry
@@ -24,16 +24,13 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import (
-    CORPSEWEFT_CAPABILITY,
     CORPSEWEFT_EVENT,
     CORPSEWEFT_OP,
     CORPSEWEFT_ORACLE_ID,
     CORPSEWEFT_STATS_KEY,
     CorpseweftExileTokenIntent,
-    LITHOMANCERS_FOCUS_CAPABILITY,
     LITHOMANCERS_FOCUS_EVENT,
     LITHOMANCERS_FOCUS_OP,
-    LITHOMANCERS_FOCUS_ORACLE_ID,
     LITHOMANCERS_FOCUS_SHIELD_KEY,
     LITHOMANCERS_FOCUS_STATS_KEY,
     LITHOMANCERS_FOCUS_STAT_MOD_KEY,

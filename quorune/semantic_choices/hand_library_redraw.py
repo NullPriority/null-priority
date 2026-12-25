@@ -3,7 +3,6 @@ from __future__ import annotations
 """Private hand selection/order followed by one result-bound return transaction."""
 
 from dataclasses import dataclass
-from collections.abc import Mapping
 from ..hand_library_redraw_model import (
     HAND_LIBRARY_REDRAW_OPERATION as OP, HAND_LIBRARY_REDRAW_CAPABILITY as CAP,
     HAND_LIBRARY_REDRAW_DEPENDENCIES as DEPENDENCIES, HandLibraryPlacement as Placement,

@@ -14,7 +14,7 @@ from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_s
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.scheduled_player_triggers import scheduled_player_result
 from quorune.oracle_ir import _effect_template, compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from card_setup_support import compile_exact_card_and_programs
 
 

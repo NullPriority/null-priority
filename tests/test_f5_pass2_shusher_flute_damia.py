@@ -7,7 +7,6 @@ import scenario_protocol_fixture as scenario
 from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
-import copy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

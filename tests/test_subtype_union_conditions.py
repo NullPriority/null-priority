@@ -17,7 +17,7 @@ from quorune.continuous_conditions import FixedPublicStateConditionSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

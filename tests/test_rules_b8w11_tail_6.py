@@ -37,7 +37,6 @@ from quorune.semantic_runtime.zone_replacements import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.zone_object_state import mark_library_card_exiled_face_down
-from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 
 

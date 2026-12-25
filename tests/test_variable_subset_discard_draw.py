@@ -1,7 +1,6 @@
 """CR701.9/121 and original rulings: any hand subset, then its draw plus zero/one."""
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
-from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -22,7 +21,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discard_result_shapes import discard_result_node_capabilities
 from quorune.semantic_choices.library_and_hand import DiscardDrawChoiceHandler
-from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.day_night import set_day_night_designation
 from quorune.day_night_model import validate_day_night_designation
 from quorune.compiler.day_night_nodes import fixed_day_night_designation_template

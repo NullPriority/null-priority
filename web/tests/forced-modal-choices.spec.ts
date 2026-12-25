@@ -1,5 +1,6 @@
 import { figures, roster } from "../src/tabletop/motion/figureCatalog";
 import { createHash } from "node:crypto";
+import { canonicalizeState } from "./support/tableAuth.ts";
 import { chromium, expect, test, type Locator, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 import type { DetectedLoop, GameLifecycle, LoopResponse, RewindProposalState, Room } from "../src/api";
 import type { CommandEnvelope, Decision, JsonValue, LegalAction } from "../src/generated/protocol";
@@ -230,11 +231,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
         ...additionalBoards,
       }, stack, ...(combatState ? { combat: combatState } : {}), turn: { active: activeSeat, phase, priority: prioritySeat, seq: turnSequence, step,
         ...(fastEmptyPriority ? { fast_empty_priority: true } : {}) } };
-      const canonical = JSON.stringify(state, (_key, value: unknown) => {
-        if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-        const row = value as Record<string, unknown>;
-        return Object.fromEntries(Object.keys(row).sort().map((key) => [key, row[key]]));
-      });
+      const canonical = canonicalizeState(state);
       const hash = createHash("sha256").update(canonical).digest("hex").slice(0, 20);
       const delta = Boolean(motionEvents?.delta && lastView);
       stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), token_art: tokenArt, packet: {

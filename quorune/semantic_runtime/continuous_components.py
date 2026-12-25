@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from typing import Any, Mapping, Protocol
 
 from ..ability_fragments import (
@@ -39,7 +38,7 @@ from ..type_subtype_vocabulary import MOUNT_VEHICLE_SUBTYPES
 from ..replacement.immutable import FrozenMap
 from ..continuous_conditions import FixedPublicStateConditionSnapshot
 from ..defender_permission import DefenderAttackPermission
-from ..counter_snapshot import permanent_counter_total, COUNTER_TOTAL_CAPABILITY
+from ..counter_snapshot import permanent_counter_total
 from ..block_capacity_model import BlockCapacitySpec
 from ..as_unblocked import AsUnblockedAssignmentPermission
 from ..declaration_fragments import (

@@ -24,7 +24,6 @@ from quorune.compiler.casting_payment_keyword_nodes import (
 from quorune.model import CardInstance
 from quorune.oracle_ir import (
     compile_oracle_card,
-    generated_programs,
     register_generated_programs,
 )
 from quorune.preflight import card_semantic_status

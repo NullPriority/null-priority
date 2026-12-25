@@ -1,7 +1,7 @@
 """Python <-> Rust parity tests for current_printed_face_keywords."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 import unittest
 

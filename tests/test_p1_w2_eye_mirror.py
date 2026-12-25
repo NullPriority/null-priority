@@ -1,12 +1,10 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler, fail-closed, live CommanderSession, and replay tests for Eye for an Eye (#107) and Mirror Strike (#133)."""
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest

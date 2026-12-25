@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
@@ -29,7 +26,6 @@ from quorune.rules.wars_toll_attack_rule import (
     ConditionalAllOrNothingAttackGroup,
     WARS_TOLL_ATTACK_CAPABILITY,
     WARS_TOLL_ATTACK_DEPENDENCIES,
-    WARS_TOLL_ATTACK_EFFECT,
     WARS_TOLL_ATTACK_EVENT,
     WARS_TOLL_ATTACK_TEMPLATE,
 )

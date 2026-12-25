@@ -23,7 +23,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
@@ -37,24 +37,18 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
-    FIERY_JUSTICE_CAPABILITY,
     FIERY_JUSTICE_EVENT,
     FIERY_JUSTICE_FIZZLE_EVENT,
-    FIERY_JUSTICE_HANDLER_ID,
     FIERY_JUSTICE_NAME,
     FIERY_JUSTICE_OP,
     FIERY_JUSTICE_ORACLE_ID,
     FIERY_JUSTICE_STATS_KEY,
     FIERY_JUSTICE_TEMPLATE_ID,
-    FIREBALL_COST_CAPABILITY,
     FIREBALL_COST_EVENT,
-    FIREBALL_COST_HANDLER_ID,
     FIREBALL_COST_OP,
     FIREBALL_COST_STATS_KEY,
     FIREBALL_COST_TEMPLATE_ID,
-    FIREBALL_DAMAGE_CAPABILITY,
     FIREBALL_DAMAGE_EVENT,
-    FIREBALL_DAMAGE_HANDLER_ID,
     FIREBALL_DAMAGE_OP,
     FIREBALL_DAMAGE_TEMPLATE_ID,
     FIREBALL_FIZZLE_EVENT,

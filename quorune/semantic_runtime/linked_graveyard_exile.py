@@ -5,8 +5,12 @@ from dataclasses import dataclass
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..rules.linked_graveyard_play import (
-    EXILE_LINK_FIELD, LINKED_ABILITY_EXILE_CAPABILITY, REPLACEMENT_CAPABILITY, ZONE_LIFE_FIELD,
-    REPLACEMENT_DEPENDENCIES, REPLACEMENT_EVENT, REPLACEMENT_HANDLER, LinkedGraveyardPlaySpec,
+    EXILE_LINK_FIELD,
+    ZONE_LIFE_FIELD,
+    REPLACEMENT_DEPENDENCIES,
+    REPLACEMENT_EVENT,
+    REPLACEMENT_HANDLER,
+    LinkedGraveyardPlaySpec,
 )
 from .context import SemanticNodeError
 

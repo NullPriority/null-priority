@@ -10,16 +10,14 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
-    NIMBLE_HOBBIT_CAPABILITY,
     NIMBLE_HOBBIT_COST_EVENT,
     NIMBLE_HOBBIT_NAME,
     NIMBLE_HOBBIT_OP,
@@ -28,14 +26,12 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
     NIMBLE_HOBBIT_TAP_OP,
     OPTION_DECLINE,
     OPTION_PAY_MANA,
-    PIPPINS_BRAVERY_CAPABILITY,
     PIPPINS_BRAVERY_EVENT,
     PIPPINS_BRAVERY_FOOD_OP,
     PIPPINS_BRAVERY_NAME,
     PIPPINS_BRAVERY_OP,
     PIPPINS_BRAVERY_STATS_KEY,
     SACRIFICE_FOOD_PREFIX,
-    NimbleHobbitCostIntent,
     NimbleHobbitTapIntent,
     PippinsBraveryIntent,
     bind_p2_b6_32_effect,

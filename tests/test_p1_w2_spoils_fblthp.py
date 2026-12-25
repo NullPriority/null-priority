@@ -4,7 +4,6 @@ from stub_state_support import StubCard, StubTurnState
 """Isolated typed-helper and DB-verified tests for Share the Spoils (#73) and Fblthp, Lost on the Range (#108)."""
 
 from dataclasses import dataclass, field
-import os
 from typing import Any
 import unittest
 
@@ -13,7 +12,6 @@ from quorune.cast_lifecycles import FixedCastLifecycleKind
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.mana_restrictions import spell_mana_spend_context
 from quorune.rules.fblthp_lost_on_the_range import (
-    FBLTHP_CAPABILITY,
     FBLTHP_ORACLE_ID,
     FBLTHP_PLOT_AUTHORITY_PREFIX,
     can_look_at_top_of_library,

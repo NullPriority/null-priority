@@ -51,7 +51,7 @@ TURN_STONES_CAPS: tuple[str, ...] = (
     'token.creation.fixed_distributed',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_sa_32 import (
     ALREADY_EXACT_FACES,
     FAMILY_CARDS,

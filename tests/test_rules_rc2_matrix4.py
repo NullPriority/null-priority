@@ -14,8 +14,6 @@ from quorune.activation_mana_cost import ActivationManaCostOption, current_activ
 from quorune.characteristic_evaluation import _base_characteristic_state, evaluate_card_characteristics
 from quorune.continuous_effect_model import (
     ContinuousEffect,
-    ContinuousEffectDuration,
-    ContinuousEffectOrigin,
     ContinuousOperation,
     Layer,
 )

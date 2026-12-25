@@ -4,8 +4,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario_fixture
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -18,7 +16,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 

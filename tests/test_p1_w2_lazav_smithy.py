@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from stack_item_support import make_semantic_choice_continuation
 
-import json
-import os
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -45,9 +41,7 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.lazav_dimir_mastermind import LazavCopyChoiceHandler
 from quorune.semantic_choices.model import (
-    SemanticChoiceContinuation,
     SemanticChoiceError,
-    SemanticChoiceFrame,
 )
 from quorune.semantic_choices.thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect

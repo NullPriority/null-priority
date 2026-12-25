@@ -2,7 +2,6 @@ from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.abilities import parse_activated_abilities
 from quorune.compiler.activation_restriction_templates import static_activation_restriction_handler
 from quorune.semantic_runtime.activation_restrictions import (

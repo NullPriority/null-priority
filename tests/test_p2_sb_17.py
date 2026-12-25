@@ -17,33 +17,26 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.combat_relationship_state import current_attacker
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.counter_state import CounterChange, commit_counter_changes, plan_counter_changes, player_counter_snapshot
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.projection import StateProjector
 from quorune.rad_counter_model import RAD_COUNTER
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.static_control_03_choices import (
@@ -54,29 +47,23 @@ from quorune.semantic_choices.static_control_03_choices import (
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.static_control_05_runtime import (
     MED_KIT_ACTIVATE_OP,
-    MED_KIT_CAPABILITY,
     MED_KIT_MODES,
     MED_KIT_NAME,
     MED_KIT_ORACLE_ID,
     MED_KIT_RADAWAY_TARGET_OP,
-    MED_KIT_RUNTIME_DEPS,
     MED_KIT_TEMPLATE_ID,
     MedKitResolveIntent,
-    NIPTON_LOTTERY_CAPABILITY,
     NIPTON_LOTTERY_NAME,
     NIPTON_LOTTERY_OP,
     NIPTON_LOTTERY_ORACLE_ID,
-    NIPTON_LOTTERY_RUNTIME_DEPS,
     NIPTON_LOTTERY_TEMPLATE_ID,
     NiptonLotteryHandler,
     P2_B2_02_CAPABILITIES,
     P2_B2_02_OPS,
     THREE_DOG_ATTACK_OP,
-    THREE_DOG_CAPABILITY,
     THREE_DOG_NAME,
     THREE_DOG_ORACLE_ID,
     THREE_DOG_REFLEXIVE_RESOLVE_OP,
-    THREE_DOG_RUNTIME_DEPS,
     THREE_DOG_TEMPLATE_ID,
     ThreeDogReflexiveResolveHandler,
     execute_med_kit_resolve_intent,
@@ -84,11 +71,9 @@ from quorune.semantic_runtime.static_control_05_runtime import (
     med_kit_unchosen_modes,
     record_med_kit_mode,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from session_fixture_support import (
     build_promoted_uniform_session,
-    create_uniform_commander_session,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from tests.engine_card_fixture_support import attach_engine_record_card

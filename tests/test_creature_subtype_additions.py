@@ -1,7 +1,6 @@
 """Pinned CR205/613 and Graaz rulings: addition preserves unrelated characteristics."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch

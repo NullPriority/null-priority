@@ -9,12 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
 from quorune.activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation_zone_change_costs import activation_zone_change_cost_reference
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 

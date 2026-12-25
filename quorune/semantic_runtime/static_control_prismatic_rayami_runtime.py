@@ -143,7 +143,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 
 
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature

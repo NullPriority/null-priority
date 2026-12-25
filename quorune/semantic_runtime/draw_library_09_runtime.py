@@ -11,7 +11,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state

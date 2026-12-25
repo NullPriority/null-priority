@@ -29,7 +29,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
 import test_ability_label_composition as journeys
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown
 
 

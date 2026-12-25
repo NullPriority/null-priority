@@ -10,7 +10,7 @@ import test_fixed_combat_entry_keyword_lifecycles as combat_entries
 from quorune.cast_lifecycles import compile_fixed_cast_lifecycle
 from quorune.compiled_cast_lifecycles import sneak_window_is_current as sneak_window
 from quorune.model import CombatState
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.action_proposals import CastCostOption
 from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch

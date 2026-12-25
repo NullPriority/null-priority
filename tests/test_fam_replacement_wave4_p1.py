@@ -1,17 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import json
-import os
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import (
-    add_fixture_permanent,
-    assert_fixture_replays,
     make_rules_fixture_session,
-    pass_current,
     prepare_fixture_main_phase,
     register_current_fixture_programs,
     resolve_pinned_card_db,
@@ -23,14 +16,12 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discard_effect_origin import DiscardEffectOrigin
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
 from quorune.rules.effect_discard_library_top import (
     EFFECT_DISCARD_LIBRARY_TOP_CAPABILITY,
-    EFFECT_DISCARD_LIBRARY_TOP_FIELD,
     EFFECT_DISCARD_LIBRARY_TOP_HANDLER,
     EffectDiscardLibraryTopHandler,
     effect_discard_library_top_descriptor,

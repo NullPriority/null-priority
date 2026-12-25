@@ -22,8 +22,11 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.targeted_costs import target_cost_fact
 from quorune.semantic_runtime.targeted_spell_costs import _public_target_cost_source
-from quorune.targeted_spell_costs import (TargetedSpellCostSpec, TargetedCostSubject,
-    PUBLIC_TARGET_COST_CAPABILITY, TARGETED_SPELL_COST_HANDLER)
+from quorune.targeted_spell_costs import (
+    TargetedSpellCostSpec,
+    TargetedCostSubject,
+    PUBLIC_TARGET_COST_CAPABILITY,
+)
 from quorune.compiler.targeted_spell_costs import targeted_spell_cost_template
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database

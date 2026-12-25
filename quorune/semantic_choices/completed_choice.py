@@ -5,7 +5,7 @@ from ..rules.opponent_blight import OpponentBlightBatchIntent
 
 from dataclasses import fields, is_dataclass
 from enum import Enum
-from typing import Any, Mapping
+from typing import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.graveyard_card_targets import GraveyardReturnScope

@@ -18,7 +18,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.splice_nodes import printed_splice_spec
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting_additional_costs import COLOR_RETURN_ADDITIONAL_COST_CAPABILITY, COLOR_RETURN_SCHEMA_VERSION
 from quorune.rules.splice import SPLICE_CAPABILITY, SpliceSpec
 from quorune.rules.tap_additional_cost import COLOR_TAP_ADDITIONAL_COST_CAPABILITY, COLOR_TAP_SCHEMA_VERSION, FixedTapAdditionalCost

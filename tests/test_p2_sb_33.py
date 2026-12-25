@@ -22,64 +22,47 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
 
-import _quorune_rules_native
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.compiler.program_generation import register_generated_programs
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.tokens_counters_girl_master_runtime import (
     BODY_THIEF_CAPABILITY,
     BODY_THIEF_OP,
-    BODY_THIEF_RUNTIME_DEPS,
     GIRL_CH1_CAPABILITY,
     GIRL_CH1_OP,
-    GIRL_CH1_RUNTIME_DEPS,
     GIRL_CH2_CAPABILITY,
     GIRL_CH2_OP,
-    GIRL_CH2_RUNTIME_DEPS,
     GIRL_CH3_CAPABILITY,
     GIRL_CH3_DELAY_FIELD,
     GIRL_CH3_OP,
-    GIRL_CH3_RUNTIME_DEPS,
     GIRL_HORSE_STATIC_KEY,
-    GIRL_NAME,
     GIRL_NOBLE_SACRIFICE_KEY,
     GIRL_NOBLE_UPKEEP_KEY,
     GIRL_ORACLE_ID,
     MAKE_THEM_PAY_CAPABILITY,
     MAKE_THEM_PAY_OP,
     MAKE_THEM_PAY_OPPONENT_OP,
-    MAKE_THEM_PAY_RUNTIME_DEPS,
     MAKE_THEM_PAY_VILLAINOUS_OP,
     MASTER_FORMED_COPY_CAPABILITY,
     MASTER_FORMED_COPY_KEY,
-    MASTER_FORMED_COPY_RUNTIME_DEPS,
-    MASTER_FORMED_NAME,
     MASTER_FORMED_ORACLE_ID,
-    MASTER_GALLIFREY_NAME,
     MASTER_GALLIFREY_ORACLE_ID,
     P2_B2_18_OPS,
     ensure_girl_horse_static_program,

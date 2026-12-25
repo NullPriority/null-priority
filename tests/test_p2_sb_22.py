@@ -18,14 +18,11 @@ Covers:
 
 from __future__ import annotations
 
-from tests import p2_session_fixture as p2_session
 
-import copy
 from dataclasses import replace
 import importlib
 import json
 from pathlib import Path
-import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
@@ -34,23 +31,20 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.combat_constraints import DeclarationConstraintError
 from quorune.attack_transition_engine_adapter import (
-    attack_transition_stack_items,
     commit_engine_attack_declaration,
 )
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.manifest import is_cloaked
-from quorune.model import CardInstance, GameConfig, GameState, IdentitySnapshot, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.library_surveillance import (
     SurveilArrangement,
@@ -66,13 +60,10 @@ from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.combat_triggers_12_runtime import (
     NACATL_ATTACK_CAPABILITY,
     NACATL_ATTACK_OP,
-    NACATL_ATTACK_RUNTIME_DEPS,
     NACATL_ATTACK_TEMPLATE_ID,
-    NACATL_NAME,
     NACATL_ORACLE_ID,
     NACATL_STATIC_CAPABILITY,
     NACATL_STATIC_OP,
-    NACATL_STATIC_RUNTIME_DEPS,
     NACATL_STATIC_TEMPLATE_ID,
     P2_B2_07_CAPABILITIES,
     P2_B2_07_ORACLE_IDS,
@@ -80,22 +71,16 @@ from quorune.semantic_runtime.combat_triggers_12_runtime import (
     UNEXPLAINED_ABSENCE_NAME,
     UNEXPLAINED_ABSENCE_OP,
     UNEXPLAINED_ABSENCE_ORACLE_ID,
-    UNEXPLAINED_ABSENCE_RUNTIME_DEPS,
     UNEXPLAINED_ABSENCE_TEMPLATE_ID,
     WHISPERING_SNITCH_CAPABILITY,
-    WHISPERING_SNITCH_NAME,
     WHISPERING_SNITCH_OP,
     WHISPERING_SNITCH_ORACLE_ID,
-    WHISPERING_SNITCH_RUNTIME_DEPS,
     WHISPERING_SNITCH_TEMPLATE_ID,
-    WhisperingSnitchSurveilHandler,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import (
     begin_pending_trigger_batch,
-    collect_trigger_items,
-    enqueue_trigger_batch,
 )
 from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner

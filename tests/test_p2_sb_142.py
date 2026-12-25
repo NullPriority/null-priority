@@ -10,8 +10,6 @@ import pathlib
 import unittest
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import CommanderEngine, GameConfig
 from quorune.model import CardInstance, StackItem
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry

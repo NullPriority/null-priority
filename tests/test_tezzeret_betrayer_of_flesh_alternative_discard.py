@@ -10,8 +10,6 @@ privacy, and deterministic replay.
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -24,9 +22,8 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.activated_mana_nodes import activated_oracle_node
 from quorune.compiler.ir_model import SourceSpan
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, IdentitySnapshot
+from quorune.model import CardInstance, IdentitySnapshot
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import (

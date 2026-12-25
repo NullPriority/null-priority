@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from stack_item_support import push_resolving_stack_item
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,29 +30,15 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
+from quorune.model import CardInstance, StackItem
 from quorune.projection import ProjectionCursor, StateProjector
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
-)
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.tokens_counters_17_runtime import (
     P2_B3_06_OPS,
     WILFRED_NAME,
     WILFRED_ORACLE_ID,
     WILFRED_TIME_COUNTER,
-    WILFRED_UPKEEP_CAPABILITY,
-    WILFRED_UPKEEP_DEPS,
     WILFRED_UPKEEP_OP,
-    WilfredMottAddCounterIntent,
-    WilfredMottResolveIntent,
-    ZYGON_BODY_PRINT_CAPABILITY,
-    ZYGON_BODY_PRINT_DEPS,
     ZYGON_BODY_PRINT_OP,
     ZYGON_COPY_LINK_KEY,
     ZYGON_NAME,
@@ -64,7 +49,6 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     is_wilfred_eligible_card,
     sync_zygon_copy_links,
 )
-from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.tap_state import untap_permanent
 from tests.capability_registry_support import integrated_registry as _integrated_registry

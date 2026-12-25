@@ -122,13 +122,11 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_02 import shared_in_exile_1ce0ba5a as _in_exile
 
 
-from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 
 
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 
 
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
@@ -183,10 +181,8 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event

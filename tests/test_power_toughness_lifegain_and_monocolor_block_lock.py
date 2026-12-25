@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from fake_query_host_support import RecordingCardHost
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.model import SemanticChoiceError

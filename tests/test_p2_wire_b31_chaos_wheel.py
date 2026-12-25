@@ -46,7 +46,6 @@ FIGHT_RIGGING_COMBAT_TEMPLATE_ID = "fight-rigging-combat-counter-hideaway-play-v
 FURIOUS_RISE_TEMPLATE_ID = "furious-rise-end-step-power4-impulse-v1"
 GOGO_MYSTERIOUS_MIME_TEMPLATE_ID = "gogo-mysterious-mime-combat-copy-pump-haste-v1"
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.p2_b31_chaos_wheel import (
     FuriousRiseState,
     GOGO_NAME,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 import unittest
-import common
 import test_split_second_rules as fixtures
 from unittest.mock import patch
 from quorune.record import authoritative_state_hash

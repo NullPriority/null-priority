@@ -18,7 +18,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies
-from quorune.rules.target_recipient_results import target_recipient_result_node_capabilities
 from quorune.semantic_runtime import SemanticNodeError
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.semantics import SemanticProgram

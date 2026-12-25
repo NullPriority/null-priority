@@ -252,7 +252,6 @@ class StaticSettingCompilerTests(unittest.TestCase):
 
     def test_commander_setting_rejects_withdrawn_designation_dependency(self):
         from capability_evidence_support import build_verified_capability_registry
-        from quorune.rules.evidence import read_evidence_document
         data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']=='state_query.commander.designation').update(
             status='blocked',blockers=['withdrawn designation query'])

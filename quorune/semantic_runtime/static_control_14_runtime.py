@@ -17,7 +17,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list

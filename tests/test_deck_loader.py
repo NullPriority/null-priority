@@ -31,7 +31,7 @@ from quorune.deck_imports import DeckImportError, fetch_public_deck, parse_archi
 from common import ROOT, keep_all, load_assets, make_session
 from scripts.build_test_database import build_fixture_database
 from quorune.deck_copy_limits import DECK_COPY_LIMIT_CAPABILITY, DECK_COPY_LIMIT_EVENT
-from quorune.record import authoritative_state_hash, replay_record
+from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 

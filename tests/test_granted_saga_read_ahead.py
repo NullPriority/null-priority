@@ -8,7 +8,7 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.errors import GameRuleError
 from quorune.keyword_abilities import normalized_effective_keywords
-from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.saga_progression import dispatch_saga_chapters
 import test_saga_counter_progression as saga_witness
 from scripts.build_test_database import build_fixture_database

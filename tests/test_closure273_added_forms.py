@@ -2,7 +2,6 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.entry_results import plan_entry_face
 from quorune.external_entry_state_model import PERMANENT_CARD_TYPES
 from quorune.model import CardInstance

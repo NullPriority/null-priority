@@ -2,7 +2,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -17,7 +16,6 @@ from quorune.rules.counter_target_set_shapes import QUANTIFIED_COUNTER_CAPABILIT
 from quorune.compiler.quantified_counter_targets import quantified_counter_target_template
 from scripts.build_test_database import build_fixture_database
 import test_any_number_targets as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=("Nature's Panoply",'Solidarity of Heroes','Vineshaper Mystic','Sweet-Gum Recluse')

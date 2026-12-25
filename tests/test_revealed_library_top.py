@@ -13,7 +13,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.mana_source_discovery import mana_plan_abilities
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.revealed_library_top import REVEAL_TOP_CAPABILITY, RevealedLibraryTopSpec
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record

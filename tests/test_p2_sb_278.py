@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.tokens_counters_13_choices import (
@@ -23,14 +23,12 @@ from quorune.semantic_runtime.creation_execution import (
     execute_creation_intent,
 )
 from quorune.semantic_runtime.tokens_counters_18_runtime import (
-    ANGELIC_INTERVENTION_CAPABILITY,
     ANGELIC_INTERVENTION_EVENT,
     ANGELIC_INTERVENTION_FIZZLE_EVENT,
     ANGELIC_INTERVENTION_NAME,
     ANGELIC_INTERVENTION_OP,
     ANGELIC_INTERVENTION_QUALITY_OP,
     ANGELIC_PROTECTION_QUALITIES,
-    TILLER_OF_FLESH_CAPABILITY,
     TILLER_OF_FLESH_EVENT,
     TILLER_OF_FLESH_NAME,
     TILLER_OF_FLESH_OP,

@@ -3,7 +3,6 @@ from __future__ import annotations
 """Immutable ordered timestamp choice for replacement-adjusted Aura Roles."""
 
 from dataclasses import dataclass
-from typing import Mapping
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.domain_intent import DomainEffectIntent

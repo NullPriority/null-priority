@@ -19,9 +19,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exiled_target_library_search import EXILED_TARGET_SEARCH_CAPABILITY, exiled_target_search_effects
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.evidence import validate_capability_evidence_index
-from quorune.rules.evidence_storage import read_evidence_document
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune import zone_transitions
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database

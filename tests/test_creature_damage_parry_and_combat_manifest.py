@@ -20,7 +20,6 @@ from quorune.semantic_runtime.creature_damage_parry_and_combat_manifest import (
     ARASHIN_WAR_BEAST_OP,
     ARASHIN_WAR_BEAST_STATS_KEY,
     SOUL_PARRY_CAPABILITY,
-    SOUL_PARRY_NAME,
     SOUL_PARRY_OP,
     SOUL_PARRY_STATS_KEY,
     ArashinWarBeastManifestIntent,

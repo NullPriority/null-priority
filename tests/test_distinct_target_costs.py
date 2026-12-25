@@ -1,7 +1,6 @@
 """Pinned Hinata/Thaumaturge rulings count distinct objects, not occurrences."""
 from quorune.rules.capabilities import read_capability_registry_document
 
-from dataclasses import replace
 from itertools import combinations
 import json
 from pathlib import Path

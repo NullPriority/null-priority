@@ -2,6 +2,7 @@ import { expect, test, type Route } from "@playwright/test";
 import { startPlaytestPod } from "./support/playtest";
 import { viewRevision } from "./support/progress";
 import { openGameMenu } from "./support/startup";
+import { disableAutoPass } from "./support/tableAuth.ts";
 
 const image = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQNVH5DwACXAF1yAlG6QAAAABJRU5ErkJggg==", "base64",
@@ -18,12 +19,7 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await page.context().route(cardImage, serveImage);
   }, async (owner) => {
     await owner.getByLabel("Table visibility").selectOption("public");
-    await owner.evaluate(async () => {
-      const module = "/src/api.ts";
-      const { api } = await import(module);
-      const { guest_id: guest } = await api.tableSettings();
-      await api.updateTableSettings(guest, { preferences: { autoPass: false } });
-    });
+    await disableAutoPass(owner);
   });
   const spectatorContext = await browser.newContext();
   try {

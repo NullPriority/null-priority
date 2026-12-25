@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.tokens_counters_18_runtime import (
     STARNHEIM_UNLEASHED_CAPABILITY,
     STARNHEIM_UNLEASHED_HANDLER_ID,

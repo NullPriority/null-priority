@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import Any
 import unittest
 
-from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.graveyard_named_copy_exile_and_soulbond_attack_block_gate import (
     FloweringLumberknotGateChoiceHandler,

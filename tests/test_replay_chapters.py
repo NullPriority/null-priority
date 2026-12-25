@@ -1,4 +1,3 @@
-from contextlib import closing
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory

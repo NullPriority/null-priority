@@ -70,7 +70,6 @@ from quorune.semantic_runtime.static_control_08_runtime import (
     SEAL_OF_THE_GUILDPACT_ORACLE_ID,
     KarmicJusticeDestroyIntent,
     SealOfTheGuildpactChooseColorsIntent,
-    SealOfTheGuildpactCostReductionIntent,
     apply_generic_cost_reduction,
     bind_p2_b4_47_effect,
     cleanup_seal_chosen_colors,

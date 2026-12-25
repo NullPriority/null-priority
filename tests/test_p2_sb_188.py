@@ -35,7 +35,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, PlayerState
+from quorune.model import CardInstance
 from tests.engine_card_fixture_support import build_card_instance, make_event_log_host, make_namespace_state
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError

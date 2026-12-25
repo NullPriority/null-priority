@@ -40,7 +40,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.rules.citadel_siege import CITADEL_SIEGE_CAPABILITY
 from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies

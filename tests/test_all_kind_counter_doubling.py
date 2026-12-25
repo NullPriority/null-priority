@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
-from copy import deepcopy
 import json,tempfile,unittest
 from unittest.mock import patch
 
@@ -19,7 +18,6 @@ from quorune.compiler.all_kind_counter_doubling import all_kind_counter_doubling
 from scripts.build_test_database import build_fixture_database
 from test_counter_doubling import permanent
 import test_quantified_counter_targets as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Deepglow Skate','Vorel of the Hull Clade','Gilder Bairn','Zimone, Paradox Sculptor','Arcade Cabinet','The Thing')

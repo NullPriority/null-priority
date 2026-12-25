@@ -14,7 +14,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,13 +23,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -44,7 +38,6 @@ from quorune.semantic_runtime.creation_execution import (
 from quorune.semantic_runtime.combat_triggers_01_runtime import (
     FAMILYS_FAVOR_ATTACK_OP,
     FAMILYS_FAVOR_CAPABILITY,
-    FAMILYS_FAVOR_COMBAT_DAMAGE_OP,
     FAMILYS_FAVOR_GRANTED_KEY,
     FAMILYS_FAVOR_NAME,
     FAMILYS_FAVOR_ORACLE_ID,
@@ -54,14 +47,10 @@ from quorune.semantic_runtime.combat_triggers_01_runtime import (
     IDENTITY_THIEF_DELAYED_RETURN_KIND,
     IDENTITY_THIEF_NAME,
     IDENTITY_THIEF_ORACLE_ID,
-    IDENTITY_THIEF_RETURN_OP,
     P2_B3_46_INTENT_TYPES,
     P2_B3_46_OPS,
     SHIELD_COUNTER_NAME,
     FamilysFavorAttackIntent,
-    FamilysFavorCombatDamageIntent,
-    IdentityThiefAttackIntent,
-    IdentityThiefReturnIntent,
     bind_p2_b3_46_effect,
     cleanup_p2_b3_46_end_of_turn,
     execute_p2_b3_46_intent,

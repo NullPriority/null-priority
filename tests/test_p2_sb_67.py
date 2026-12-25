@@ -15,7 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.control_history import CONTROL_HISTORY_VERSION
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem, TurnEntry
+from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -36,8 +36,6 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     RETETHER_OP,
     RETETHER_ORACLE_ID,
     RETETHER_TEMPLATE_ID,
-    GylwainEtbRoleIntent,
-    RetetherReturnAurasIntent,
     bind_p2_b3_07_effect,
     execute_p2_b3_07_intent,
     is_aura_type_line,

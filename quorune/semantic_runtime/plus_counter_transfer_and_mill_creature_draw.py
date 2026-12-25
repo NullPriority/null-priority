@@ -6,7 +6,7 @@ each creature card put into their graveyard this way).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict,
     shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
-    shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen

@@ -15,8 +15,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     CapabilityRegistry,
-    load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry

@@ -15,7 +15,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.spell_additional_cost_templates import fixed_zone_change_additional_cost_template,fixed_alternative_additional_cost_template
 from scripts.build_test_database import build_fixture_database
 import test_colorless_nonland_targets as controls
-from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Skaab Goliath','Skaab Ruinator','Soaring Stoneglider')

@@ -16,7 +16,6 @@ Covers 2 cards:
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,13 +25,8 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, GameConfig, StackItem
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.model import CardInstance, StackItem
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import (
     AutoContinue,
@@ -48,13 +42,11 @@ from quorune.semantic_runtime.draw_library_danse_diviner_runtime import (
     DANSE_MACABRE_EVENT,
     DANSE_MACABRE_NAME,
     DANSE_MACABRE_OP,
-    DANSE_MACABRE_ORACLE_ID,
     DANSE_MACABRE_SAC_EVENT,
     DIVINERS_PORTENT_CAPABILITY,
     DIVINERS_PORTENT_EVENT,
     DIVINERS_PORTENT_NAME,
     DIVINERS_PORTENT_OP,
-    DIVINERS_PORTENT_ORACLE_ID,
     P2_B4_13_INTENT_TYPES,
     P2_B4_13_OPS,
     DanseMacabreReturnIntent,

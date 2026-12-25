@@ -16,8 +16,6 @@ Every test method is uniquely prefixed ``test_kw2_ck_``.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from types import SimpleNamespace
 import unittest
 

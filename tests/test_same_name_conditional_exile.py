@@ -21,7 +21,6 @@ from quorune.linked_exile_return_model import (
     LinkedExileReturnSpec,
     SameNameConditionalExileScope as Scope,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card

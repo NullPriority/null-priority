@@ -1,7 +1,6 @@
 """Compiler-wiring and Scryfall-ruling tests for the Stage A ``sa-53`` family."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os

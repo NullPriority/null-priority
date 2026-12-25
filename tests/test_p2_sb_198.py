@@ -17,12 +17,8 @@ from quorune.carddb import CardDatabase
 from quorune.connive import CONNIVE_CAPABILITY, FixedConniveSpec
 from quorune.model import (
     CardInstance,
-    Event,
-    GameConfig,
     GameState,
-    PlayerState,
     StackItem,
-    TurnHistory,
 )
 from quorune.rules.casting.additional_tap_costs import TeamworkDeclaration
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -41,8 +37,6 @@ from quorune.semantic_runtime.static_control_06_runtime import (
     WE_SAY_THEE_NAY_NAME,
     WE_SAY_THEE_NAY_OP,
     WE_SAY_THEE_NAY_ORACLE_ID,
-    WE_SAY_THEE_NAY_TAX_OP,
-    WE_SAY_THEE_NAY_TEAMWORK_OP,
     WE_SAY_THEE_NAY_TEAMWORK_TAX,
     WE_SAY_THEE_NAY_TEAMWORK_THRESHOLD,
     UnstableExperimentIntent,

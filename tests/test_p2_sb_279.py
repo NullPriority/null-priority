@@ -13,12 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
+from quorune.model import CardInstance, Event, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
-    FERTILIDS_FAVOR_CAPABILITY,
     FERTILIDS_FAVOR_COUNTERS_OP,
     FERTILIDS_FAVOR_EVENT,
     FERTILIDS_FAVOR_LAND_OP,
@@ -32,7 +31,6 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
     SUNDER_MODE_DESTROY,
     SUNDER_MODE_TRANSFORM,
     SUNDER_RESOLVED_EVENT,
-    SUNDER_THE_GATEWAY_CAPABILITY,
     SUNDER_THE_GATEWAY_NAME,
     SUNDER_THE_GATEWAY_OP,
     SUNDER_THE_GATEWAY_ORACLE_ID,

@@ -22,7 +22,7 @@ from quorune.rules.target_library_shuffle import (
  TARGET_SHUFFLE_FIELD as FIELD,TARGET_SHUFFLE_CAPABILITY as CAPABILITY,TARGET_SHUFFLE_MECHANIC as MECHANIC,
  validate_target_shuffle_effect,target_shuffle_schema,target_shuffle_runtime_dependencies,
 )
-from quorune.semantic_runtime.context import ReadOnlyHandlerContext,SemanticNodeError
+from quorune.semantic_runtime.context import ReadOnlyHandlerContext
 from quorune.semantic_runtime.intents import ShuffleLibraryIntent
 from quorune.semantic_runtime.library_shuffle import FixedLibraryShuffleHandler
 from quorune.semantics import SemanticRegistry

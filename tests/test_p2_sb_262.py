@@ -24,7 +24,6 @@ from quorune.semantic_runtime.damage_removal_thunder_auditore_runtime import (
     AUDITORE_AMBUSH_ZONES_OP,
     AUDITORE_MODE_BOTH,
     AUDITORE_MODE_BOUNCE,
-    AUDITORE_MODE_SEARCH,
     AUDITORE_OPTION_DECLINE,
     AUDITORE_ZONE_BOTH,
     AUDITORE_ZONE_GRAVEYARD,

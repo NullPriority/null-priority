@@ -60,17 +60,11 @@ from quorune.semantic_runtime.static_control_progenitor_read_runtime import (
     READ_THE_RUNES_ORACLE_ID,
     READ_THE_RUNES_STATS_KEY,
     READ_THE_RUNES_TEMPLATE_ID,
-    ProgenitorMimicCloneIntent,
-    ProgenitorMimicUpkeepTokenIntent,
-    ReadTheRunesIntent,
     bind_p2_b4_42_effect,
     execute_p2_b4_42_intent,
     legal_copy_targets_for_mimic,
     progenitor_mimic_copied_profile,
     resolve_progenitor_mimic_upkeep_triggers,
-)
-from quorune.semantic_runtime.stack_effect_binding import (
-    _bind_original_occurrence_result,
 )
 from session_fixture_support import make_deck as _make_deck
 

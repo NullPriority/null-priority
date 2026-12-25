@@ -26,7 +26,6 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
-    replay_record,
 )
 from common import assert_saved_fixture_replay
 from engine_advance_support import reset_session_checkpoint_and_logs

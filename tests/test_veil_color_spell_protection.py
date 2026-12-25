@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup, bound_native_database_setup
+from native_database_fixture import bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_hexproof import TURN_COLOR_SPELL_PROTECTION_CAPABILITY, TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantics import SemanticRegistry
 from quorune.zone_transitions import ZoneTransitionOwner
 
