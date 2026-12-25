@@ -43,6 +43,7 @@ from quorune.semantic_runtime.warrior_hand_discard_and_attack_firebreathing impo
     has_dragonrage_firebreathing,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 class _FakeHost:
@@ -149,17 +150,10 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="spell",
-        controller=controller,
-        label=name,
-        card_object_id=ref,
-        source_object_id=ref,
-        targets=targets,
-        context=context or {},
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="spell", controller=controller, label=name,
+        card_object_id=ref, source_object_id=ref, targets=targets,
+        context=context or {}, mana_spent_counts=None,
     )
 
 

@@ -97,6 +97,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _player_library(state: Any, seat: str) -> list[str]:
@@ -185,28 +186,11 @@ def _deterministic_shuffle(
     return out
 
 
-def _move_card_to_hand(sink: Any, card: Any, actor: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "hand", controller=actor)
-        return
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    players = getattr(state, "players", {}) or {}
-    if old_zone and owner in players:
-        src_zone = players[owner].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    dest_player = players.get(actor)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("hand", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "hand"
-    card.controller = actor
+def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "hand", owner_fallback=controller,
+        remove_mode="owner_only", catch_dispatch=False,
+    )
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:

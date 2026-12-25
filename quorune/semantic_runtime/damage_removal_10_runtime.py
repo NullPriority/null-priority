@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f a
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b7_02_runtime ===
@@ -430,28 +431,11 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    numeric_stat = getattr(host_or_query, "_numeric_stat", None)
-    if callable(numeric_stat) and getattr(card, "object_id", None) is not None:
-        try:
-            return max(0, int(numeric_stat(card.object_id, "power")))
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "power" in ann:
-        try:
-            return max(0, int(ann["power"]))
-        except (TypeError, ValueError):
-            pass
-    rec = _card_record_for(host_or_query, card)
-    raw = getattr(rec, "power", None) if rec is not None else None
-    if raw is not None:
-        try:
-            return max(0, int(raw))
-        except (TypeError, ValueError):
-            pass
-    return 0
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("numeric_stat",),
+        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
+        clamp_nonneg=True, default=0,
+    ))
 
 
 

@@ -23,6 +23,7 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
     ToymakersTrapSecretChosenIntent,
 )
 from .model import prepare_choice_request
+from .semantic_choice_helpers_02 import shared_extract_flat_mapping_str, shared_extract_int_answer
 from .model import (
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -109,21 +110,11 @@ from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
 
 # === p2_b3_02_choices ===
 def _extract_int_answer(response: Mapping[str, Any], field_name: str) -> int:
-    raw = response.get(field_name)
-    if raw is None and "value" in response:
-        raw = response["value"]
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise SemanticChoiceError(f"Expected integer for {field_name!r}, got {raw!r}")
-    return raw
+    return shared_extract_int_answer(response, field_name, value_fallback_if_none=True)
 
 
 def _extract_str_answer(response: Mapping[str, Any], field_name: str) -> str:
-    raw = response.get(field_name)
-    if raw is None and "value" in response:
-        raw = response["value"]
-    if not isinstance(raw, str) or not raw:
-        raise SemanticChoiceError(f"Expected non-empty string for {field_name!r}, got {raw!r}")
-    return raw
+    return shared_extract_flat_mapping_str(response, field_name, ("value",))
 
 
 @dataclass(frozen=True, slots=True)

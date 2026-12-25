@@ -7,7 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap
+from capability_registry_support import registry_without_cap, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b42 handlers to p2_wire_specs/sb_2.json.
 SHARED_TRAUMA_CAPABILITY = 'spell.join_forces.each_player_pay_mana_mill_total'
 SHARED_TRAUMA_CAPS = ('spell.join_forces.each_player_pay_mana_mill_total', 'zone.mill.fixed')
@@ -114,45 +114,26 @@ def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegist
             caps[idx] = {**caps[idx], "status": status}
             continue
         caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": status,
-                "official_rules": ["603.2", "608.2", "613.1"],
-                "supported_profiles": list(profiles),
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune.compiler.p2_wire_b42",
-                    "quorune.rules.p2_b42",
-                ],
-                "applicability": {
-                    "summary": f"Dedicated p2-b42 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical p2-b42 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_b42_fail_closed_without_caps_or_none"],
-                "interaction_tests": [
-                    "test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable"
-                ],
-                "multiplayer_tests": ["test_p2_wire_b42_ruling_shared_trauma_and_soldier_program"],
-                "privacy_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "replay_tests": ["test_p2_wire_b42_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_b42.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
+            build_cap_entry(
+                cap_id=cap_id,
+                status=status,
+                official_rules=["603.2", "608.2", "613.1"],
+                supported_profiles=profiles,
+                dependencies=deps,
+                implementation_components=["quorune.compiler.p2_wire_b42", "quorune.rules.p2_b42"],
+                summary=f"Dedicated p2-b42 lowering for {card_name}.",
+                inputs=["oracle text matching canonical p2-b42 clause"],
+                outputs=["exact non-lowerable OracleNode gated on capability closure"],
+                exclusions=["non-matching oracle text or untrusted capability"],
+                positive_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
+                negative_tests=["test_p2_wire_b42_fail_closed_without_caps_or_none"],
+                interaction_tests=["test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable"],
+                multiplayer_tests=["test_p2_wire_b42_ruling_shared_trauma_and_soldier_program"],
+                privacy_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
+                replay_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
+                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b42.",
+                implementation_mutation_rationale="Verified by fail-closed tests without capability.",
+            )
         )
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)

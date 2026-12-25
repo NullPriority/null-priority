@@ -1,6 +1,7 @@
 """Unit, compiler-wiring, fail-closed, and ruling tests for **Indulge // Excess**."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 import ast
 from dataclasses import dataclass, field
@@ -71,46 +72,8 @@ INDULGE_EXCESS_ORACLE_ID = "abcb5b99-bf5e-402f-97a2-abb1ab39dd72"
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(
-        REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
-    )
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    entries = caps if isinstance(caps, list) else list(caps.values())
-    template = next(c for c in entries if c.get("status") == "trusted")
-    existing_ids = {c["id"] for c in entries}
-    for cap in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = cap["id"]
-        promoted["version"] = cap["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(cap["official_rules"])
-        promoted["supported_profiles"] = list(cap["supported_profiles"])
-        promoted["dependencies"] = list(cap["dependencies"])
-        promoted["implementation_components"] = list(cap["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(cap["tests"])
-        for test_field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[test_field] = tests
-        if cap["id"] in existing_ids:
-            for idx, entry in enumerate(entries):
-                if entry["id"] == cap["id"]:
-                    entries[idx] = promoted
-                    break
-        else:
-            entries.append(promoted)
-            existing_ids.add(cap["id"])
-    raw["capabilities"] = entries
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    raw = read_capability_registry_document(REPO_ROOT / "quorune" / "rules" / "capability-registry.json")
+    return registry_with_fragment_caps_from_path(base, raw, FRAGMENT_PATH)
 
 
 @dataclass

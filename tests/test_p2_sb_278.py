@@ -43,6 +43,7 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 TILLER_OID = "b6d2f392-5637-49ec-b6cb-603edd89e788"
 ANGELIC_OID = "3d036f68-5f3a-4182-88f0-cdd685817dd0"
@@ -140,18 +141,10 @@ def _make_stack_item(
     effects: list[dict[str, Any]] | None = None,
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": list(effects or [])}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger",
+        effects=list(effects or []), extra_context=context_extra,
     )
 
 

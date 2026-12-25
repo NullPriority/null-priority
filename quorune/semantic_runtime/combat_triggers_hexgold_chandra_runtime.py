@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,14 +94,9 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if _is_battlefield_creature(host_or_query, card) and getattr(card, "ref", None)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_battlefield_creature, sorted_refs=True, dedup=True,
+    )
 
 
 def _keyword_collection_has_toxic(keywords: Any) -> bool:

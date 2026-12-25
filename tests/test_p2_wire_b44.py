@@ -9,7 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_registry_with_caps
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b44 handlers to p2_wire_specs/sb_2.json.
 KUJATA_CH3_TEMPLATE_ID = 'summon-kujata-chapter-3-v1'
 MOG_XII_CH23_TEMPLATE_ID = 'summon-good-king-mog-xii-chapter-23-v1'
@@ -76,43 +76,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["122.1c", "603.2", "607.2a", "608.2", "707.2", "714.3"],
-        "dependencies": list(_CAP_DEPS.get(cap_id, [])),
-        "implementation_components": [
-            "quorune.rules.p2_b44",
-            "quorune.compiler.p2_wire_b44",
-        ],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b44_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_b44_valefor_and_valigarmanda_rulings"],
-        "privacy_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_b44_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["122.1c", "603.2", "607.2a", "608.2", "707.2", "714.3"],
+        dependencies=list(_CAP_DEPS.get(cap_id, [])),
+        implementation_components=[ "quorune.rules.p2_b44", "quorune.compiler.p2_wire_b44", ],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b44_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_b44_valefor_and_valigarmanda_rulings"],
+        privacy_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_b44_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB44Compiler(unittest.TestCase):

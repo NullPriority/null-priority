@@ -30,6 +30,7 @@ from quorune.semantic_runtime.damage_removal_invoke_savra_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 INVOKE_OID = "2037659f-2efe-4321-afaf-961bbec35e9e"
 SAVRA_OID = "641db975-cf94-44c6-a391-f540a952e0d8"
@@ -115,17 +116,10 @@ def _make_stack_item(
     kind: str = "spell",
     extra_effect: dict | None = None,
 ) -> StackItem:
-    effect: dict = {"op": op, "player": "$controller"}
-    if extra_effect:
-        effect.update(extra_effect)
-    return StackItem(
-        ref=ref,
-        stack_id=ref,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=ref, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"player": "$controller"}, extra_effect=extra_effect,
     )
 
 

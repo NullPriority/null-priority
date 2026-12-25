@@ -169,6 +169,7 @@ def _card_has_color(
 
 
 from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _resolve_invoke_mode(effect: Mapping[str, Any], item: Any) -> str | None:
@@ -285,35 +286,11 @@ def _other_players_apnap(host_or_query: Any, controller: str) -> tuple[str, ...]
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, *, owner_seat: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)
-        return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, dest_zone, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", "") or owner_seat)
-    old_owner = str(getattr(card, "owner", "") or owner_seat)
-    for seat_key in (old_controller, old_owner):
-        old_pstate = players.get(seat_key)
-        if old_pstate is not None and old_zone:
-            old_list = (getattr(old_pstate, "zones", None) or {}).get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-    dest_pstate = players.get(owner_seat)
-    if dest_pstate is not None:
-        dest_zones = getattr(dest_pstate, "zones", None)
-        if isinstance(dest_zones, dict):
-            dest_list = dest_zones.setdefault(dest_zone, [])
-            if oid not in dest_list:
-                dest_list.append(oid)
-    card.zone = dest_zone
-    card.controller = owner_seat
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="zto_only", zto_guard="sink_move_and_active_seats",
+        remove_mode="owner_only", catch_dispatch=False,
+    )
 
 
 def _draw_x_cards(sink: Any, seat: str, count: int) -> tuple[list[str], int]:

@@ -38,6 +38,7 @@ from quorune.semantic_runtime.combat_triggers_09_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 SWAMP_OID = "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
@@ -133,14 +134,9 @@ def _make_stack_item(
     source_object_id: str,
     effect: dict,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effect=effect,
     )
 
 

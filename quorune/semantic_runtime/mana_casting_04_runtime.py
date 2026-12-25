@@ -466,35 +466,12 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 def _move_card_to_battlefield(sink: Any, card: Any, controller: str) -> bool:
     """Move ``card`` to the battlefield under ``controller`` (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "battlefield", controller=controller)
-        return True
-    except Exception:
-        pass
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        try:
-            mover(object_id, "battlefield", controller=controller)
-            return True
-        except Exception:
-            pass
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(controller)
-    if dest_player is not None:
-        dest_player.zones.setdefault("battlefield", []).append(object_id)
-    card.zone = "battlefield"
-    card.controller = controller
-    return True
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "battlefield", controller=controller,
+        dispatch_order="zto_then_sink", zto_guard="always",
+        remove_mode="all_players_all_zones", dedup_append=False,
+        require_oid=True, return_bool=True,
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -691,6 +668,7 @@ def validate_teamwork_payment(
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # ---------------------------------------------------------------------------

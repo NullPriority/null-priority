@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Currency Converter (p1_res2 row 5)."""
 
@@ -30,28 +31,30 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    t1 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.own_discard_occurrence")
-    t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair")
-    cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
-    raw["capabilities"].append({
-        **t1,
-        "id": LINKED_DISCARD_EXILE_CAPABILITY,
-        "dependencies": ["zone.exile.own_discard_occurrence", "zone.exile.linked_ability_pair"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    raw["capabilities"].append({
-        **t2,
-        "id": LINKED_EXILE_TOKEN_CAPABILITY,
-        "dependencies": ["zone.exile.linked_ability_pair", "token.creation.fixed_definition"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                LINKED_DISCARD_EXILE_CAPABILITY,
+                "zone.exile.own_discard_occurrence",
+                {
+                    "dependencies": ["zone.exile.own_discard_occurrence", "zone.exile.linked_ability_pair"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+            (
+                LINKED_EXILE_TOKEN_CAPABILITY,
+                "zone.exile.linked_ability_pair",
+                {
+                    "dependencies": ["zone.exile.linked_ability_pair", "token.creation.fixed_definition"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class CurrencyConverterCompilerTests(unittest.TestCase):

@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_sink_or_engine
 
 
 # === p2_b3_09_runtime ===
@@ -718,43 +719,9 @@ def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
 
 
 def _move_card(sink: Any, object_id: str, dest: str, *, controller: str | None = None, reason: str = "") -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller, reason=reason)
-            else:
-                move_fn(object_id, dest, reason=reason)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest, controller=controller)
-                else:
-                    move_fn(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                eng_move(object_id, dest, controller=controller)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    if prev_zone == dest.lower():
-        return False
-    setattr(card, "zone", dest.lower())
-    if controller is not None:
-        setattr(card, "controller", controller)
-    return True
+    return shared_move_card_by_oid_sink_or_engine(
+        sink, object_id, dest, controller=controller, reason=reason,
+    )
 
 
 def _next_timestamp(state: Any) -> int:

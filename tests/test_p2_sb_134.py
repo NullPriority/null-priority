@@ -60,6 +60,7 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,22 +72,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C"),
     seed: int = 134,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB134 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)),
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB134 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_integrated_registry(),
+        attach_capabilities=True,
+        ensure_semantics=True,
     )
-    engine.capabilities = _integrated_registry()
-    if engine.semantics is None:
-        engine.semantics = SemanticRegistry()
-    return engine
 
 
 def _put_card_in_zone(

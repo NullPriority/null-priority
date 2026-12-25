@@ -27,6 +27,7 @@ from ..rules.die_roll_occurrence import (
     publish_roll_event,
 )
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,34 +117,10 @@ from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_crea
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    collected: list[str] = []
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            kw = data.get("keywords")
-            if isinstance(kw, (list, tuple, set, frozenset)):
-                collected.extend(str(k).lower() for k in kw)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        kw = ann.get("keywords")
-        if isinstance(kw, (list, tuple, set, frozenset)):
-            collected.extend(str(k).lower() for k in kw)
-        if ann.get("indestructible") is True:
-            collected.append("indestructible")
-    kw = getattr(card, "keywords", None)
-    if isinstance(kw, (list, tuple, set, frozenset)):
-        collected.extend(str(k).lower() for k in kw)
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
-        try:
-            row = query_fn(card, _maximum_layer=None)
-            row_kw = getattr(row, "keywords", None) or getattr(row, "effective_keywords", None)
-            if isinstance(row_kw, (list, tuple, set, frozenset)):
-                collected.extend(str(k).lower() for k in row_kw)
-        except Exception:
-            pass
-    return tuple(collected)
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("eff", "ann", "card", "public_query"),
+        flag_keys=("indestructible",), flag_strict_true=True, return_type="tuple",
+    )
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:

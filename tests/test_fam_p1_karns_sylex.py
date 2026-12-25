@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Karn's Sylex (tapped entry, pay-life prohibition, X-MV exile sweep)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -33,42 +34,37 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_x = next(c for c in raw["capabilities"] if c["id"] == "activation.mana_cost.announced_x")
-    tpl_life = next(c for c in raw["capabilities"] if c["id"] == "life.change.prohibition.controller")
-    sylex_ids = {ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sylex_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_x,
-            "id": ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY,
-            "status": "implemented" if demote == ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY else "trusted",
-            "applicability": {
-                "summary": "Pay announced X mana plus exiling the original source card from battlefield or graveyard.",
-                "inputs": ["announced X activation cost", "source exile obligation"],
-                "outputs": ["exact X mana payment", "source exile cost commit", "exact replay"],
-                "exclusions": ["conflicting sacrifice/discard source costs", "mana abilities"],
-            },
-        },
-        {
-            **tpl_life,
-            "id": CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
-            "status": "implemented" if demote == CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY else "trusted",
-            "applicability": {
-                "summary": "Prohibit all players from paying life to cast spells or activate non-mana abilities while on battlefield.",
-                "inputs": ["live battlefield permanent with static prohibition"],
-                "outputs": ["cast/non-mana activation life-payment rejection", "mana abilities still allowed", "exact replay"],
-                "exclusions": ["resolution-effect life payments", "mana abilities", "off-battlefield or phased-out sources"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY,
+                "activation.mana_cost.announced_x",
+                {
+                    "applicability": {
+                        "summary": "Pay announced X mana plus exiling the original source card from battlefield or graveyard.",
+                        "inputs": ["announced X activation cost", "source exile obligation"],
+                        "outputs": ["exact X mana payment", "source exile cost commit", "exact replay"],
+                        "exclusions": ["conflicting sacrifice/discard source costs", "mana abilities"],
+                    },
+                },
+            ),
+            (
+                CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+                "life.change.prohibition.controller",
+                {
+                    "applicability": {
+                        "summary": "Prohibit all players from paying life to cast spells or activate non-mana abilities while on battlefield.",
+                        "inputs": ["live battlefield permanent with static prohibition"],
+                        "outputs": ["cast/non-mana activation life-payment rejection", "mana abilities still allowed", "exact replay"],
+                        "exclusions": ["resolution-effect life payments", "mana abilities", "off-battlefield or phased-out sources"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1KarnsSylexTests(InheritedNativeFixture, unittest.TestCase):

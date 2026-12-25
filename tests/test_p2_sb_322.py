@@ -34,6 +34,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 WILDWOOD_TRACKER_OID = "4ca31946-72ef-4c45-a7bb-494a99dc2982"
 EXHUME_OID = "fbe61f74-1b3c-4e12-8758-7029872c9ff1"
@@ -129,17 +130,10 @@ def _make_stack_item(
     kind: str,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "p2_b7_22_version": 1, "player": "$controller"}]}
-    if context:
-        ctx.update(context)
-    return StackItem(
-        ref=ref,
-        stack_id="1",
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id="1", label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b7_22_version": 1, "player": "$controller"}, extra_context=context,
     )
 
 

@@ -63,6 +63,7 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -80,44 +81,16 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 8001,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB80 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    trusted_reg = _integrated_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+    sem, _ = build_registered_semantics(
         db,
-        sem,
         records,
         trust_level="provisional",
-        capability_registry=trusted_reg,
+        capability_registry=_integrated_registry(),
         capability_profile="commander_review",
+        promote_predicate=_is_sb80_program,
     )
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb80_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-        semantics=sem,
-    )
+    return create_uniform_commander_engine(db, deck_name="P2 SB80 Test", seats=seats, seed=seed, semantics=sem)
 
 
 def _add_card(

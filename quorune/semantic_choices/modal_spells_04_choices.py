@@ -45,7 +45,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
+from .semantic_choice_helpers_02 import shared_extract_mapping_scalar, shared_extract_validated_ref_list
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (
     LOREHOLD_COMMAND_CAPABILITY,
     LOREHOLD_COMMAND_HANDLER_ID,
@@ -411,9 +411,9 @@ def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        return str(response.get(field_name) or "")
-    return str(response or "")
+    return shared_extract_mapping_scalar(
+        response, field_name, allow_non_mapping=True, coerce_str=True, falsy_as_empty=True, missing_value="",
+    )
 
 
 # ---------------------------------------------------------------------------

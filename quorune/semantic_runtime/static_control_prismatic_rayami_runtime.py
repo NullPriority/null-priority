@@ -24,6 +24,7 @@ from typing import Any, Iterable, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
+from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -173,30 +174,9 @@ def _normalize_color(value: Any) -> str | None:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    raw: list[Any] = []
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            c = data.get("colors")
-            if isinstance(c, (list, tuple, set, frozenset)):
-                raw.extend(c)
-    if not raw:
-        c = getattr(card, "colors", None)
-        if isinstance(c, (list, tuple, set, frozenset)):
-            raw.extend(c)
-    if not raw:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            c = ann.get("colors")
-            if isinstance(c, (list, tuple, set, frozenset)):
-                raw.extend(c)
-    normalized = set()
-    for item in raw:
-        norm = _normalize_color(item)
-        if norm is not None:
-            normalized.add(norm)
-    return frozenset(normalized)
+    return shared_card_colors_query(
+        host_or_query, card, sources=("eff", "card", "ann"), mode="first", normalize_fn=_normalize_color,
+    )
 
 
 def _card_is_white(host_or_query: Any, card: Any) -> bool:

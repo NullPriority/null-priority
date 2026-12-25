@@ -34,6 +34,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 VENOM_CONNOISSEUR_OID = "03ebc100-68ac-4d53-adc2-d537212f7d31"
 BURN_THE_ACCURSED_OID = "b5aae42b-3fde-4f10-b85e-882c528badef"
@@ -140,14 +141,9 @@ def _make_stack_item(
     source_object_id: str,
     effect: dict,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effect=effect,
     )
 
 

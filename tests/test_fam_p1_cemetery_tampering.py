@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Cemetery Tampering (Hideaway 5 + upkeep mill/play)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -39,24 +40,16 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    hw_base = next(c for c in raw["capabilities"] if c["id"] == "trigger.keyword.hideaway")
-    play_base = next(c for c in raw["capabilities"] if c["id"] == "zone.exile.linked_hideaway_play")
-    hideaway_ids = {HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY, HIDEAWAY_GRAVEYARD_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in hideaway_ids]
-    for cid, tpl in (
-        (HIDEAWAY_NONLAND_CAPABILITY, hw_base),
-        (HIDEAWAY_NUMBERED_CAPABILITY, hw_base),
-        (HIDEAWAY_GRAVEYARD_CAPABILITY, play_base),
-    ):
-        raw["capabilities"].append({
-            **tpl,
-            "id": cid,
-            "status": "implemented" if cid == demote else "trusted",
-        })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (HIDEAWAY_NONLAND_CAPABILITY, "trigger.keyword.hideaway", {}),
+            (HIDEAWAY_NUMBERED_CAPABILITY, "trigger.keyword.hideaway", {}),
+            (HIDEAWAY_GRAVEYARD_CAPABILITY, "zone.exile.linked_hideaway_play", {}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):

@@ -8,7 +8,7 @@ from ..rules.source_blocked_combat import (
 )
 from ..rules.source_references import SourceReferenceSpec
 from .activated_costs import activated_ability_cost
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import mechanic_activation_gate
 from .gated_node import build_gated_triggered_node
 
 
@@ -40,12 +40,9 @@ def must_block_source_activation(ability, text, *, source_name, public_timing):
 
 
 def must_block_source_activation_gate(**scope):
-    if MUST_BLOCK_SOURCE_MECHANIC not in scope["mechanics"]:
-        return None
-    required = must_block_source_activation_capabilities(**{
-        key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
-    })
-    if not required:
-        return DependencyGate(blockers=(f"capability:{MUST_BLOCK_SOURCE_CAPABILITY}",))
-    return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
-                                      capability_profile=scope["capability_profile"])
+    return mechanic_activation_gate(
+        scope,
+        mechanic=MUST_BLOCK_SOURCE_MECHANIC,
+        capability_fn=must_block_source_activation_capabilities,
+        fallback_capability=MUST_BLOCK_SOURCE_CAPABILITY,
+    )

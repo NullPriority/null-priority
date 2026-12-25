@@ -63,6 +63,7 @@ from quorune.semantic_runtime.damage_removal_05_runtime import (
     validate_teamwork_payment,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_25.json"
@@ -123,17 +124,9 @@ def _make_stack_item(
     effects: list[dict],
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": effects}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, effects=effects, extra_context=extra_context,
     )
 
 

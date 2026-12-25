@@ -10,7 +10,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_registry_with_caps
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b32_spells_big to p2_wire_specs/sb_1.json.
 CLAN_DEFIANCE_NAME = "Clan Defiance"
 CLEANSING_BEAM_NAME = "Cleansing Beam"
@@ -94,40 +94,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["101.4", "107.3", "608.2b", "700.2", "702.34a", "702.127a", "702.183a"],
-        "dependencies": list(_CAP_DEPS.get(cap_id, [])),
-        "implementation_components": ["quorune.rules.p2_b32_spells_big"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b32_spells_big_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b32_spells_big_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b32_spells_big_preserved_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_b32_spells_big_collective_voyage_and_divine_reckoning_rulings"],
-        "privacy_tests": ["test_p2_wire_b32_spells_big_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_b32_spells_big_heaven_earth_aftermath_rulings"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["101.4", "107.3", "608.2b", "700.2", "702.34a", "702.127a", "702.183a"],
+        dependencies=list(_CAP_DEPS.get(cap_id, [])),
+        implementation_components=["quorune.rules.p2_b32_spells_big"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b32_spells_big_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b32_spells_big_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b32_spells_big_preserved_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_b32_spells_big_collective_voyage_and_divine_reckoning_rulings"],
+        privacy_tests=["test_p2_wire_b32_spells_big_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_b32_spells_big_heaven_earth_aftermath_rulings"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB32SpellsBigCompiler(unittest.TestCase):

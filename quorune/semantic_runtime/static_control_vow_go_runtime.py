@@ -22,6 +22,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
+from .semantic_runtime_helpers_06 import (
+    shared_battlefield_creature_refs_query,
+    shared_card_power_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -139,59 +143,12 @@ def _is_equipment(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    # Prefer engine/host effective_power if available.
-    for obj in (host_or_query, getattr(host_or_query, "host", None)):
-        if obj is not None and hasattr(obj, "effective_power"):
-            try:
-                return int(obj.effective_power(card.object_id))
-            except Exception:
-                pass
-        if obj is not None and hasattr(obj, "_numeric_stat"):
-            try:
-                return int(obj._numeric_stat(card.object_id, "power"))
-            except Exception:
-                pass
-
-    base_power = 0
-    found = False
-    raw_power = getattr(card, "power", None)
-    if isinstance(raw_power, (int, float)) and not isinstance(raw_power, bool):
-        base_power = int(raw_power)
-        found = True
-    elif isinstance(raw_power, str) and raw_power.lstrip("-").isdigit():
-        base_power = int(raw_power)
-        found = True
-
-    if not found:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            ann_p = annotations.get("power")
-            if isinstance(ann_p, (int, float)) and not isinstance(ann_p, bool):
-                base_power = int(ann_p)
-                found = True
-            elif isinstance(ann_p, str) and ann_p.lstrip("-").isdigit():
-                base_power = int(ann_p)
-                found = True
-
-    if not found:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            rp = getattr(rec, "power", None)
-            if isinstance(rp, (int, float)) and not isinstance(rp, bool):
-                base_power = int(rp)
-            elif isinstance(rp, str) and rp.lstrip("-").isdigit():
-                base_power = int(rp)
-
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        base_power += int(counters.get("+1/+1", 0) or 0)
-        base_power -= int(counters.get("-1/-1", 0) or 0)
-
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        base_power += int(annotations.get("power_mod", 0) or 0)
-
-    return base_power
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
+        base_sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
+        try_host_attr=True, allow_float=True, add_counters=True,
+        ann_mod_keys=("power_mod",), default=0,
+    ))
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
@@ -293,16 +250,9 @@ def legal_creatures_controlled_by(
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref and _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_creature_card, sorted_refs=False,
+    )
 
 
 def legal_opponent_creatures(
@@ -310,18 +260,10 @@ def legal_opponent_creatures(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by opponents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) == controller:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if ref and _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
+        controller_mode="opponent", sorted_refs=False,
+    )
 
 
 def legal_equipment_controlled_by(

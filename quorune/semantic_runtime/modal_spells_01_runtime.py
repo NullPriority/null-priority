@@ -17,6 +17,10 @@ from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from .semantic_runtime_helpers_06 import (
+    shared_card_colors_query,
+    shared_card_mana_value_lookup,
+)
 
 
 # === p2_b2_11_runtime ===
@@ -700,48 +704,19 @@ def _card_type_line(card: Any, db: Any | None = None) -> str:
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if val is not None:
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if val is not None:
-                try:
-                    return float(val)
-                except (TypeError, ValueError):
-                    pass
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return float(rec.mana_value)
-    return 0.0
+    return float(shared_card_mana_value_lookup(
+        db, card,
+        record_for_fn=lambda d, c: d.lookup(getattr(c, "printed_name", None) or getattr(c, "name", None)) if d is not None and (getattr(c, "printed_name", None) or getattr(c, "name", None)) else None,
+        sources=("card", "ann", "rec"), keys=("mana_value", "cmc"),
+        return_type="float", default=0.0, allow_str_float=True, first_non_none=True,
+    ))
 
 
 def _card_colors(card: Any, db: Any | None = None) -> set[str]:
-    for attr in ("colors",):
-        raw = getattr(card, attr, None)
-        if raw is not None and len(raw) > 0:
-            return {str(c).upper() for c in raw if str(c).upper() in COLORS_FIVE}
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw = ann.get("colors")
-        if raw is not None:
-            return {str(c).upper() for c in raw if str(c).upper() in COLORS_FIVE}
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None and getattr(rec, "colors", None) is not None:
-                return {str(c).upper() for c in rec.colors if str(c).upper() in COLORS_FIVE}
-    return set()
+    return shared_card_colors_query(
+        type("_DB", (), {"card_db": db})(), card,
+        sources=("card", "ann", "db"), mode="first", return_type="set", allowed=COLORS_FIVE,
+    )
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:

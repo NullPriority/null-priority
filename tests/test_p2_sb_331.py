@@ -33,6 +33,7 @@ from quorune.semantic_runtime.static_control_15_runtime import (
     wakeroot_elemental_animation_active,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 PACK_MASTIFF_OID = "f62d4437-bac6-49c8-9aeb-07de78551df7"
 WAKEROOT_ELEMENTAL_OID = "edc6db57-3519-4649-9c4a-5cf264cce26f"
@@ -146,17 +147,10 @@ def _make_stack_item(
     op: str,
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "player": "$controller"}]}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="activated_ability",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind="activated_ability",
+        controller=controller, source_object_id=source_object_id,
+        op=op, effect_fields={"player": "$controller"}, extra_context=context_extra,
     )
 
 

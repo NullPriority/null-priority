@@ -1,6 +1,7 @@
 """Wave 13 P1 final spell_effect rows: Chef's Kiss, Murmurs from Beyond, Zoyowa's Justice."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -62,33 +63,25 @@ def _extended_registry() -> CapabilityRegistry:
     ):
         if cap_id in existing:
             continue
-        raw["capabilities"].append({
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "replay"],
-            "dependencies": [d for d in deps if d != cap_id],
-            "official_rules": rules,
-            "blockers": [],
-            "applicability": {
-                "summary": f"Isolated Wave 13 verification capability for {cap_id}.",
-                "inputs": ["compiled spell resolution"],
-                "outputs": ["closed effect execution"],
-                "exclusions": ["uncompiled variants"],
-            },
-            "implementation_components": [mod],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Fails closed when absent from active registry.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Removing validation alters observed outcomes.",
-            "positive_tests": ["test_p1_wave13_final_spells"],
-            "negative_tests": ["test_p1_wave13_final_spells"],
-            "interaction_tests": ["test_p1_wave13_final_spells"],
-            "multiplayer_tests": ["test_p1_wave13_final_spells"],
-            "privacy_tests": ["test_p1_wave13_final_spells"],
-            "replay_tests": ["test_p1_wave13_final_spells"],
-        })
+        raw["capabilities"].append(build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=[d for d in deps if d != cap_id],
+            implementation_components=[mod],
+            summary=f"Isolated Wave 13 verification capability for {cap_id}.",
+            inputs=["compiled spell resolution"],
+            outputs=["closed effect execution"],
+            exclusions=["uncompiled variants"],
+            positive_tests=["test_p1_wave13_final_spells"],
+            negative_tests=["test_p1_wave13_final_spells"],
+            interaction_tests=["test_p1_wave13_final_spells"],
+            multiplayer_tests=["test_p1_wave13_final_spells"],
+            privacy_tests=["test_p1_wave13_final_spells"],
+            replay_tests=["test_p1_wave13_final_spells"],
+            dependency_fail_closed_rationale="Fails closed when absent from active registry.",
+            implementation_mutation_rationale="Removing validation alters observed outcomes.",
+            required_evidence=["positive", "negative", "interaction", "multiplayer", "replay"],
+        ))
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified("0" * 64)
     return reg

@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Liliana, Heretical Healer // Liliana, Defiant Necromancer."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -37,57 +38,31 @@ LILIANA_NAME = "Liliana, Heretical Healer // Liliana, Defiant Necromancer"
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_blink = next(c for c in raw["capabilities"] if c["id"] == "zone.linked_exile_return.transformed_source")
-    tpl_target = next(c for c in raw["capabilities"] if c["id"] == "activation.loyalty.announced_x")
-    tpl_ret = next(c for c in raw["capabilities"] if c["id"] == "zone.return.equipped_death_owner_next_end_step")
-    drop = {LILIANA_FRONT_CAPABILITY, LILIANA_MINUS_X_CAPABILITY, LILIANA_EMBLEM_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in drop]
-    raw["capabilities"].extend([
-        {
-            **tpl_blink,
-            "id": LILIANA_FRONT_CAPABILITY,
-            "status": "implemented" if demote == LILIANA_FRONT_CAPABILITY else "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (LILIANA_FRONT_CAPABILITY, "zone.linked_exile_return.transformed_source", {'supported_profiles': ["traditional", "commander_duel", "commander_review"], 'applicability': {
                 "summary": "When another nontoken creature you control dies, exile this source, return it transformed under its owner's control, and if you do create a 2/2 black Zombie creature token.",
                 "inputs": ["nontoken creature death event", "source permanent incarnation"],
                 "outputs": ["source transformed on battlefield under owner's control", "2/2 black Zombie token", "exact replay"],
                 "exclusions": ["self death", "token death", "opponent creature death", "departed source"],
-            },
-        },
-        {
-            **tpl_target,
-            "id": LILIANA_MINUS_X_CAPABILITY,
-            "status": "implemented" if demote == LILIANA_MINUS_X_CAPABILITY else "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "applicability": {
+            }}),
+            (LILIANA_MINUS_X_CAPABILITY, "activation.loyalty.announced_x", {'supported_profiles': ["traditional", "commander_duel", "commander_review"], 'applicability': {
                 "summary": "Loyalty -X ability returning target nonlegendary creature card with mana value X from your graveyard to the battlefield.",
                 "inputs": ["announced nonnegative loyalty X", "owner graveyard nonlegendary creature card with mana value X"],
                 "outputs": ["reanimated creature under controller's control", "exact replay"],
                 "exclusions": ["legendary cards", "mana value mismatch", "opponent graveyard"],
-            },
-        },
-        {
-            **tpl_ret,
-            "id": LILIANA_EMBLEM_CAPABILITY,
-            "status": "implemented" if demote == LILIANA_EMBLEM_CAPABILITY else "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "applicability": {
+            }}),
+            (LILIANA_EMBLEM_CAPABILITY, "zone.return.equipped_death_owner_next_end_step", {'supported_profiles': ["traditional", "commander_duel", "commander_review"], 'applicability': {
                 "summary": "Command-zone emblem returning any creature that dies to the battlefield under the emblem controller's control at the beginning of the next end step.",
                 "inputs": ["battlefield creature death occurrence", "command-zone emblem"],
                 "outputs": ["delayed end-step battlefield return under emblem controller", "exact replay"],
                 "exclusions": ["exile replacements", "tokens", "card leaving graveyard before end step"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase):

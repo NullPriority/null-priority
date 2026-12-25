@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -264,4 +265,120 @@ def build_wired_capability_registry(
     raw["capabilities"] = caps
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def promote_new_fragment_capabilities(
+    base: CapabilityRegistry,
+    raw: dict[str, Any],
+    fragment_path: Path,
+    *,
+    registry_type=CapabilityRegistry,
+) -> CapabilityRegistry:
+    """Promote only fragment capabilities not already present in raw."""
+    frag = json.loads(fragment_path.read_text(encoding="utf-8"))
+    caps = raw["capabilities"]
+    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
+    new_entries = [entry for entry in frag["capabilities"] if entry["id"] not in existing_ids]
+    return promote_fragment_capabilities(
+        base,
+        raw,
+        {**frag, "capabilities": new_entries},
+        registry_type=registry_type,
+    )
+
+
+def build_cap_entry(
+    *,
+    cap_id: str,
+    official_rules: Iterable[str],
+    dependencies: Iterable[str] = (),
+    implementation_components: Iterable[str],
+    summary: str,
+    inputs: Iterable[str],
+    outputs: Iterable[str] = ("updated state",),
+    exclusions: Iterable[str] = ("unsupported variants",),
+    positive_tests: Iterable[str],
+    negative_tests: Iterable[str],
+    interaction_tests: Iterable[str],
+    multiplayer_tests: Iterable[str],
+    privacy_tests: Iterable[str],
+    replay_tests: Iterable[str],
+    dependency_fail_closed_rationale: str,
+    implementation_mutation_rationale: str = "Fail-closed capability gate verified by negative tests.",
+    supported_profiles: Iterable[str] = ("traditional", "commander_duel", "commander_review"),
+    required_evidence: Iterable[str] = (
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay",
+    ),
+    status: str = "trusted",
+    version: int = 1,
+) -> dict[str, Any]:
+    """Build a capability registry entry preserving exact caller metadata strings."""
+    return {
+        "id": cap_id,
+        "version": version,
+        "status": status,
+        "supported_profiles": list(supported_profiles),
+        "official_rules": list(official_rules),
+        "dependencies": list(dependencies),
+        "implementation_components": list(implementation_components),
+        "applicability": {
+            "summary": summary,
+            "inputs": list(inputs),
+            "outputs": list(outputs),
+            "exclusions": list(exclusions),
+        },
+        "required_evidence": list(required_evidence),
+        "positive_tests": list(positive_tests),
+        "negative_tests": list(negative_tests),
+        "interaction_tests": list(interaction_tests),
+        "multiplayer_tests": list(multiplayer_tests),
+        "privacy_tests": list(privacy_tests),
+        "replay_tests": list(replay_tests),
+        "blockers": [],
+        "dependency_fail_closed_status": "passed",
+        "dependency_fail_closed_rationale": dependency_fail_closed_rationale,
+        "implementation_mutation_status": "killed",
+        "implementation_mutation_rationale": implementation_mutation_rationale,
+    }
+
+
+def extend_registry_with_templates(
+    registry_path: Path | str,
+    specs: Iterable[tuple[str, str, dict[str, Any]]],
+    *,
+    evidence_fingerprint: str | None = None,
+    demote: str | None = None,
+    deep_copy: bool = False,
+    owns_document: bool = False,
+) -> CapabilityRegistry:
+    """Clone named template capabilities with per-id overrides and verify evidence."""
+    raw = read_capability_registry_document(Path(registry_path))
+    orig_caps = list(raw["capabilities"])
+    by_id = {entry["id"]: entry for entry in orig_caps}
+    if demote is not None:
+        for entry in orig_caps:
+            if entry["id"] == demote:
+                entry["status"] = "implemented"
+    spec_list = list(specs)
+    replace_ids = {cap_id for cap_id, _tpl_id, _overrides in spec_list}
+    caps = [entry for entry in orig_caps if entry["id"] not in replace_ids]
+    for cap_id, template_id, overrides in spec_list:
+        tpl = by_id[template_id]
+        row = copy.deepcopy(tpl) if deep_copy else dict(tpl)
+        row["id"] = cap_id
+        if demote is not None and "status" not in overrides:
+            row["status"] = "implemented" if cap_id == demote else "trusted"
+        row.update(overrides)
+        caps.append(row)
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=owns_document)
+    registry.mark_evidence_verified(
+        evidence_fingerprint if evidence_fingerprint is not None else load_default_capability_registry()._evidence_fingerprint
+    )
     return registry

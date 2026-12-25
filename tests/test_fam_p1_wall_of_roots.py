@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Wall of Roots (-0/-1 counter once-per-turn mana ability)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -29,27 +30,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl = next(c for c in raw["capabilities"] if c["id"] == "activation.source_counter_placement.fixed")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY]
-    raw["capabilities"].append({
-        **tpl,
-        "id": SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY,
-        "status": "implemented" if demote == SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY else "trusted",
-        "applicability": {
-            "summary": "Pay one fixed -0/-1 counter on the original battlefield source for a once-per-turn fixed mana ability.",
-            "inputs": ["battlefield permanent", "fixed -0/-1 source counter placement cost", "once-per-turn activation limit", "fixed mana output"],
-            "outputs": ["atomic counter placement payment", "stackless mana production", "once-per-turn usage tracking", "exact replay"],
-            "exclusions": ["selected recipients", "non-mana abilities", "tap or mana cost combinations"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY,
+                "activation.source_counter_placement.fixed",
+                {
+                    "applicability": {
+                        "summary": "Pay one fixed -0/-1 counter on the original battlefield source for a once-per-turn fixed mana ability.",
+                        "inputs": ["battlefield permanent", "fixed -0/-1 source counter placement cost", "once-per-turn activation limit", "fixed mana output"],
+                        "outputs": ["atomic counter placement payment", "stackless mana production", "once-per-turn usage tracking", "exact replay"],
+                        "exclusions": ["selected recipients", "non-mana abilities", "tap or mana cost combinations"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1WallOfRootsTests(InheritedNativeFixture, unittest.TestCase):

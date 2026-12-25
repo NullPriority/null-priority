@@ -99,17 +99,10 @@ from ..semantic_runtime.damage_removal_pestilent_redcap_runtime import (
 
 # === p2_b4_18_choices ===
 def _extract_scalar(response: Any, field_name: str) -> Any:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return response[field_name]
-        if "value" in response:
-            return response["value"]
-        if "choice" in response:
-            return response["choice"]
-        raise SemanticChoiceError(
-            f"Response mapping missing expected field {field_name!r}: {dict(response)!r}"
-        )
-    return response
+    return shared_extract_mapping_scalar(
+        response, field_name, fallback_keys=("value", "choice"), allow_non_mapping=True, raise_on_missing=True,
+        error_template="Response mapping missing expected field {field!r}: {mapping!r}",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -423,7 +416,7 @@ P2_B4_18_CHOICE_HANDLERS = (
 
 # === p2_b4_49_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_str_recursive as _extract_optional_str
-from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs
+from .semantic_choice_helpers_02 import shared_extract_dedup_coerced_refs, shared_extract_mapping_scalar
 
 
 def _extract_ref_tuple(raw: Any) -> tuple[str, ...]:

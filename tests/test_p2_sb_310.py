@@ -33,6 +33,7 @@ from quorune.semantic_runtime.draw_library_emergent_exponential_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 EMERGENT_SEQUENCE_OID = "dc859ce2-a267-481f-80d5-2cc38935baa0"
 EXPONENTIAL_GROWTH_OID = "18616f70-e30c-4ff7-b62a-55939a96ca1b"
@@ -133,15 +134,10 @@ def _make_stack_item(
     op: str,
     x_value: int | None = None,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=str(stack_id),
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=str(source_object_id),
-        x_value=x_value,
-        context={"effects": [{"op": op, "p2_b7_10_version": 1, "player": "$controller"}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=str(stack_id), label=label, controller=controller,
+        source_object_id=str(source_object_id), x_value=x_value,
+        op=op, effect_fields={"p2_b7_10_version": 1, "player": "$controller"},
     )
 
 

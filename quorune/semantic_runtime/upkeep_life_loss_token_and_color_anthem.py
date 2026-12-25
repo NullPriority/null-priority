@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
+from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -150,35 +151,15 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase MTG color letters for ``card`` at the current moment."""
-    if card is None:
-        return frozenset()
-    found: set[str] = set()
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)):
-        for c in raw_colors:
-            s = str(c).strip().upper()
-            if s:
-                found.add(s)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        override = ann.get("color_override")
-        if isinstance(override, (list, tuple, set, frozenset)):
-            return frozenset(str(c).strip().upper() for c in override if str(c).strip())
-        ann_colors = ann.get("colors")
-        if isinstance(ann_colors, (list, tuple, set, frozenset)):
-            for c in ann_colors:
-                s = str(c).strip().upper()
-                if s:
-                    found.add(s)
-    if not found:
-        rec = _card_record_for(host_or_query, card)
-        rec_colors = getattr(rec, "colors", None) if rec is not None else None
-        if isinstance(rec_colors, (list, tuple, set, frozenset)):
-            for c in rec_colors:
-                s = str(c).strip().upper()
-                if s:
-                    found.add(s)
-    return frozenset(found)
+    found = shared_card_colors_query(
+        host_or_query, card, sources=("card", "ann"), mode="union",
+        check_color_override=True,
+    )
+    if found:
+        return found
+    return shared_card_colors_query(
+        host_or_query, card, sources=("rec",), mode="union", record_for_fn=_card_record_for,
+    )
 
 
 def _is_white_creature(host_or_query: Any, card: Any) -> bool:

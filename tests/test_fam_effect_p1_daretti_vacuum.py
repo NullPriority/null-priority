@@ -3,6 +3,7 @@
 - Ghost Vacuum (#26)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -44,58 +45,53 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    new_entries = [
-        {
-            "id": MULTI_ZONE_ARTIFACT_COPY_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
-                "target.revalidate_resolution",
-                "token.creation.fixed_copy",
-            ],
-            "official_rules": ["111.1", "608.2b", "707.2"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.multi_zone_artifact_copy.MultiZoneArtifactCopyHandler",
-                "quorune.semantic_runtime.multi_zone_artifact_copy.execute_multi_zone_artifact_copy",
-                "quorune.semantic_runtime.multi_zone_artifact_copy.multi_zone_artifact_copy_template",
-            ],
-        },
-        {
-            "id": GHOST_VACUUM_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
-                "activation.source_zone_change.fixed",
-                "target.revalidate_resolution",
-                "zone.change.destination_replacement",
-            ],
-            "official_rules": ["122.1b", "406.1", "607.2a", "608.2b", "613.1d", "613.4b"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.ghost_vacuum.ExileGraveyardCardForGhostVacuumHandler",
-                "quorune.semantic_runtime.ghost_vacuum.ReturnGhostVacuumCreaturesHandler",
-                "quorune.semantic_runtime.ghost_vacuum.paired_ghost_vacuum_exile",
-                "quorune.semantic_runtime.ghost_vacuum.execute_ghost_vacuum_exile",
-                "quorune.semantic_runtime.ghost_vacuum.execute_ghost_vacuum_return",
-            ],
-        },
-    ]
-    for entry in new_entries:
-        for key, value in template.items():
-            entry.setdefault(key, value)
-    new_ids = {entry["id"] for entry in new_entries}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
-    raw["capabilities"].extend(new_entries)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+    _common = {
+        "version": 1,
+        "status": "trusted",
+        "blockers": [],
+        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+    }
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                MULTI_ZONE_ARTIFACT_COPY_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    **_common,
+                    "dependencies": ["target.revalidate_resolution", "token.creation.fixed_copy"],
+                    "official_rules": ["111.1", "608.2b", "707.2"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.multi_zone_artifact_copy.MultiZoneArtifactCopyHandler",
+                        "quorune.semantic_runtime.multi_zone_artifact_copy.execute_multi_zone_artifact_copy",
+                        "quorune.semantic_runtime.multi_zone_artifact_copy.multi_zone_artifact_copy_template",
+                    ],
+                },
+            ),
+            (
+                GHOST_VACUUM_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    **_common,
+                    "dependencies": [
+                        "activation.source_zone_change.fixed",
+                        "target.revalidate_resolution",
+                        "zone.change.destination_replacement",
+                    ],
+                    "official_rules": ["122.1b", "406.1", "607.2a", "608.2b", "613.1d", "613.4b"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.ghost_vacuum.ExileGraveyardCardForGhostVacuumHandler",
+                        "quorune.semantic_runtime.ghost_vacuum.ReturnGhostVacuumCreaturesHandler",
+                        "quorune.semantic_runtime.ghost_vacuum.paired_ghost_vacuum_exile",
+                        "quorune.semantic_runtime.ghost_vacuum.execute_ghost_vacuum_exile",
+                        "quorune.semantic_runtime.ghost_vacuum.execute_ghost_vacuum_return",
+                    ],
+                },
+            ),
+        ],
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:

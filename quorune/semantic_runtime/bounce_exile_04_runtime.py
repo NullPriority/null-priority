@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_draw_cards_list,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b2_09_runtime ===
@@ -812,36 +813,13 @@ def _move_card_zone(
     controller: str,
     exiling_controller: str | None = None,
 ) -> None:
-    oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or controller)
-    if callable(getattr(sink, "move_card", None)) and callable(
-        getattr(sink, "active_seats", None)
-    ):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        kwargs: dict[str, Any] = {"controller": controller}
-        if destination == "exile" and exiling_controller is not None:
-            kwargs["exiling_controller"] = exiling_controller
-        ZoneTransitionOwner(sink).move_card(oid, destination, **kwargs)
-        return
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", "") or owner)
-    players = getattr(state, "players", None) or {}
-    for pseat in dict.fromkeys((old_controller, owner, controller)):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = destination
-    card.controller = controller
-    if destination != "battlefield":
-        card.tapped = False
-    dest_ps = players.get(controller)
-    if dest_ps is not None:
-        dest_zone = dest_ps.zones.setdefault(destination, [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
+    shared_move_card_zone_dispatch(
+        sink, card, destination, owner_seat=owner, controller=controller,
+        exiling_controller=exiling_controller, dispatch_order="zto_only",
+        zto_guard="sink_move_and_active_seats", catch_dispatch=False,
+        remove_mode="old_ctrl_and_owner", reset_tapped=(destination != "battlefield"),
+    )
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> list[str]:

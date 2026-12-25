@@ -663,7 +663,7 @@ P2_B4_06_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_52_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
-from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
+from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple, shared_extract_normalized_mode_for_keys
 
 
 def _extract_mode(response: Any) -> str:
@@ -680,11 +680,7 @@ def _extract_mode(response: Any) -> str:
 
 
 def _extract_bottom_order(response: Any) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get("bottom_order")
-        if isinstance(raw, (list, tuple)):
-            return tuple(str(x) for x in raw if x)
-    return ()
+    return shared_extract_mapping_str_tuple(response, "bottom_order")
 
 
 def _resolve_mana_spent(effect: Mapping[str, Any], context: Any, source_ref: str) -> int:

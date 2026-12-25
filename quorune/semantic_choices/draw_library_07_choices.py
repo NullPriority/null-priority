@@ -792,16 +792,13 @@ P2_B6_58_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_06_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_bottom_order(response: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
-    if isinstance(response, Mapping):
-        raw = response.get("bottom_order")
-        if isinstance(raw, (list, tuple)) and all(isinstance(r, str) for r in raw):
-            return tuple(raw)
-    return fallback
+    return shared_extract_mapping_str_tuple(response, "bottom_order", fallback=fallback, require_all_str=True)
 
 
 @dataclass(frozen=True)

@@ -180,36 +180,16 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
-    """Move ``card`` to exile (lazily using ``ZoneTransitionOwner`` when available)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
+    """Move ``card`` to exile under ``exiling_controller`` using ``ZoneTransitionOwner``."""
     card_owner = _card_owner(card)
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(
-            object_id,
-            "exile",
-            controller=card_owner,
-            exiling_controller=exiling_controller,
-        )
-        return True
-    except Exception:
-        pass
-    # Lightweight fallback for direct test sinks without full engine wiring
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(card_owner)
-    if dest_player is not None:
-        dest_player.zones.setdefault("exile", []).append(object_id)
-    card.zone = "exile"
-    card.controller = card_owner
-    return True
+    if not card_owner:
+        return False
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "exile", owner_seat=card_owner, controller=card_owner,
+        exiling_controller=exiling_controller, dispatch_order="zto_only", zto_guard="always",
+        zto_controller_mode="omit", remove_mode="all_players_all_zones",
+        dedup_append=False, require_oid=True, return_bool=True,
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +259,7 @@ def validate_teamwork_payment(
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # ---------------------------------------------------------------------------

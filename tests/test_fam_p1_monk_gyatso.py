@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Monk Gyatso (optional event-bound airbend)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -33,27 +34,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.airbend_creature_set")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY]
-    raw["capabilities"].append({
-        **tpl,
-        "id": TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
-        "status": "implemented" if demote == TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY else "trusted",
-        "applicability": {
-            "summary": "Optionally airbend the originally targeted other controlled creature on target announcement.",
-            "inputs": ["normalized target announcement event", "other controlled creature", "optional controller choice"],
-            "outputs": ["optional exile with airbend {2} cast permission", "exact replay"],
-            "exclusions": ["self targeting", "opponent creatures", "mandatory airbend", "targeted triggers"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
+                "keyword_action.airbend_creature_set",
+                {
+                    "applicability": {
+                        "summary": "Optionally airbend the originally targeted other controlled creature on target announcement.",
+                        "inputs": ["normalized target announcement event", "other controlled creature", "optional controller choice"],
+                        "outputs": ["optional exile with airbend {2} cast permission", "exact replay"],
+                        "exclusions": ["self targeting", "opponent creatures", "mandatory airbend", "targeted triggers"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):

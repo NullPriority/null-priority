@@ -1,6 +1,7 @@
 """The chapter targets an opponent's artifact, enchantment, or tapped creature."""
 from _quorune_rules_native import native_yojimbo_exile_text, native_opponent_artifact_enchantment_or_tapped_creature
 from ..replacement.immutable import FrozenMap
+from .dependency_validators import has_plain_battlefield_event
 PREDICATE='opponent_artifact_enchantment_or_tapped_creature'
 MECHANIC='opponent-artifact-enchantment-or-tapped-creature-exile'
 CAPABILITY='target.permanent.opponent_artifact_enchantment_tapped_creature'
@@ -21,7 +22,7 @@ def node_dependencies(effects_,target_schema_,mechanics):
 def runtime_dependencies(program):
     if program.target_schema is None or program.target_schema.get('predicate')!=PREDICATE:return ()
     required=node_dependencies(program.effects,program.target_schema,set(program.coverage))
-    if not required or program.event!='saga.chapter.1' or program.active_zone!='battlefield' or program.event_condition is not None or program.cost_schema is not None or program.handlers:
+    if not required or not has_plain_battlefield_event(program,'saga.chapter.1',None):
         raise ValueError('Mixed tapped target requires its exact first Saga chapter')
     return required
 

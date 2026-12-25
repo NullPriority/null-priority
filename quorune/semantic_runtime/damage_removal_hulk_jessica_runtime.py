@@ -23,6 +23,10 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_06 import (
+    shared_card_has_keyword,
+    shared_card_power_query,
+)
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -153,66 +157,22 @@ def _is_targetable_by_hulk_smash(
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    kws = _card_keywords(host_or_query, card)
-    if "indestructible" in kws:
+    if "indestructible" in _card_keywords(host_or_query, card):
         return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("indestructible") is True:
-        return True
-    return False
+    return shared_card_has_keyword(
+        host_or_query, card, "indestructible", sources=("ann",), ann_keys=(),
+        check_ann_self_flag=True, flag_strict_true=True,
+    )
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power using Layer 7c when available."""
-    oid = str(getattr(card, "object_id", "") or "")
-    host = getattr(host_or_query, "host", host_or_query)
-    if oid and hasattr(host, "effective_power"):
-        try:
-            val = host.effective_power(oid, _maximum_layer=None)
-            if isinstance(val, int) and not isinstance(val, bool):
-                return val
-        except TypeError:
-            try:
-                val = host.effective_power(oid)
-                if isinstance(val, int) and not isinstance(val, bool):
-                    return val
-            except Exception:
-                pass
-        except Exception:
-            pass
-    if oid and hasattr(host, "_numeric_stat"):
-        try:
-            val = host._numeric_stat(oid, "power")
-            if isinstance(val, int) and not isinstance(val, bool):
-                return val
-        except Exception:
-            pass
-    base_power = 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("power") is not None:
-        try:
-            base_power = int(ann["power"])
-        except (TypeError, ValueError):
-            base_power = 0
-    else:
-        rec = _lookup_card_record(host_or_query, card)
-        raw_power = getattr(rec, "power", None) if rec is not None else getattr(card, "power", None)
-        if raw_power is not None:
-            try:
-                base_power = int(raw_power)
-            except (TypeError, ValueError):
-                base_power = 0
-    mod = 0
-    if isinstance(ann, Mapping):
-        try:
-            mod += int(ann.get("power_mod", 0) or 0)
-        except (TypeError, ValueError):
-            pass
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        mod += int(counters.get("+1/+1", 0) or 0)
-        mod -= int(counters.get("-1/-1", 0) or 0)
-    return base_power + mod
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
+        base_sources=("ann", "rec", "card"), record_for_fn=_lookup_card_record,
+        try_host_attr=True, pass_max_layer_none=True,
+        add_counters=True, ann_mod_keys=("power_mod",), default=0,
+    ))
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list

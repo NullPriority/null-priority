@@ -198,40 +198,17 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
-def _move_card_to_hand(sink: Any, card: Any, owner: str) -> bool:
-    """Move ``card`` from library to ``owner``'s hand using ZoneTransitionOwner."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        mover = ZoneTransitionOwner(sink)
-        mover.move_card(object_id, "hand")
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x for x in src_zone if x != object_id and x != getattr(card, "ref", None)
-                ]
-            hand = zones.get("hand")
-            if isinstance(hand, list) and object_id not in hand:
-                hand.append(object_id)
-    card.zone = "hand"
-    card.controller = owner
-    return True
+def _move_card_to_hand(sink: Any, card: Any, actor: str) -> bool:
+    """Move ``card`` to its owner's hand using ``ZoneTransitionOwner``."""
+    owner_seat = _card_owner(card) or actor
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="zto_only", zto_guard="always", remove_mode="all_players_all_zones",
+        require_oid=True, return_bool=True,
+    ))
 
 
 def _shuffle_library(sink: Any, player_id: str, turn_sequence: int) -> int:

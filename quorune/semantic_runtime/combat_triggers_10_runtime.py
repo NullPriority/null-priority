@@ -15,6 +15,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b4_01_runtime ===
@@ -794,39 +795,11 @@ def is_warrior_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    if hasattr(host_or_query, "_numeric_stat"):
-        try:
-            raw_num = host_or_query._numeric_stat(card.object_id, "power")
-            if isinstance(raw_num, int) and not isinstance(raw_num, bool):
-                return raw_num
-        except Exception:
-            pass
-    if hasattr(host_or_query, "_effective_card_data"):
-        try:
-            effective = host_or_query._effective_card_data(card)
-            raw_p = effective.get("power") if isinstance(effective, Mapping) else None
-            if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-                return raw_p
-            if isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
-                return int(raw_p.strip())
-        except Exception:
-            pass
-    # Fallback when called with a minimal host or bare GameState
-    raw = getattr(card, "power", None)
-    if raw is None:
-        card_db = getattr(host_or_query, "card_db", None)
-        oracle_id = getattr(card, "oracle_id", None)
-        if card_db is not None and oracle_id:
-            info = card_db.by_oracle_id(oracle_id)
-            raw = getattr(info, "power", None) if info is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("numeric_stat", "effective_data"),
+        base_sources=("card", "db"), db_attr="card_db", db_lookup="by_oracle_id",
+        add_counters=True, default=0,
+    ))
 
 
 def count_warriors_controlled(host_or_query: Any, controller: str) -> int:

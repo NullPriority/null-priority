@@ -4,6 +4,7 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -43,65 +44,62 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    new_entries = [
-        {
-            "id": CONTROLLER_REDIRECTION_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["damage.prevention.order", "damage.replacement.order"],
-            "official_rules": ["608.2b", "614.1", "614.9", "615.1", "615.5"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.rules.chosen_damage_redirection.chosen_damage_redirection_subjects",
-                "quorune.damage_modifier_state.DamageRedirectionEffect",
-                "quorune.damage_prevention.collect_damage_modifier_effects",
-                "quorune.compiler.activated_mana_nodes._compiled_activated_effect",
-            ],
-        },
-        {
-            "id": "zone.move.owned_commanders_and_shuffle_graveyard",
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["zone.shuffle.whole_graveyard", "zone.change.destination_replacement"],
-            "official_rules": ["400.7", "608.2b", "701.24a", "903.3", "903.9b"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.graveyard_recycling_model.GraveyardRecyclingSpec",
-                "quorune.rules.graveyard_recycling.resolve_graveyard_recycling",
-                "quorune.compiler.graveyard_recycling_templates.graveyard_recycling_template",
-            ],
-        },
-        {
-            "id": LOOK_RANDOM_HAND_CARD_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": ["target.revalidate_resolution", "trigger.delayed.fixed_next_turn_draw"],
-            "official_rules": ["402.3", "608.2b", "608.2c", "608.2h"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
-                "quorune.semantic_runtime.random_hand_look.LookRandomHandCardHandler",
-                "quorune.semantic_runtime.random_hand_look.execute_look_random_hand_card",
-                "quorune.semantic_runtime.random_hand_look.random_hand_look_delayed_draw_template",
-            ],
-        },
-    ]
-    for entry in new_entries:
-        for key, value in template.items():
-            entry.setdefault(key, value)
-    new_ids = {entry["id"] for entry in new_entries}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
-    raw["capabilities"].extend(new_entries)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+    _common = {
+        "version": 1,
+        "status": "trusted",
+        "blockers": [],
+        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+    }
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                CONTROLLER_REDIRECTION_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    **_common,
+                    "dependencies": ["damage.prevention.order", "damage.replacement.order"],
+                    "official_rules": ["608.2b", "614.1", "614.9", "615.1", "615.5"],
+                    "implementation_components": [
+                        "quorune.rules.chosen_damage_redirection.chosen_damage_redirection_subjects",
+                        "quorune.damage_modifier_state.DamageRedirectionEffect",
+                        "quorune.damage_prevention.collect_damage_modifier_effects",
+                        "quorune.compiler.activated_mana_nodes._compiled_activated_effect",
+                    ],
+                },
+            ),
+            (
+                "zone.move.owned_commanders_and_shuffle_graveyard",
+                "zone.shuffle.whole_graveyard",
+                {
+                    **_common,
+                    "dependencies": ["zone.shuffle.whole_graveyard", "zone.change.destination_replacement"],
+                    "official_rules": ["400.7", "608.2b", "701.24a", "903.3", "903.9b"],
+                    "implementation_components": [
+                        "quorune.graveyard_recycling_model.GraveyardRecyclingSpec",
+                        "quorune.rules.graveyard_recycling.resolve_graveyard_recycling",
+                        "quorune.compiler.graveyard_recycling_templates.graveyard_recycling_template",
+                    ],
+                },
+            ),
+            (
+                LOOK_RANDOM_HAND_CARD_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    **_common,
+                    "dependencies": ["target.revalidate_resolution", "trigger.delayed.fixed_next_turn_draw"],
+                    "official_rules": ["402.3", "608.2b", "608.2c", "608.2h"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.random_hand_look.LookRandomHandCardHandler",
+                        "quorune.semantic_runtime.random_hand_look.execute_look_random_hand_card",
+                        "quorune.semantic_runtime.random_hand_look.random_hand_look_delayed_draw_template",
+                    ],
+                },
+            ),
+        ],
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:

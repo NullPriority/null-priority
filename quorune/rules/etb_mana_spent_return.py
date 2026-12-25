@@ -17,6 +17,7 @@ import re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES
 from .rdup_2_common import clean_effect, normalize_clause, validate_resolving_trigger
@@ -113,11 +114,7 @@ def program_dependencies(program) -> tuple[str, ...]:
     ):
         return ()
     if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or bool(program.event_condition)
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
+        not has_plain_battlefield_event(program, EVENT, None)
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
         or len(program.effects) != 1
         or FrozenMap(program.target_schema or {}) != FrozenMap(target_schema())

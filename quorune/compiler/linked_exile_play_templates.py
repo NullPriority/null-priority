@@ -4,8 +4,8 @@ from dataclasses import replace
 from hashlib import sha256
 
 from . import regex_working_set as re
+from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules.linked_death_upkeep import SOURCE_COMBAT_DAMAGE, UPKEEP_CONDITION
 from ..rules.linked_exile_play import (
@@ -112,12 +112,6 @@ def _binding_id(oracle_id: str, face_id: str, *lines: int) -> str:
     return LINKED_ABILITY_BINDING_PREFIX + sha256(identity.encode("utf-8")).hexdigest()[:24]
 
 
-def _gate(deps, *, capability_registry, capability_profile):
-    return explicit_capabilities_gate(
-        deps, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-
-
 def _lower_paired_nodes(nodes, residuals, *, source_name, oracle_id, face_id,
                         capability_registry, capability_profile):
     producers = [(node, mode) for node in nodes if (mode := _match_top_producer(node, source_name)) is not None]
@@ -138,8 +132,8 @@ def _lower_paired_nodes(nodes, residuals, *, source_name, oracle_id, face_id,
         if require_opponent_lost_life
         else PERMISSION_BASE_DEPENDENCIES
     )
-    producer_gate = _gate(producer_deps, capability_registry=capability_registry, capability_profile=capability_profile)
-    reader_gate = _gate(reader_deps, capability_registry=capability_registry, capability_profile=capability_profile)
+    producer_gate = explicit_capabilities_gate(producer_deps, capability_registry=capability_registry, capability_profile=capability_profile)
+    reader_gate = explicit_capabilities_gate(reader_deps, capability_registry=capability_registry, capability_profile=capability_profile)
     if (
         producer_gate.blockers or producer_gate.closure is None
         or reader_gate.blockers or reader_gate.closure is None
@@ -153,34 +147,28 @@ def _lower_paired_nodes(nodes, residuals, *, source_name, oracle_id, face_id,
     retired = set(producer.residual_ids).union(reader.residual_ids)
     residuals[:] = [value for value in residuals if value.residual_id not in retired]
     lowered = {
-        producer.node_id: replace(
+        producer.node_id: replace_with_trusted_gate(
             producer,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            producer_gate,
+            merge_runtime_coverage=False,
             event=event,
             event_condition=condition,
             target_schema=None,
             effects=(linked_exile_play_top_effect(binding, mode),),
             handlers=(),
             template_id=f"linked-exile-play-{mode.replace('_', '-')}-v1",
-            **producer_gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities",),
         ),
-        reader.node_id: replace(
+        reader.node_id: replace_with_trusted_gate(
             reader,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            reader_gate,
+            merge_runtime_coverage=False,
             event=LINKED_EXILE_PLAY_EVENT,
             event_condition=None,
             target_schema=None,
             effects=(),
             handlers=(spec.descriptor(),),
             template_id="linked-exile-play-permission-v1",
-            **reader_gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities",),
         ),
     }
@@ -195,7 +183,7 @@ def _lower_etb_graveyard_play(nodes, residuals, *, source_name, oracle_id, face_
         if not _match_etb_graveyard_play(node, source_name):
             updated.append(node)
             continue
-        gate = _gate(
+        gate = explicit_capabilities_gate(
             GRAVEYARD_PLAY_DEPENDENCIES,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
@@ -205,19 +193,16 @@ def _lower_etb_graveyard_play(nodes, residuals, *, source_name, oracle_id, face_
             continue
         binding = _binding_id(oracle_id, face_id, node.span.line)
         retired.update(node.residual_ids)
-        updated.append(replace(
+        updated.append(replace_with_trusted_gate(
             node,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            gate,
+            merge_runtime_coverage=False,
             event="permanent.enter.self",
             event_condition=None,
             target_schema=own_graveyard_permanent_target_schema(),
             effects=(linked_exile_play_graveyard_effect(binding),),
             handlers=(),
             template_id="linked-exile-play-etb-graveyard-permanent-v1",
-            **gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities",),
         ))
     if retired:
@@ -252,12 +237,12 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
         return nodes
     (producer,) = producers
     (reader,) = readers
-    producer_gate = _gate(
+    producer_gate = explicit_capabilities_gate(
         LINKED_DRAW_EXILE_PLAY_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    reader_gate = _gate(
+    reader_gate = explicit_capabilities_gate(
         PERMISSION_PER_PLAYER_DRAW_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
@@ -272,34 +257,28 @@ def _lower_draw_exile_pair(nodes, residuals, *, source_name, oracle_id, face_id,
     retired = set(producer.residual_ids).union(reader.residual_ids)
     residuals[:] = [value for value in residuals if value.residual_id not in retired]
     lowered = {
-        producer.node_id: replace(
+        producer.node_id: replace_with_trusted_gate(
             producer,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            producer_gate,
+            merge_runtime_coverage=False,
             event="draw",
             event_condition=None,
             target_schema=None,
             effects=(),
             handlers=(linked_draw_exile_play_descriptor(binding),),
             template_id="linked-draw-exile-play-replacement-v1",
-            **producer_gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities", "cr-614-replacement-effects"),
         ),
-        reader.node_id: replace(
+        reader.node_id: replace_with_trusted_gate(
             reader,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            reader_gate,
+            merge_runtime_coverage=False,
             event=LINKED_EXILE_PLAY_EVENT,
             event_condition=None,
             target_schema=None,
             effects=(),
             handlers=(spec.descriptor(),),
             template_id="linked-exile-play-per-player-turn-permission-v1",
-            **reader_gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities",),
         ),
     }
@@ -346,12 +325,12 @@ def _lower_activated_exile_return_pair(nodes, residuals, *, source_name, oracle_
         return nodes
     (exiler,) = exilers
     (returner,) = returners
-    exile_gate = _gate(
+    exile_gate = explicit_capabilities_gate(
         ACTIVATED_EXILE_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    return_gate = _gate(
+    return_gate = explicit_capabilities_gate(
         ACTIVATED_RETURN_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
@@ -372,19 +351,16 @@ def _lower_activated_exile_return_pair(nodes, residuals, *, source_name, oracle_
             **exile_gate.node_capabilities(closure_is_not_none=True),
             mechanics=tuple(dict.fromkeys((*exiler.mechanics, "cr-607-linked-abilities"))),
         ),
-        returner.node_id: replace(
+        returner.node_id: replace_with_trusted_gate(
             returner,
-            lowerable=True,
-            exact=True,
-            residual_ids=(),
+            return_gate,
+            merge_runtime_coverage=False,
             event="activate",
             event_condition=None,
             target_schema=None,
             effects=(linked_exile_activated_return_effect(binding),),
             handlers=(),
             template_id="linked-exile-activated-return-battlefield-v1",
-            **return_gate.node_capabilities(closure_is_not_none=True),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-607-linked-abilities",),
         ),
     }

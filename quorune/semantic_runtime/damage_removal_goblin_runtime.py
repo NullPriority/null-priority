@@ -95,6 +95,7 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_artifact(host: Any, card: Any) -> bool:
@@ -136,28 +137,12 @@ def _resolve_seed(sink: Any) -> Any:
 
 
 def _move_to_graveyard(sink: Any, card: Any, *, actor: str, reason: str) -> None:
-    move_card = getattr(sink, "move_card", None)
-    if callable(move_card):
-        move_card(
-            card.object_id,
-            "graveyard",
-            reason=reason,
-        )
-        return
-    owner = getattr(card, "owner", None) or getattr(card, "controller", None) or actor
-    prev_zone = getattr(card, "zone", None)
-    if prev_zone:
-        prev_player = sink.state.players.get(getattr(card, "controller", owner))
-        if prev_player is not None and prev_zone in prev_player.zones:
-            if card.object_id in prev_player.zones[prev_zone]:
-                prev_player.zones[prev_zone].remove(card.object_id)
-    owner_player = sink.state.players.get(owner)
-    if owner_player is not None and "graveyard" in owner_player.zones:
-        owner_player.zones["graveyard"].append(card.object_id)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
-    card.zone_change_counter = int(getattr(card, "zone_change_counter", 0)) + 1
+    owner = str(getattr(card, "owner", None) or actor)
+    shared_move_card_zone_dispatch(
+        sink, card, "graveyard", owner_seat=owner, controller=owner, reason=reason,
+        dispatch_order="sink_only", sink_include_reason=True,
+        remove_mode="old_ctrl_and_owner", reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def _emit_event(

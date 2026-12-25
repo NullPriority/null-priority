@@ -44,6 +44,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 ENTS_FURY_OID = "6bc3c7fd-e371-467f-973c-4c9f0d1ba0bc"
 GOLLUM_OID = "3fb5c9a6-3fab-4109-875b-83c92518c5eb"
@@ -152,14 +153,9 @@ def _make_stack_item(
     source_object_id: str,
     op: str,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [{"op": op, "controller": controller}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, op=op, effect_fields={"controller": controller},
     )
 
 

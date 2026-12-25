@@ -47,6 +47,7 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     retether_can_enchant_creature,
     role_token_characteristics,
 )
+from session_fixture_support import create_direct_state_engine
 
 CARD_DB_PATH = os.environ.get(
     "MTG_CARD_DB",
@@ -55,28 +56,18 @@ CARD_DB_PATH = os.environ.get(
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
-    db = CardDatabase(CARD_DB_PATH)
-    config = GameConfig(seed=67)
-    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
-    state = GameState(
+    return create_direct_state_engine(
+        CardDatabase(CARD_DB_PATH),
         game_id="p2-sb-67-test",
-        config=config,
-        players=players,
-        cards={},
-        deck_names={seat: f"Deck {seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
-        last_normal_turn_player=seats[0],
-        control_history_version=CONTROL_HISTORY_VERSION,
-        active_player=seats[0],
-        priority_player=seats[0],
-        turn_sequence=1,
+        seed=67,
+        seats=seats,
+        player_name_fn=lambda seat: f"Player {seat}",
+        deck_name_fn=lambda seat: f"Deck {seat}",
         phase="main1",
         step="main1",
         started=True,
+        control_history_version=CONTROL_HISTORY_VERSION,
     )
-    return CommanderEngine(db, state)
 
 
 def _add_card(

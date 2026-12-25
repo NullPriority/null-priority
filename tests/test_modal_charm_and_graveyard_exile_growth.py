@@ -52,6 +52,7 @@ from quorune.semantic_runtime.modal_charm_and_graveyard_exile_growth import (
     plus_one_counter_count,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 class _FakeHost:
@@ -157,15 +158,9 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=name,
-        targets=list(targets),
-        mana_spent_counts=None,
-        context=dict(context or {}),
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind=kind, controller=controller,
+        label=name, targets=list(targets), mana_spent_counts=None, context=dict(context or {}),
     )
 
 

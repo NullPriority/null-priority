@@ -162,41 +162,17 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            sink.move_card(oid, "exile", exiling_controller=exiling_controller)
-            return
-    except Exception:
-        pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(oid, "exile", controller=exiling_controller)
-            return
-        except TypeError:
-            pass
-    # Lightweight fallback for state-only mocks.
-    state = _resolve_state(sink)
-    old_zone = getattr(card, "zone", None)
-    owner = getattr(card, "owner", None) or exiling_controller
-    players = getattr(state, "players", None) or {}
-    if old_zone and owner in players:
-        zlist = players[owner].zones.get(old_zone)
-        if isinstance(zlist, list) and oid in zlist:
-            zlist.remove(oid)
-    if owner in players:
-        exile_zone = players[owner].zones.setdefault("exile", [])
-        if oid not in exile_zone:
-            exile_zone.append(oid)
-    card.zone = "exile"
+    owner = str(getattr(card, "owner", None) or exiling_controller)
+    shared_move_card_zone_dispatch(
+        sink, card, "exile", owner_seat=owner, controller=exiling_controller,
+        exiling_controller=exiling_controller, dispatch_order="zto_then_sink",
+        zto_guard="isinstance", zto_controller_mode="omit", sink_controller_mode="always",
+        catch_type_error_only=True, remove_mode="owner_only", set_controller=False, require_oid=True,
+    )
 
 
 def _lose_life(sink: Any, seat: str, amount: int) -> None:

@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_zone_card_matching_type,
     shared_legal_battlefield_creatures_for_relation,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 # === p2_b6_47_runtime ===
@@ -153,37 +154,9 @@ def _create_token(
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
-        return
-
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for pstate in players.values():
-            src_zone = pstate.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        gy = dest_player.zones.setdefault("graveyard", [])
-        if oid not in gy:
-            gy.append(oid)
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "graveyard", owner_fallback=actor, reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def _mana_pool_total(pstate: Any) -> int:

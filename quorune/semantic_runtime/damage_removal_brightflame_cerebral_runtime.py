@@ -115,6 +115,7 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
 
 from .semantic_runtime_helpers_01 import shared_resolve_x_value_0c7b331e as _resolve_x_value
 from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -247,29 +248,11 @@ def _increment_drawn_this_turn(state: Any, pstate: Any, count: int) -> int:
     return updated
 
 
-def _move_card_to_hand(sink: Any, card: Any, seat: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "hand", controller=seat)
-        return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, "hand", controller=seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            library = zones.setdefault("library", [])
-            hand = zones.setdefault("hand", [])
-            if oid in library:
-                library.remove(oid)
-            if oid not in hand:
-                hand.append(oid)
-    card.zone = "hand"
+def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "hand", owner_fallback=controller,
+        zto_guard="sink_move_and_active_seats", remove_mode="owner_only", catch_dispatch=False,
+    )
 
 
 # ---------------------------------------------------------------------------

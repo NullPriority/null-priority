@@ -26,6 +26,7 @@ from quorune.semantic_runtime.mana_casting_sarkhan_settle_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 SARKHANS_UNSEALING_OID = "c27c9514-7b5a-461a-a109-f8abafd83523"
 SETTLE_THE_SCORE_OID = "2f18bb2d-249f-4d7a-a0f7-8a285d365777"
@@ -100,17 +101,10 @@ def _make_stack_item(
     effects: list[dict],
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=f"stack-{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind="ability",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stack-{stack_id}", stack_id=stack_id, label=label, kind="ability",
+        controller=controller, source_object_id=source_object_id,
+        effects=effects, extra_context=context_extra,
     )
 
 

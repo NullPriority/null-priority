@@ -81,6 +81,7 @@ from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
+from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck
 
 _TARGET_ORACLE_IDS = (
     REVERSE_POLARITY_ORACLE_ID,
@@ -91,51 +92,31 @@ _TARGET_ORACLE_IDS = (
 
 def _build_engine(seed: int = 31031) -> tuple[CardDatabase, CommanderEngine, CommanderSession]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB31 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Island", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
+    deck = make_deck("P2 SB31 Test", "Isamaru, Hound of Konda", [("Island", 40)])
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
+
+    def _provenance(prog, closure):
+        prov = dict(prog.provenance or {})
+        fallback_hash = str(closure.get("fingerprint") or ("0" * 64))
+        prov.setdefault("source_oracle_hash", fallback_hash)
+        prov.setdefault("source_rulings_hash", fallback_hash)
+        prov.setdefault("authored_by", "p2-sb-31")
+        prov.setdefault("review_status", "stage_b_runtime_wired")
+        return prov
+
+    sem, target_keys = build_registered_semantics(
         db,
-        sem,
         records,
         trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_review",
+        promote_predicate=lambda prog: any(hasattr(e, "get") and e.get("op") in P2_B2_16_OPS for e in (prog.effects or ())),
+        promote_provenance_updater=_provenance,
+        promote_default_tests=["tests.test_p2_sb_31"],
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if any(hasattr(e, "get") and e.get("op") in P2_B2_16_OPS for e in (prog.effects or ())):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                prov = dict(prog.provenance or {})
-                fallback_hash = str(closure.get("fingerprint") or ("0" * 64))
-                prov.setdefault("source_oracle_hash", fallback_hash)
-                prov.setdefault("source_rulings_hash", fallback_hash)
-                prov.setdefault("authored_by", "p2-sb-31")
-                prov.setdefault("review_status", "stage_b_runtime_wired")
-                tests_list = list(prog.tests or ["tests.test_p2_sb_31"])
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                        provenance=prov,
-                        tests=tests_list,
-                    )
-                )
-                target_keys.add(prog.key)
-
-    config = GameConfig(seed=seed)
-    engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
+    engine = create_seeded_engine(db, decks, seed=seed, first_player="A", semantics=sem)
     orig_trusted = engine.semantic_program_is_current_trusted
 
     def _is_trusted(program):

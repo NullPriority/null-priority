@@ -27,6 +27,7 @@ from quorune.semantic_runtime.modal_spells_dimir_drown_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 OID_DIMIR_CHARM = "4d99e786-585d-4026-9253-19741fb357de"
 OID_DROWN_IN_FILTH = "59af03ba-28d0-4f15-b877-2cf3c81d66e1"
@@ -106,16 +107,9 @@ def _make_stack_item(
     kind: str = "spell",
     context: dict | None = None,
 ) -> StackItem:
-    ctx = dict(context) if context is not None else {}
-    ctx["effects"] = effects
-    return StackItem(
-        ref=stack_id,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=stack_id, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effects=effects, base_context=context,
     )
 
 

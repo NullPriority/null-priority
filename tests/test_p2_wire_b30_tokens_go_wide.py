@@ -9,7 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_registry_with_caps
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 # Constants migrated from retired quorune.compiler.p2_wire_b30_tokens_go_wide to p2_wire_specs/sb_1.json.
 DECREE_OF_JUSTICE_NAME = "Decree of Justice"
 BLINKMOTH_URN_NAME = "Blinkmoth Urn"
@@ -92,40 +92,23 @@ _EXPECTED_TEMPLATES: dict[str, tuple[str, ...]] = {
 
 
 def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["101.4", "505.1", "602.1", "603.2", "603.4", "702.29"],
-        "dependencies": list(dependencies or []),
-        "implementation_components": ["quorune.rules.p2_b30_tokens_go_wide"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_b30_tokens_go_wide_druid_of_purification_rulings"],
-        "privacy_tests": ["test_p2_wire_b30_tokens_go_wide_druidic_satchel_rulings"],
-        "replay_tests": ["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["101.4", "505.1", "602.1", "603.2", "603.4", "702.29"],
+        dependencies=list(dependencies or []),
+        implementation_components=["quorune.rules.p2_b30_tokens_go_wide"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_b30_tokens_go_wide_druid_of_purification_rulings"],
+        privacy_tests=["test_p2_wire_b30_tokens_go_wide_druidic_satchel_rulings"],
+        replay_tests=["test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 class TestP2WireB30TokensGoWideCompiler(unittest.TestCase):

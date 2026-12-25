@@ -1,5 +1,6 @@
 """Compiler, fail-closed, runtime, and replay tests for Bringer of the Last Gift (P1)."""
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -31,33 +32,30 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    entry = {
-        "id": MASS_SAC_REANIMATE_PRIOR_CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "dependencies": [
-            "trigger.condition.source_entry_cast",
-            "zone.change.destination_replacement",
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                MASS_SAC_REANIMATE_PRIOR_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    "version": 1,
+                    "status": "trusted",
+                    "blockers": [],
+                    "dependencies": ["trigger.condition.source_entry_cast", "zone.change.destination_replacement"],
+                    "official_rules": ["101.4", "400.7", "608.2b", "701.17a"],
+                    "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                    "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.MassSacrificeReanimatePriorHandler",
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.execute_mass_sac_reanimate_prior",
+                        "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.mass_sac_reanimate_prior_template",
+                    ],
+                },
+            ),
         ],
-        "official_rules": ["101.4", "400.7", "608.2b", "701.17a"],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "implementation_components": [
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.MassSacrificeReanimatePriorHandler",
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.execute_mass_sac_reanimate_prior",
-            "quorune.semantic_runtime.mass_sacrifice_reanimate_prior.mass_sac_reanimate_prior_template",
-        ],
-    }
-    for key, value in template.items():
-        entry.setdefault(key, value)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != MASS_SAC_REANIMATE_PRIOR_CAPABILITY]
-    raw["capabilities"].append(entry)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Ascent of the Worthy (p1_res2 row 10)."""
 
@@ -32,28 +33,30 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    t1 = next(row for row in raw["capabilities"] if row["id"] == "damage.redirection.controller_scope_until_cleanup")
-    t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.reanimate.fixed_target")
-    aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in aw_ids]
-    raw["capabilities"].append({
-        **t1,
-        "id": CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY,
-        "dependencies": ["damage.redirection.controller_scope_until_cleanup"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    raw["capabilities"].append({
-        **t2,
-        "id": REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY,
-        "dependencies": ["zone.reanimate.fixed_target", "counter.producer.effect_entry"],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY,
+                "damage.redirection.controller_scope_until_cleanup",
+                {
+                    "dependencies": ["damage.redirection.controller_scope_until_cleanup"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+            (
+                REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY,
+                "zone.reanimate.fixed_target",
+                {
+                    "dependencies": ["zone.reanimate.fixed_target", "counter.producer.effect_entry"],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class AscentOfTheWorthyCompilerTests(unittest.TestCase):

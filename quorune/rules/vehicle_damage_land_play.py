@@ -6,6 +6,7 @@ from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
+from .dependency_validators import require_exact_thawed_trigger
 
 
 CAPABILITY = "zone.exile.vehicle_damage_land_play"
@@ -37,12 +38,13 @@ def program_dependencies(program):
     if (program.provenance.get("template_id") != TEMPLATE and CAPABILITY not in program.capability_dependencies
             and not any(effect.get("op") == OPERATION for effect in program.effects)):
         return ()
-    if ((program.event, program.active_zone) != (EVENT, "battlefield") or program.handlers
-            or program.target_schema is not None or program.cost_schema is not None
-            or thaw_value(program.event_condition) != damage_condition()
-            or len(program.effects) != 1 or type(program.effects[0].get("schema_version")) is not int
-            or thaw_value(program.effects[0]) != compiled_effect()):
-        raise ValueError("Vehicle damage access requires its exact committed occurrence and land-only result")
+    require_exact_thawed_trigger(
+        program,
+        EVENT,
+        damage_condition(),
+        compiled_effect(),
+        "Vehicle damage access requires its exact committed occurrence and land-only result",
+    )
     return DEPENDENCIES
 
 

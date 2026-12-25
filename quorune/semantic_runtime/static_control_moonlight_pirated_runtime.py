@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -136,30 +137,11 @@ def _safe_int(value: Any, default: int = 0) -> int:
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    ann = getattr(card, "annotations", None)
-    base_power: int | None = None
-    bonus = 0
-    if isinstance(ann, Mapping):
-        copy_meta = ann.get(PIRATED_COPY_ANNOTATION_KEY)
-        if isinstance(copy_meta, Mapping) and "power" in copy_meta:
-            base_power = _safe_int(copy_meta["power"], 0)
-        if "power" in ann and base_power is None:
-            base_power = _safe_int(ann["power"], 0)
-        if "power_bonus" in ann:
-            bonus += _safe_int(ann["power_bonus"], 0)
-    if base_power is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            base_power = _safe_int(getattr(rec, "power", None), 0)
-        else:
-            base_power = 0
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        bonus += _safe_int(counters.get("+1/+1", 0), 0)
-        bonus -= _safe_int(counters.get("-1/-1", 0), 0)
-    return max(0, base_power + bonus)
+    return int(shared_card_power_query(
+        host_or_query, card, base_sources=("ann", "rec"), record_for_fn=_card_record_for,
+        copy_meta_key=PIRATED_COPY_ANNOTATION_KEY, add_counters=True,
+        ann_mod_keys=("power_bonus",), clamp_nonneg=True, default=0,
+    ))
 
 
 def _card_power_toughness(host_or_query: Any, card: Any) -> tuple[str, str]:

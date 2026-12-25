@@ -21,6 +21,10 @@ from ..continuous_effect_state import (
     resolution_effect_source,
 )
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import (
+    shared_battlefield_creature_refs_query,
+    shared_card_power_query,
+)
 
 
 # === p2_b4_36_runtime ===
@@ -560,36 +564,10 @@ def _is_damage_target_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            raw = data.get("power")
-            if raw is not None:
-                try:
-                    return int(raw)
-                except (TypeError, ValueError):
-                    pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        raw = ann.get("power")
-        if raw is not None:
-            try:
-                return int(raw)
-            except (TypeError, ValueError):
-                pass
-    db = getattr(host_or_query, "db", None)
-    if db is not None:
-        printed = getattr(card, "printed_name", "")
-        if printed:
-            try:
-                rec = db.lookup(printed)
-                raw = getattr(rec, "power", None)
-                if raw is not None:
-                    return int(raw)
-            except Exception:
-                pass
-    return 0
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("effective_data",),
+        base_sources=("ann", "db"), db_attr="db", db_lookup="lookup", default=0,
+    ))
 
 
 def legal_players(host_or_query: Any) -> tuple[str, ...]:
@@ -603,13 +581,9 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    refs = [
-        card.ref
-        for card in state.cards.values()
-        if card.zone == "battlefield" and _is_creature(host_or_query, card)
-    ]
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_creature, sorted_refs=True,
+    )
 
 
 def controlled_battlefield_creatures(

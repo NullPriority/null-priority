@@ -42,26 +42,18 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .semantic_choice_helpers_02 import shared_extract_int_answer
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_x_value(response: Any) -> int:
-    raw: Any = response
-    if isinstance(response, Mapping):
-        for key in ("x_value", "x", "value", "choice"):
-            if key in response:
-                raw = response[key]
-                break
-        else:
-            raise SemanticChoiceError(f"Missing x_value in response: {dict(response)}")
-    if isinstance(raw, bool):
-        raise SemanticChoiceError(f"Invalid boolean X value for Crypt Rats: {raw!r}")
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, str) and raw.strip().isdigit():
-        return int(raw.strip())
-    raise SemanticChoiceError(f"Unsupported X value for Crypt Rats: {raw!r}")
+    return shared_extract_int_answer(
+        response, "x_value", ("x", "value", "choice"), allow_digit_str=True,
+        missing_error="Missing x_value in response: {mapping}",
+        bool_error="Invalid boolean X value for Crypt Rats: {raw!r}",
+        type_error="Unsupported X value for Crypt Rats: {raw!r}",
+    )
 
 
 @dataclass(frozen=True)

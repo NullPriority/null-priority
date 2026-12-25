@@ -35,6 +35,7 @@ from quorune.semantic_runtime.mana_casting_experimental_pollywog_runtime import 
     pollywog_symbiote_should_trigger,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 EXPERIMENTAL_OVERLOAD_OID = "7851e4c8-020c-4a3d-88ed-0c97609cdfed"
 POLLYWOG_SYMBIOTE_OID = "0a766368-c982-4cba-9638-c7a56978c240"
@@ -123,17 +124,9 @@ def _make_stack_item(
     effects: list[dict[str, Any]],
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effects=effects, extra_context=context_extra,
     )
 
 

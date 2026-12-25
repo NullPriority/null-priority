@@ -26,6 +26,7 @@ from quorune.stack_target_change_model import (
     matches_single_announced_stack_target,
 )
 from quorune.token_creation import PreparedTokenObject, _card_from_token_plan
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 def _make_card(
@@ -64,18 +65,10 @@ def _make_stack_item(
     modes: list[int] | None = None,
     context: dict | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack:{ref}",
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=f"{kind}:{ref}",
-        card_object_id=card_object_id,
-        source_object_id=source_object_id,
-        semantic_key=semantic_key,
-        targets=list(targets or []),
-        modes=list(modes or []),
-        context=dict(context or {}),
+    return _build_stack_item(
+        stack_id=f"stack:{ref}", ref=ref, kind=kind, controller=controller, label=f"{kind}:{ref}",
+        card_object_id=card_object_id, source_object_id=source_object_id, semantic_key=semantic_key,
+        targets=list(targets or []), modes=list(modes or []), context=dict(context or {}),
     )
 
 

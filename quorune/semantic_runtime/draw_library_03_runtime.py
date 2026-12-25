@@ -17,6 +17,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 
 # === p2_b2_21_runtime ===
@@ -878,26 +879,10 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    direct = getattr(card, "mana_value", None)
-    if direct is not None:
-        return max(0, int(direct))
-    db = getattr(host_or_query, "db", None) or getattr(host_or_query, "card_db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return max(0, int(rec.mana_value))
-        except Exception:
-            pass
-    return 0
+    return shared_resolve_mana_value(
+        host_or_query, card, sources=("eff", "ann", "card", "db"),
+        keys=("mana_value",), db_attrs=("db", "card_db"), clamp_nonneg=True,
+    )
 
 
 def greatest_owned_commander_mv(host_or_query: Any, player: str) -> int:

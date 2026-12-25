@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_06 import shared_card_has_keyword
 
 
 # === p2_b2_02_runtime ===
@@ -898,32 +899,11 @@ def _is_goblin_or_orc_type_line(type_line: str) -> bool:
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    target_kw = keyword.strip().lower()
-    if not target_kw or card is None:
-        return False
-    temp_kws = getattr(card, "temporary_keywords", None) or ()
-    for kw in temp_kws:
-        if isinstance(kw, str) and kw.strip().lower() == target_kw:
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_kws = ann.get("keywords") or ()
-        if isinstance(ann_kws, str):
-            if ann_kws.strip().lower() == target_kw:
-                return True
-        else:
-            for kw in ann_kws:
-                if isinstance(kw, str) and kw.strip().lower() == target_kw:
-                    return True
-        if ann.get(target_kw) is True:
-            return True
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_kws = getattr(rec, "keywords", None) or ()
-        for kw in rec_kws:
-            if isinstance(kw, str) and kw.strip().lower() == target_kw:
-                return True
-    return False
+    return shared_card_has_keyword(
+        host_or_query, card, keyword, sources=("card", "ann", "rec"),
+        record_for_fn=_card_record_for, card_attrs=("temporary_keywords",),
+        check_ann_self_flag=True, flag_strict_true=True, allow_str_ann_kw=True,
+    )
 
 
 

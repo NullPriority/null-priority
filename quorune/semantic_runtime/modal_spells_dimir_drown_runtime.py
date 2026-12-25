@@ -23,6 +23,10 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import (
+    shared_card_has_keyword,
+    shared_card_power_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -112,55 +116,19 @@ def _parse_int(value: Any) -> int | None:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
-    if card is None:
-        return None
-    base: int | None = None
-    anns = getattr(card, "annotations", None) or {}
-    if isinstance(anns, Mapping):
-        for key in ("power", "base_power"):
-            parsed = _parse_int(anns.get(key))
-            if parsed is not None:
-                base = parsed
-                break
-    if base is None:
-        entry = _card_db_entry(host_or_query, card)
-        if entry is not None:
-            parsed = _parse_int(getattr(entry, "power", None))
-            if parsed is not None:
-                base = parsed
-    if base is None:
-        return None
-    power_mod = 0
-    if isinstance(anns, Mapping):
-        mod = _parse_int(anns.get("power_mod"))
-        if mod is not None:
-            power_mod = mod
-        plus_one = _parse_int((anns.get("counters") or {}).get("+1/+1")) if isinstance(anns.get("counters"), Mapping) else None
-        minus_one = _parse_int((anns.get("counters") or {}).get("-1/-1")) if isinstance(anns.get("counters"), Mapping) else None
-        if plus_one:
-            power_mod += plus_one
-        if minus_one:
-            power_mod -= minus_one
-    return base + power_mod
+    return shared_card_power_query(
+        host_or_query, card, base_sources=("ann", "rec"), record_for_fn=_card_db_entry,
+        ann_keys=("power", "base_power"), ann_counters=True,
+        ann_mod_keys=("power_mod",), default=None,
+    )
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    anns = getattr(card, "annotations", None) or {}
-    if isinstance(anns, Mapping):
-        if anns.get("indestructible") or anns.get("cant_be_destroyed"):
-            return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).strip().lower() == "indestructible" for k in kws):
-                return True
-    entry = _card_db_entry(host_or_query, card)
-    if entry is not None:
-        entry_kws = getattr(entry, "keywords", None) or ()
-        if any(str(k).strip().lower() == "indestructible" for k in entry_kws):
-            return True
-    return False
+    return shared_card_has_keyword(
+        host_or_query, card, "indestructible", sources=("ann", "rec"),
+        record_for_fn=_card_db_entry, ann_bool_flags=("indestructible", "cant_be_destroyed"),
+        flag_strict_true=False,
+    )
 
 
 def _resolve_dimir_charm_mode(effect: Mapping[str, Any], item: Any) -> str:

@@ -82,7 +82,10 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 from .model import legal_refs_choice_context
-from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
+from .semantic_choice_helpers_02 import (
+    shared_extract_mapping_optional_ref,
+    shared_extract_optional_str_recursive_tm,
+)
 
 
 # === p2_b2_04_choices ===
@@ -212,12 +215,7 @@ def _row_is_land(row: Any) -> bool:
 
 
 def _extract_selected_ref(response: Mapping[str, Any], field_name: str) -> str | None:
-    val = response.get(field_name)
-    if isinstance(val, str) and val:
-        return val
-    if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-        return val[0]
-    return None
+    return shared_extract_mapping_optional_ref(response, field_name)
 
 
 # ---------------------------------------------------------------------------

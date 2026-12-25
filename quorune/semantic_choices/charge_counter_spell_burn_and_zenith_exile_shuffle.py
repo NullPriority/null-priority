@@ -35,25 +35,11 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .semantic_choice_helpers_02 import shared_extract_bool_tokens
 
 
 def _extract_bool_choice(response: Any, field_name: str) -> bool:
-    if isinstance(response, Mapping) and field_name in response:
-        raw = response[field_name]
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            val = raw.strip().lower()
-            if val in ("true", "yes", "1"):
-                return True
-            if val in ("false", "no", "0"):
-                return False
-    val = _extract_str(response, field_name).strip().lower()
-    if val in ("yes", "true", "1"):
-        return True
-    if val in ("no", "false", "0"):
-        return False
-    raise SemanticChoiceError(f"Expected boolean/yes-no choice for {field_name!r}, got {response!r}")
+    return shared_extract_bool_tokens(response, field_name, _extract_str)
 
 
 # ---------------------------------------------------------------------------

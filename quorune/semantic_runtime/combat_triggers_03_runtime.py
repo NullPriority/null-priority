@@ -37,6 +37,10 @@ from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_06 import (
+    shared_battlefield_creature_refs_query,
+    shared_card_has_keyword,
+)
 
 
 # === p2_b2_27_runtime ===
@@ -646,30 +650,11 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    kw_lower = keyword.lower()
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get(kw_lower) is True or annotations.get(f"has_{kw_lower}") is True:
-            return True
-        ann_kws = annotations.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in ann_kws):
-                return True
-        granted = annotations.get("granted_keywords")
-        if isinstance(granted, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in granted):
-                return True
-    card_kws = getattr(card, "keywords", None)
-    if isinstance(card_kws, (list, tuple, set, frozenset)):
-        if any(str(k).lower() == kw_lower for k in card_kws):
-            return True
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if isinstance(rec_kws, (list, tuple, set, frozenset)):
-            if any(str(k).lower() == kw_lower for k in rec_kws):
-                return True
-    return False
+    return shared_card_has_keyword(
+        host_or_query, card, keyword, sources=("ann", "card", "rec"),
+        record_for_fn=_lookup_card_record, ann_keys=("keywords", "granted_keywords"),
+        check_ann_self_flag=True, check_ann_has_flag=True, flag_strict_true=True,
+    )
 
 
 
@@ -779,19 +764,10 @@ def legal_flying_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by an opponent."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) == controller:
-            continue
-        if _is_creature_card(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
+        controller_mode="opponent", sorted_refs=False, dedup=True,
+    )
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -56,6 +56,7 @@ from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
     phyrexian_attackers_total_power,
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -69,21 +70,12 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 8401,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB84 Test",
-        [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Forest", 20),
-            DeckEntry("Plains", 20),
-        ],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB84 Test",
+        fillers=[("Forest", 20), ("Plains", 20)],
+        seats=seats,
+        seed=seed,
     )
 
 

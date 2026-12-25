@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -203,25 +204,12 @@ def _is_on_battlefield(card: Any) -> bool:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    kws: set[str] = set()
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        raw_kws = getattr(rec, "keywords", None) or ()
-        for k in raw_kws:
-            if k:
-                kws.add(str(k).casefold())
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("keywords", "temp_keywords", "granted_keywords"):
-            vals = ann.get(key)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                for k in vals:
-                    if k:
-                        kws.add(str(k).casefold())
-        for flag in ("hexproof", "shroud", "indestructible", "flying"):
-            if ann.get(flag):
-                kws.add(flag)
-    return kws
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record_for,
+        ann_keys=("keywords", "temp_keywords", "granted_keywords"),
+        flag_keys=("hexproof", "shroud", "indestructible", "flying"),
+        flag_strict_true=False, case="casefold", return_type="set",
+    )
 
 
 def _is_card_targetable_by(host_or_query: Any, card: Any, controller: str) -> bool:

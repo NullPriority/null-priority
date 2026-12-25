@@ -38,6 +38,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 AEGAR_OID = "592d847e-e3f3-425d-89f9-01ab533ad581"
 ARCANE_INVESTIGATOR_OID = "19b229c4-1c21-4c7c-a25e-4e8c1cd4ed4b"
@@ -81,18 +82,10 @@ def _make_stack_item(
     op: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": [{"op": op, "player": "$controller"}]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, card_object_id=None,
+        op=op, effect_fields={"player": "$controller"}, extra_context=extra_context,
     )
 
 

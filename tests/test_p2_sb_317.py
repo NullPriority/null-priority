@@ -25,6 +25,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 ROOKIE_MISTAKE_OID = "e51680d1-3e6c-4d1b-9705-36f73d7328cf"
 IRONSCALE_HYDRA_OID = "cef72b9b-91b1-47ff-ab6e-91d3c548e98b"
@@ -108,17 +109,9 @@ def _make_stack_item(
     effects: list[dict[str, Any]],
     extra_context: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": effects}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effects=effects, extra_context=extra_context,
     )
 
 

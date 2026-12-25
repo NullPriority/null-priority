@@ -8,6 +8,7 @@ from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
+from .dependency_validators import require_exact_thawed_trigger
 from .rdup_5_common import controller_upkeep_condition
 
 
@@ -44,12 +45,13 @@ def program_dependencies(program):
     if (program.provenance.get("template_id") != TEMPLATE and CAPABILITY not in program.capability_dependencies
             and not any(effect.get("op") == OFFER for effect in program.effects)):
         return ()
-    if ((program.event, program.active_zone) != (EVENT, "battlefield") or program.handlers
-            or program.target_schema is not None or program.cost_schema is not None
-            or thaw_value(program.event_condition) != _CONDITION
-            or len(program.effects) != 1 or type(program.effects[0].get("schema_version")) is not int
-            or thaw_value(program.effects[0]) != upkeep_offer()):
-        raise ValueError("Voyage requires its original upkeep and its exact optional departure")
+    require_exact_thawed_trigger(
+        program,
+        EVENT,
+        _CONDITION,
+        upkeep_offer(),
+        "Voyage requires its original upkeep and its exact optional departure",
+    )
     return DEPENDENCIES
 
 

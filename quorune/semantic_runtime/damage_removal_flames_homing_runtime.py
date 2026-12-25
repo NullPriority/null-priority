@@ -21,6 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -136,35 +137,11 @@ def _parse_int(value: Any) -> int | None:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
-    if card is None:
-        return None
-    base_power: int | None = None
-    annotations = getattr(card, "annotations", None) or {}
-    if isinstance(annotations, Mapping):
-        base_power = _parse_int(annotations.get("power"))
-    if base_power is None:
-        oracle_id = getattr(card, "oracle_id", None)
-        card_db = getattr(host_or_query, "card_db", None)
-        if oracle_id and card_db is not None:
-            by_oid = getattr(card_db, "by_oracle_id", None)
-            if callable(by_oid):
-                try:
-                    entry = by_oid(oracle_id)
-                    base_power = _parse_int(getattr(entry, "power", None))
-                except Exception:
-                    pass
-    if base_power is None:
-        return None
-    total = base_power
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        plus = _parse_int(counters.get("+1/+1")) or 0
-        minus = _parse_int(counters.get("-1/-1")) or 0
-        total += plus - minus
-    if isinstance(annotations, Mapping):
-        mod = _parse_int(annotations.get("power_modifier")) or 0
-        total += mod
-    return total
+    return shared_card_power_query(
+        host_or_query, card, base_sources=("ann", "db"),
+        db_attr="card_db", db_lookup="by_oracle_id",
+        add_counters=True, ann_mod_keys=("power_modifier",), default=None,
+    )
 
 
 def _controller_has_ferocious(host_or_query: Any, controller: str) -> bool:

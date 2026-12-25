@@ -204,47 +204,12 @@ def _move_card_to_battlefield(
     card: Any,
     controller: str,
 ) -> None:
-    oid = str(getattr(card, "object_id", ""))
-    if not oid:
-        return
-    if callable(getattr(sink, "active_seats", None)) and hasattr(sink, "move_card"):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                "battlefield",
-                controller=controller,
-                tapped=False,
-            )
-            return
-        except Exception:
-            pass
-    if hasattr(sink, "move_card"):
-        try:
-            sink.move_card(oid, "battlefield", controller=controller, tapped=False)
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_owner = str(getattr(card, "owner", "") or controller)
-    old_controller = str(getattr(card, "controller", "") or old_owner)
-    players = getattr(state, "players", None) or {}
-    for pseat in (old_controller, old_owner, controller):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    if hasattr(card, "tapped"):
-        card.tapped = False
-    ctrl_ps = players.get(controller)
-    if ctrl_ps is not None:
-        bf_zone = ctrl_ps.zones.setdefault("battlefield", [])
-        if oid not in bf_zone:
-            bf_zone.append(oid)
+    shared_move_card_zone_dispatch(
+        sink, card, "battlefield", controller=controller, tapped=False,
+        dispatch_order="zto_then_sink", zto_guard="sink_move_and_active_seats",
+        zto_include_tapped=True, sink_include_tapped=True,
+        remove_mode="old_ctrl_and_owner", reset_tapped=True, require_oid=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +219,7 @@ def _move_card_to_battlefield(
 from .semantic_runtime_helpers_04 import (
     shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

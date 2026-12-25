@@ -32,6 +32,10 @@ from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
+from .semantic_runtime_helpers_06 import (
+    shared_battlefield_creature_refs_query,
+    shared_resolve_mana_value,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -89,26 +93,10 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    direct = getattr(card, "mana_value", None)
-    if direct is not None:
-        return max(0, int(direct))
-    db = getattr(host_or_query, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "mana_value", None) is not None:
-                return max(0, int(rec.mana_value))
-        except Exception:
-            pass
-    return 0
+    return shared_resolve_mana_value(
+        host_or_query, card, sources=("eff", "ann", "card", "db"),
+        keys=("mana_value",), db_attrs=("db",), clamp_nonneg=True,
+    )
 
 
 def protection_racket_opponents_in_turn_order(
@@ -142,19 +130,11 @@ def top_library_card(host_or_query: Any, player: str) -> Any | None:
 
 def legal_opponent_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures controlled by opponents."""
-    state = _resolve_state(host_or_query)
     opponents = set(protection_racket_opponents_in_turn_order(host_or_query, actor))
-    refs: list[str] = []
-    for card in state.cards.values():
-        if card.zone != "battlefield":
-            continue
-        if getattr(card, "phased_out", False):
-            continue
-        if card.controller not in opponents:
-            continue
-        if _is_creature(host_or_query, card):
-            refs.append(card.ref)
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_creature, controller_mode="in_set",
+        allowed_controllers=opponents, check_phased_out=True, sorted_refs=True,
+    )
 
 
 def sizzling_soloist_resolution_count_this_turn(

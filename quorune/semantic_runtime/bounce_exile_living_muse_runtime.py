@@ -29,6 +29,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered, shared_top_n_library_cards
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -97,32 +98,10 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping) and data.get("mana_value") is not None:
-            return max(0, int(data["mana_value"]))
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        state = _resolve_state(host_or_query)
-        card_db = getattr(state, "card_db", None)
-    if card_db is not None:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup) and getattr(card, "oracle_id", None):
-            row = lookup(card.oracle_id)
-            if isinstance(row, Mapping) and row.get("mana_value") is not None:
-                return max(0, int(row["mana_value"]))
-            elif row is not None:
-                mv = getattr(row, "mana_value", None)
-                if mv is not None:
-                    return max(0, int(mv))
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and ann.get("mana_value") is not None:
-        return max(0, int(ann["mana_value"]))
-    mv = getattr(card, "mana_value", None)
-    if mv is not None:
-        return max(0, int(mv))
-    return 0
+    return shared_resolve_mana_value(
+        host_or_query, card, sources=("eff", "db", "ann", "card"),
+        keys=("mana_value",), clamp_nonneg=True, check_state_db=True,
+    )
 
 
 def _is_instant_or_sorcery(host_or_query: Any, card: Any) -> bool:

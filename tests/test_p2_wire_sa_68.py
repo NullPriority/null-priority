@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_cap_entry
 SPHINX_ACTIVATE_CAPS: tuple[str, ...] = (
     'activation.energy.fixed_payment',
     'activation.energy.pay_x_draw_x_cards',
@@ -159,43 +160,25 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 def _cap_entry(
     card_name: str, cap_id: str, deps: tuple[str, ...], rules: tuple[str, ...]
 ) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "official_rules": list(rules),
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "dependencies": list(deps),
-        "implementation_components": [
-            "quorune.compiler.p2_wire_sa_68",
-            "quorune.rules.p2_sa_68",
-        ],
-        "applicability": {
-            "summary": f"Dedicated p2-sa-68 lowering for {card_name}.",
-            "inputs": ["oracle text matching canonical p2-sa-68 clause"],
-            "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-            "exclusions": ["non-matching oracle text or untrusted capability"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_68_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_sa_68_fail_closed_without_caps_or_none"],
-        "interaction_tests": ["test_p2_wire_sa_68_preserves_already_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_sa_68_rulings_tempt_with_mayhem"],
-        "privacy_tests": ["test_p2_wire_sa_68_rulings_sunken_palace"],
-        "replay_tests": ["test_p2_wire_sa_68_generated_programs_returns_list"],
-        "blockers": [],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_68.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=list(rules),
+        dependencies=list(deps),
+        implementation_components=[ "quorune.compiler.p2_wire_sa_68", "quorune.rules.p2_sa_68", ],
+        summary=f"Dedicated p2-sa-68 lowering for {card_name}.",
+        inputs=["oracle text matching canonical p2-sa-68 clause"],
+        outputs=["exact non-lowerable OracleNode gated on capability closure"],
+        exclusions=["non-matching oracle text or untrusted capability"],
+        positive_tests=["test_p2_wire_sa_68_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_68_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_68_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_68_rulings_tempt_with_mayhem"],
+        privacy_tests=["test_p2_wire_sa_68_rulings_sunken_palace"],
+        replay_tests=["test_p2_wire_sa_68_generated_programs_returns_list"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_68.",
+        implementation_mutation_rationale="Verified by fail-closed tests without capability.",
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:

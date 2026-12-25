@@ -52,6 +52,7 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import build_registered_semantics, create_direct_state_engine
 
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_sb_04.json"
 
@@ -78,62 +79,40 @@ def _make_engine(
     seat_count: int = 2,
     seed: int = 404,
 ) -> tuple[CommanderEngine, SemanticRegistry]:
-    cap_reg = load_default_capability_registry()
-    sem = SemanticRegistry()
-    records = [card_db.lookup(name) for name in cards_to_register]
-    if records:
-        register_generated_programs(
-            card_db,
-            sem,
-            records,
-            capability_registry=cap_reg,
-            capability_profile="commander_review",
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-        )
-    if promote_provisional_for_test:
-        for rec in records:
-            for prog in list(sem.programs_for_oracle(rec.oracle_id)):
-                if prog.trust_level != "trusted":
-                    closure = dict(prog.capability_closure or {})
-                    closure["trusted"] = True
-                    closure["blockers"] = []
-                    prov = dict(prog.provenance or {})
-                    if prog.event == "cast.cost":
-                        prov["card_program_admission"] = {
-                            "schema_version": 1,
-                            "oracle_ir_status": "exact",
-                            "material_residual_count": 0,
-                        }
-                    sem.put(
-                        replace(
-                            prog,
-                            trust_level="trusted",
-                            requires_arbiter=False,
-                            capability_closure=closure,
-                            provenance=prov,
-                        )
-                    )
+    def _provenance(prog, _closure):
+        prov = dict(prog.provenance or {})
+        if prog.event == "cast.cost":
+            prov["card_program_admission"] = {
+                "schema_version": 1,
+                "oracle_ir_status": "exact",
+                "material_residual_count": 0,
+            }
+        return prov
 
+    cap_reg = load_default_capability_registry()
+    records = [card_db.lookup(name) for name in cards_to_register]
+    sem, _ = build_registered_semantics(
+        card_db,
+        records,
+        capability_registry=cap_reg,
+        capability_profile="commander_review",
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_all_provisional=promote_provisional_for_test,
+        promote_provenance_updater=_provenance if promote_provisional_for_test else None,
+    )
     seats = [f"p{i}" for i in range(1, seat_count + 1)]
-    players = {seat: PlayerState(seat=seat, name=seat, life=40) for seat in seats}
-    state = GameState(
+    engine = create_direct_state_engine(
+        card_db,
         game_id=f"p2-sb-04-{seed}",
-        config=GameConfig(seed=seed, review_profile="commander_review"),
-        players=players,
-        cards={},
-        deck_names={seat: seat for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=seats,
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0]),
-        last_normal_turn_player=seats[0],
-        active_player=seats[0],
-        priority_player=seats[0],
+        seed=seed,
+        seats=seats,
+        starting_life=40,
         phase="precombat_main",
         step="precombat_main",
-        turn_sequence=1,
+        review_profile="commander_review",
+        semantics=sem,
     )
-    engine = CommanderEngine(card_db, state, sem)
     return engine, sem
 
 

@@ -6,7 +6,17 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..replacement.immutable import FrozenMap
+from ..replacement.immutable import FrozenMap, thaw_value
+
+
+def is_plain_battlefield_trigger(program: Any, event: str) -> bool:
+    """Return True when a program is an untimed, costless, handlerless battlefield event."""
+    return (
+        (program.event, program.active_zone) == (event, "battlefield")
+        and program.cost_schema is None
+        and not program.handlers
+        and program.trigger_limit is None
+    )
 
 
 def has_plain_battlefield_event(
@@ -16,11 +26,8 @@ def has_plain_battlefield_event(
 ) -> bool:
     """Return True when a program is an untimed, handlerless battlefield event."""
     return (
-        (program.event, program.active_zone) == (event, "battlefield")
+        is_plain_battlefield_trigger(program, event)
         and FrozenMap(program.event_condition or {}) == FrozenMap(event_condition or {})
-        and program.cost_schema is None
-        and not program.handlers
-        and program.trigger_limit is None
     )
 
 
@@ -33,6 +40,7 @@ def require_exact_trigger_effects(
     *,
     required_coverage: Collection[str] = (CURRENT_ABILITY_FRAGMENT_COVERAGE,),
     target_schema: Mapping[str, Any] | None = None,
+    trigger_limit: Mapping[str, Any] | None = None,
 ) -> None:
     """Fail closed unless a battlefield trigger matches its exact declaration."""
     target_matches = (
@@ -40,14 +48,46 @@ def require_exact_trigger_effects(
         if target_schema is None
         else FrozenMap(program.target_schema or {}) == FrozenMap(target_schema)
     )
+    event_matches = (
+        has_plain_battlefield_event(program, event, event_condition)
+        if trigger_limit is None
+        else (
+            (program.event, program.active_zone) == (event, "battlefield")
+            and FrozenMap(program.event_condition or {}) == FrozenMap(event_condition or {})
+            and program.cost_schema is None
+            and not program.handlers
+            and thaw_value(program.trigger_limit) == trigger_limit
+        )
+    )
     if (
-        not has_plain_battlefield_event(program, event, event_condition)
+        not event_matches
         or not isinstance(program.ability_id, str)
         or not program.ability_id.startswith("trigger:")
         or not target_matches
         or not set(required_coverage) <= set(program.coverage)
         or tuple(FrozenMap(effect) for effect in program.effects)
         != tuple(FrozenMap(effect) for effect in expected_effects)
+    ):
+        raise ValueError(error_message)
+
+
+def require_exact_thawed_trigger(
+    program: Any,
+    event: str,
+    expected_condition: Mapping[str, Any],
+    expected_effect: Mapping[str, Any],
+    error_message: str,
+) -> None:
+    """Fail closed unless a battlefield trigger matches its thawed condition and single effect."""
+    if (
+        (program.event, program.active_zone) != (event, "battlefield")
+        or program.handlers
+        or program.target_schema is not None
+        or program.cost_schema is not None
+        or thaw_value(program.event_condition) != expected_condition
+        or len(program.effects) != 1
+        or type(program.effects[0].get("schema_version")) is not int
+        or thaw_value(program.effects[0]) != expected_effect
     ):
         raise ValueError(error_message)
 

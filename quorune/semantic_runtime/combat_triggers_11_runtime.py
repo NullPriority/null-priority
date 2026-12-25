@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 
 # === p2_b2_01_runtime ===
@@ -563,37 +564,11 @@ def _is_spider(host_or_query: Any, card: Any) -> bool:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int:
-    if hasattr(host_or_query, "_numeric_stat"):
-        try:
-            return int(host_or_query._numeric_stat(card.object_id, "power"))
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    power_mod = 0
-    if isinstance(ann, Mapping):
-        power_mod = int(ann.get("power_mod", 0) or 0)
-        if "power" in ann and ann["power"] is not None:
-            try:
-                return int(ann["power"]) + power_mod
-            except (TypeError, ValueError):
-                pass
-    raw_power = getattr(card, "power", None)
-    if raw_power is not None:
-        try:
-            return int(raw_power) + power_mod
-        except (TypeError, ValueError):
-            pass
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is not None:
-        name = getattr(card, "printed_name", None) or ""
-        if name:
-            try:
-                row = card_db.lookup(name)
-                if row is not None and getattr(row, "power", None) is not None:
-                    return int(row.power) + power_mod
-            except Exception:
-                pass
-    return power_mod
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("numeric_stat",),
+        base_sources=("ann", "card", "db"), db_attr="card_db", db_lookup="lookup",
+        ann_mod_keys=("power_mod",), default=0,
+    ))
 
 
 def _log_event(

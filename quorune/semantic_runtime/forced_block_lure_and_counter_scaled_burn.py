@@ -20,6 +20,10 @@ from .semantic_runtime_helpers_01 import (
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
+from .semantic_runtime_helpers_06 import (
+    shared_card_colors_query,
+    shared_card_keywords_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,40 +119,17 @@ from .semantic_runtime_helpers_05 import (
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
-    if card is None:
-        return frozenset()
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for kw in getattr(rec, "keywords", ()) or ():
-            if kw:
-                found.add(str(kw).strip().casefold())
-    for kw in getattr(card, "temporary_keywords", ()) or ():
-        if kw:
-            found.add(str(kw).strip().casefold())
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for kw in ann.get("keywords") or ():
-            if kw:
-                found.add(str(kw).strip().casefold())
-    return frozenset(found)
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("rec", "card", "ann"), record_for_fn=_card_record_for,
+        card_attrs=("temporary_keywords",), ann_keys=("keywords",), case="casefold",
+    )
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    if card is None:
-        return frozenset()
-    found: set[str] = set()
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for col in getattr(rec, "colors", ()) or ():
-            if col:
-                found.add(str(col).strip().casefold())
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for col in ann.get("colors") or ():
-            if col:
-                found.add(str(col).strip().casefold())
-    return frozenset(found)
+    return shared_card_colors_query(
+        host_or_query, card, sources=("rec", "ann"), mode="union",
+        record_for_fn=_card_record_for, case="casefold",
+    )
 
 
 def _card_annotations(card: Any) -> Mapping[str, Any]:

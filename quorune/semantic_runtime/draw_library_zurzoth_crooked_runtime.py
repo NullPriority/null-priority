@@ -170,32 +170,16 @@ def _spend_generic_mana(player: Any, amount: int) -> bool:
 
 
 def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(card.object_id, to_zone, reason=reason)
-            return
-        except TypeError:
-            try:
-                move_fn(card.object_id, to_zone)
-                return
-            except Exception:
-                pass
-    old_owner = getattr(card, "controller", None) or getattr(card, "owner", None)
-    old_zone = getattr(card, "zone", None)
-    if old_owner and old_zone and old_owner in sink.state.players:
-        src = sink.state.players[old_owner].zones.get(old_zone)
-        if isinstance(src, list) and card.object_id in src:
-            src.remove(card.object_id)
-    dest_owner = getattr(card, "owner", None) or old_owner
-    if dest_owner and dest_owner in sink.state.players:
-        dst = sink.state.players[dest_owner].zones.get(to_zone)
-        if isinstance(dst, list) and card.object_id not in dst:
-            dst.append(card.object_id)
-    card.zone = to_zone
+    owner_seat = str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
+    shared_move_card_zone_dispatch(
+        sink, card, to_zone, owner_seat=owner_seat, controller=owner_seat, reason=reason,
+        dispatch_order="sink_only", sink_controller_mode="omit", sink_include_reason=True,
+        remove_mode="old_ctrl_and_owner", set_controller=False,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _player_turn_order(sink: Any, actor: str) -> list[str]:

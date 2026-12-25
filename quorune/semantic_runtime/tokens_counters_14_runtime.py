@@ -37,7 +37,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .semantic_runtime_helpers_06 import shared_card_keywords_query, shared_log_event_with_defaults
 
 
 # === p2_b1_w05_runtime ===
@@ -698,29 +698,12 @@ P2_B5_09_OPS: frozenset[str] = frozenset(
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    kws: set[str] = set()
-    for field in ("keywords", "temporary_keywords"):
-        raw_kws = getattr(card, field, None)
-        if raw_kws:
-            for k in raw_kws:
-                kws.add(str(k).strip().lower())
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for field in ("keywords", "granted_keywords", "temporary_keywords"):
-            vals = ann.get(field)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                for k in vals:
-                    kws.add(str(k).strip().lower())
-            elif isinstance(vals, Mapping):
-                for k in vals.keys():
-                    kws.add(str(k).strip().lower())
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if rec_kws:
-            for k in rec_kws:
-                kws.add(str(k).strip().lower())
-    return kws
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
+        card_attrs=("keywords", "temporary_keywords"),
+        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
+        ann_mapping_keys=True, return_type="set",
+    )
 
 
 def _is_targetable_by_shields_up(

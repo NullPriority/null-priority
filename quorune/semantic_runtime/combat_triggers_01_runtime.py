@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 
 # === p2_b1_w06_runtime ===
@@ -262,22 +263,10 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_keywords(host: Any, card: Any) -> set[str]:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                kws = data.get("keywords")
-                if kws is not None:
-                    return {str(k).casefold() for k in kws}
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        overrides = ann.get("copy_overrides")
-        if isinstance(overrides, Mapping) and "keywords" in overrides:
-            return {str(k).casefold() for k in (overrides.get("keywords") or ())}
-    return set()
+    return shared_card_keywords_query(
+        host, card, sources=("eff", "ann"), ann_keys=(), ann_copy_overrides=True,
+        case="casefold", return_type="set",
+    )
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:

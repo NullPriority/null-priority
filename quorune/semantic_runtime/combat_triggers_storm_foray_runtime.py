@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_record_for,
     shared_legal_battlefield_creatures_for_relation,
 )
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -133,56 +134,25 @@ def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power including +1/+1, -1/-1 counters and EOT deltas."""
-    if card is None:
-        return 0
-    base: int | None = None
-    eff_fn = getattr(host_or_query, "effective_power", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get("power")
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
+    total = int(shared_card_power_query(
+        host_or_query, card, host_sources=("effective_power_fn",),
+        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
+        add_counters=True, add_counters_on_host=True, default=0,
+    ))
     state = _resolve_state(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):
         cur_turn = _current_turn_sequence(host_or_query)
         target_ref = str(getattr(card, "ref", "") or "")
         for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
+            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
                 continue
             if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
                 continue
             d = entry.get("power_delta")
             if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
+                total += d
+    return total
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list

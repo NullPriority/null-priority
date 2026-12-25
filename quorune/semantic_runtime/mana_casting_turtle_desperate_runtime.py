@@ -175,47 +175,19 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:
     """Move ``card`` to ``zone`` (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
     dest_seat = controller or _card_owner(card)
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        if zone == "battlefield":
-            owner.move_card(object_id, zone, controller=dest_seat)
-        else:
-            owner.move_card(object_id, zone)
-        return True
-    except Exception:
-        pass
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        try:
-            if zone == "battlefield":
-                mover(object_id, zone, controller=dest_seat)
-            else:
-                mover(object_id, zone)
-            return True
-        except Exception:
-            pass
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(dest_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault(zone, []).append(object_id)
-    card.zone = zone
-    if zone == "battlefield":
-        card.controller = dest_seat
-    return True
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, zone, owner_seat=_card_owner(card), controller=dest_seat,
+        dispatch_order="zto_then_sink", zto_guard="always",
+        zto_controller_mode="battlefield_only", sink_controller_mode="battlefield_only",
+        remove_mode="all_players_all_zones", dedup_append=False,
+        only_set_controller_on_battlefield=True, require_oid=True, return_bool=True,
+    ))
 
 
 # ---------------------------------------------------------------------------

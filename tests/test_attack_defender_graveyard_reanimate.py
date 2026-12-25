@@ -9,6 +9,7 @@ import json
 import unittest
 from pathlib import Path
 from typing import Any
+from stack_item_support import make_stack_item as _build_stack_item
 
 try:
     from tests.common import resolve_pinned_card_db
@@ -212,17 +213,11 @@ def _make_stack_item(
     context: dict[str, Any] | None = None,
     targets: tuple[str, ...] = (),
 ) -> StackItem:
-    return StackItem(
-        stack_id=f"stack-{ref}",
-        ref=ref,
-        kind="triggered_ability",
-        controller=controller,
-        label=f"{RAKSHASA_DEBASER_NAME} attack trigger",
-        card_object_id="rakshasa-1",
-        source_object_id="rakshasa-1",
-        targets=targets,
-        context=dict(context or {}),
-        mana_spent_counts=None,
+    return _build_stack_item(
+        stack_id=f"stack-{ref}", ref=ref, kind="triggered_ability",
+        controller=controller, label=f"{RAKSHASA_DEBASER_NAME} attack trigger",
+        card_object_id="rakshasa-1", source_object_id="rakshasa-1",
+        targets=targets, context=dict(context or {}), mana_spent_counts=None,
     )
 
 

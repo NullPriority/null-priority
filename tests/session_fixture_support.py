@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sqlite3
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Sequence
 
 from quorune.model import CardInstance, GameState
 
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from quorune.carddb import CardDatabase
     from quorune.deck import DeckDefinition
     from quorune.engine import CommanderEngine
+    from quorune.semantics import SemanticRegistry
     from quorune.session import CommanderSession
 
 
@@ -272,3 +273,215 @@ def resolve_until_choice_or_clear(session: CommanderSession, max_steps: int = 40
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
+
+
+def build_registered_semantics(
+    db: CardDatabase,
+    records: Sequence[object],
+    *,
+    capability_registry: object | None = None,
+    capability_profile: str = "commander_review",
+    trust_level: str | None = None,
+    promote_exact_trigger_programs: bool = False,
+    promote_exact_effect_programs: bool = False,
+    promote_exact_runtime_handlers: bool = False,
+    promote_exact_capability_declarations: bool = False,
+    promote_all_provisional: bool = False,
+    promote_predicate: Callable[[object], bool] | None = None,
+    promote_provenance_updater: Callable[[object, dict[str, object]], dict[str, object]] | None = None,
+    promote_default_tests: list[str] | None = None,
+) -> tuple[SemanticRegistry, set[str]]:
+    from dataclasses import replace
+
+    from quorune.card_program_compiler import register_generated_programs
+    from quorune.semantics import SemanticRegistry
+
+    sem = SemanticRegistry()
+    record_list = list(records)
+    if record_list:
+        reg_kwargs: dict[str, object] = {
+            "capability_registry": capability_registry,
+            "capability_profile": capability_profile,
+        }
+        if trust_level is not None:
+            reg_kwargs["trust_level"] = trust_level
+        if promote_exact_trigger_programs:
+            reg_kwargs["promote_exact_trigger_programs"] = True
+        if promote_exact_effect_programs:
+            reg_kwargs["promote_exact_effect_programs"] = True
+        if promote_exact_runtime_handlers:
+            reg_kwargs["promote_exact_runtime_handlers"] = True
+        if promote_exact_capability_declarations:
+            reg_kwargs["promote_exact_capability_declarations"] = True
+        register_generated_programs(db, sem, record_list, **reg_kwargs)  # type: ignore[arg-type]
+
+    promoted_keys: set[str] = set()
+    if record_list and (promote_all_provisional or promote_predicate is not None):
+        for rec in record_list:
+            oracle_id = rec.oracle_id  # type: ignore[attr-defined]
+            for prog in list(sem.programs_for_oracle(oracle_id)):
+                if promote_predicate is not None:
+                    if not promote_predicate(prog):
+                        continue
+                elif prog.trust_level == "trusted":
+                    continue
+                closure = dict(prog.capability_closure or {})
+                closure["trusted"] = True
+                closure["blockers"] = []
+                upd: dict[str, object] = {
+                    "trust_level": "trusted",
+                    "requires_arbiter": False,
+                    "capability_closure": closure,
+                }
+                if promote_provenance_updater is not None:
+                    upd["provenance"] = promote_provenance_updater(prog, closure)
+                if promote_default_tests is not None:
+                    upd["tests"] = list(prog.tests or promote_default_tests)
+                sem.put(replace(prog, **upd))
+                promoted_keys.add(prog.key)
+    return sem, promoted_keys
+
+
+def create_seeded_engine(
+    db: CardDatabase,
+    decks: dict[str, DeckDefinition],
+    *,
+    seed: int,
+    first_player: str | None = None,
+    semantics: SemanticRegistry | None = None,
+    capability_registry: object | None = None,
+    attach_capabilities: bool = False,
+    ensure_semantics: bool = False,
+    game_id: str | None = None,
+    starting_life: int | None = None,
+    clear_hands: bool = False,
+) -> CommanderEngine:
+    from quorune.engine import CommanderEngine
+    from quorune.model import GameConfig
+    from quorune.semantics import SemanticRegistry
+
+    first = first_player if first_player is not None else next(iter(decks))
+    kwargs: dict[str, object] = {
+        "first_player": first,
+        "config": GameConfig(seed=seed),
+    }
+    if semantics is not None:
+        kwargs["semantics"] = semantics
+    engine = CommanderEngine.create(db, decks, **kwargs)  # type: ignore[arg-type]
+    if attach_capabilities and capability_registry is not None:
+        engine.capabilities = capability_registry  # type: ignore[assignment]
+    if ensure_semantics and engine.semantics is None:
+        engine.semantics = SemanticRegistry()
+    if game_id is not None:
+        engine.state.game_id = game_id
+    if starting_life is not None or clear_hands:
+        for seat in decks:
+            player = engine.state.players[seat]
+            if starting_life is not None:
+                player.life = starting_life
+            if clear_hands:
+                player.zones["hand"].clear()
+    return engine
+
+
+def create_uniform_commander_engine(
+    db: CardDatabase,
+    *,
+    deck_name: str,
+    commander: str = "Isamaru, Hound of Konda",
+    fillers: Sequence[tuple[str, int]] = (("Plains", 40),),
+    seats: Sequence[str] = ("A", "B"),
+    seed: int = 1,
+    per_seat_deck_name: bool = False,
+    semantics: SemanticRegistry | None = None,
+    capability_registry: object | None = None,
+    attach_capabilities: bool = False,
+    ensure_semantics: bool = False,
+    game_id: str | None = None,
+    starting_life: int | None = None,
+    clear_hands: bool = False,
+) -> CommanderEngine:
+    if per_seat_deck_name:
+        decks = {seat: make_deck(f"{deck_name}-{seat}", commander, list(fillers)) for seat in seats}
+    else:
+        deck = make_deck(deck_name, commander, list(fillers))
+        decks = {seat: deck for seat in seats}
+    return create_seeded_engine(
+        db,
+        decks,
+        seed=seed,
+        first_player=seats[0],
+        semantics=semantics,
+        capability_registry=capability_registry,
+        attach_capabilities=attach_capabilities,
+        ensure_semantics=ensure_semantics,
+        game_id=game_id,
+        starting_life=starting_life,
+        clear_hands=clear_hands,
+    )
+
+
+def create_direct_state_engine(
+    db: object,
+    *,
+    game_id: str,
+    seed: int,
+    seats: Sequence[str],
+    player_name_fn: Callable[[str], str] | None = None,
+    deck_name_fn: Callable[[str], str] | None = None,
+    starting_life: int | None = None,
+    phase: str = "precombat_main",
+    step: str = "precombat_main",
+    review_profile: str | None = None,
+    started: bool = False,
+    control_history_version: int | None = None,
+    rad_trigger_version: int | None = None,
+    semantics: SemanticRegistry | None = None,
+) -> CommanderEngine:
+    from quorune.engine import CommanderEngine
+    from quorune.model import GameConfig, PlayerState, TurnEntry
+
+    seat_list = list(seats)
+    players = {}
+    for seat in seat_list:
+        p_name = player_name_fn(seat) if player_name_fn is not None else seat
+        p_kwargs: dict[str, object] = {"seat": seat, "name": p_name}
+        if starting_life is not None:
+            p_kwargs["life"] = starting_life
+        players[seat] = PlayerState(**p_kwargs)  # type: ignore[arg-type]
+
+    cfg_kwargs: dict[str, object] = {"seed": seed}
+    if review_profile is not None:
+        cfg_kwargs["review_profile"] = review_profile
+
+    turn_kwargs: dict[str, object] = {"turn_id": "turn-1", "player": seat_list[0]}
+    if started:
+        turn_kwargs["extra"] = False
+
+    state_kwargs: dict[str, object] = {
+        "game_id": game_id,
+        "config": GameConfig(**cfg_kwargs),  # type: ignore[arg-type]
+        "players": players,
+        "cards": {},
+        "deck_names": {seat: (deck_name_fn(seat) if deck_name_fn is not None else seat) for seat in seat_list},
+        "commander_oracle_ids": {seat: [] for seat in seat_list},
+        "turn_order": seat_list,
+        "current_turn": TurnEntry(**turn_kwargs),  # type: ignore[arg-type]
+        "last_normal_turn_player": seat_list[0],
+        "active_player": seat_list[0],
+        "priority_player": seat_list[0],
+        "phase": phase,
+        "step": step,
+        "turn_sequence": 1,
+    }
+    if started:
+        state_kwargs["started"] = True
+    if control_history_version is not None:
+        state_kwargs["control_history_version"] = control_history_version
+    if rad_trigger_version is not None:
+        state_kwargs["rad_trigger_version"] = rad_trigger_version
+
+    state = GameState(**state_kwargs)  # type: ignore[arg-type]
+    if semantics is not None:
+        return CommanderEngine(db, state, semantics)  # type: ignore[arg-type]
+    return CommanderEngine(db, state)  # type: ignore[arg-type]

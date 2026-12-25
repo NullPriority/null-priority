@@ -3,6 +3,7 @@
 - Mosswood Dreadknight // Dread Whispers (P2 sibling)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -34,31 +35,31 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    entry = {
-        "id": GRAVEYARD_ADVENTURE_CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "dependencies": ["casting.lifecycle.adventure"],
-        "official_rules": ["400.7", "601.3", "608.2b", "715.3d"],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "implementation_components": [
-            "quorune.semantic_runtime.graveyard_adventure.GrantGraveyardAdventureHandler",
-            "quorune.semantic_runtime.graveyard_adventure.execute_grant_graveyard_adventure",
-            "quorune.semantic_runtime.graveyard_adventure.graveyard_adventure_cast_permission",
-            "quorune.semantic_runtime.graveyard_adventure.expire_graveyard_adventure_permissions",
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                GRAVEYARD_ADVENTURE_CAPABILITY,
+                "zone.shuffle.whole_graveyard",
+                {
+                    "version": 1,
+                    "status": "trusted",
+                    "blockers": [],
+                    "dependencies": ["casting.lifecycle.adventure"],
+                    "official_rules": ["400.7", "601.3", "608.2b", "715.3d"],
+                    "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                    "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+                    "implementation_components": [
+                        "quorune.semantic_runtime.graveyard_adventure.GrantGraveyardAdventureHandler",
+                        "quorune.semantic_runtime.graveyard_adventure.execute_grant_graveyard_adventure",
+                        "quorune.semantic_runtime.graveyard_adventure.graveyard_adventure_cast_permission",
+                        "quorune.semantic_runtime.graveyard_adventure.expire_graveyard_adventure_permissions",
+                    ],
+                },
+            ),
         ],
-    }
-    for key, value in template.items():
-        entry.setdefault(key, value)
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != GRAVEYARD_ADVENTURE_CAPABILITY]
-    raw["capabilities"].append(entry)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:

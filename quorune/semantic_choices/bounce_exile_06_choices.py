@@ -57,6 +57,7 @@ from .model import (
     ScalarChoice,
 )
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
+from .semantic_choice_helpers_02 import shared_extract_mapping_scalar
 from ..semantic_runtime.bounce_exile_02_runtime import (
     BOUNTY_OF_THE_LUXA_CAPABILITY,
     BOUNTY_OF_THE_LUXA_HANDLER_ID,
@@ -623,11 +624,7 @@ P2_B2_33_CHOICE_HANDLERS = (IdrisImprintChoiceHandler(),)
 
 # === p2_b3_41_choices ===
 def _extract_scalar(response: Mapping[str, Any], key: str) -> str:
-    if key in response:
-        return str(response[key])
-    if "value" in response:
-        return str(response["value"])
-    raise SemanticChoiceError(f"Missing scalar choice response for {key!r}")
+    return shared_extract_mapping_scalar(response, key, fallback_keys=("value",), coerce_str=True, raise_on_missing=True)
 
 
 # ---------------------------------------------------------------------------

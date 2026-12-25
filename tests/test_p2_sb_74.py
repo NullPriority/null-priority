@@ -56,6 +56,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     queue_gandalf_cast_trigger,
     tally_galadriel_votes,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_14.json"
@@ -64,18 +65,12 @@ _FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_74.json
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D"), seed: int = 74) -> tuple[CommanderEngine, CardDatabase]:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        "P2 SB74 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Forest", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {s: deck for s in seats}
-    cfg = GameConfig(seed=seed)
-    engine = CommanderEngine.create(
+    engine = create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=cfg,
+        deck_name="P2 SB74 Test",
+        fillers=[("Forest", 40)],
+        seats=seats,
+        seed=seed,
         semantics=SemanticRegistry(),
     )
     return engine, db

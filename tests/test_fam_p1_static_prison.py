@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Static Prison (linked exile + {E}{E}, first-main sacrifice unless {E})."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -32,42 +33,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_linked = next(c for c in raw["capabilities"] if c["id"] == "resolution.effect_program.closed_components")
-    tpl_maint = next(c for c in raw["capabilities"] if c["id"] == "trigger.source.fixed_maintenance")
-    prison_ids = {LINKED_EXILE_ENERGY_CAPABILITY, ENERGY_SOURCE_MAINTENANCE_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in prison_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_linked,
-            "id": LINKED_EXILE_ENERGY_CAPABILITY,
-            "status": "implemented" if demote == LINKED_EXILE_ENERGY_CAPABILITY else "trusted",
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (LINKED_EXILE_ENERGY_CAPABILITY, "resolution.effect_program.closed_components", {'applicability': {
                 "summary": "Resolve a closed linked-exile-until-source-leaves program followed by fixed controller energy counters.",
                 "inputs": ["single targeted opponent permanent", "paired linked_exile_return effects", "positive fixed energy gain"],
                 "outputs": ["linked exile until departure", "controller energy counter placement", "exact replay"],
                 "exclusions": ["non-energy counter suffixes", "mismatched binding ids", "variable amounts"],
-            },
-        },
-        {
-            **tpl_maint,
-            "id": ENERGY_SOURCE_MAINTENANCE_CAPABILITY,
-            "status": "implemented" if demote == ENERGY_SOURCE_MAINTENANCE_CAPABILITY else "trusted",
-            "applicability": {
+            }}),
+            (ENERGY_SOURCE_MAINTENANCE_CAPABILITY, "trigger.source.fixed_maintenance", {'applicability': {
                 "summary": "Sacrifice the original battlefield enchantment on your first main phase unless you pay fixed {E}.",
                 "inputs": ["step.begin first main phase trigger", "original battlefield source", "fixed positive energy cost"],
                 "outputs": ["optional energy payment or source sacrifice", "auto-sacrifice when energy is insufficient", "exact replay"],
                 "exclusions": ["variable energy costs", "non-source sacrifices", "non-main-phase triggers"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):

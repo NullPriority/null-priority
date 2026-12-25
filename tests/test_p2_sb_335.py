@@ -33,6 +33,7 @@ from quorune.semantic_runtime.combat_triggers_18_runtime import (
     is_demonfire_hellbent,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 DEMONFIRE_OID = "314a5c76-1a68-433b-a383-1834400254a8"
 RUBBLEBELT_RAIDERS_OID = "7904dd02-f231-4538-b1bb-81bce69309b1"
@@ -112,17 +113,9 @@ def _make_stack_item(
     effect: dict,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [effect]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effect=effect, extra_context=extra_context,
     )
 
 

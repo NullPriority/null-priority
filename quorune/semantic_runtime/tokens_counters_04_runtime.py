@@ -907,6 +907,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -991,39 +992,10 @@ def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)) and callable(
-        getattr(sink, "active_seats", None)
-    ):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "graveyard", controller=owner)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("graveyard", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "graveyard", owner_fallback=actor,
+        zto_guard="sink_move_and_active_seats", reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:

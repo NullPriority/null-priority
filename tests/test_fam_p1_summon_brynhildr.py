@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Summon: Brynhildr (Chain lore-turn exile play & Gestalt Mode next-creature haste)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -32,43 +33,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_exile = next(c for c in raw["capabilities"] if c["id"] == "permanent.exile.effect")
-    tpl_delay = next(c for c in raw["capabilities"] if c["id"] == "trigger.delayed.next_creature_cast_entry_counter")
-    sb_ids = {BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH23_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in sb_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_exile,
-            "id": BRYNHILDR_CH1_CAPABILITY,
-            "status": "implemented" if demote == BRYNHILDR_CH1_CAPABILITY else "trusted",
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (BRYNHILDR_CH1_CAPABILITY, "permanent.exile.effect", {'applicability': {
                 "summary": "Exile the top card of your library; playable during any turn a lore counter is put on this Saga.",
                 "inputs": ["library top card", "source Saga incarnation lore-turn tracking"],
                 "outputs": ["exiled card playable on lore turns", "exact replay"],
                 "exclusions": ["off-turn play without lore counter", "departed Saga"],
-            },
-        },
-        {
-            **tpl_delay,
-            "id": BRYNHILDR_CH23_CAPABILITY,
-            "status": "implemented" if demote == BRYNHILDR_CH23_CAPABILITY else "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "applicability": {
+            }}),
+            (BRYNHILDR_CH23_CAPABILITY, "trigger.delayed.next_creature_cast_entry_counter", {'supported_profiles': ["traditional", "commander_duel", "commander_review"], 'applicability': {
                 "summary": "Schedule a same-turn delayed trigger giving the next creature spell you cast haste until end of turn.",
                 "inputs": ["one-shot same-turn spell.cast delayed trigger", "creature spell recipient"],
                 "outputs": ["temporary haste granted on entry", "exact replay"],
                 "exclusions": ["noncreature spells", "subsequent creature spells", "next turn"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):

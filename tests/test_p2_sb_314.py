@@ -35,6 +35,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 PRISMARI_APPRENTICE_OID = "0d60ffba-9904-442e-8d4a-a6b1b50a38eb"
 RESOLUTE_STRIKE_OID = "563e9574-3f60-4558-88cb-aaf97caa7515"
@@ -82,17 +83,9 @@ def _make_stack_item(
     effects: list[dict],
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effects=effects, extra_context=context_extra,
     )
 
 

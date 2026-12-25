@@ -41,6 +41,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 LIGHT_UP_OID = "4669926b-93f9-4d80-aee3-492fbf8e0a0a"
 SEARING_BLOOD_OID = "902b82fd-bb18-4833-b427-af8c9751f870"
@@ -134,17 +135,9 @@ def _make_stack_item(
     effect: dict,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [effect]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, effect=effect, extra_context=extra_context,
     )
 
 

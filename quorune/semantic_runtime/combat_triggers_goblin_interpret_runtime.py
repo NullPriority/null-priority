@@ -67,7 +67,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_mana_value_from_cost
+from .semantic_runtime_helpers_06 import shared_mana_value_from_cost, shared_resolve_mana_value
 
 
 def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
@@ -78,33 +78,10 @@ def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Compute a card's mana value (CR 202.3) using card DB or mana cost."""
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        engine = getattr(host_or_query, "engine", None)
-        card_db = getattr(engine, "card_db", None)
-    oracle_id = getattr(card, "oracle_id", None)
-    mana_cost = None
-    if card_db is not None and oracle_id:
-        lookup = getattr(card_db, "by_oracle_id", None)
-        if callable(lookup):
-            entry = lookup(str(oracle_id))
-            if entry is not None:
-                for attr in ("mana_value", "cmc"):
-                    mv = getattr(entry, attr, None)
-                    if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                        return max(0, int(mv))
-                mana_cost = getattr(entry, "mana_cost", None)
-                if mana_cost is None and isinstance(entry, Mapping):
-                    for key in ("mana_value", "cmc"):
-                        mv = entry.get(key)
-                        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                            return max(0, int(mv))
-                    mana_cost = entry.get("mana_cost")
-    if mana_cost is None:
-        mana_cost = getattr(card, "mana_cost", None)
-    if not mana_cost or not isinstance(mana_cost, str):
-        return 0
-    return _mana_value_from_cost(mana_cost)
+    return shared_resolve_mana_value(
+        host_or_query, card, sources=("db", "card"), cost_fallback=_mana_value_from_cost,
+        db_attrs=("card_db",), clamp_nonneg=True, check_state_db=True,
+    )
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:

@@ -138,6 +138,7 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card(
@@ -147,41 +148,15 @@ def _move_card(
     *,
     controller: str | None = None,
 ) -> Any:
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if isinstance(sink, ZoneTransitionOwner):
-            return sink.move_card(object_id, destination, controller=controller)
-        zto = getattr(sink, "zone_transitions", None)
-        if zto is not None and hasattr(zto, "move_card"):
-            return zto.move_card(object_id, destination, controller=controller)
-    except Exception:
-        pass
-    if hasattr(sink, "move_card"):
-        kwargs: dict[str, Any] = {}
-        if controller is not None:
-            kwargs["controller"] = controller
-        return sink.move_card(object_id, destination, **kwargs)
     state = _resolve_state(sink)
-    cards = getattr(state, "cards", None) or {}
-    card = cards.get(object_id)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
-        raise SemanticNodeError(f"Card not found for move: {object_id}")
-    old_zone = str(getattr(card, "zone", "") or "")
-    owner = str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None) or {}
-        if old_zone in zones and isinstance(zones[old_zone], list):
-            if object_id in zones[old_zone]:
-                zones[old_zone].remove(object_id)
-        if destination in zones and isinstance(zones[destination], list):
-            if object_id not in zones[destination]:
-                zones[destination].append(object_id)
-    card.zone = destination
-    if controller is not None:
-        card.controller = controller
+        return None
+    shared_move_card_zone_dispatch(
+        sink, card, destination, controller=controller,
+        dispatch_order="zto_then_sink", zto_guard="always",
+        remove_mode="all_players_all_zones",
+    )
     return card
 
 

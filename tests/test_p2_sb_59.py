@@ -64,6 +64,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.turn_history_model import TurnHistoryEvent
+from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_51.json"
@@ -73,20 +74,15 @@ _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEngine, CardDatabase]:
-    db_path = resolve_pinned_card_db()
-    db = CardDatabase(str(db_path))
-    semantics = SemanticRegistry()
+    db = CardDatabase(str(resolve_pinned_card_db()))
     registry = load_default_capability_registry()
-
     ramirez_rec = db.by_oracle_id(RAMIREZ_ORACLE_ID)
     cyber_rec = db.by_oracle_id(CYBER_CONTROLLER_ORACLE_ID)
     island_rec = db.lookup("Island")
     isamaru_rec = db.lookup("Isamaru, Hound of Konda")
     assert ramirez_rec is not None and cyber_rec is not None and island_rec is not None and isamaru_rec is not None
-
-    register_generated_programs(
+    semantics, _ = build_registered_semantics(
         db,
-        semantics,
         (ramirez_rec, cyber_rec),
         capability_registry=registry,
         capability_profile="commander_review",
@@ -95,15 +91,15 @@ def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> tuple[CommanderEng
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
     )
-
-    deck = DeckDefinition(
-        "P2 SB59 Test",
-        [DeckEntry(isamaru_rec.name, 1, "commander"), DeckEntry(island_rec.name, 40)],
-        [isamaru_rec.name],
+    engine = create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB59 Test",
+        commander=isamaru_rec.name,
+        fillers=[(island_rec.name, 40)],
+        seats=seats,
+        seed=59059,
+        semantics=semantics,
     )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=59059)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=semantics)
     engine.state.turn_history = TurnHistory(
         turn_sequence=engine.state.turn_sequence,
         departure_history_version=1,

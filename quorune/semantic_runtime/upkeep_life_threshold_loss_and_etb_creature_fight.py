@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -200,28 +201,10 @@ def _card_has_keyword(card: Any, keyword: str) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    raw_power = getattr(card, "power", None)
-    if raw_power is None:
-        rec = _card_record_for(host_or_query, card)
-        raw_power = getattr(rec, "power", 0) if rec is not None else 0
-    try:
-        base = int(raw_power)
-    except (TypeError, ValueError):
-        base = 0
-    bonus = getattr(card, "power_bonus_eot", 0)
-    if isinstance(bonus, int) and not isinstance(bonus, bool):
-        base += bonus
-    counters = getattr(card, "counters", None)
-    if isinstance(counters, Mapping):
-        plus = counters.get("+1/+1", 0)
-        minus = counters.get("-1/-1", 0)
-        if isinstance(plus, int) and not isinstance(plus, bool):
-            base += plus
-        if isinstance(minus, int) and not isinstance(minus, bool):
-            base -= minus
-    return base
+    return int(shared_card_power_query(
+        host_or_query, card, base_sources=("card", "rec"), record_for_fn=_card_record_for,
+        add_counters=True, card_bonus_attr="power_bonus_eot", default=0,
+    ))
 
 
 # ---------------------------------------------------------------------------
