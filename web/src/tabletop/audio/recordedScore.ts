@@ -1,6 +1,7 @@
 import type { World } from "../scene/worlds";
 import type { Signal } from "./score";
 import type { Instruments } from "./instruments";
+import { fetchAudioBytes } from "./fetchAudioBytes.ts";
 
 export interface MapRecording {
   world: World;
@@ -31,9 +32,7 @@ const partUrl = (track: MapRecording, index: number) =>
   "/assets/score/" + track.world + "/" + track.release + "/" + index + ".mp3";
 
 async function loadPart(path: string, signal?: AbortSignal) {
-  const response = await fetch(path, { credentials: "omit", signal });
-  if (!response.ok) throw Error("Recording unavailable");
-  const bytes = await response.arrayBuffer();
+  const bytes = await fetchAudioBytes(path, "Recording unavailable", { credentials: "omit", signal });
   if (!bytes.byteLength || bytes.byteLength > 1_200_000) throw Error("Invalid music part");
   return bytes;
 }

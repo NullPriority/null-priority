@@ -11,6 +11,7 @@ from quorune.compiler.p2_wire_sa_24 import (
     KIMOYO_BEADS_CAPABILITY,
     KIMOYO_BEADS_CAPS,
 )
+from capability_registry_support import registry_without_cap
 KLAW_COMBAT_EXILE_PLAY_CAPABILITY = 'trigger.combat_damage.exile_opponent_top_facedown_play_any_mana'
 KLAW_COMBAT_EXILE_PLAY_CAPS: tuple[str, ...] = ('trigger.combat_damage.exile_opponent_top_facedown_play_any_mana', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 KLAW_PLAY_FROM_EXILE_CAPABILITY = 'trigger.play_from_exile.self_indestructible_eot'
@@ -126,14 +127,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa24CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -177,7 +170,7 @@ class P2WireSa24CompilerTests(unittest.TestCase):
         for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, cap=cap_id):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

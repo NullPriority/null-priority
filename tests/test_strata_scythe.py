@@ -36,9 +36,9 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_fixture import (
-    promote_fragment_capabilities,
     without_capabilities_normalizing_dependencies,
 )
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 
@@ -49,14 +49,6 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -177,7 +169,7 @@ class StrataScytheTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_registry = load_default_capability_registry()
-        cls.promoted_registry = _registry_with_fragment_caps(cls.base_registry)
+        cls.promoted_registry = registry_with_fragment_caps_from_path(cls.base_registry, _load_raw_registry(), FRAGMENT_PATH)
 
     def test_compile_oracle_card_exact_and_fail_closed(self) -> None:
         card = self.db.lookup(STRATA_SCYTHE_NAME)

@@ -9,6 +9,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -174,17 +175,12 @@ def legal_creature_refs_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
 
 
 def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == player:
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        player,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda _host, card, seat: str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == seat,
+    )
 
 
 def ordered_players_from_controller(host_or_query: Any, controller: str) -> tuple[str, ...]:

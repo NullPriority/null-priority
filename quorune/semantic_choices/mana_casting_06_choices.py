@@ -120,6 +120,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import shared_extract_single_for_keys
 
 
 # === p2_b1_25_choices ===
@@ -1027,28 +1028,11 @@ P2_B3_10_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_57_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "sacrifice_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "object_ref", "sacrifice_ref", "creature_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:

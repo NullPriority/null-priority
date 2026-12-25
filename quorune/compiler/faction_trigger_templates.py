@@ -9,7 +9,7 @@ from .trigger_participation_templates import static_trigger_multiplier_handler
 
 from ..rules.faction_trigger_model import faction_branch_capabilities, faction_condition, faction_effects, faction_event
 from .ir_model import OracleNode, append_residual
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 
 
 _BROTHERHOOD = (
@@ -110,21 +110,14 @@ def faction_trigger_node(*, node_id, line, span, capability_registry, capability
     choice = _BRANCH.get(normalized)
     if choice is None:
         return None
-    gate = explicit_capabilities_gate(
-        faction_branch_capabilities(choice),
-        capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="Faction trigger requires its entry choice and exact occurrence result",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=faction_event(choice), event_condition=faction_condition(choice),
-        lowerable=True, exact=not residual, template_id=f"entry-faction-{choice.casefold()}-v1",
-        effects=faction_effects(choice), target_schema=None,
-        mechanics=("cr-603-handling-triggered-abilities",),
-        residual_ids=residual, **gate.node_capabilities(closure_is_not_none=True),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=faction_branch_capabilities(choice),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=faction_event(choice),
+        reason='Faction trigger requires its entry choice and exact occurrence result',
+        template_id=f'entry-faction-{choice.casefold()}-v1', effects=faction_effects(choice),
+        event_condition=faction_condition(choice), mechanics=('cr-603-handling-triggered-abilities',),
+        runtime_coverage=(), closure_is_not_none=True,
     )
 
 

@@ -38,6 +38,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,
@@ -134,13 +135,6 @@ def _stack_list(state: Any) -> list[Any]:
 def _cards_map(state: Any) -> Mapping[str, Any]:
     cards = getattr(state, "cards", None)
     return cards if isinstance(cards, Mapping) else {}
-
-
-def _player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _active_seats(host_or_query: Any, state: Any) -> tuple[str, ...]:

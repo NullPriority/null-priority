@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 AREX_CAPABILITY = 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped'
 AREX_CAPS = ('quantity_expression.distinct_public_names', 'trigger.etb.draw_three_optional_put_up_to_three_lands_tapped', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
@@ -100,14 +101,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry
@@ -207,7 +200,7 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir_missing = compile_oracle_card(
                     record,
-                    capability_registry=_registry_without_cap(cap_id),
+                    capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir_missing.status, "exact")

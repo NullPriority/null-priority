@@ -8,6 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 
 AUDACIOUS_RESHAPERS_CAPABILITY = "activation.sel_sac.reveal_until_artifact_damage"
 GRIMOIRE_REANIMATE_CAPABILITY = "activation.sel_sac.reanimate_all_creatures_black_zombies"
@@ -121,14 +122,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry
@@ -395,7 +388,7 @@ class P2WireSelectedSacCompilerTests(unittest.TestCase):
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             record = self.db.lookup(card_name)
             with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = _registry_without_cap(cap_id)
+                reg_without = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     record,
                     capability_registry=reg_without,

@@ -53,7 +53,10 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_01 import (
+    shared_extract_str_01e289f5 as _extract_str,
+    shared_extract_flat_str_for_keys,
+)
 from ..semantic_runtime.draw_library_04_runtime import (
     CRY_CAPABILITY,
     CRY_HANDLER_ID,
@@ -648,15 +651,11 @@ P2_B5_51_CHOICE_HANDLERS = (
 
 # === p2_b6_55_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "ref", "target_ref", "value", "choice"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected single ref string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_flat_str_for_keys(
+        response,
+        field_name,
+        ("ref", "target_ref", "value", "choice"),
+        error_label="single ref string",
     )
 
 

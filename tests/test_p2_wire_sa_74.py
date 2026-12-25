@@ -30,9 +30,9 @@ from quorune.rules.p2_sa_74 import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_fixture import (
-    promote_fragment_capabilities,
     without_capabilities_normalizing_dependencies,
 )
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_74_capabilities.json")
@@ -41,14 +41,6 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -63,7 +55,7 @@ class P2WireSa74Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = _registry_with_fragment_caps(cls.base_reg)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry | None):
         card = self.db.lookup(name)

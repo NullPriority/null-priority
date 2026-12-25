@@ -13,6 +13,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -102,28 +103,15 @@ def _is_targetable_by_ray_of_command(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from blue."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    controller = _card_controller(card)
-    if controller != actor and "hexproof" in kws:
-        return False
-    if "protection from blue" in kws or "protection from instants" in kws:
-        return False
-    if "protection from everything" in kws:
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        if controller != actor and ann.get("hexproof") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"blue", "u", "instant", "instants", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        actor,
+        keywords_fn=_card_keywords,
+        controller_fn=_card_controller,
+        blocked_keywords=("protection from blue", "protection from instants", "protection from everything"),
+        blocked_protection_tokens=("blue", "u", "instant", "instants", "everything"),
+    )
 
 
 def _active_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:

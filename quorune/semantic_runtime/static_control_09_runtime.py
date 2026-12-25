@@ -17,6 +17,7 @@ from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
 
@@ -780,23 +781,23 @@ P2_B3_32_OPS: frozenset[str] = frozenset(
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "creature" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "creature",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_artifact_card(host: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    tl = _card_type_line(host, card)
-    if tl:
-        types, _, _ = type_parts(tl)
-        return "artifact" in types
-    return False
+    return shared_card_has_type_via_parts(
+        host,
+        card,
+        "artifact",
+        card_type_line_fn=_card_type_line,
+        type_parts_fn=type_parts,
+    )
 
 
 def is_artifact_row(row: Any) -> bool:

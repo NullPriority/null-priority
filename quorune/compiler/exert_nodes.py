@@ -13,9 +13,8 @@ from ..rules.source_references import SourceReferenceSpec
 from ..source_prevention import SOURCE_SUBJECT_VERSION
 from .damage_templates import source_pronoun_damage_effect_template
 from .static_runtime_nodes import runtime_handler_node
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .descriptor_template_common import descriptor_envelope
-from .ir_model import OracleNode
 from .source_self_effect_templates import normalized_source_result_body, pin_source_result_incarnation, source_declaration_sequence
 
 
@@ -84,15 +83,14 @@ def exert_attack_nodes(*,record,face_id,node_id,line,material_line,span,source_n
         kind='static_ability',event='characteristics.evaluate',runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Optional attack Exert requires a typed linked result and player-locked untap restriction.',
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
-    gate=explicit_capabilities_gate(tuple(sorted({EXERT_ATTACK_CAPABILITY,EXERT_UNTAP_CAPABILITY,'trigger.placement.apnap',*child})),
-        capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Linked Exert result requires its independently closed body and timing owners.',)
-    result=OracleNode(node_id=node_id+':exert-result',kind='triggered_ability',text=line,span=span,
-        active_zone='battlefield',event='permanent.exerted',lowerable=True,exact=not ids,
-        template_id='linked-attack-exert-result-v1',effects=effects,target_schema=schema,
-        event_condition={'all':[{'field':'card','op':'eq','value':'$source.ref'},
-            {'field':'linked_exert_program','op':'eq','value':key}]},
-        mechanics=mechanics,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,
-        **gate.node_capabilities(),)
+    result = build_gated_triggered_node(
+        node_id=node_id + ':exert-result', line=line, span=span,
+        dependencies=tuple(sorted({EXERT_ATTACK_CAPABILITY, EXERT_UNTAP_CAPABILITY, 'trigger.placement.apnap', *child})),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event='permanent.exerted',
+        reason='Linked Exert result requires its independently closed body and timing owners.',
+        template_id='linked-attack-exert-result-v1', effects=effects,
+        event_condition={'all': [{'field': 'card', 'op': 'eq', 'value': '$source.ref'}, {'field': 'linked_exert_program', 'op': 'eq', 'value': key}]},
+        target_schema=schema, mechanics=mechanics,
+    )
     return outer,result

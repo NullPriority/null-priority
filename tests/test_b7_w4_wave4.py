@@ -1,6 +1,5 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -28,7 +27,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.source_protection_choice_shapes import (
@@ -37,21 +35,10 @@ from quorune.rules.source_protection_choice_shapes import (
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading
 
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class Batch7Wave4Tests(unittest.TestCase):
@@ -203,7 +190,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Akroma's Blessing")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Akroma's Blessing", _registry_downgrading("continuous.resolution.white_creature_protection_choice"),
+            "Akroma's Blessing", registry_downgrading("continuous.resolution.white_creature_protection_choice"),
         )
         self.assertFalse(ok_missing)
 
@@ -269,7 +256,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Sanguine Indulgence")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Sanguine Indulgence", _registry_downgrading("continuous.characteristics.fixed_public_state"),
+            "Sanguine Indulgence", registry_downgrading("continuous.characteristics.fixed_public_state"),
         )
         self.assertFalse(ok_missing)
 
@@ -319,7 +306,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Oran-Rief Ooze")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Oran-Rief Ooze", _registry_downgrading("counter.producer.fixed_effect"),
+            "Oran-Rief Ooze", registry_downgrading("counter.producer.fixed_effect"),
         )
         self.assertFalse(ok_missing)
 

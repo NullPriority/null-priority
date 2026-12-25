@@ -8,6 +8,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap_transitive
 # Constants migrated from retired quorune.compiler.p2_wire_b46 to p2_wire_specs/sb_3.json.
 THIEVING_AMALGAM_CAPABILITY = 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain'
 THIEVING_AMALGAM_CAPS = ('keyword_action.manifest.card', 'trigger.event.normalized_public_action', 'trigger.manifest.thieving_amalgam_upkeep_and_nonowned_drain', 'trigger.placement.apnap')
@@ -133,22 +134,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    removed = {cap_id}
-    changed = True
-    while changed:
-        changed = False
-        for entry in raw["capabilities"]:
-            if entry["id"] not in removed and removed.intersection(entry.get("dependencies", ())):
-                removed.add(entry["id"])
-                changed = True
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in removed]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireB46CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -220,7 +205,7 @@ class P2WireB46CompilerTests(unittest.TestCase):
     def test_p2_wire_b46_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap_transitive(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     self.db.lookup(card_name),
                     capability_registry=reg_missing,

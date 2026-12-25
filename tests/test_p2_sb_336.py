@@ -30,6 +30,7 @@ from quorune.semantic_runtime.damage_removal_10_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from session_fixture_support import add_state_card as _add_card
 
 BURNING_TREE_SHAMAN_OID = "8593e899-8e6f-4d40-96ab-98788b3d9486"
 JAGGED_POPPET_OID = "4beec1a6-a9c6-471f-b6fa-c754a42ad227"
@@ -78,36 +79,6 @@ def _make_state(
     state.active_player = active_player
     state.turn_sequence = 1
     return state
-
-
-def _add_card(
-    state: GameState,
-    *,
-    object_id: str,
-    ref: str,
-    oracle_id: str,
-    printed_name: str,
-    zone: str,
-    owner: str,
-    controller: str | None = None,
-    annotations: dict | None = None,
-) -> CardInstance:
-    ctrl = controller if controller is not None else owner
-    card = CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=oracle_id,
-        printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations or {}),
-        zone=zone,
-        owner=owner,
-        controller=ctrl,
-    )
-    state.cards[object_id] = card
-    if zone in state.players[owner].zones:
-        state.players[owner].zones[zone].append(object_id)
-    return card
 
 
 def _make_stack_item(

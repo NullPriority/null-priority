@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..kicker import KICKER_CAPABILITY_ID
 from ..kicked_modal import KICKED_MODAL_CAPABILITY, KICKED_MODAL_FIELD, KickedModalSpec
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 def kicked_modal_capabilities(*, effects, target_schema, mechanics, cost_schema, modal_resolver):
@@ -24,8 +25,7 @@ def kicked_modal_runtime_dependencies(program):
     if KICKED_MODAL_FIELD not in schema and KICKED_MODAL_CAPABILITY not in program.capability_dependencies:
         return ()
     if (set(schema) != {KICKED_MODAL_FIELD} or program.effects
-            or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers or program.event_condition is not None):
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Kicked-modal options require their complete resolving spell")
     policy = KickedModalSpec.from_dict(schema[KICKED_MODAL_FIELD])
     policy.validate_schema(program.target_schema)

@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 MBAKU_ATTACK_MONARCH_CAPABILITY = 'trigger.attack_opponent.if_monarch_pump_plus1_trample'
 MBAKU_ATTACK_MONARCH_CAPS: tuple[str, ...] = ('combat.damage.assignment.trample', 'trigger.attack_opponent.if_monarch_pump_plus1_trample', 'trigger.event.normalized_monarch_change', 'trigger.placement.apnap')
 MBAKU_END_STEP_CAPABILITY = 'trigger.end_step.if_no_monarch_target_opponent_becomes_monarch'
@@ -108,14 +109,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
             )
         )
     raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
     return registry

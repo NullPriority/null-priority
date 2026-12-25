@@ -38,7 +38,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
+from .semantic_choice_helpers_01 import (
+    shared_host_from_context_29cd3880 as _host_from_context,
+    shared_extract_single_for_keys,
+)
 from ..semantic_runtime.damage_removal_whirlwind_flame_runtime import (
     FLAME_SPILL_CAPABILITY,
     FLAME_SPILL_DAMAGE,
@@ -583,28 +586,12 @@ P2_B4_31_CHOICE_HANDLERS = (
 
 # === p2_b6_11_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "decision",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "object_ref", "creature_ref", "selected_ref", "selected_refs", "target_refs", "refs", "decision", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 def _remaining_stack_refs(

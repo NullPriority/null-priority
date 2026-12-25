@@ -12,6 +12,7 @@ from ..target_cardinality import (
     validate_selected_target_count,
 )
 from .effect_shape_walkers import contains_nested_key
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 TARGETED_CONTROL_SET_VERSION = "targeted_control_set_version"
@@ -119,7 +120,6 @@ def targeted_control_set_runtime_dependencies(program):
                 or program.trigger_limit is not None):
             raise ValueError("Entry control requires a distinct retained target controller for each opponent")
         return required
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers):
+    if (not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Announced creature control requires its whole ordinary resolving spell")
     return required

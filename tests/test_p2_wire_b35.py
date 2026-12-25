@@ -7,6 +7,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import registry_without_cap
 # Constants migrated from retired quorune.compiler.p2_wire_b35 handlers to p2_wire_specs/sb_2.json.
 INCITE_REBELLION_CAPABILITY = 'spell.damage.each_player_and_their_creatures_equal_creature_count'
 INCITE_REBELLION_CAPS = ('damage.amount.positive', 'spell.damage.each_player_and_their_creatures_equal_creature_count')
@@ -124,14 +125,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireB35CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -192,7 +185,7 @@ class P2WireB35CompilerTests(unittest.TestCase):
     def test_p2_wire_b35_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name, mode="missing_cap"):
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir = compile_oracle_card(
                     self.db.lookup(card_name),
                     capability_registry=reg_missing,

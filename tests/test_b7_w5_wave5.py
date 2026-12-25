@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -29,7 +28,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
 from quorune.rules.departure_counter_copy import (
@@ -42,21 +40,10 @@ from quorune.rules.departure_counter_transfer import (
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_downgrading
 
 
 PINNED_DB = resolve_pinned_card_db()
-
-
-def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    found = False
-    for entry in raw["capabilities"]:
-        if entry["id"] == capability_id:
-            entry["status"] = "implemented"
-            found = True
-    if not found:
-        raise AssertionError(f"Unknown capability {capability_id}")
-    return CapabilityRegistry(raw)
 
 
 class Batch7Wave5Tests(unittest.TestCase):
@@ -199,7 +186,7 @@ class Batch7Wave5Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Buzzard-Wasp Colony")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Buzzard-Wasp Colony", _registry_downgrading(DEPARTURE_COUNTER_COPY_CAPABILITY),
+            "Buzzard-Wasp Colony", registry_downgrading(DEPARTURE_COUNTER_COPY_CAPABILITY),
         )
         self.assertFalse(ok_missing)
 
@@ -255,7 +242,7 @@ class Batch7Wave5Tests(unittest.TestCase):
         ok, blockers = self._strict_bind_ok("Hei Bai, Spirit of Balance")
         self.assertTrue(ok, blockers)
         ok_missing, _ = self._strict_bind_ok(
-            "Hei Bai, Spirit of Balance", _registry_downgrading(DEPARTURE_COUNTER_TRANSFER_CAPABILITY),
+            "Hei Bai, Spirit of Balance", registry_downgrading(DEPARTURE_COUNTER_TRANSFER_CAPABILITY),
         )
         self.assertFalse(ok_missing)
 

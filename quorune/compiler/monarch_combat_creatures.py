@@ -1,18 +1,16 @@
 """Compile the exact monarch grouped combat tap-and-stun result."""
 from _quorune_rules_native import native_monarch_combat_creatures_trigger
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.monarch_combat_creatures import DEPENDENCIES,EVENT,TEMPLATE,condition,effect
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 def monarch_combat_creatures_node(*,node_id,line,material_line,span,capability_registry,capability_profile,residuals):
     if not native_monarch_combat_creatures_trigger(' '.join(material_line.split())):return None
-    gate=explicit_capabilities_gate(DEPENDENCIES,capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked=gate.blocked_residuals(residuals,text=line,span=span,
-        reason='Monarch combat damage requires its simultaneous source batch and ordered tap/stun result',)
-    closure=gate.closure
-    return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
-        event=EVENT,event_condition=condition(),effects=(effect(),),lowerable=True,exact=not blocked,
-        template_id=TEMPLATE,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        mechanics=('cr-603-handling-triggered-abilities',),residual_ids=blocked,**gate.node_capabilities(),)
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=EVENT,
+        reason='Monarch combat damage requires its simultaneous source batch and ordered tap/stun result',
+        template_id=TEMPLATE, effects=(effect(),), event_condition=condition(),
+        mechanics=('cr-603-handling-triggered-abilities',),
+    )

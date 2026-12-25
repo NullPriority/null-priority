@@ -17,6 +17,7 @@ from .reveal_additional_cost import (
     REVEAL_ADDITIONAL_COST_KIND, FixedRevealAdditionalCost,
 )
 from .rdup_4_common import is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 PAID_REVEALED_CREATURE_MECHANIC = "spell-result-from-paid-creature-reveal"
@@ -110,8 +111,7 @@ def paid_revealed_creature_runtime_dependencies(program):
         cost_schema=program.cost_schema,
     )
     if (
-        not required or (program.event, program.active_zone) != ("resolve", "stack")
-        or not program.ability_id.startswith("spell:") or program.event_condition is not None or program.handlers
+        not required or not is_unconditional_direct_spell_program(program, check_cost_schema=False)
     ):
         raise ValueError("Paid creature reveal requires one complete spell result and its exact price")
     return required

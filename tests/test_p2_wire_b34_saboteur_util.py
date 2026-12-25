@@ -1,7 +1,6 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b34_saboteur_util.py``."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -10,6 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps
 # Constants migrated from retired quorune.compiler.p2_wire_b34_saboteur_util handlers to p2_wire_specs/sb_2.json.
 DEEKAH_CAPABILITY = 'trigger.magecraft.deekah_fractal_token_mv_counters'
 DEEKAH_NAME = 'Deekah, Fractal Theorist'
@@ -105,28 +105,13 @@ def _cap_entry(cap_id: str) -> dict[str, Any]:
     }
 
 
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
-
-
 class TestP2WireB34SaboteurUtilCompiler(unittest.TestCase):
     """Compiler discovery, exact compilation, program generation, and fail-closed tests."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -211,7 +196,7 @@ class TestP2WireB34SaboteurUtilCompiler(unittest.TestCase):
             record = self.catalog.by_oracle_id(P2_B34_SABOTEUR_UTIL_ORACLE_IDS[name])
             ir_missing = compile_oracle_card(
                 record,
-                capability_registry=_registry_without_cap(cap_id),
+                capability_registry=build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id)),
                 capability_profile="commander_review",
             )
             self.assertNotEqual(ir_missing.status, "exact", msg=name)

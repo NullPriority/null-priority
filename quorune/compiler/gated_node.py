@@ -23,12 +23,14 @@ def build_gated_triggered_node(
     reason: str,
     template_id: str,
     effects: tuple[Mapping[str, Any], ...],
+    active_zone: str = "battlefield",
     event_condition: Mapping[str, Any] | None = None,
     target_schema: Mapping[str, Any] | None = None,
     mechanics: tuple[str, ...] = (),
     runtime_coverage: tuple[str, ...] = (CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    closure_is_not_none: bool = False,
 ) -> OracleNode:
-    """Build a battlefield triggered-ability node gated on explicit capabilities."""
+    """Build a triggered-ability node gated on explicit capabilities."""
     gate = explicit_capabilities_gate(
         dependencies,
         capability_registry=capability_registry,
@@ -40,13 +42,12 @@ def build_gated_triggered_node(
         span=span,
         reason=reason,
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",
         text=line,
         span=span,
-        active_zone="battlefield",
+        active_zone=active_zone,
         event=event,
         event_condition=event_condition,
         target_schema=target_schema,
@@ -57,7 +58,7 @@ def build_gated_triggered_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=blocked,
-        **gate.node_capabilities(),
+        **gate.node_capabilities(closure_is_not_none=closure_is_not_none),
     )
 
 
@@ -99,7 +100,6 @@ def build_gated_spell_face(
         span=span,
         reason=reason,
     )
-    closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1",
         kind="spell_ability",

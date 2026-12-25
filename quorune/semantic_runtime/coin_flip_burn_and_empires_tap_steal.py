@@ -11,6 +11,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_record_for_1d70c5ca as _card_record_for,
@@ -173,13 +174,6 @@ def _battlefield_cards(state: Any) -> list[Any]:
     if isinstance(cards, Mapping):
         return [c for c in cards.values() if _is_on_battlefield(c)]
     return []
-
-
-def _player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _active_seats(host: Any, state: Any) -> tuple[str, ...]:

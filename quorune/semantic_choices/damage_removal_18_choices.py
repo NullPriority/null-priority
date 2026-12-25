@@ -63,7 +63,10 @@ from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_39_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_chosen_first as _extract_optional_ref,
+    shared_extract_single_for_keys,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 
@@ -411,27 +414,11 @@ P2_B4_39_CHOICE_HANDLERS = (
 
 # === p2_b6_04_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "dragon_choice",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("dragon_choice", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 @dataclass(frozen=True)

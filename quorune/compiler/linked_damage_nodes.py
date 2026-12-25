@@ -1,10 +1,8 @@
 """Source-bound public damage triggers."""
 from . import regex_working_set as re
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules import cast_random_damage
 from ..rules.source_references import SourceReferenceSpec
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 
 
 def linked_damage_node(*, node_id, line, material_line, span, card_name,
@@ -26,16 +24,11 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
         owner, event = paired_damage_loss, "damage.dealt"
     else:
         return None
-    gate = explicit_capabilities_gate(owner.DEPENDENCIES, capability_registry=capability_registry,
-                                      capability_profile=capability_profile)
-    blocked = gate.blocked_residuals(residuals, text=line, span=span,
-        reason="Damage requires its complete occurrence and result capabilities",)
-    closure = gate.closure
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone=family.zone if family else "battlefield",
-        target_schema=family.targets if family else None,
-        event=event, event_condition=owner.condition(), effects=owner.effects(),
-        lowerable=True, exact=not blocked, template_id=owner.TEMPLATE,
-        mechanics=("cr-603-handling-triggered-abilities",), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, **gate.node_capabilities(),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=owner.DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=event, reason='Damage requires its complete occurrence and result capabilities',
+        template_id=owner.TEMPLATE, effects=owner.effects(),
+        active_zone=family.zone if family else 'battlefield', event_condition=owner.condition(),
+        target_schema=family.targets if family else None, mechanics=('cr-603-handling-triggered-abilities',),
     )

@@ -89,6 +89,7 @@ from quorune.semantic_runtime.tokens_counters_08_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import pass_until_choice_or_clear as _pass_until_choice_or_clear
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -217,26 +218,6 @@ def _set_energy(engine: CommanderEngine, seat: str, amount: int) -> None:
 
 def _energy(engine: CommanderEngine, seat: str) -> int:
     return int(engine.state.players[seat].energy)
-
-
-def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 40):
-    for _ in range(max_steps):
-        if not session.state.stack and not session.state.pending_trigger_batches:
-            dec = session.state.pending_decision
-            if dec is None or dec.kind != "semantic.choice":
-                return None
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return dec
-        if not session.state.stack:
-            return None
-        principals = session.pending_principals()
-        if not principals:
-            return None
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-    raise AssertionError("Exceeded max steps resolving stack")
 
 
 def _equip(engine: CommanderEngine, equipment: CardInstance, creature: CardInstance) -> None:

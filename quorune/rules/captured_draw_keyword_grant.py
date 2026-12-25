@@ -8,6 +8,7 @@ from ..replacement.immutable import thaw_value
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
 from .effect_shape_walkers import nested_effects
 from .rdup_5_common import is_closed_typed_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 
 CAPTURED_DRAW_KEYWORD_OPERATION = "draw_then_grant_captured_keyword"
@@ -92,8 +93,8 @@ def captured_draw_keyword_grant_program_dependencies(program):
     marked = tuple(node for node in nodes if node.get("op") == CAPTURED_DRAW_KEYWORD_OPERATION)
     if not marked and CAPTURED_DRAW_KEYWORD_CAPABILITY not in program.capability_dependencies:
         return ()
-    if (effects != marked or (program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers or program.event_condition is not None):
+    if (effects != marked
+            or not is_unconditional_direct_spell_program(program, check_cost_schema=False)):
         raise ValueError("Captured draw and keyword grant require one complete spell body")
     required = captured_draw_keyword_grant_node_capabilities(
         effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,

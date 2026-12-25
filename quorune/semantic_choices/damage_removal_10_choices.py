@@ -105,6 +105,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_01 import shared_extract_single_for_keys
 
 
 # === p2_b5_45_choices ===
@@ -612,31 +613,12 @@ P2_B5_45_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_22_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_creature_ref",
-            "target_player",
-            "selected_card_ref",
-            "search_zones",
-            "mode",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_creature_ref", "target_player", "selected_card_ref", "search_zones", "mode", "target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)

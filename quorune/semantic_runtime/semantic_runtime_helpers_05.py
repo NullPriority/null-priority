@@ -1,7 +1,7 @@
-"""Shared parameterized cleanup and legal-target enumeration helpers for semantic_runtime."""
+"""Shared parameterized cleanup, targetability, zone-read, power, and log helpers for semantic_runtime."""
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
@@ -150,3 +150,189 @@ def shared_sorted_oid_battlefield_target_refs(
         if ref:
             refs.append(ref)
     return tuple(refs)
+
+
+def shared_is_targetable_by_keywords_and_protections(
+    host_or_query: Any,
+    card: Any,
+    actor: str | None = None,
+    *,
+    keywords_fn: Callable[[Any, Any], Any],
+    blocked_keywords: Collection[str],
+    blocked_protection_tokens: Collection[str],
+    controller_fn: Callable[[Any], Any] | None = None,
+    check_hexproof: bool = True,
+) -> bool:
+    """Return whether ``card`` can be targeted respecting shroud, optional hexproof, and protections."""
+    kws = keywords_fn(host_or_query, card)
+    if "shroud" in kws:
+        return False
+    controller = None
+    if check_hexproof and controller_fn is not None:
+        controller = controller_fn(card)
+        if controller != actor and "hexproof" in kws:
+            return False
+    for blocked_kw in blocked_keywords:
+        if blocked_kw in kws:
+            return False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("shroud") is True:
+            return False
+        if check_hexproof and controller_fn is not None and controller != actor and ann.get("hexproof") is True:
+            return False
+        prot = ann.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(blocked_protection_tokens):
+                return False
+    return True
+
+
+def shared_is_player_targetable_by_protections(
+    host_or_query: Any,
+    seat: str,
+    actor: str,
+    *,
+    blocked_protection_tokens: Collection[str],
+    in_game_fn: Callable[[Any], bool] | None = None,
+) -> bool:
+    """Return whether player ``seat`` can be targeted respecting shroud, hexproof, and protections."""
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    in_game = in_game_fn(pstate) if in_game_fn is not None else bool(getattr(pstate, "in_game", True))
+    if not in_game:
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(blocked_protection_tokens):
+                return False
+    return True
+
+
+def shared_top_n_library_cards(
+    host_or_query: Any,
+    player: str,
+    count: int,
+) -> tuple[Any, ...]:
+    """Return up to ``count`` cards from the top of ``player``'s library, top-first."""
+    if count <= 0:
+        return ()
+    state = shared_resolve_state_87928090(host_or_query)
+    player_state = state.players.get(player)
+    if player_state is None:
+        return ()
+    library = tuple(player_state.zones.get("library", ()))
+    if not library:
+        return ()
+    top_oids = list(reversed(library[-count:]))
+    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+
+
+def shared_card_effective_power_with_fallback(host_or_query: Any, card: Any) -> int:
+    """Return effective power (Layer 7c) with fallback to annotations+counters and printed power."""
+    ann = getattr(card, "annotations", None)
+    temp_bonus = 0
+    if isinstance(ann, Mapping):
+        try:
+            temp_bonus = int(ann.get("temp_power_bonus", 0))
+        except (TypeError, ValueError):
+            temp_bonus = 0
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_p = getattr(row, "effective_power", None)
+            if eff_p is not None:
+                return int(eff_p) + temp_bonus
+        except Exception:
+            pass
+    if isinstance(ann, Mapping):
+        base = ann.get("power")
+        if base is not None:
+            try:
+                counters = getattr(card, "counters", {}) or {}
+                c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
+                return int(base) + temp_bonus + c_delta
+            except (TypeError, ValueError):
+                pass
+    printed_p = getattr(card, "power", None)
+    if printed_p is not None:
+        try:
+            return int(printed_p) + temp_bonus
+        except (TypeError, ValueError):
+            pass
+    return temp_bonus
+
+
+def shared_log_event_or_append(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    turn_sequence_fn: Callable[[Any], int],
+    default_phase: str = "main1",
+    default_step: str = "main",
+) -> None:
+    """Delegate logging to ``sink._log`` or append an ``Event`` to ``state.events``."""
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=turn_sequence_fn(state),
+                active_player=str(getattr(state, "active_player", actor) or actor),
+                phase=str(getattr(state, "phase", default_phase) or default_phase),
+                step=str(getattr(state, "step", default_step) or default_step),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
+
+
+def shared_card_has_type_via_parts(
+    host: Any,
+    card: Any,
+    card_type: str,
+    *,
+    card_type_line_fn: Callable[[Any, Any], str],
+    type_parts_fn: Callable[[str], tuple[Any, Any, Any]],
+) -> bool:
+    """Return whether ``card`` has ``card_type`` using ``card_type_line_fn`` and ``type_parts_fn``."""
+    if card is None:
+        return False
+    tl = card_type_line_fn(host, card)
+    if tl:
+        types, _, _ = type_parts_fn(tl)
+        return card_type in types
+    return False
+
+
+def shared_player_state_direct(state: Any, seat: str) -> Any | None:
+    """Return ``state.players.get(seat)`` when ``state.players`` is a Mapping."""
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None

@@ -1,5 +1,4 @@
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
 
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b30_tokens_go_wide.py``."""
 
@@ -10,6 +9,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from capability_registry_support import build_registry_with_caps
 # Constants migrated from retired quorune.compiler.p2_wire_b30_tokens_go_wide to p2_wire_specs/sb_1.json.
 DECREE_OF_JUSTICE_NAME = "Decree of Justice"
 BLINKMOTH_URN_NAME = "Blinkmoth Urn"
@@ -128,28 +128,13 @@ def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, 
     }
 
 
-def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    keep = set(include_caps)
-    existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
-    added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]
-    raw["capabilities"] = existing + added
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
-
-
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    return _build_registry(include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
-
-
 class TestP2WireB30TokensGoWideCompiler(unittest.TestCase):
     """Auto-discovery, exact IR lowering, and fail-closed gating for all 6 cards."""
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.catalog = CardDatabase(_DB_PATH)
-        cls.reg_with_caps = _build_registry()
+        cls.reg_with_caps = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry)
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -226,7 +211,7 @@ class TestP2WireB30TokensGoWideCompiler(unittest.TestCase):
     def test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability(self) -> None:
         for name, oid in P2_B30_TOKENS_GO_WIDE_ORACLE_IDS.items():
             cap_id = P2_B30_TOKENS_GO_WIDE_CAPABILITIES[name]
-            reg_missing = _registry_without_cap(cap_id)
+            reg_missing = build_registry_with_caps(_REGISTRY_PATH, _ALL_CAPS, _cap_entry, include_caps=tuple(c for c in _ALL_CAPS if c != cap_id))
             record = self.catalog.by_oracle_id(oid)
             ir = compile_oracle_card(
                 record,

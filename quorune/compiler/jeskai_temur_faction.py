@@ -4,8 +4,7 @@ from ..rules.jeskai_temur_faction import (
     JESKAI_CAPABILITIES, JESKAI_COVERAGE, JESKAI_EVENT, TEMUR_CAPABILITIES,
     jeskai_condition, jeskai_effect, temur_descriptor,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_triggered_node
 from .static_runtime_nodes import runtime_handler_node
 
 
@@ -36,18 +35,12 @@ def jeskai_temur_face_compiler(fallback, source):
 
 
 def _jeskai_trigger_node(*, node_id, line, span, capability_registry, capability_profile, residuals):
-    gate = explicit_capabilities_gate(
-        JESKAI_CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
-    )
-    residual = gate.blocked_residuals(
-        residuals, text=line, span=span,
-        reason="The Jeskai branch requires its entry choice and grouped dealt damage",
-    )
-    return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span,
-        active_zone="battlefield", event=JESKAI_EVENT, event_condition=jeskai_condition(),
-        lowerable=True, exact=not residual, template_id="entry-faction-jeskai-combat-draw-v1",
-        effects=(jeskai_effect(),), runtime_coverage=JESKAI_COVERAGE,
-        mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
-        residual_ids=residual, **gate.node_capabilities(closure_is_not_none=True),
+    return build_gated_triggered_node(
+        node_id=node_id, line=line, span=span, dependencies=JESKAI_CAPABILITIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=JESKAI_EVENT, reason='The Jeskai branch requires its entry choice and grouped dealt damage',
+        template_id='entry-faction-jeskai-combat-draw-v1', effects=(jeskai_effect(),),
+        event_condition=jeskai_condition(),
+        mechanics=('cr-603-handling-triggered-abilities', 'cr-121-drawing-a-card'),
+        runtime_coverage=JESKAI_COVERAGE, closure_is_not_none=True,
     )

@@ -88,6 +88,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_discovery import additional_trigger_count
 from quorune.zone_transitions import ZoneTransitionOwner
+from session_fixture_support import resolve_until_choice_or_clear as _resolve_all_stack
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -247,36 +248,6 @@ def _enter_main_phase(session: CommanderSession, seat: str = "A") -> None:
     session.state.phase = "precombat_main"
     session.state.turn_sequence = max(1, session.state.turn_sequence)
     session.engine._grant_priority(seat)
-
-
-def _resolve_all_stack(session: CommanderSession, max_steps: int = 40) -> None:
-    from quorune.trigger_processing import begin_pending_trigger_batch
-
-    engine = session.engine
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is not None and engine.state.pending_decision.kind != "priority":
-                return
-            engine._grant_priority(engine.state.active_player)
-        dec = session.state.pending_decision
-        if dec is not None and dec.kind != "priority":
-            return
-        if not engine.state.stack:
-            if not engine.state.pending_trigger_batches:
-                return
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
 
 
 def _resolve_one_stack_item(session: CommanderSession, max_passes: int = 8) -> None:

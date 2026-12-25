@@ -11,6 +11,7 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.rules.p2_zone_cast import P2_ZONE_CAST_CAPABILITIES
+from capability_registry_support import registry_with_fragment_caps_from_path
 
 CAPABILITY_FLAMERUSH_COPY_ATTACK = "trigger.attack.copy_attacking_creature_exile_eoc"
 CAPABILITY_PHTHISIS_DESTROY_PT_LOSS = (
@@ -61,7 +62,6 @@ from quorune.rules.p2_zone_cast import (
 )
 from common import resolve_pinned_card_db
 from capability_registry_fixture import (
-    promote_fragment_capabilities,
     without_capabilities_preserving_missing_dependencies,
 )
 from native_database_fixture import native_database_teardown
@@ -73,14 +73,6 @@ PROFILE = "commander_review"
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return promote_fragment_capabilities(
-        base, _load_raw_registry(),
-        json.loads(FRAGMENT_PATH.read_text(encoding="utf-8")),
-        registry_type=CapabilityRegistry,
-    )
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -117,7 +109,7 @@ class P2WireZoneCastTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 

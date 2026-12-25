@@ -7,7 +7,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -60,6 +59,7 @@ from quorune.rules.kellan_the_kid import (
 from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
+from session_fixture_support import fetch_rulings
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -87,16 +87,7 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(PINNED_DB)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id)
 
 
 def _make_card(

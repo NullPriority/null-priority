@@ -298,14 +298,84 @@ def shared_extract_single_text_value(response: Any, field_name: str) -> str:
     return _extract_single_text(response, field_name, "value")
 
 
-def shared_extract_single_ref_target_aliases(response: Any, field_name: str) -> str:
+def shared_extract_single_for_keys(
+    response: Any,
+    field_name: str,
+    fallback_keys: tuple[str, ...],
+    *,
+    kind_label: str = "single-ref",
+) -> str:
     if isinstance(response, str):
         return response
     if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
         return response[0]
-    if isinstance(response, TypingMapping):
-        for key in (
-            field_name,
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                return shared_extract_single_for_keys(
+                    response[key],
+                    field_name,
+                    fallback_keys,
+                    kind_label=kind_label,
+                )
+    raise SemanticChoiceError(f"Unsupported {kind_label} response: {type(response).__name__}")
+
+
+def shared_extract_optional_ref_for_keys(
+    response: Any,
+    field_name: str,
+    fallback_keys: tuple[str, ...],
+    *,
+    check_decline: bool = False,
+) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response or None
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            if item is not None and str(item):
+                return str(item)
+        return None
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                return shared_extract_optional_ref_for_keys(
+                    response[key],
+                    field_name,
+                    fallback_keys,
+                    check_decline=check_decline,
+                )
+        if check_decline and (response.get("decline") is True or response.get("skip") is True):
+            return None
+        return None
+    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+
+
+def shared_extract_flat_str_for_keys(
+    response: Any,
+    field_name: str,
+    fallback_keys: tuple[str, ...],
+    *,
+    error_label: str = "scalar string",
+) -> str:
+    if isinstance(response, str):
+        return response
+    if isinstance(response, Mapping):
+        for key in (field_name, *fallback_keys):
+            val = response.get(key)
+            if isinstance(val, str):
+                return val
+    raise SemanticChoiceError(
+        f"Expected {error_label} response for '{field_name}', got {type(response).__name__}"
+    )
+
+
+def shared_extract_single_ref_target_aliases(response: Any, field_name: str) -> str:
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        (
             "target_ref",
             "object_ref",
             "creature_ref",
@@ -316,25 +386,15 @@ def shared_extract_single_ref_target_aliases(response: Any, field_name: str) -> 
             "value",
             "choice",
             "target",
-        ):
-            if key in response:
-                return shared_extract_single_ref_target_aliases(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+        ),
+    )
 
 
 def shared_extract_optional_ref_with_card_alias(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, TypingMapping):
-        for key in (
-            field_name,
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
             "selected_refs",
             "target_refs",
             "refs",
@@ -343,26 +403,15 @@ def shared_extract_optional_ref_with_card_alias(response: Any, field_name: str) 
             "chosen_ref",
             "object_ref",
             "selected_ref",
-        ):
-            if key in response:
-                return shared_extract_optional_ref_with_card_alias(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+        ),
+    )
 
 
 def shared_extract_optional_ref_chosen_first(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, TypingMapping):
-        for key in (
-            field_name,
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
             "selected_refs",
             "target_refs",
             "refs",
@@ -370,13 +419,9 @@ def shared_extract_optional_ref_chosen_first(response: Any, field_name: str) -> 
             "target_ref",
             "object_ref",
             "selected_ref",
-        ):
-            if key in response:
-                return shared_extract_optional_ref_chosen_first(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+        ),
+        check_decline=True,
+    )
 
 
 def shared_extract_string_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
@@ -441,18 +486,10 @@ def shared_extract_first_stripped_ref(response: Any, field_name: str = "target_r
 
 
 def shared_extract_optional_ref_target_first(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, TypingMapping):
-        for key in (
-            field_name,
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        (
             "selected_refs",
             "target_refs",
             "refs",
@@ -460,11 +497,8 @@ def shared_extract_optional_ref_target_first(response: Any, field_name: str) -> 
             "chosen_ref",
             "object_ref",
             "selected_ref",
-        ):
-            if key in response:
-                return shared_extract_optional_ref_target_first(response[key], field_name)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+        ),
+    )
 
 
 def shared_extract_multi_refs_with_decline(response: Any, field_name: str) -> tuple[str, ...]:
@@ -581,23 +615,18 @@ def shared_extract_ref_list_with_decline(response: Any, field_name: str) -> tupl
 
 
 def shared_extract_single_ref_object_selected(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, TypingMapping):
-        for key in (
-            field_name,
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        (
             "target_ref",
             "object_ref",
             "selected_ref",
             "selected_refs",
             "target_refs",
             "refs",
-        ):
-            if key in response:
-                return shared_extract_single_ref_object_selected(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+        ),
+    )
 
 
 def shared_optional_int(value: Any) -> int | None:

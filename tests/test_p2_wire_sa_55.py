@@ -10,6 +10,7 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_55 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import registry_without_cap
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 BARBFLARE_GREMLIN_CAPABILITY = 'trigger.mana_ability.tapped_land_bonus_mana_and_damage'
@@ -109,14 +110,6 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa55CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -165,7 +158,7 @@ class P2WireSa55CompilerTests(unittest.TestCase):
                 record = self.db.lookup(card_name)
                 ir = compile_oracle_card(
                     record,
-                    capability_registry=_registry_without_cap(cap_id),
+                    capability_registry=registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id),
                     capability_profile="commander_review",
                 )
                 self.assertNotEqual(ir.status, "exact")

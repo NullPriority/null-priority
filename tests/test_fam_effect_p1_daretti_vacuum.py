@@ -8,7 +8,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
-import sqlite3
 import tempfile
 import unittest
 
@@ -38,6 +37,7 @@ from quorune.semantic_runtime.multi_zone_artifact_copy import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from session_fixture_support import load_card_fixture
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -99,23 +99,7 @@ def _build_extended_registry() -> CapabilityRegistry:
 
 
 def _load_card_fixture(name: str) -> dict:
-    con = sqlite3.connect(PINNED_DB)
-    con.row_factory = sqlite3.Row
-    row = con.execute("SELECT * FROM cards WHERE name = ? LIMIT 1", (name,)).fetchone()
-    con.close()
-    cols = set(row.keys())
-    card = dict(json.loads(row["raw_json"]))
-    for key in ("oracle_id", "name", "mana_cost", "type_line", "oracle_text", "layout", "mana_value", "cmc", "power", "toughness", "loyalty"):
-        if key in cols and row[key] is not None:
-            card.setdefault(key, row[key])
-    card.setdefault("cmc", float(row["mana_value"]) if "mana_value" in cols and row["mana_value"] is not None else 0.0)
-    for key in ("colors", "color_identity", "keywords"):
-        if key in cols and row[key] is not None:
-            val = row[key]
-            card.setdefault(key, json.loads(val) if isinstance(val, str) else list(val))
-    card.setdefault("produced_mana", [])
-    card.setdefault("legalities", {"commander": "legal"})
-    return card
+    return load_card_fixture(PINNED_DB, name)
 
 
 def _advance(test_case, session, predicate):

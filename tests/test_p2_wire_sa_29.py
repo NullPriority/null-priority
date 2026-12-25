@@ -13,6 +13,7 @@ from quorune.compiler.p2_wire_sa_29 import (
     VISION_CAPS,
     VISION_DEPS,
 )
+from capability_registry_support import registry_without_cap
 # Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
 SPEAR_CAPS: tuple[str, ...] = (
     'monarch.become_controller',
@@ -150,14 +151,6 @@ def _registry_with_caps() -> CapabilityRegistry:
     return registry
 
 
-def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 class P2WireSa29CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -247,7 +240,7 @@ class P2WireSa29CompilerTests(unittest.TestCase):
         for card_name, cap_id, _, _, _ in _WIRED_CAP_SPECS:
             with self.subTest(card=card_name):
                 record = self.db.lookup(card_name)
-                reg_missing = _registry_without_cap(cap_id)
+                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
                 ir_missing = compile_oracle_card(
                     record,
                     capability_registry=reg_missing,

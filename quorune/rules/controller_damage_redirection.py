@@ -10,6 +10,7 @@ from ..damage_modifier_state import (
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 from .rdup_4_common import is_closed_redirection_program as _is_closed_redirection_program
+from .spell_closure_common import is_unconditional_direct_spell_program
 
 CAPABILITY = "damage.redirection.controller_scope_until_cleanup"
 MECHANIC = "controller-damage-redirection"
@@ -109,7 +110,7 @@ def redirection_program_dependencies(program):
             and not any(CHOICE_FIELD in effect or REDIRECTION_FIELD in effect
                         for effect in nested_effects(program.handlers))):
         return ()
-    spell = program.event == "resolve" and program.active_zone == "stack" and program.ability_id.startswith("spell:")
+    spell = is_unconditional_direct_spell_program(program, check_cost_schema=False, check_event_condition=False)
     aura = program.event == "permanent.enter.self" and program.active_zone == "battlefield"
     if not required or program.handlers or not (aura if ATTACHMENT_CAPABILITY in required else spell):
         raise ValueError("Controller damage redirection requires its complete spell or source-entry trigger")

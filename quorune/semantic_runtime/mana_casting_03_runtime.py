@@ -18,6 +18,10 @@ from .zone_move_intent import ZoneMoveIntent
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
+from .semantic_runtime_helpers_05 import (
+    shared_is_player_targetable_by_protections,
+    shared_is_targetable_by_keywords_and_protections,
+)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -578,23 +582,13 @@ def _is_player_targetable_by_shadow(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from black/sorceries."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None or not _player_in_game(pstate):
-        return False
-    stats = getattr(pstate, "stats", None) or {}
-    if isinstance(stats, Mapping):
-        if stats.get("shroud") is True:
-            return False
-        if seat != actor and stats.get("hexproof") is True:
-            return False
-        prot = stats.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"black", "b", "sorcery", "sorceries", "everything"}:
-                return False
-    return True
+    return shared_is_player_targetable_by_protections(
+        host_or_query,
+        seat,
+        actor,
+        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
+        in_game_fn=_player_in_game,
+    )
 
 
 def _is_targetable_by_galion(
@@ -602,25 +596,14 @@ def _is_targetable_by_galion(
     card: Any,
 ) -> bool:
     """Galion targets another creature you control (hexproof doesn't block own ability)."""
-    kws = _card_keywords(host_or_query, card)
-    if "shroud" in kws:
-        return False
-    if (
-        "protection from green" in kws
-        or "protection from creatures" in kws
-        or "protection from everything" in kws
-    ):
-        return False
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("shroud") is True:
-            return False
-        prot = ann.get("protection") or ()
-        if isinstance(prot, (list, tuple, set, frozenset)):
-            prot_lower = {str(p).strip().lower() for p in prot}
-            if prot_lower & {"green", "g", "creature", "creatures", "everything"}:
-                return False
-    return True
+    return shared_is_targetable_by_keywords_and_protections(
+        host_or_query,
+        card,
+        keywords_fn=_card_keywords,
+        blocked_keywords=("protection from green", "protection from creatures", "protection from everything"),
+        blocked_protection_tokens=("green", "g", "creature", "creatures", "everything"),
+        check_hexproof=False,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_list_stat

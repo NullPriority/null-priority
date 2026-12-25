@@ -82,6 +82,7 @@ from quorune.semantic_runtime.damage_removal_01_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from session_fixture_support import add_engine_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -189,8 +190,9 @@ def _add_card(
     by_oid: bool = False,
     ref: str | None = None,
 ) -> CardInstance:
-    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
-    return _attach_card(engine, record, seat, zone, ref=ref)
+    return add_engine_card(
+        engine, name_or_oid, seat, zone, attach_card=_attach_card, by_oid=by_oid, ref=ref
+    )
 
 
 def _clear_zone(engine: CommanderEngine, seat: str, zone: str) -> None:

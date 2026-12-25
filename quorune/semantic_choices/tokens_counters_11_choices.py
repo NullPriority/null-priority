@@ -112,7 +112,10 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
     return FrozenMap(rows)
 
 
-from .semantic_choice_helpers_01 import shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates
+from .semantic_choice_helpers_01 import (
+    shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates,
+    shared_extract_single_for_keys,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -661,26 +664,12 @@ P2_B6_08_CHOICE_HANDLERS = (
 
 # === p2_b6_29_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "mode",
-            "opponent_seat",
-            "horse_ref",
-            "target_ref",
-            "selected_ref",
-            "selected_refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("mode", "opponent_seat", "horse_ref", "target_ref", "selected_ref", "selected_refs", "value", "choice", "target"),
+        kind_label="single-value",
+    )
 
 
 @dataclass(frozen=True)

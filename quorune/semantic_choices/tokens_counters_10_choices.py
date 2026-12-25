@@ -41,7 +41,10 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_0afef171 as _extract_selected_refs,
+    shared_extract_flat_str_for_keys,
+)
 from ..semantic_runtime.tokens_counters_16_runtime import (
     AXGARD_ARTISAN_CAPABILITY,
     AXGARD_ARTISAN_HANDLER_ID,
@@ -542,16 +545,7 @@ P2_B4_27_CHOICE_HANDLERS = (
 
 # === p2_b6_37_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "mode"))
 
 
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs

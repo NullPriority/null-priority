@@ -51,7 +51,10 @@ from ..semantic_runtime.damage_removal_sudden_tempt_runtime import (
     normalize_color,
     opponents_in_turn_order,
 )
-from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .semantic_choice_helpers_01 import (
+    shared_resolve_actor_d65c6cbd as _resolve_actor,
+    shared_extract_optional_ref_for_keys,
+)
 
 
 # === p2_b3_48_choices ===
@@ -548,31 +551,12 @@ def _extract_color(response: Any) -> str:
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "chosen_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "selected_ref",
-            "object_ref",
-        ):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return None
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_ref_for_keys(
+        response,
+        field_name,
+        ("chosen_ref", "selected_refs", "target_refs", "refs", "selected_ref", "object_ref"),
+        check_decline=True,
+    )
 
 
 # ---------------------------------------------------------------------------

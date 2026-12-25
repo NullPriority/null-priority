@@ -207,37 +207,26 @@ def is_legal_target_opponent(
 
 def all_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in ``seat``'s hand."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == seat:
-            seen.add(ref)
-            refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        seat,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda _host, card, target_seat: str(getattr(card, "zone", "") or "") == "hand" and _card_owner(card) == target_seat,
+    )
 
 
 def nonland_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of nonland cards currently in ``seat``'s hand."""
-    refs: list[str] = []
-    seen: set[str] = set()
-    for card in _iter_state_cards(host_or_query):
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen:
-            continue
-        if str(getattr(card, "zone", "") or "") != "hand":
-            continue
-        if _card_owner(card) != seat:
-            continue
-        if is_land_card(host_or_query, card):
-            continue
-        seen.add(ref)
-        refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_iter_card_refs_for_seat_sorted(
+        host_or_query,
+        seat,
+        iter_state_cards_fn=_iter_state_cards,
+        predicate_fn=lambda host, card, target_seat: (
+            str(getattr(card, "zone", "") or "") == "hand"
+            and _card_owner(card) == target_seat
+            and not is_land_card(host, card)
+        ),
+    )
 
 
 from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard

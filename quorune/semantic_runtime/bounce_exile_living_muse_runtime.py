@@ -28,6 +28,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
+from .semantic_runtime_helpers_05 import shared_top_n_library_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -279,17 +280,7 @@ def top_x_library_cards(
     x_value: int,
 ) -> tuple[Any, ...]:
     """Return up to ``x_value`` cards from the top of ``player``'s library, top-first."""
-    if x_value <= 0:
-        return ()
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return ()
-    library = tuple(player_state.zones.get("library", ()))
-    if not library:
-        return ()
-    top_oids = list(reversed(library[-x_value:]))
-    return tuple(card for oid in top_oids if (card := state.cards.get(oid)) is not None)
+    return shared_top_n_library_cards(host_or_query, player, x_value)
 
 
 def muse_vortex_castable_refs(

@@ -129,6 +129,10 @@ from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import (
+    shared_extract_flat_str_for_keys,
+    shared_extract_single_for_keys,
+)
 
 
 # === p2_b2_41_choices ===
@@ -799,27 +803,11 @@ P2_B6_25_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_30_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "army_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_for_keys(
+        response,
+        field_name,
+        ("target_ref", "army_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs", "value", "choice", "target"),
+    )
 
 
 def _parse_counter_allocations(response: Any) -> tuple[tuple[str, int], ...]:
@@ -1165,16 +1153,7 @@ P2_B6_30_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_48_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "outcome"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected scalar string response for '{field_name}', got {type(response).__name__}"
-    )
+    return shared_extract_flat_str_for_keys(response, field_name, ("value", "choice", "outcome"))
 
 
 from .semantic_choice_helpers_01 import (

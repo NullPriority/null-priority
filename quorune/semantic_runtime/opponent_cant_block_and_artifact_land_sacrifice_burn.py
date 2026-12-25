@@ -11,6 +11,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_05 import shared_player_state_direct as _get_player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -202,13 +203,6 @@ def _player_seats(host_or_query: Any) -> tuple[str, ...]:
     if isinstance(players, Mapping):
         return tuple(str(seat) for seat in players.keys())
     return ()
-
-
-def _get_player_state(state: Any, seat: str) -> Any | None:
-    players = getattr(state, "players", None)
-    if isinstance(players, Mapping):
-        return players.get(seat)
-    return None
 
 
 def _is_player_eliminated(pstate: Any) -> bool:
