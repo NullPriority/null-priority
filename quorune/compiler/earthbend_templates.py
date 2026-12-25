@@ -16,8 +16,7 @@ from .procedure_variants import _regex_compile
 EARTHBEND_GROUP_TARGETS = _native.EARTHBEND_GROUP_TARGETS
 
 
-def _regex_escape(text):
-    return re.escape(text)
+from .regex_working_set import escape as _regex_escape
 
 
 def _fixed_library_search_effect_template(text):

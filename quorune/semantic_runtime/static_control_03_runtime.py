@@ -9,10 +9,12 @@ from typing import Any, Mapping
 import re
 
 from ..characteristic_evaluation import card_type_parts as _card_type_parts, type_parts
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_09 import shared_card_by_ref
-from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item
 
 
 # === p2_b3_29_runtime ===
@@ -271,12 +273,22 @@ P2_B3_29_INTENT_TYPES = (
 
 
 def _extract_target_ref(item: Any) -> str:
-    return shared_extract_target_ref_from_item(
-        item,
-        mapping_keys=("ref", "id", "object"),
-        missing_message=f"{UNLICENSED_DISINTEGRATION_NAME} requires a target creature",
-        empty_message=f"{UNLICENSED_DISINTEGRATION_NAME} target reference cannot be empty",
-    )
+    targets = tuple(getattr(item, "targets", ()) or ())
+    if not targets:
+        raise ValueError(f"{UNLICENSED_DISINTEGRATION_NAME} requires a target creature")
+    raw = targets[0]
+    if isinstance(raw, Mapping):
+        val = ""
+        for key in ("ref", "id", "object"):
+            cand = raw.get(key)
+            if cand:
+                val = str(cand).strip()
+                break
+    else:
+        val = str(raw).strip()
+    if not val:
+        raise ValueError(f"{UNLICENSED_DISINTEGRATION_NAME} target reference cannot be empty")
+    return val
 
 
 def bind_p2_b3_29_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> Any | None:
@@ -664,7 +676,16 @@ def is_commander_card(card: Any, state: Any = None) -> bool:
 
 
 def _card_by_ref(host_or_state: Any, ref: str | None) -> Any | None:
-    return shared_card_by_ref(host_or_state, ref, unwrap_state=True)
+    if not ref:
+        return None
+    state = getattr(host_or_state, "state", host_or_state)
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_by_object_id(host_or_state: Any, object_id: str | None) -> Any | None:

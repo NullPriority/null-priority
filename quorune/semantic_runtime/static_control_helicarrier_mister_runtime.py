@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -95,15 +94,34 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_03 import shared_teamwork_declaration_from_cards
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 from .draw_replacements import draw_one_card
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("db_lookup", "card", "ann"), catch_all=True,
-    )
+    if card is None:
+        return ""
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(getattr(card, "printed_name", "") or "")
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    if tl:
+        return str(tl)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl:
+            return tl
+        if tl:
+            return str(tl)
+    return ""
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -149,7 +167,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
+    log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, revision_mode="zero", turn_sequence_fn=_current_turn_sequence)
 
 
 def _combat_object_ids(state: Any) -> set[str]:
@@ -245,7 +263,21 @@ def build_teamwork_declaration(
     threshold: int = HELICARRIER_STRIKE_THRESHOLD,
 ) -> "TeamworkDeclaration":
     """Build an immutable ``TeamworkDeclaration`` from selected permanent cards."""
-    return shared_teamwork_declaration_from_cards(tap_cards, threshold=threshold)
+    from ..rules.activation_costs import FixedTapCostCandidate
+    from ..rules.casting.additional_tap_costs import TeamworkDeclaration
+
+    card_tuple = tuple(tap_cards)
+    if not card_tuple:
+        return TeamworkDeclaration(threshold=threshold, declared=False, identities=())
+    identities = tuple(
+        FixedTapCostCandidate(
+            object_id=str(getattr(card, "object_id", "") or ""),
+            object_ref=str(getattr(card, "ref", "") or ""),
+            logical_object_id=str(getattr(card, "logical_object_id", "") or getattr(card, "object_id", "") or ""),
+        )
+        for card in card_tuple
+    )
+    return TeamworkDeclaration(threshold=threshold, declared=True, identities=identities)
 
 
 def pay_teamwork_cost(

@@ -18,12 +18,10 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_is_creature_predicate,
-)
+from .card_type_queries import card_record_for as shared_card_record_for
+from ..target_predicates import battlefield_creature_refs_from_cards
+from ..characteristic_evaluation import effective_type_line, type_parts
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -77,19 +75,35 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
     return shared_card_record_for(host_or_query, card, by_oid_mode="hasattr", lookup_mode="hasattr")
 
 
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    tl = effective_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
+            return True
+        raw = ann.get("types")
+        if isinstance(raw, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in raw):
+            return True
+    rec = _card_record_for(host_or_query, card)
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
+
+
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query,
         card,
-        is_creature_fn=lambda h, c: shared_is_creature_predicate(
-            h, c, record_for_fn=_card_record_for, check_ann_is_creature=True, check_ann_types=True
-        ),
+        is_creature_fn=_is_creature_card,
     )
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_battlefield_creature, sorted_refs=True, dedup=True,
+    return battlefield_creature_refs_from_cards(
+        host_or_query, is_bf_creature_fn=_is_battlefield_creature,
     )
 
 

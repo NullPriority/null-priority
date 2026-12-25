@@ -11,7 +11,18 @@ from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
-from .semantic_runtime_helpers_02 import shared_active_opponent_order_319cf913 as _active_opponent_order
+from ..rules.p2_common import apnap_order
+
+
+def _active_opponent_order(host: Any, caster: str) -> tuple[str, ...]:
+    seats = tuple(host.state.turn_order)
+    if caster not in seats:
+        raise ValueError(f"Caster {caster!r} is not in turn order")
+    ordered = apnap_order(seats, caster)
+    active = set(host.active_seats)
+    return tuple(seat for seat in ordered if seat != caster and seat in active)
+
+
 from .context import (
     card_has_semantic_capability,
     shared_bind_versioned_actor_source,
@@ -26,9 +37,22 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
+
+
+def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    stats = getattr(pstate, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        pstate.stats = stats
+    return stats
+
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import shared_is_historic_type_line

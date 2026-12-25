@@ -285,12 +285,29 @@ _WAVE2_NAMES = ("Putrid Warrior", "Orc General", "Mephitic Ooze", "Dripping Dead
 class Batch12Wave2CardTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        setup_inline_card_suite_cls(
-            cls,
-            fixture_name="b12-w2-cards.json",
-            db_name="b12-w2.sqlite3",
-            deck_name="b12-w2",
-            cards=_FIXTURE_CARDS,
+        import json
+        import tempfile
+        from pathlib import Path
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls._tmpdir = tempfile.TemporaryDirectory()
+        root = Path(cls._tmpdir.name)
+        fixture_path = root / "b12-w2-cards.json"
+        fixture_path.write_text(
+            json.dumps({"schema_version": 1, "cards": _FIXTURE_CARDS}),
+            encoding="utf-8",
+        )
+        db_path = root / "b12-w2.sqlite3"
+        build_fixture_database([fixture_path], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "b12-w2",
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)],
+            ["Isamaru, Hound of Konda"],
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')

@@ -22,15 +22,21 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_in_graveyard_4c762151 as _in_graveyard,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_05 import (
-    shared_card_types_casefold_frozen,
-    shared_is_card_in_player_graveyard,
-)
-from .semantic_runtime_helpers_10 import shared_zone_list
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,7 +114,11 @@ SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_INTENT_TYPES: tuple[type[Any], ...] = (
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_casefold_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _subtypes, _supertypes = type_parts(tl)
+    return frozenset(t.casefold() for t in types)
 
 
 def is_instant_card(host_or_query: Any, card: Any) -> bool:
@@ -131,7 +141,17 @@ def is_enchantment_card(host_or_query: Any, card: Any) -> bool:
     return "enchantment" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
+def _iter_state_cards(host_or_query: Any) -> list[Any]:
+    from collections.abc import Sequence as _Sequence
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, _Sequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
@@ -142,7 +162,11 @@ def _is_card_in_player_graveyard(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_card_in_player_graveyard(host_or_query, card, owner, card_owner_fn=_card_owner, in_graveyard_fn=_in_graveyard)
+    if card is None or not owner:
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return _in_graveyard(card)
 
 
 def legal_pull_from_the_deep_targets(
@@ -189,7 +213,9 @@ def legal_starfall_targets(
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(player, zone_name, mapping_ok=True, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(player, zone_name, mapping_ok=True, fallback_attr=True)
 
 
 def _move_graveyard_card_to_hand(

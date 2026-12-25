@@ -29,7 +29,16 @@ from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_r
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+
+def _game_seed(host_or_query: Any) -> int:
+    state = shared_resolve_state_87928090(host_or_query)
+    config = getattr(state, "config", None)
+    seed = getattr(config, "seed", 0)
+    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+
+
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
@@ -37,8 +46,8 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _source_ids
-from .semantic_runtime_helpers_05 import shared_plan_single_d20_roll
+from .stack_item_queries import stack_source_ids as _source_ids
+from .zone_target_queries import plan_single_d20_roll as shared_plan_single_d20_roll
 
 
 # === p2_b1_19_runtime ===

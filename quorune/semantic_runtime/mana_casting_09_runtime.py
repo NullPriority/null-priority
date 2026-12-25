@@ -25,16 +25,29 @@ from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_typ
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
+
 from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 as _move_card_to_graveyard
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
+from ..target_predicates import legal_own_creature_refs
 
 
 # === p2_b5_57_runtime ===
@@ -181,37 +194,27 @@ def _exile_cards_simultaneously(
 
 def _return_card_to_battlefield_under_owner(sink: Any, card: Any, actor: str) -> None:
     """Return an exiled ``card`` to the battlefield under its owner's control."""
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=owner, tapped=False)
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    for p in players.values():
-        src_zone = p.zones.get("exile", [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("battlefield", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "battlefield"
-    card.controller = owner
-    card.tapped = False
-    card.marked_damage = 0
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "battlefield",
+            controller=owner or None,
+            tapped=False,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
 # Public legality & waterbend helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -221,7 +224,7 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,
@@ -744,16 +747,38 @@ P2_B6_12_OPS: frozenset[str] = frozenset(
 
 
 
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return 0
 
 
 
@@ -788,16 +813,28 @@ def resolve_x_value(
 
 def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted seats of in-game opponents of ``controller``."""
-    return shared_legal_opponent_seats_sorted(host_or_query, controller, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    result: list[str] = []
+    for seat, pstate in players.items():
+        if seat == controller:
+            continue
+        if bool(getattr(pstate, "in_game", True)):
+            result.append(str(seat))
+    return tuple(sorted(result))
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents."""
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
-        return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and "creature" in _card_type_parts_lower(host_or_query, card)[0]
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def legal_graveyard_reanimate_candidates(

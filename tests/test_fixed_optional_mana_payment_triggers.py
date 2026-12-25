@@ -3,6 +3,7 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
+from quorune.carddb import CardDatabase
 import tempfile
 import unittest
 from unittest import mock
@@ -1039,12 +1040,14 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory()
         path=Path(cls.temporary.name)/'fixed-payment.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
+        cls.db = CardDatabase(path)
         attach_fixture_db_deck(
             cls,
             path,
             'Generic payment deck',
             commander='Generic Payment Commander',
             land='Generic Payment Plains',
+            db=cls.db,
         )
 
     tearDownClass = native_database_teardown()
@@ -1261,7 +1264,8 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "bound-event-payments.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/binding-aware-event-payments.json"], path)
-        attach_fixture_db_deck(cls, path, 'Bound payment', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Bound payment', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 

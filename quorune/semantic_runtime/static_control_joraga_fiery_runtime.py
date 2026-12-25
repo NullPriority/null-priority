@@ -19,10 +19,7 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -89,13 +86,34 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_3816411c as _card_types_and_subtypes
+
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset(), frozenset()
+    types, subtypes, _ = _type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+    )
+
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_de8a03b1 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
+
 
 
 def _is_equipment_permanent(host_or_query: Any, card: Any) -> bool:
@@ -161,11 +179,21 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
 
 
 def _iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
-    return shared_iter_player_riders(state, stats_key)
+    riders: list[Mapping[str, Any]] = []
+    players = getattr(state, "players", None) or {}
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, Mapping):
+            continue
+        bucket = stats.get(stats_key)
+        if isinstance(bucket, list):
+            for entry in bucket:
+                if isinstance(entry, Mapping):
+                    riders.append(entry)
+    return riders
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_05 import shared_iter_player_riders
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -190,10 +218,18 @@ def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
 
 
 def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, host_or_query=host_or_query,
-        record_for_fn=_card_record_for, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords"))):
+        return True
+    if host_or_query is not None:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None and _seq(getattr(rec, "keywords", None)):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +237,7 @@ def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

@@ -19,7 +19,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -28,17 +28,28 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c7
 from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_battlefield
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    entries = stats.get(key)
+    if not isinstance(entries, list):
+        entries = list(entries or ())
+        stats[key] = entries
+    return entries
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = dict(counters or {})
+        card.counters = counters
+    return counters
+
+
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_card_type_line_ordered,
-)
-from .semantic_runtime_helpers_10 import shared_card_mana_value
-from .semantic_runtime_helpers_09 import (
-    shared_card_keywords,
-)
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 
 
 # === p2_b1_18_runtime ===
@@ -494,7 +505,12 @@ def _effective_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("eff", "ann", "card"), eff_fn=_effective_data)
+    data = _effective_data(host_or_query, card)
+    if isinstance(data, Mapping):
+        tl = data.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    return effective_type_line(host_or_query, card)
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:
@@ -514,9 +530,18 @@ def _card_oracle_text(host_or_query: Any, card: Any) -> str:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_keywords(
-        host_or_query, card, effective_data_fn=_effective_data, normalize=False, return_type="tuple",
-    )
+    if card is None:
+        return ()
+    out: list[str] = []
+    raw_eff = _effective_data(host_or_query, card).get("keywords")
+    if isinstance(raw_eff, (list, tuple, set, frozenset)):
+        out.extend(str(k) for k in raw_eff if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw_ann = ann.get("keywords")
+        if isinstance(raw_ann, (list, tuple, set, frozenset)):
+            out.extend(str(k) for k in raw_ann if k)
+    return tuple(out)
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -525,12 +550,36 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
     CR 202.3e / Tayam ruling 41807: X in a mana cost is 0 everywhere except
     on the stack.
     """
-    return int(shared_card_mana_value(
-        host_or_query, card,
-        sources=("ann_mv", "ann_cost", "eff_cost", "eff_mv", "card_cost"),
-        mv_from_cost_fn=_mana_value_from_cost,
-        effective_data_fn=_effective_data, clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+
+    def _coerce(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            return None
+
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        val = _coerce(ann.get("mana_value"))
+        if val is not None:
+            return val
+        acost = ann.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return max(0, int(_mana_value_from_cost(acost)))
+    eff = _effective_data(host_or_query, card)
+    ecost = eff.get("mana_cost")
+    if isinstance(ecost, str) and ecost.strip():
+        return max(0, int(_mana_value_from_cost(ecost)))
+    val = _coerce(eff.get("mana_value"))
+    if val is not None:
+        return val
+    ccost = getattr(card, "mana_cost", None)
+    if isinstance(ccost, str) and ccost.strip():
+        return max(0, int(_mana_value_from_cost(ccost)))
+    return 0
 
 
 def _mana_value_from_cost(mana_cost: str) -> int:
@@ -553,12 +602,15 @@ def _mana_value_from_cost(mana_cost: str) -> int:
     return total
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:

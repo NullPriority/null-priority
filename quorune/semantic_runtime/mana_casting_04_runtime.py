@@ -20,14 +20,56 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
-from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
-from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_has_type
+def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
+
+
+def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
+    if card is None:
+        return False
+    data = _effective_card_data(host_or_query, card)
+    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
+    types, _subtypes, _supertypes = type_parts(type_line)
+    return card_type.lower() in types
+
+
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from ..util import parse_optional_int as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
+from ..target_predicates import battlefield_creature_refs_from_zone
 
 
 # === p2_b2_45_runtime ===
@@ -374,6 +416,26 @@ P2_B5_34_OPS: frozenset[str] = frozenset(
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
+def _parse_mana_value_from_cost(mana_cost: str) -> int:
+    """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
+    total = 0
+    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
+        sym = token.strip().upper()
+        if sym.isdigit():
+            total += int(sym)
+        elif sym in ("X", "Y", "Z"):
+            total += 0
+        elif "/" in sym:
+            parts = sym.split("/")
+            if parts[0].isdigit():
+                total += int(parts[0])
+            else:
+                total += 1
+        else:
+            total += 1
+    return total
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -418,7 +480,14 @@ def _numeric_toughness(host_or_query: Any, card: Any) -> int:
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_mana_value_from_effective_data(host_or_query, card, effective_card_data_fn=_effective_card_data, parse_mana_value_fn=_parse_mana_value_from_cost)
+    data = _effective_card_data(host_or_query, card)
+    raw_mv = data.get("mana_value")
+    if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
+        return int(raw_mv)
+    cost = str(data.get("mana_cost") or "")
+    if cost:
+        return _parse_mana_value_from_cost(cost)
+    return 0
 
 
 
@@ -567,7 +636,7 @@ def record_fantastic_four_mode(
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
@@ -672,7 +741,6 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
-from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

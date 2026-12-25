@@ -33,6 +33,7 @@ from scripts.generated_owner_cache import (
     repository_owner_cache_root,
     verify_owner_artifact,
 )
+from scripts.tooling_io import run_git as _tooling_run_git
 from scripts.validate_python_runtime import require_supported_python
 
 
@@ -49,13 +50,15 @@ class RefreshDeferred(RuntimeError):
 
 
 def _git(root: Path, *arguments: str) -> str:
-    result = subprocess.run(
-        ["git", *arguments], cwd=root, text=True, encoding="utf-8",
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    return _tooling_run_git(
+        root,
+        *arguments,
+        text=True,
+        strip=True,
+        error_factory=lambda stderr: GeneratedOwnerCacheError(
+            "Cannot inspect refresh checkout: " + stderr
+        ),
     )
-    if result.returncode:
-        raise GeneratedOwnerCacheError("Cannot inspect refresh checkout: " + result.stderr.strip())
-    return result.stdout.strip()
 
 
 def _clean_source(root: Path, expected_head: str) -> dict[str, str]:

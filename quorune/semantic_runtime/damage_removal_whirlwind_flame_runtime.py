@@ -20,8 +20,8 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_05 import shared_can_pay_generic_mana
 from .context import shared_plus_minus_counter_delta
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -78,21 +78,23 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_legal_battlefield_creatures,
-)
+from ..object_query import is_battlefield_creature
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        is_creature_fn=_is_legal_battlefield_creature, return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and _is_legal_battlefield_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -203,10 +205,43 @@ def opponent_stack_item_refs(
 
 def can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
     """Return True if ``seat`` currently has at least ``amount`` spendable mana in pool."""
-    return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
+    if amount <= 0:
+        return True
+    state = _resolve_state(host_or_query)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..util import normalize_mana_bundle, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    return spendable_total(pool) >= amount
 
 
-from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
+def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
+    if amount <= 0:
+        return True
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..mana_provenance import ManaProvenanceError, spend_mana
+    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    if spendable_total(pool) < amount:
+        return False
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
+    try:
+        spend_mana(
+            player,
+            spent,
+            snow_payment=None,
+            restriction_allows=lambda _origin, _ctx: True,
+            spend_context=context,
+        )
+    except ManaProvenanceError:
+        player.mana_pool = remaining
+    return True
 
 
 def _is_uncounterable(host_or_query: Any, item: Any) -> bool:
@@ -258,25 +293,15 @@ def _counter_stack_entry(sink: Any, item: Any, *, countered_by: str, reason: str
     card = _card_by_object_id_or_ref(sink, str(card_oid)) if card_oid else None
     if card is not None and getattr(card, "zone", None) == "stack":
         owner = str(getattr(card, "owner", None) or getattr(removed, "controller", "") or "")
-        if callable(getattr(sink, "move_card", None)):
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(str(card.object_id), "graveyard", controller=owner)
-        else:
-            players = getattr(state, "players", None) or {}
-            old_ctrl = str(getattr(card, "controller", None) or owner)
-            if old_ctrl in players:
-                src_zone = players[old_ctrl].zones.get("stack", [])
-                if card.object_id in src_zone:
-                    src_zone.remove(card.object_id)
-            dest_player = players.get(owner)
-            if dest_player is not None:
-                gy = dest_player.zones.setdefault("graveyard", [])
-                if card.object_id not in gy:
-                    gy.append(card.object_id)
-            card.zone = "graveyard"
-            card.controller = owner
-            card.tapped = False
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(
+                str(card.object_id),
+                "graveyard",
+                controller=owner or None,
+            ),
+        )
     return True
 
 

@@ -29,7 +29,7 @@ from typing import Any
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata

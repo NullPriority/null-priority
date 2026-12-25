@@ -8,7 +8,8 @@ of turn; destroy it at the beginning of the next end step).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import (
@@ -25,14 +26,8 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_is_on_battlefield,
-)
-from .semantic_runtime_helpers_10 import shared_current_turn_sequence
-from .semantic_runtime_helpers_11 import shared_deal_damage_to_player
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -164,7 +159,17 @@ def _iter_player_seats(host_or_query: Any) -> list[str]:
 
 
 def _current_turn_sequence(host_or_query: Any, override: int | None = None) -> int:
-    return int(shared_current_turn_sequence(host_or_query, override, resolve_state_fn=_resolve_state, default=0) or 0)
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return int(
+        current_turn_sequence(
+            host_or_query,
+            override,
+            resolve_state_fn=_resolve_state,
+            default=0,
+        )
+        or 0
+    )
 
 
 def _is_end_step(host_or_query: Any) -> bool:
@@ -192,16 +197,30 @@ def _is_phased_out(card: Any) -> bool:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record_for,
-        ann_keys=("keywords", "temp_keywords", "granted_keywords"),
-        flag_keys=("hexproof", "shroud", "indestructible", "flying"),
-        flag_strict_true=False, case="casefold", return_type="set",
-    )
+    if card is None:
+        return set()
+    out: list[str] = []
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().casefold() for k in rk if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("keywords", "temp_keywords", "granted_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().casefold() for k in vals if k)
+        out.extend(f for f in ("hexproof", "shroud", "indestructible", "flying") if ann.get(f))
+    return set(out)
 
 
 def _is_card_targetable_by(host_or_query: Any, card: Any, controller: str) -> bool:
@@ -241,7 +260,7 @@ def _is_player_targetable_by(host_or_query: Any, seat: str, controller: str) -> 
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -533,15 +552,16 @@ def can_cast_searing_blaze(host_or_query: Any, controller: str) -> bool:
 
 def _deal_damage_to_player(sink: Any, seat: str, amount: int) -> int:
     pstate = _player_state(sink, seat)
-    return int(
-        shared_deal_damage_to_player(
-            pstate,
-            amount,
-            check_prevention=True,
-            strict_int_life=True,
-            return_mode="int",
-        )
-    )
+    if pstate is None or amount <= 0:
+        return 0
+    stats = getattr(pstate, "stats", None)
+    if isinstance(stats, Mapping):
+        if stats.get("damage_prevention_all") or stats.get("cant_lose_life"):
+            return 0
+    cur_life = getattr(pstate, "life", 0)
+    if isinstance(cur_life, int) and not isinstance(cur_life, bool):
+        pstate.life = cur_life - amount
+    return amount
 
 
 def _deal_damage_to_planeswalker(card: Any, amount: int) -> int:
@@ -987,14 +1007,12 @@ def execute_landfall_player_creature_burn_and_fling_smaller_ally_intent(
     return None
 
 
-def bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(
+def _bind_landfall_player_creature_burn_and_fling_smaller_ally_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
 
@@ -1046,6 +1064,12 @@ def bind_landfall_player_creature_burn_and_fling_smaller_ally_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_landfall_player_creature_burn_and_fling_smaller_ally_effect = make_op_guarded_host_effect_binder(
+    LANDFALL_PLAYER_CREATURE_BURN_AND_FLING_SMALLER_ALLY_OPS,
+    _bind_landfall_player_creature_burn_and_fling_smaller_ally_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

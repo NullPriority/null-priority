@@ -18,15 +18,8 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
-from .semantic_runtime_helpers_09 import (
-    shared_card_colors_extended,
-    shared_is_battlefield_creature,
-    shared_lookup_card_record,
-    shared_card_mana_cost,
-    shared_has_keyword_local,
-)
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_47_runtime ===
@@ -166,27 +159,92 @@ def _card_type_line(card: Any, db: Any = None) -> str:
 
 
 def _card_has_indestructible(card: Any, db: Any = None) -> bool:
-    return shared_has_keyword_local(card, "indestructible", db=db, strip=True)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
+            except Exception:
+                pass
+    return False
 
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
     """Return canonical distinct WUBRG colors of ``card`` in WUBRG order."""
-    return shared_card_colors_extended(
-        db,
-        card,
-        sources=("ann", "card", "rec"),
-        record_for_fn=lambda d, c: shared_lookup_card_record(d, c, db_is_direct=True, lookup_order=(("lookup", "printed_name"),)),
-        wubrg_order=True,
-        color_aliases=_COLOR_ALIASES,
-        check_mana_cost=True,
-        combine_ann_and_card=True,
-        mana_cost_fn=lambda d, c: _card_mana_cost(c, d),
-        return_tuple=True,
-    )
+    if card is None:
+        return ()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = _COLOR_ALIASES.get(str(val).strip().upper(), "")
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+        if not seen:
+            _from_mc(anns.get("mana_cost"))
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        rec = None
+        if card is not None and db is not None:
+            printed_name = getattr(card, "printed_name", None) or ""
+            lookup_fn = getattr(db, "lookup", None) if printed_name else None
+            if callable(lookup_fn):
+                try:
+                    rec = lookup_fn(printed_name)
+                except Exception:
+                    rec = None
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    if not seen:
+        _from_mc(_card_mana_cost(card, db))
+    return tuple(c for c in ("W", "U", "B", "R", "G") if c in seen)
 
 
 def _card_mana_cost(card: Any, db: Any = None) -> str:
-    return str(shared_card_mana_cost(None, card, sources=("card", "ann", "db"), db=db, default=""))
+    if card is None:
+        return ""
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc:
+        return mc
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
+    if db is not None and (name := getattr(card, "printed_name", None)) and callable(getattr(db, "lookup", None)):
+        try:
+            rec = db.lookup(name)
+            mc = getattr(rec, "mana_cost", None) if rec is not None else None
+            if isinstance(mc, str) and mc:
+                return mc
+        except Exception:
+            pass
+    return ""
 
 
 def normalize_color(value: Any) -> str:
@@ -804,7 +862,7 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def _is_coward(host_or_query: Any, card: Any) -> bool:
@@ -814,9 +872,16 @@ def _is_coward(host_or_query: Any, card: Any) -> bool:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on the battlefield."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_on_battlefield, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(getattr(card, "ref", "") or "")
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and str(getattr(card, "ref", "") or "")
+        and _is_creature_on_battlefield(host_or_query, card)
+    ]
+    return tuple(sorted(refs))
 
 
 

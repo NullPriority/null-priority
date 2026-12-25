@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_10 import shared_numeric_power
 from .context import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
@@ -97,7 +96,52 @@ from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_a
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    return shared_effective_card_data_query(host_or_query, card, token_ann_first=True)
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping) and annotations.get("is_token"):
+        return {
+            "name": str(getattr(card, "printed_name", "") or annotations.get("name") or ""),
+            "type_line": str(annotations.get("type_line") or getattr(card, "type_line", "") or ""),
+            "power": annotations.get("power"),
+            "toughness": annotations.get("toughness"),
+            "mana_cost": str(annotations.get("mana_cost") or ""),
+            "mana_value": annotations.get("mana_value", 0),
+            "keywords": list(annotations.get("keywords") or ()),
+            "colors": list(annotations.get("colors") or ()),
+        }
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+            }
+    ann_tl = str((annotations if isinstance(annotations, Mapping) else {}).get("type_line") or "")
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ann_tl or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+    }
 
 
 def _card_has_any_type(host_or_query: Any, card: Any, card_types: tuple[str, ...]) -> bool:
@@ -118,18 +162,36 @@ from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, fallback=fallback,
-        guard_none_card=True, check_effective_power_method=True,
-    )
+    if card is None:
+        return fallback
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    eff_fn = getattr(host_or_query, "effective_power", None)
+    if callable(eff_fn):
+        try:
+            return int(eff_fn(card.object_id))
+        except Exception:
+            pass
+    base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (fallback if base is None else base) + delta
 
 
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_effective_card_data_query
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:

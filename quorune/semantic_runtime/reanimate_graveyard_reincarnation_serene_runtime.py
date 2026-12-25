@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,7 +85,6 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 
 
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
@@ -154,7 +153,8 @@ def _move_card_to_battlefield_under_controller(
     return True
 
 
-from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
+from .effective_stats import effective_power_raw as _effective_power_raw
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
@@ -235,7 +235,7 @@ def cleanup_serene_master_eoc_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove Serene Master end-of-combat power exchanges."""
-    return shared_cleanup_stats_riders_and_annotations(
+    return _cleanup_stats_riders_and_annotations(
         host_or_query,
         stats_key=SERENE_MASTER_STATS_KEY,
         annotation_kind=SERENE_MASTER_ANNOTATION,
@@ -249,12 +249,54 @@ def cleanup_reincarnation_riders(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Reincarnation delayed-trigger riders at end of turn."""
-    return shared_cleanup_stats_riders_and_annotations(
+    return _cleanup_stats_riders_and_annotations(
         host_or_query,
         stats_key=REINCARNATION_STATS_KEY,
         annotation_kind=REINCARNATION_ANNOTATION,
         turn_sequence=turn_sequence,
     )
+
+
+def _cleanup_stats_riders_and_annotations(
+    host_or_query: Any,
+    *,
+    stats_key: str,
+    annotation_kind: str,
+    turn_sequence: int | None = None,
+) -> int:
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    removed = 0
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, dict):
+            continue
+        entries = stats.get(stats_key)
+        if not isinstance(entries, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                removed += 1
+                continue
+            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
+                removed += 1
+            else:
+                kept.append(dict(entry))
+        stats[stats_key] = kept
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        kept_anns = []
+        for ann in anns:
+            if (
+                isinstance(ann, Mapping)
+                and ann.get("kind") == annotation_kind
+                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
+            ):
+                continue
+            kept_anns.append(ann)
+        state.annotations = kept_anns
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -263,16 +305,14 @@ def cleanup_reincarnation_riders(
 
 def legal_creatures_for_reincarnation(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
     )
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner,
-)
+from ..target_predicates import legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner
 
 
 def legal_graveyard_creatures_for_owner(host_or_query: Any, owner_seat: str) -> tuple[str, ...]:

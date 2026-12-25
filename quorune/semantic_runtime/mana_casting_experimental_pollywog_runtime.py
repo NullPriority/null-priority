@@ -18,12 +18,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import card_has_semantic_capability, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_card_types_and_subtypes_query,
-)
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,24 +84,59 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
+    if not object_id:
+        return None
+    state = shared_resolve_state_87928090(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    return cards.get(object_id)
+
 
 
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_types_and_subtypes(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_types_and_subtypes_query(
-        host_or_query, card, type_line_fn=_card_type_line,
-        ann_type_keys=("added_types",), ann_subtype_keys=("added_subtypes",),
-        return_frozenset=True,
-    )
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("added_types", types_out), ("added_subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
@@ -607,14 +641,12 @@ def execute_p2_b7_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_19_effect(
+def _bind_p2_b7_19_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_19_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -642,3 +674,9 @@ def bind_p2_b7_19_effect(
                 bound[key] = item_ctx[key]
 
     return bound
+
+
+bind_p2_b7_19_effect = make_op_guarded_host_effect_binder(
+    P2_B7_19_OPS,
+    _bind_p2_b7_19_effect_impl,
+)

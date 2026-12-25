@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_player_is_targetable_by_shroud_hexproof
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -160,14 +160,41 @@ def controls_warrior(host_or_query: Any, seat: str) -> bool:
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None or not seat:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    if not bool(getattr(pstate, "in_game", True)):
+        return False
+    if bool(getattr(pstate, "eliminated", False)):
+        return False
+    active_seats = getattr(host_or_query, "active_seats", None)
+    if active_seats is not None and seat not in {str(s) for s in active_seats}:
+        return False
+    return True
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:
-    return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
+        return False
+    if seat != controller and (
+        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
+    ):
+        return False
+    return True
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats
+from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats
 
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -215,7 +242,7 @@ def nonland_hand_refs_for(host_or_query: Any, seat: str) -> tuple[str, ...]:
     )
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:

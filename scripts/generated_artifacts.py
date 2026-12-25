@@ -11,6 +11,16 @@ from typing import Any, Mapping, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+if __package__:
+    from scripts.tooling_io import read_json, run_git
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, run_git  # type: ignore[no-redef]
 MANIFEST_PATH = ROOT / "platform" / "generated-artifacts.json"
 _WRITE_POLICIES = {"automatic", "database", "manual"}
 _DATABASE_IDENTITIES = {"none", "pinned-card-database"}
@@ -492,7 +502,7 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
 
 
 def _load_manifest_value(path: Path) -> Mapping[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = read_json(path)
     if not isinstance(value, Mapping):
         raise GeneratedArtifactManifestError(
             "generated-artifact manifest must contain a JSON object"
@@ -502,13 +512,7 @@ def _load_manifest_value(path: Path) -> Mapping[str, Any]:
 
 def _tracked_paths(root: Path) -> tuple[str, ...]:
     try:
-        completed = subprocess.run(
-            ["git", "ls-files", "-z"],
-            cwd=root,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        stdout = run_git(root, "ls-files", "-z", check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         raise GeneratedArtifactManifestError(
             "unable to discover tracked generated artifacts with git ls-files"
@@ -516,7 +520,7 @@ def _tracked_paths(root: Path) -> tuple[str, ...]:
     return tuple(
         sorted(
             raw.decode("utf-8", errors="strict")
-            for raw in completed.stdout.split(b"\0")
+            for raw in stdout.split(b"\0")
             if raw
         )
     )

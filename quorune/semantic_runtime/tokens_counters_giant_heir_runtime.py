@@ -18,7 +18,6 @@ from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,11 +80,19 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e as _card_type_line
 
 
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+from ..characteristic_evaluation import type_parts
 
 
 def _card_type_parts(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
@@ -95,7 +102,13 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
-    return shared_next_token_object_id(state, prefix, template="tok_{prefix}_{idx}")
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while True:
+        candidate = f"tok_{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 def _next_token_ref(state: Any, prefix: str) -> str:

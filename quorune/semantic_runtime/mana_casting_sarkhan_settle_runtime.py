@@ -23,9 +23,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_10 import shared_card_power
-from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
-from .semantic_runtime_helpers_11 import shared_ensure_counters
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,7 +89,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -100,7 +96,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -114,10 +114,31 @@ def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any, explicit_power: int | None = None) -> int | None:
-    return shared_card_power(
-        host_or_query, card, explicit_power=explicit_power,
-        db_entry_fn=_card_db_entry, strip_str=True,
-    )
+    if isinstance(explicit_power, int) and not isinstance(explicit_power, bool):
+        return explicit_power
+    if card is None:
+        return None
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str):
+            text = raw.strip()
+            if text.lstrip("-").isdigit():
+                base = int(text)
+    if base is None:
+        entry = _card_db_entry(host_or_query, card)
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str):
+                text = raw.strip()
+                if text.lstrip("-").isdigit():
+                    base = int(text)
+    return base
 
 
 def matches_sarkhans_unsealing_power_4_6(
@@ -209,7 +230,11 @@ def _legal_controlled_planeswalker_refs(host_or_query: Any, controller: str) -> 
 
 
 def _ensure_counters(card: Any) -> dict[str, int]:
-    return shared_ensure_counters(card)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        card.counters = counters
+    return counters
 
 
 def _deal_damage_to_permanent(
@@ -217,12 +242,22 @@ def _deal_damage_to_permanent(
     card: Any,
     amount: int,
 ) -> dict[str, Any]:
-    return shared_deal_damage_to_permanent_record(
-        card,
-        amount,
-        _card_types(host_or_query, card),
-        record_mode="summary",
-    )
+    types = _card_types(host_or_query, card)
+    ref = str(getattr(card, "ref", getattr(card, "object_id", "")))
+    record: dict[str, Any] = {"ref": ref, "damage": amount}
+    if "creature" in types:
+        card.marked_damage = int(getattr(card, "marked_damage", 0) or 0) + amount
+        record["marked_damage"] = card.marked_damage
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        counters = _ensure_counters(card)
+        before = int(counters.get(ckey, 0) or 0)
+        after = max(0, before - amount)
+        counters[ckey] = after
+        record[f"{ckey}_before"] = before
+        record[f"{ckey}_after"] = after
+    return record
 
 
 def _resolve_target_creature_ref(effect: Mapping[str, Any], item: Any) -> str:

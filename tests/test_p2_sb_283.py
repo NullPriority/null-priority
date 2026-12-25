@@ -9,8 +9,9 @@ import json
 import unittest
 from pathlib import Path
 
+from fake_runtime_support import ConfigurableEventSink as _HostSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -43,31 +44,6 @@ LLANOWAR_ELVES_OID = "68954295-54e3-4303-a6bc-fc4547a4e3a3"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_43.json"
-
-
-class _HostSink:
-    """Minimal GameState + CardDatabase host exposing ``_log``."""
-
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        seq = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=seq,
-                revision=seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

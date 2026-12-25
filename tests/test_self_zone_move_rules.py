@@ -718,7 +718,8 @@ class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'restricted-return.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/restricted-self-return-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Restricted return', land_count=12)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Restricted return', land_count=12, db=cls.db)
 
     tearDownClass = native_database_teardown()
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -40,11 +39,36 @@ _ANOINT_OID = "402c3afe-7041-41a3-8fcd-64a060c12d4a"
 _COMPLEAT_OID = "c2a6cfb7-e5bd-49c8-aa51-fd5203eca8b8"
 
 
+class _Host:
+    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
+        self.state = state
+        self.card_db = card_db
+
+    def draw_cards(self, seat: str, count: int = 1, *, reason: str = "") -> list[str]:
+        pstate = self.state.players.get(seat)
+        if pstate is None:
+            return []
+        lib = pstate.zones.setdefault("library", [])
+        hand = pstate.zones.setdefault("hand", [])
+        drawn: list[str] = []
+        for _ in range(max(0, int(count))):
+            if not lib:
+                break
+            oid = lib.pop(0)
+            card = self.state.cards.get(oid)
+            if card is not None:
+                card.zone = "hand"
+                card.controller = seat
+            hand.append(oid)
+            drawn.append(oid)
+        return drawn
+
+
 def _make_state(
     card_db: CardDatabase,
     *,
     p2_poison: int = 0,
-) -> tuple[SimpleNamespace, GameState]:
+) -> tuple[_Host, GameState]:
     state = make_gamestate(
         game_id="test-p2-sb-281",
         seats=("p1", "p2"),
@@ -52,7 +76,7 @@ def _make_state(
         seed=42,
         turn_order_as_tuple=True,
     )
-    return SimpleNamespace(state=state, card_db=card_db), state
+    return _Host(state, card_db), state
 
 
 def _add_card(

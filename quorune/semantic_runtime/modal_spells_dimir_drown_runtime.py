@@ -22,10 +22,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -91,11 +87,14 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -115,19 +114,53 @@ def _parse_int(value: Any) -> int | None:
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_power_query(
-        host_or_query, card, base_sources=("ann", "rec"), record_for_fn=_card_db_entry,
-        ann_keys=("power", "base_power"), ann_counters=True,
-        ann_mod_keys=("power_mod",), default=None,
-    )
+    if card is None:
+        return None
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    ann = getattr(card, "annotations", None)
+    base: int | None = None
+    if isinstance(ann, Mapping):
+        for k in ("power", "base_power"):
+            if (v := _parse_int(ann.get(k))) is not None:
+                base = v
+                break
+    if base is None and (rec := _card_db_entry(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    if base is None:
+        return None
+    total = base
+    if isinstance(ann, Mapping):
+        cmap = ann.get("counters")
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    return shared_card_has_keyword(
-        host_or_query, card, "indestructible", sources=("ann", "rec"),
-        record_for_fn=_card_db_entry, ann_bool_flags=("indestructible", "cant_be_destroyed"),
-        flag_strict_true=False,
-    )
+    if card is None:
+        return False
+    target = "indestructible"
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if any(bool(ann.get(f)) for f in ("indestructible", "cant_be_destroyed")):
+            return True
+        vals = ann.get("keywords")
+        if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+            return True
+    rec = _card_db_entry(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
+    return False
 
 
 def _resolve_dimir_charm_mode(effect: Mapping[str, Any], item: Any) -> str:
@@ -209,7 +242,19 @@ def _top_library_refs(host_or_query: Any, seat: str, count: int) -> tuple[str, .
     return tuple(refs)
 
 
-from .semantic_runtime_helpers_02 import shared_find_stack_item_b31b7cc6 as _find_stack_item
+def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
+    if not target_ref:
+        return None, None
+    state = _resolve_state(host_or_query)
+    stack = getattr(state, "stack", None)
+    if not isinstance(stack, list):
+        return None, None
+    for idx, entry in enumerate(stack):
+        ref = str(getattr(entry, "ref", "") or "")
+        sid = str(getattr(entry, "stack_id", "") or "")
+        if ref == target_ref or sid == target_ref:
+            return idx, entry
+    return None, None
 
 
 from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
@@ -239,10 +284,10 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _m
 
 
 from .semantic_runtime_helpers_03 import shared_counter_stack_entry_f0e15e04 as _counter_stack_entry
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_parse_int_or_none,
-    shared_resolve_target_ref_from_effect_or_item,
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item,
 )
 
 

@@ -92,7 +92,28 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
+
+def _card_has_any_type(
+    host_or_query: Any,
+    card: Any,
+    wanted_types: frozenset[str],
+) -> bool:
+    from collections.abc import Mapping as _Mapping
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl:
+        types = _type_parts(tl)[0]
+        if any(t in types for t in wanted_types):
+            return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, _Mapping):
+        for t in wanted_types:
+            if annotations.get(f"is_{t}") is True:
+                return True
+    return False
+
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

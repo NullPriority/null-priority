@@ -18,7 +18,7 @@ from typing import Any, Mapping
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,7 +111,9 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_a7bb913a as _effective_int_stat
+
+from .effective_stats import effective_int_stat as _effective_int_stat
+
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -122,7 +124,15 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
+
 
 
 # ---------------------------------------------------------------------------
@@ -130,7 +140,7 @@ from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )
@@ -155,7 +165,7 @@ def legal_own_creatures(
     return tuple(sorted(set(refs)))
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

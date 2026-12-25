@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -167,7 +168,8 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "fixed-extra-turns.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-extra-turn-cards.json"], path)
-        attach_fixture_db_deck(cls, path, 'Extra turns', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Extra turns', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -402,7 +404,8 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "static-step-skip-cards.json",
             fixtures / "scheduled-turn-skip-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Scheduled skips', land_count=32)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Scheduled skips', land_count=32, db=cls.db)
 
     def start_yosei(self, seed, *, response=None):
         game = self.session(seed)

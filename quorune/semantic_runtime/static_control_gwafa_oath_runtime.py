@@ -30,9 +30,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .draw_replacements import draw_one_card
 from .event_logging import log_event_dict_fallback
@@ -108,11 +107,43 @@ def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_0336cdd9(host_or_query, card)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    printed_tl = getattr(card, "type_line", None)
+    if isinstance(printed_tl, str) and printed_tl.strip():
+        return printed_tl
+    db = getattr(host_or_query, "db", None)
+    if db is not None and getattr(card, "oracle_id", None):
+        try:
+            rec = db.by_oracle_id(card.oracle_id)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _card_counters(card: Any) -> dict[str, int]:

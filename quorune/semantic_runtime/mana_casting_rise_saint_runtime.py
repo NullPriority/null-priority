@@ -26,7 +26,6 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -95,10 +94,47 @@ def _strip_reminder_text(text: str) -> str:
     return _REMINDER_RE.sub("", text or "").strip()
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_event
+from .event_logging import build_and_append_event
 
 
-from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
+def _emit_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    changed_objects: list[str] | tuple[str, ...] = (),
+    changed_players: list[str] | tuple[str, ...] = (),
+    visibility: str = "public",
+) -> Any:
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        visibility=visibility,
+        importance=1,
+        update_yield_epochs=True,
+    )
+
+
+def _effective_type_line(card_db: Any, card: CardInstance) -> str:
+    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
+    tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(card.printed_name)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
 
 
 def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) -> str:
@@ -109,14 +145,27 @@ def _build_type_line(supertypes: set[str], types: set[str], subtypes: set[str]) 
     return left
 
 
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
 
 
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, fallback_owner=True)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _next_timestamp(sink: Any) -> int:

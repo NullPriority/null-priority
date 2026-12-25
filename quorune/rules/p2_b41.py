@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..counter_names import normalized_counter_name
-from .p2_common import non_empty_str
+from .p2_common import non_empty_str, require_bool
 
 FAMILY_ID = "p2-b41"
 SCHEMA_VERSION = 1
@@ -148,9 +148,7 @@ def _require_non_negative_int(value: Any, label: str) -> int:
 
 
 def _require_bool(value: Any, label: str) -> bool:
-    if type(value) is not bool:
-        raise P2B41Error(f"{label} must be a bool")
-    return value
+    return require_bool(value, label, error_cls=P2B41Error)
 
 
 def _normalize_types(raw_types: Iterable[str] | str) -> frozenset[str]:

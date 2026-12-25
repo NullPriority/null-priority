@@ -15,6 +15,14 @@ if str(ROOT) not in sys.path:
 
 from scripts.ci_policy_delta import additive_selection_authority_paths
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
+
 
 SELECTION_AUTHORITY_PATTERNS = (
     ".github/actions/restore-generated-owner/action.yml",
@@ -65,7 +73,7 @@ def requires_high_risk_gate(
 def _github_base(event_path: str | None) -> str:
     path = event_path or os.environ.get("GITHUB_EVENT_PATH")
     if path:
-        value = json.loads(Path(path).read_text(encoding="utf-8"))
+        value = read_json(path)
         base = value.get("pull_request", {}).get("base", {}).get("sha")
         if isinstance(base, str) and base:
             return base

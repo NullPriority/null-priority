@@ -11,6 +11,16 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+if __package__:
+    from scripts.tooling_io import write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import write_json  # type: ignore[no-redef]
 OUTPUT = ROOT / "local/nightly-rules"
 PROFILE = "commander_review"
 
@@ -383,9 +393,15 @@ def analyze(report):
         raise ValueError("no executable evidence")
     print(f"Executing {len(ids)} exact witnesses", flush=True)
     # A timeout must leave an explicitly incomplete diagnostic, never a pass.
-    (OUTPUT / "gaps.json").write_text(json.dumps({
-        **report, "ok": False, "phase": "running witnesses",
-    }, sort_keys=True), encoding="utf-8")
+    write_json(
+        OUTPUT / "gaps.json",
+        {**report, "ok": False, "phase": "running witnesses"},
+        indent=None,
+        sort_keys=True,
+        ensure_ascii=True,
+        trailing_newline=False,
+        mkdir=False,
+    )
     (OUTPUT / "summary.md").write_text(
         "# Rules coverage incomplete\nWitness execution did not finish.\n", encoding="utf-8"
     )
@@ -457,8 +473,8 @@ def main():
              *(f"- {e[:300]}" for e in report["errors"][:10])]
     summary = "\n".join(lines) + "\n"
     (OUTPUT / "summary.md").write_text(summary, encoding="utf-8")
-    (OUTPUT / "gaps.json").write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
-    (OUTPUT / "counts.json").write_text(json.dumps(counts, sort_keys=True), encoding="utf-8")
+    write_json(OUTPUT / "gaps.json", report, indent=None, sort_keys=True, ensure_ascii=True, trailing_newline=False, mkdir=False)
+    write_json(OUTPUT / "counts.json", counts, indent=None, sort_keys=True, ensure_ascii=True, trailing_newline=False, mkdir=False)
     print(summary)
     return 0 if ok else 1
 

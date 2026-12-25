@@ -92,18 +92,37 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    getter = getattr(host_or_query, "card_record", None)
+    if callable(getter):
+        rec = getter(card)
+        if rec is not None:
+            return rec
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                return lookup(card.printed_name)
+            except Exception:
+                return None
+    return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
     return effective_type_line(host_or_query, card)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:

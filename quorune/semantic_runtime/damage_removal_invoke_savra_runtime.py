@@ -22,11 +22,8 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
-from .semantic_runtime_helpers_09 import (
-    shared_card_colors_extended,
-    shared_lookup_card_record,
-)
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
+import re
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -117,14 +114,48 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase mana color symbols (e.g. 'B', 'G') for a card."""
-    return shared_card_colors_extended(
-        host_or_query,
-        card,
-        sources=("ann", "rec"),
-        record_for_fn=lambda h, c: shared_lookup_card_record(h, c, lookup_order=(("by_oracle_id", "oracle_id_raw"),)),
-        empty_ann_returns_empty=True,
-        check_mana_cost=True,
-    )
+    if card is None:
+        return frozenset()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+            if "colors" in anns:
+                return frozenset(seen)
+        if not seen:
+            _from_mc(anns.get("mana_cost"))
+    if not seen:
+        rec = None
+        if card is not None:
+            db = getattr(host_or_query, "card_db", None)
+            oracle_id = getattr(card, "oracle_id", None)
+            fn = getattr(db, "by_oracle_id", None) if db is not None and oracle_id else None
+            if callable(fn):
+                try:
+                    rec = fn(oracle_id)
+                except Exception:
+                    rec = None
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    return frozenset(seen)
 
 
 def _card_has_color(

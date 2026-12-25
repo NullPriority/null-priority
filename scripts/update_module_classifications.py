@@ -7,6 +7,15 @@ import sys
 from typing import Any
 
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -1589,7 +1598,7 @@ def _owner(relative: str, layer: str) -> str:
 
 def build_classifications() -> dict[str, Any]:
     source, _paths, analyses = analyze_production()
-    policy = json.loads(POLICY.read_text(encoding="utf-8"))
+    policy = read_json(POLICY)
     mutable = set(policy["game_state_access"]["mutable_owners"])
     readers = set(policy["game_state_access"]["read_only_consumers"])
     protected_rules_modules = set(policy["protected_rules_modules"])

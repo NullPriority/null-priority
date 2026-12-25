@@ -22,7 +22,6 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_11 import shared_is_token_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,21 +89,53 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_row
+from ..characteristic_evaluation import type_parts
+
+
+def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if not isinstance(tl, str) or not tl.strip():
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def is_token_card(card: Any) -> bool:
-    return shared_is_token_card(card)
+    if bool(getattr(card, "is_token", False)):
+        return True
+    if getattr(card, "token_definition", None) is not None:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
 
 
 def _positive_counters(card: Any) -> dict[str, int]:
@@ -137,7 +168,39 @@ def collect_counter_kinds_among_creatures(query: Any, actor: str) -> tuple[str, 
     return tuple(sorted(kinds))
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,8 @@ from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 from .continuous_effect_model import Layer, ContinuousObjectIdentity
 from .object_predicate import ObjectQuerySpec
 from .object_query import (
-    ObjectQueryResult, object_matches_query, object_query_result,
+    ObjectQueryResult, _native_query_plan, _validate_native_query_spec,
+    object_matches_query, object_query_result,
     query_objects, standard_object_matchers_active,
 )
 from .native_rules import native as _quorune_rules_native
@@ -17,6 +18,9 @@ from .public_characteristic_aggregate_model import (
     PublicCharacteristicAggregateSpec,
 )
 from .public_quantity_reductions import public_mana_value
+from .replacement.immutable import FrozenMap
+
+_STANDARD_PUBLIC_MANA_VALUE = public_mana_value
 
 
 def reduce_public_characteristic_values(
@@ -37,14 +41,28 @@ def reduce_public_characteristic_values(
 
 
 def controlled_creature_power_totals(
-    rows: tuple[ObjectQueryResult, ...], query: ObjectQuerySpec,
+    rows: Sequence[ObjectQueryResult], query: ObjectQuerySpec,
 ) -> tuple[int, int] | None:
     """Return signed total power and count distinct powers for one owned snapshot."""
-    if (type(query) is ObjectQuerySpec
-            and query == CONTROLLED_CREATURES_POWER_QUERY and standard_object_matchers_active()):
-        totals = _quorune_rules_native.public_power_totals(rows, ObjectQueryResult)
-        if totals is not None:
-            return totals
+    if type(rows) in (tuple, list) and type(query) is ObjectQuerySpec and standard_object_matchers_active():
+        if query == CONTROLLED_CREATURES_POWER_QUERY:
+            totals = _quorune_rules_native.public_power_totals(rows, ObjectQueryResult)
+            if totals is not None:
+                return totals
+        elif len(rows) >= 8:
+            validated = _validate_native_query_spec(query)
+            if validated is not None:
+                need_keywords, need_state, need_counters = validated
+                if not need_keywords:
+                    try:
+                        totals = _quorune_rules_native.public_power_totals(
+                            rows, ObjectQueryResult, _native_query_plan(query),
+                            FrozenMap if (need_state or need_counters) else None,
+                        )
+                    except (TypeError, ValueError, UnicodeError, OverflowError):
+                        totals = None
+                    if totals is not None:
+                        return totals
     values = tuple(row.effective_power for row in query_objects(rows, query))
     if any(type(value) is not int for value in values):
         return None
@@ -53,7 +71,7 @@ def controlled_creature_power_totals(
 
 def greatest_power_creatures(rows: Sequence[ObjectQueryResult]) -> tuple[ObjectQueryResult, ...]:
     """Return all tied creatures at the highest signed current battlefield power."""
-    if type(rows) is tuple and standard_object_matchers_active():
+    if type(rows) in (tuple, list) and standard_object_matchers_active():
         positions = _quorune_rules_native.greatest_power_positions(rows, ObjectQueryResult)
         if positions is not None:
             return tuple(rows[index] for index in positions)
@@ -84,7 +102,7 @@ def current_greatest_artifact_mana_value_control(state, controller: str, public_
     """Whether this controller has a member tied at the current battlefield maximum."""
     if public_object_resolver is None:
         return None
-    entries = []
+    rows: list[ObjectQueryResult] = []
     try:
         for card in state.cards.values():
             if card.zone != "battlefield" or card.phased_out:
@@ -92,6 +110,22 @@ def current_greatest_artifact_mana_value_control(state, controller: str, public_
             row = public_object_resolver(card)
             if row is None:
                 return None
+            rows.append(row)
+    except ValueError:
+        return None
+    if (len(rows) >= 8 and standard_object_matchers_active()
+            and public_mana_value is _STANDARD_PUBLIC_MANA_VALUE):
+        try:
+            positions = _quorune_rules_native.greatest_mana_value_positions(
+                rows, ObjectQueryResult, _native_query_plan(_BATTLEFIELD_ARTIFACTS),
+            )
+        except (TypeError, ValueError, UnicodeError, OverflowError):
+            positions = None
+        if positions is not None:
+            return any(rows[index].controller == controller for index in positions)
+    entries = []
+    try:
+        for row in rows:
             if object_matches_query(row, _BATTLEFIELD_ARTIFACTS):
                 entries.append((row.controller, public_mana_value({"mana_value": row.mana_value})))
     except ValueError:

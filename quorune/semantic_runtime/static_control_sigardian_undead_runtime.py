@@ -28,7 +28,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,12 +130,47 @@ def _card_type_line(host: Any, card: CardInstance | None) -> str:
     return effective_type_line(host, card)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_05 import shared_card_effective_power_with_fallback as _card_power
+def _card_power(host_or_query: Any, card: Any) -> int:
+    ann = getattr(card, "annotations", None)
+    temp_bonus = 0
+    if isinstance(ann, Mapping):
+        try:
+            temp_bonus = int(ann.get("temp_power_bonus", 0))
+        except (TypeError, ValueError):
+            temp_bonus = 0
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            row = query_fn(card, _maximum_layer=None)
+            eff_p = getattr(row, "effective_power", None)
+            if eff_p is not None:
+                return int(eff_p) + temp_bonus
+        except Exception:
+            pass
+    if isinstance(ann, Mapping):
+        base = ann.get("power")
+        if base is not None:
+            try:
+                counters = getattr(card, "counters", {}) or {}
+                c_delta = int(counters.get("+1/+1", 0)) - int(counters.get("-1/-1", 0))
+                return int(base) + temp_bonus + c_delta
+            except (TypeError, ValueError):
+                pass
+    printed_p = getattr(card, "power", None)
+    if printed_p is not None:
+        try:
+            return int(printed_p) + temp_bonus
+        except (TypeError, ValueError):
+            pass
+    return temp_bonus
 
 
 def _is_creature_card(host: Any, card: CardInstance | None) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:
@@ -147,15 +181,28 @@ def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:
     return "zombie" in subtypes and ("creature" in types or "kindred" in types)
 
 
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
 
 
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
 from .event_logging import build_and_append_event
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, check_phased_out=True, fallback_owner=True)
+    if card is None or bool(getattr(card, "phased_out", False)) or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _player_seats(host: Any, actor: str) -> tuple[str, ...]:

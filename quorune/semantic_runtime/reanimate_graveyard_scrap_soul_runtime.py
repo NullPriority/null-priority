@@ -89,10 +89,49 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_record
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    db = _card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        lookup_oid = getattr(db, "by_oracle_id", None)
+        if callable(lookup_oid):
+            try:
+                rec = lookup_oid(oracle_id)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if name:
+        lookup_name = getattr(db, "lookup", None)
+        if callable(lookup_name):
+            try:
+                return lookup_name(name)
+            except Exception:
+                pass
+    return None
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = _card_record(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -122,14 +161,35 @@ def _mana_value_from_cost(mana_cost: str | None) -> int:
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
     """Compute a card's mana value (CR 202.3) using card DB or mana cost."""
-    return shared_card_mana_value_with_cost_fallback(host_or_query, card, record_for_fn=_card_record, mana_value_from_cost_fn=_mana_value_from_cost, check_card_first=False)
+    rec = _card_record(host_or_query, card)
+    if rec is not None:
+        mv = getattr(rec, "mana_value", None)
+        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
+            return int(mv)
+        cmc = getattr(rec, "cmc", None)
+        if isinstance(cmc, (int, float)) and not isinstance(cmc, bool):
+            return int(cmc)
+        mc = getattr(rec, "mana_cost", None)
+        if isinstance(mc, str):
+            return _mana_value_from_cost(mc)
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str):
+        return _mana_value_from_cost(mc)
+    return 0
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
-from .semantic_runtime_helpers_06 import shared_card_mana_value_with_cost_fallback
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
+    if not object_id:
+        return None
+    state = shared_resolve_state_87928090(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    return cards.get(object_id)
+
 
 
 def _move_card(

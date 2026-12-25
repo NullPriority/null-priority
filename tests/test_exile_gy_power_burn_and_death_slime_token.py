@@ -9,6 +9,7 @@ import unittest
 from typing import Any
 
 from fake_query_host_support import RecordingCardHost
+from stub_state_support import StubTurnState as FakeState
 
 from quorune.semantic_choices.exile_gy_power_burn_and_death_slime_token import (
     EXILE_GY_POWER_BURN_AND_DEATH_SLIME_TOKEN_CHOICE_HANDLERS,
@@ -111,14 +112,6 @@ class FakePlayer:
         }
     )
     stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class FakeState:
-    players: dict[str, FakePlayer]
-    cards: dict[str, FakeCard]
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass

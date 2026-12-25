@@ -21,14 +21,8 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
-from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_has_keyword_local,
-)
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_11 import shared_card_ref_of
+from ..characteristic_evaluation import type_parts
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -144,26 +138,44 @@ def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 
 def _card_ref_of(card: Any, fallback_idx: int = 0) -> str:
-    return shared_card_ref_of(card, fallback_idx)
+    for attr in ("ref", "object_id", "id", "logical_object_id"):
+        val = getattr(card, attr, None)
+        if val:
+            return str(val)
+    return f"card-{fallback_idx}"
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_casefold(
-        host_or_query,
-        card,
-        type_line_fn=_card_type_line,
-        record_for_fn=_card_record_for,
-    )
+    if card is None:
+        return frozenset(), frozenset(), frozenset()
+    type_line = _card_type_line(host_or_query, card)
+    if not type_line:
+        rec = _card_record_for(host_or_query, card)
+        type_line = (
+            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+        )
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(t).casefold() for t in types),
+            frozenset(str(s).casefold() for s in subtypes),
+            frozenset(str(s).casefold() for s in supertypes),
+        )
+    return frozenset(), frozenset(), frozenset()
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     """Return True iff ``card`` is currently on the battlefield, not phased
     out, and has the creature card type.
     """
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query,
         card,
         check_phased_out=True,
@@ -174,16 +186,36 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, check_card_flag=True, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if bool(getattr(card, needle, False)):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, base_sources=("card", "rec"), record_for_fn=_card_record_for,
-        add_counters=True, card_bonus_attr="power_bonus_eot", default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    total += _parse_int(getattr(card, "power_bonus_eot", 0)) or 0
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -313,11 +345,12 @@ def legal_opponent_creature_refs(
     """Return sorted refs of all creatures opponents control that can legally
     be targeted by Gruul Ragebeast's trigger.
     """
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        predicate_fn=lambda hq, c: is_legal_opponent_creature_target(hq, controller, c),
-        ref_fn=_card_ref_of, dedup=False,
-    )
+    refs: list[str] = []
+    for idx, card in enumerate(_iter_state_cards(host_or_query)):
+        if is_legal_opponent_creature_target(host_or_query, controller, card):
+            refs.append(_card_ref_of(card, idx))
+    refs.sort()
+    return tuple(refs)
 
 
 def _record_noncombat_damage_to_creature(

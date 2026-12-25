@@ -97,49 +97,6 @@ class NumberedMainPhaseEventSink(FakeEventSink):
         )
 
 
-class StateRevisionEventSink(FakeEventSink):
-    """Sink appending ``Event`` records copying ``state.revision`` and current fields."""
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        event_cls = _resolve_event_type()
-        self.state.events.append(
-            event_cls(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-
-class IndexedStateEventSink(FakeEventSink):
-    """Sink appending ``Event`` records with ``event_id == revision == len + 1``."""
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        event_cls = _resolve_event_type()
-        event_id = len(self.state.events) + 1
-        self.state.events.append(
-            event_cls(
-                event_id=event_id,
-                revision=event_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-
 class FakeTupleLogSink(FakeEventSink):
     """Base sink capturing ``(actor, code, summary, dict(details))`` tuples."""
 

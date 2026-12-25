@@ -20,11 +20,7 @@ from ..continuous_effect_state import (
     create_resolution_continuous_effect,
     resolution_effect_source,
 )
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_power_query,
-)
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 from .revealed_library_top import shared_top_library_refs
 
 
@@ -95,7 +91,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         kind,
@@ -539,11 +535,7 @@ def _is_damage_target_permanent(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-def _effective_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_data",),
-        base_sources=("ann", "db"), db_attr="db", db_lookup="lookup", default=0,
-    ))
+from .effective_stats import effective_power_from_card_data as _effective_power
 
 
 def legal_players(host_or_query: Any) -> tuple[str, ...]:
@@ -557,9 +549,16 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(getattr(card, "ref", "") or "")
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and str(getattr(card, "ref", "") or "")
+        and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(refs))
 
 
 def controlled_battlefield_creatures(

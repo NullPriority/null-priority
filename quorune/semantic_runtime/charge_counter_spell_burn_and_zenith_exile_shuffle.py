@@ -15,15 +15,11 @@ from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 from .context import SemanticNodeError, shared_bind_controller_source
 from .query_effect_amounts import resolve_x_value as _resolve_x_value
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_parts_resolved,
-    shared_player_state_direct as _player_state,
-)
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_game_seed_2e1c8756 as _game_seed,
     shared_is_in_game_player_22edccac as _is_in_game_player,
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
@@ -34,12 +30,33 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_iter_state_cards,
-)
-from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
+from ..object_query import is_battlefield_creature
+
+
+def _card_ref_of(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
+
+
+def _game_seed(host: Any) -> Any:
+    config = getattr(host, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    state = getattr(host, "state", None)
+    if state is not None:
+        cfg = getattr(state, "config", None)
+        if cfg is not None and getattr(cfg, "seed", None) is not None:
+            return cfg.seed
+        seed = getattr(state, "seed", None)
+        if seed is not None:
+            return seed
+    return 0
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -127,7 +144,19 @@ CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_INTENT_TYPES: tuple[type[Any]
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards(host_or_query, resolve_state_fn=_resolve_state, include_objects=True)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) if state is not None else None
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, (list, tuple)):
+        return list(cards)
+    if state is not None:
+        objs = getattr(state, "objects", None)
+        if isinstance(objs, Mapping):
+            return list(objs.values())
+        if isinstance(objs, (list, tuple)):
+            return list(objs)
+    return []
 
 
 def _card_oid_of(card: Any) -> str:
@@ -192,19 +221,30 @@ def _is_legal_damage_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, type_parts_fn=_card_type_parts)
 
 
 def legal_any_target_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return deterministic sorted tuple of legal 'any target' refs:
     in-game players plus creatures, planeswalkers, and battles on battlefield.
     """
-    return shared_legal_any_target_refs(
-        host_or_query, resolve_state_fn=_resolve_state, sort_seats=True,
-        player_filter_fn=lambda st, seat, _ps: _is_in_game_player(st, seat),
-        cards_fn=_iter_state_cards, card_filter_fn=_is_legal_damage_permanent,
-        ref_fn=_card_ref_of, sort_perms=True,
-    )
+    refs: list[str] = []
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        for seat in sorted(players.keys()):
+            if _is_in_game_player(state, str(seat)):
+                refs.append(str(seat))
+    perm_refs: list[str] = []
+    for card in _iter_state_cards(host_or_query):
+        if _is_legal_damage_permanent(host_or_query, card):
+            ref = _card_ref_of(card)
+            if isinstance(ref, str) and ref:
+                perm_refs.append(ref)
+    refs.extend(sorted(set(perm_refs)))
+    return tuple(refs)
 
 
 def is_legal_any_target(host_or_query: Any, target_ref: str) -> bool:

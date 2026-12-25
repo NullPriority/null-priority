@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from ..rules.p2_common import apnap_order
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .context import (
     SemanticNodeError,
     shared_bind_versioned_actor_source,
@@ -90,10 +92,9 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 
 
@@ -144,15 +145,41 @@ def _is_player_targetable_by_gnashing(
     seat: str,
     actor: str,
 ) -> bool:
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (bool(getattr(pstate, "in_game", True))):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("black", "b", "sorcery", "sorceries", "everything")):
+                return False
+    return True
 
 
-from .semantic_runtime_helpers_02 import shared_active_players_de2d3fa3 as _active_players
+def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    turn_order = tuple(getattr(state, "turn_order", None) or players.keys())
+    if not turn_order:
+        return ()
+    ordered = apnap_order(turn_order, actor if actor in turn_order else turn_order[0])
+    result: list[str] = []
+    for seat in ordered:
+        pstate = players.get(seat)
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        result.append(seat)
+    return tuple(result)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
@@ -167,14 +194,90 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_safely_ac5233ae as _move_card_safely
+def _move_card_safely(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+) -> bool:
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    request = ZoneMoveRequest(
+        object_id,
+        dest_l,
+        controller=controller or None,
+        exiling_controller=exiling_controller or None,
+        reason=reason or "",
+    )
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    sink_has_zto = sink_zto is not None and callable(getattr(sink_zto, "move_card", None))
+    engine = getattr(sink, "engine", None)
+    target = sink
+    if (
+        engine is not None
+        and not sink_has_zto
+        and not _is_zone_transition_host(sink)
+        and not callable(getattr(sink, "move_card", None))
+        and (
+            _is_zone_transition_host(engine)
+            or callable(getattr(engine, "move_card", None))
+            or callable(getattr(getattr(engine, "zone_transition_owner", None), "move_card", None))
+        )
+    ):
+        target = engine
+    return dispatch_zone_move(target, card, request).moved
 
 
-from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _apply_temp_pt_mod
+def _apply_temp_pt_mod(
+    card: Any,
+    power_delta: int,
+    toughness_delta: int,
+    source_tag: str,
+    turn_seq: int,
+) -> dict[str, Any]:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        mods = list(mods) if isinstance(mods, (tuple, list)) else []
+    entry = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "layer": "7c",
+        "duration": "until_end_of_turn",
+        "source_tag": source_tag,
+        "turn_sequence": turn_seq,
+    }
+    mods.append(entry)
+    anns["pt_modifiers"] = mods
+    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
+    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
+    return entry
 
 
-from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
+def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        return 0
+    removed = [
+        m for m in mods if isinstance(m, Mapping) and m.get("source_tag") == source_tag
+    ]
+    if not removed:
+        return 0
+    remaining = [
+        m for m in mods if not (isinstance(m, Mapping) and m.get("source_tag") == source_tag)
+    ]
+    anns["pt_modifiers"] = remaining
+    for m in removed:
+        anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
+        anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
+    return len(removed)
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
@@ -414,11 +517,13 @@ def _execute_gnashing_of_teeth(
     sink: Any,
     intent: GnashingOfTheTeethIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
     mode = _normalize_gnashing_mode(intent.mode)
 
     if mode == GNASHING_MODE_MINUS_FIVE:
@@ -746,11 +851,13 @@ def _execute_thranduils_decree(
     sink: Any,
     intent: ThranduilsDecreeIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ident = intent.target_stack_ref
     if not target_ident:

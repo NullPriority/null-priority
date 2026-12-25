@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -330,7 +331,8 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                                         "cards": cards, "rulings": []}), encoding="utf-8")
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/manifest-cards.json', variants, ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
-        attach_fixture_db_deck(cls, path, 'Manifest')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Manifest', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -1136,7 +1138,8 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         basic.write_text(json.dumps(base), encoding="utf-8")
         database = local / "entry-admission.sqlite3"
         build_fixture_database([basic, fixtures / "creature-card-entry-admission-cards.json"], database)
-        attach_fixture_db_deck(cls, database, 'Original card entry admission')
+        cls.db = CardDatabase(database)
+        attach_fixture_db_deck(cls, database, 'Original card entry admission', db=cls.db)
 
     @staticmethod
     def actions(game):

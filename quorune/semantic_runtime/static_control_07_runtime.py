@@ -10,19 +10,14 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..replacement import ReplacementClass, ReplacementEffect, SetField
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
 from .event_logging import emit_log_event
-from .semantic_runtime_helpers_09 import (
-    shared_card_types_and_subtypes_query,
-    shared_opponent_seats_query,
-)
-from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b2_36_runtime ===
@@ -151,10 +146,8 @@ class GallifreyUpkeepPutIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "Gallifrey Stands put intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Gallifrey Stands put intent requires nonempty identities")
 
 
 def execute_gallifrey_upkeep_put_intent(
@@ -814,7 +807,13 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return set(), set()
+    tl = _card_type_line(host, card)
+    if not tl:
+        return set(), set()
+    t_p, s_p, _ = type_parts(tl)
+    return {t.lower() for t in t_p}, {st.lower() for st in s_p}
 
 
 def _battlefield_cards(host: Any) -> list[Any]:
@@ -877,7 +876,21 @@ def _emit_event(
 
 
 def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> list[str]:
-    return list(shared_opponent_seats_query(host.state, actor, exclude=exclude, order="turn", lost_check=True))
+    state = host.state
+    if state is None:
+        return []
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys()))))
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != actor and seat != exclude else None
+        if pstate is None:
+            continue
+        if getattr(pstate, "lost", False) or getattr(pstate, "has_lost", False):
+            continue
+        out.append(seat)
+    return out
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:

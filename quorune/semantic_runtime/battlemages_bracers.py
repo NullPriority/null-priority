@@ -38,7 +38,6 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, StackItem
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,
@@ -49,7 +48,14 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from ..mana import shared_deduct_generic_mana_pool
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

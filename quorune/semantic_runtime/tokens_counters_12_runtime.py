@@ -10,13 +10,34 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
+def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
+    """Locate the resolving stack item by ref, scanning top-down."""
+    for candidate in reversed(sink.state.stack):
+        if candidate.ref == stack_ref:
+            return candidate
+    return None
 from ..replacement.immutable import FrozenMap
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_484f5633 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player

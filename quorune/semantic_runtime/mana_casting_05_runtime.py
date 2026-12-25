@@ -22,16 +22,19 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_01 import shared_card_db_b94565c3 as _card_db
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_apply_damage_to_permanent,
-    shared_card_type_line_ordered,
-    shared_card_type_parts_resolved,
+from .card_type_queries import (
+    card_type_line_ordered as shared_card_type_line_ordered,
+    card_type_parts_resolved as shared_card_type_parts_resolved,
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_card_power
 
 
 # === p2_b2_24_runtime ===
@@ -702,10 +705,35 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power(
-        host_or_query, card, db_entry_fn=_card_db_entry,
-        check_mapping_entry=True, add_counters=True, clamp_nonneg=True, missing=0,
-    ) or 0)
+    if card is None:
+        return 0
+    base: int | None = None
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        raw = annotations.get("power")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            base = raw
+        elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+            base = int(raw)
+    if base is None:
+        entry = _card_db_entry(host_or_query, card)
+        if entry is not None:
+            raw = getattr(entry, "power", None)
+            if raw is None and isinstance(entry, Mapping):
+                raw = entry.get("power")
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    counters = getattr(card, "counters", None) or {}
+    net = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        p_val = int(plus or 0) if not isinstance(plus, bool) else 0
+        m_val = int(minus or 0) if not isinstance(minus, bool) else 0
+        net = p_val - m_val
+    return max(0, (base if base is not None else 0) + net)
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
@@ -727,7 +755,20 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:
-    return shared_apply_damage_to_permanent(host_or_query, card, amount, card_type_parts_fn=_card_type_parts)
+    if amount <= 0:
+        return
+    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
+    if "creature" in types:
+        current = getattr(card, "marked_damage", 0)
+        if not isinstance(current, int) or isinstance(current, bool):
+            current = 0
+        card.marked_damage = current + amount
+    if "planeswalker" in types:
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            loyalty = counters.get("loyalty", 0)
+            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
+                counters["loyalty"] = max(0, loyalty - amount)
 
 
 # ---------------------------------------------------------------------------

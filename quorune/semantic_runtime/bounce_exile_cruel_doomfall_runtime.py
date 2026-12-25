@@ -27,11 +27,7 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import (
-    shared_card_power_query,
-    shared_resolve_mana_value,
-)
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -123,7 +119,8 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 
 
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 
 
 
@@ -144,17 +141,46 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host_or_query, card, sources=("ann", "rec"), cost_fallback=_mana_value_from_cost,
-        record_for_fn=_lookup_card_record, clamp_nonneg=False,
-    )
+    if card is None:
+        return 0
+    for obj in (getattr(card, "annotations", None), _lookup_card_record(host_or_query, card)):
+        if obj is None or (obj is getattr(card, "annotations", None) and not isinstance(obj, Mapping)):
+            continue
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+    return 0
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat",),
-        base_sources=("ann", "rec"), record_for_fn=_lookup_card_record, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
+        return v
+    if (rec := _lookup_card_record(host_or_query, card)) is not None:
+        if (v := _parse_int(getattr(rec, "power", None))) is not None:
+            return v
+    return 0
 
 
 def _supports_full_teamwork_host(host: Any) -> bool:

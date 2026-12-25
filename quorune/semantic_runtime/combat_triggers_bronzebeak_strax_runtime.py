@@ -29,7 +29,7 @@ from hashlib import sha256
 from typing import Any
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -103,7 +103,23 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    return shared_source_identity_for_item(host, item, card_by_ref_fn=_card_by_ref)
+    source_oid = str(item.source_object_id or "")
+    source_logical = str(item.context.get("source_logical_object_id") or "")
+    source_ref = str(item.context.get("source_ref") or "")
+    if source_oid:
+        card = host.state.cards.get(source_oid)
+        if card is not None:
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+            if not source_ref:
+                source_ref = str(card.ref or "")
+    if not source_oid and source_ref:
+        card = _card_by_ref(host, source_ref)
+        if card is not None:
+            source_oid = str(card.object_id or "")
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+    return source_oid, source_logical, source_ref
 
 
 def _is_nonland_permanent_on_battlefield(host: Any, card: Any | None) -> bool:
@@ -114,16 +130,58 @@ def _is_nonland_permanent_on_battlefield(host: Any, card: Any | None) -> bool:
     return "land" not in types
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield
+
+
+def _is_creature_on_battlefield(host: Any, card: Any | None) -> bool:
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return False
+    eff = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
+    return "creature" in types
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
-    return shared_effective_card_mana_value(host, card)
+    eff = host._effective_card_data(card)
+    raw = eff.get("mana_value")
+    if raw is None:
+        raw = eff.get("cmc")
+    if raw is None:
+        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, float) and raw.is_integer():
+        return int(raw)
+    return None
 
 
-from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as bronzebeak_linked_exiled_cards
-from .semantic_runtime_helpers_05 import shared_source_identity_for_item
-from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
+def bronzebeak_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
+    """Return current exiled cards linked to this exact source incarnation."""
+    from ..conditional_exile_model import (
+        conditional_return_objects,
+        source_conditional_bindings,
+    )
+    from ..continuous_effect_model import ContinuousObjectIdentity
+
+    source = host.state.cards.get(source_oid)
+    if source is None or source.logical_object_id != source_logical:
+        return []
+    identity = ContinuousObjectIdentity(source_oid, source_logical)
+    result: list[Any] = []
+    seen: set[str] = set()
+    for binding in source_conditional_bindings(source):
+        if binding.source != identity:
+            continue
+        for exiled in conditional_return_objects(binding, host.state.cards):
+            if exiled.zone == "exile" and exiled.object_id not in seen:
+                seen.add(exiled.object_id)
+                result.append(exiled)
+    return result
+
+
 
 
 def is_legal_bronzebeak_etb_target(host: Any, card: Any | None, actor: str) -> bool:

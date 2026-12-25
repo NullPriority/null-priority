@@ -10,10 +10,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_plus_minus_counter_delta
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_power_query,
-)
 
 
 # === p2_b3_18_runtime ===
@@ -90,9 +86,31 @@ def _is_creature_card_in_graveyard(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        engine, card, host_sources=("numeric_stat", "effective_data"), base_sources=(), default=0,
-    ))
+    if card is None or engine is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if oid is not None and callable(fn := getattr(engine, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return v
+        except Exception:
+            pass
+    if callable(fn := getattr(engine, "_effective_card_data", None)):
+        try:
+            eff = fn(card)
+            if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
+                return v
+        except Exception:
+            pass
+    return 0
 
 
 def _emit_event(sink: Any, event_type: str, **payload: Any) -> None:
@@ -619,20 +637,38 @@ def legal_graveyard_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]
 
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=lambda h, c: is_creature_card(c, h),
-        controller_seat=actor, controller_mode="match",
-        iterate_player_zones=True, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    refs: list[str] = []
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is None:
+                continue
+            ref = str(getattr(card, "ref", "") or "")
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ref and ctrl == actor and is_creature_card(card, host_or_query):
+                refs.append(ref)
+    return tuple(refs)
 
 
 def legal_battlefield_creatures(
     host_or_query: Any, *, exclude_ref: str | None = None
 ) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=lambda h, c: is_creature_card(c, h),
-        iterate_player_zones=True, exclude_ref=exclude_ref, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    refs: list[str] = []
+    for p in players.values():
+        for oid in p.zones.get("battlefield", ()):
+            card = cards.get(oid)
+            if card is None:
+                continue
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and not (exclude_ref and ref == exclude_ref) and is_creature_card(card, host_or_query):
+                refs.append(ref)
+    return tuple(refs)
 
 
 def legal_noncreature_art_or_ench(host_or_query: Any) -> tuple[str, ...]:

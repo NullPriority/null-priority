@@ -36,12 +36,11 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 
 # === p2_b1_w02_runtime ===
@@ -606,10 +605,13 @@ def _combat_member_identifiers(container: Any) -> set[str]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[Any, ...]:
     """Return all creature permanents currently on the battlefield."""
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, is_creature_fn=_is_creature,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        card for card in cards.values()
+        if _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    out.sort(key=lambda c: str(getattr(c, "ref", "")))
+    return tuple(out)
 
 
 def defending_player_creatures(
@@ -809,7 +811,30 @@ def plan_open_into_wonder_combat_damage_triggers(
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    return shared_draw_one_card_via_draw_card(sink, controller, card_by_ref_fn=_card_by_ref)
+    draw_fn = getattr(sink, "draw_card", None)
+    if callable(draw_fn):
+        drawn = draw_fn(controller)
+        return str(getattr(drawn, "ref", drawn)) if drawn is not None else None
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(controller)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None) or {}
+    library = zones.get("library")
+    if not library:
+        return None
+    card_id = library[0]
+    card = state.cards.get(card_id) or _card_by_ref(state, card_id)
+    if card is None:
+        return None
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        move_fn(card.object_id, "hand", controller=controller)
+    else:
+        library.pop(0)
+        zones.setdefault("hand", []).append(card.object_id)
+        card.zone = "hand"
+    return str(card.ref)
 
 
 def resolve_open_into_wonder_combat_damage_draw(

@@ -16,13 +16,33 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_01 import shared_emit_event_cc2a4e4c as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
-from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_09 import shared_card_by_ref, shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_01_runtime ===
@@ -116,11 +136,19 @@ def _card_data(host: Any, card: Any) -> dict[str, Any]:
 
 
 def _is_battlefield_creature(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, card_data_fn=_card_data)
+    return is_battlefield_creature(host, card, card_data_fn=_card_data)
 
 
 def _card_by_ref(state: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(state, ref)
+    if not ref:
+        return None
+    cards = getattr(state, "cards", None)
+    if not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_keywords_lower(data: Mapping[str, Any]) -> set[str]:
@@ -772,11 +800,44 @@ def is_warrior_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat", "effective_data"),
-        base_sources=("card", "db"), db_attr="card_db", db_lookup="by_oracle_id",
-        add_counters=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    if host_or_query is not None:
+        oid = getattr(card, "object_id", None)
+        if oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+            try:
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                pass
+        if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+            try:
+                eff = fn(card)
+                if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
+                    return v
+            except Exception:
+                pass
+    base = _parse_int(getattr(card, "power", None))
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
+        try:
+            key = getattr(card, "oracle_id", None)
+            row = db.by_oracle_id(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
+        except Exception:
+            pass
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    return total
 
 
 def count_warriors_controlled(host_or_query: Any, controller: str) -> int:

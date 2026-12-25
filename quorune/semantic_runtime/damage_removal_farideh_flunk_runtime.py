@@ -70,7 +70,49 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+def _card_db(host_or_query: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    return card_db
+
+
+def _card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
+    db = _card_db(host_or_query)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    if oracle_id:
+        lookup_oid = getattr(db, "by_oracle_id", None)
+        if callable(lookup_oid):
+            try:
+                rec = lookup_oid(oracle_id)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if name:
+        lookup_name = getattr(db, "lookup", None)
+        if callable(lookup_name):
+            try:
+                return lookup_name(name)
+            except Exception:
+                pass
+    return None
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = _card_record_b23eec89(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:

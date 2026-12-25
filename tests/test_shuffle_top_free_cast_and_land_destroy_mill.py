@@ -10,6 +10,7 @@ from typing import Any
 import unittest
 
 from fake_query_host_support import RecordingCardHost
+from engine_card_fixture_support import make_namespace_card
 
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
@@ -104,23 +105,27 @@ def _make_card(
     mana_cost: str = "",
     keywords: tuple[str, ...] = (),
     annotations: dict[str, Any] | None = None,
-) -> _StubCard:
-    return _StubCard(
-        object_id=oid,
+) -> Any:
+    card = make_namespace_card(
+        oid,
         ref=f"ref:{oid}",
+        name=name,
+        type_line=type_line,
+        zone=zone,
         owner=owner,
         controller=owner,
-        zone=zone,
-        printed_name=name,
-        record=_StubRecord(
-            name=name,
-            type_line=type_line,
-            mana_cost=mana_cost,
-            keywords=keywords,
-        ),
-        keywords=keywords,
-        annotations=dict(annotations or {}),
+        mana_cost=mana_cost,
+        include_annotations=True,
     )
+    card.printed_name = name
+    card.record = _StubRecord(name=name, type_line=type_line, mana_cost=mana_cost, keywords=keywords)
+    card.marked_damage = 0
+    card.tapped = False
+    card.phased_out = False
+    card.entered_battlefield_turn_sequence = 1
+    card.keywords = keywords
+    card.annotations = dict(annotations or {})
+    return card
 
 
 class UnexpectedResultsAndDestroyTheEvidenceTests(unittest.TestCase):

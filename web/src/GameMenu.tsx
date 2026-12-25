@@ -65,7 +65,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
       lastTableSaveMs: lifecycle?.persistence.last_authoritative_seconds == null
         ? null : Math.round(lifecycle.persistence.last_authoritative_seconds * 1000),
     };
-    triggerBlobDownload(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }), "quorune-playtest-feedback.json");
+    triggerBlobDownload(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }), "null-priority-playtest-feedback.json");
   }
 
   return <details className="game-menu" onToggle={event => setExpanded(event.currentTarget.open)} onKeyDown={(event) => {

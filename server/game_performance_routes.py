@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 
 from .permissions import require_live_permissions
-from .request_auth import _bearer, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, _bearer, _guest, _runtime, _translate_store_error
 from .store import StoreNotFound
 
 
@@ -25,7 +25,7 @@ def register_game_performance_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/admin/game-performance/{game_id}")
     def breakdown(
-        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        game_id: Annotated[str, Path(pattern=HEX_ID_32_PATTERN)],
         before: Annotated[int | None, Query(gt=0, le=2**53 - 1)] = None,
         performance=Depends(operator),
     ):

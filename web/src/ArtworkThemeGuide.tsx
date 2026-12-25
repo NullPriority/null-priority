@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { copyTextToClipboard } from "./clipboard";
 import "./artwork-theme-guide.css";
 
 const chatPrompt = `Turn my ideas into a creative brief for a Commander deck's alternate artwork in Null Priority. Return two fields I can paste into the editor.
@@ -37,10 +38,9 @@ export function ArtworkThemeGuide({ disabled, onUseExample }: {
   const [notice, setNotice] = useState("");
 
   async function copyPrompt() {
-    try {
-      await navigator.clipboard.writeText(chatPrompt);
+    if (await copyTextToClipboard(chatPrompt)) {
       setNotice("ChatGPT prompt copied.");
-    } catch {
+    } else {
       prompt.current?.focus();
       prompt.current?.select();
       setNotice("Prompt selected for copying.");

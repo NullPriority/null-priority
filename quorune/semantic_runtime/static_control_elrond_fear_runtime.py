@@ -19,8 +19,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,21 +74,70 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_63731859 as _card_record_for
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                rec = by_oid(oid)
+                if rec is not None:
+                    return rec
+            except Exception:
+                pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+from ..characteristic_evaluation import type_parts
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_dict_ccdd921b as _ensure_stats_dict
+def _ensure_stats_dict(player_state: Any, key: str) -> dict[str, Any]:
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        setattr(player_state, "stats", stats)
+    bucket = stats.get(key)
+    if not isinstance(bucket, dict):
+        bucket = {}
+        stats[key] = bucket
+    return bucket
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -129,13 +176,22 @@ def legal_battlefield_creatures(
     controller: str | None = None,
 ) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents (optionally filtered by controller)."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query,
-        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
-        controller_seat=controller,
-        controller_mode="match" if controller is not None else "all",
-        sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        if controller is not None:
+            ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+            if ctrl != controller:
+                continue
+        if "creature" in _card_type_parts_lower(host_or_query, card)[0]:
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def controller_library_top_ref(host_or_query: Any, controller: str) -> str:

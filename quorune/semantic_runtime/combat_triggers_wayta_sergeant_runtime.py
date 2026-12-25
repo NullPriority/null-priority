@@ -39,7 +39,7 @@ from ..trigger_participation import (
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -127,7 +127,14 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
     return next((c for c in host.state.cards.values() if c.ref == ref), None)
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield
+
+
+def _is_creature_on_battlefield(host: Any, card: Any | None) -> bool:
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return False
+    eff = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
+    return "creature" in types
 
 
 def is_legal_goad_target_p2_b2_25(host: Any, card: Any | None, actor: str) -> bool:

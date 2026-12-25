@@ -20,7 +20,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -31,12 +31,43 @@ from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import append_state_event
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b4_60_runtime ===
@@ -341,11 +372,13 @@ def _execute_ray_of_command(
     sink: Any,
     intent: RayOfCommandIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ref = intent.target_ref
     if not target_ref:
@@ -624,11 +657,13 @@ def _execute_ruhan_of_the_fomori(
     sink: Any,
     intent: RuhanOfTheFomoriIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(source, "object_id", "") or "") if source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     opponents = legal_ruhan_opponents(sink, actor)
     combat_index = intent.combat_index or _next_ruhan_combat_index(
@@ -939,7 +974,7 @@ def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozense
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, types_fn=_card_types)
 
 
 

@@ -18,14 +18,11 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
-from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import (
-    shared_card_mana_value,
-    shared_next_token_object_id,
-)
 
 
 # === p2_b2_33_runtime ===
@@ -106,7 +103,26 @@ _MANA_KEYS = ("W", "U", "B", "R", "G", "C", "GENERIC")
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    return shared_require_source_identity_for_item(host, item, label="p2-b2-33")
+    source_oid = getattr(item, "source_object_id", None)
+    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
+    if type(source_oid) is not str or not source_oid:
+        source_ref = ctx.get("source")
+        if isinstance(source_ref, str) and source_ref:
+            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
+            if found is not None:
+                source_oid = found.object_id
+    if type(source_oid) is not str or not source_oid:
+        raise ValueError("p2-b2-33 trigger requires a source object identity")
+    card = host.state.cards.get(source_oid)
+    logical = (
+        getattr(item, "source_logical_object_id", None)
+        or ctx.get("source_logical_object_id")
+        or (card.logical_object_id if card is not None else None)
+    )
+    ref = card.ref if card is not None else (ctx.get("source") or source_oid)
+    if type(logical) is not str or not logical:
+        raise ValueError("p2-b2-33 trigger requires a source logical identity")
+    return source_oid, logical, str(ref)
 
 
 def _mana_pairs_from_mapping(raw: Mapping[str, Any] | None) -> tuple[tuple[str, int], ...]:
@@ -122,11 +138,32 @@ def _mana_pairs_from_mapping(raw: Mapping[str, Any] | None) -> tuple[tuple[str, 
 
 def _card_mana_value(sink: Any, card: Any) -> int:
     """Compute mana value of an exiled card (CR 202.3e: X is 0 in exile)."""
-    return int(shared_card_mana_value(
-        sink, card, sources=("rec_cost", "rec_mv", "printed_cost"),
-        mv_from_cost_fn=mana_value_from_cost, require_int_float=True,
-        clamp_nonneg=True, catch_all=True,
-    ))
+    if card is None:
+        return 0
+    rec: Any = None
+    fn = getattr(sink, "card_record", None)
+    if callable(fn):
+        try:
+            rec = fn(card)
+        except Exception:
+            rec = None
+    if rec is not None:
+        raw_cost = str(getattr(rec, "mana_cost", "") or "")
+        if raw_cost.strip():
+            try:
+                return max(0, int(mana_value_from_cost(raw_cost)))
+            except Exception:
+                pass
+        raw_mv = getattr(rec, "mana_value", None)
+        if raw_mv is not None and not isinstance(raw_mv, bool) and isinstance(raw_mv, (int, float)):
+            return max(0, int(raw_mv))
+    raw_pcost = str(getattr(card, "printed_mana_cost", "") or "")
+    if raw_pcost.strip():
+        try:
+            return max(0, int(mana_value_from_cost(raw_pcost)))
+        except Exception:
+            pass
+    return 0
 
 
 def _extract_imprint_ability_fragments(
@@ -832,7 +869,30 @@ P2_B4_32_OPS: frozenset[str] = frozenset(
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    return shared_draw_one_card_via_draw_card(sink, controller, card_by_ref_fn=_card_by_ref)
+    draw_fn = getattr(sink, "draw_card", None)
+    if callable(draw_fn):
+        drawn = draw_fn(controller)
+        return str(getattr(drawn, "ref", drawn)) if drawn is not None else None
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(controller)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None) or {}
+    library = zones.get("library")
+    if not library:
+        return None
+    card_id = library[0]
+    card = state.cards.get(card_id) or _card_by_ref(state, card_id)
+    if card is None:
+        return None
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        move_fn(card.object_id, "hand", controller=controller)
+    else:
+        library.pop(0)
+        zones.setdefault("hand", []).append(card.object_id)
+        card.zone = "hand"
+    return str(card.ref)
 
 
 def _add_mana(player_state: Any, additions: Mapping[str, int]) -> dict[str, int]:
@@ -876,7 +936,13 @@ def _move_card_to_zone(
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:
-    return shared_next_token_object_id(state, prefix, index=index, start_at_len=True)
+    cards = getattr(state, "cards", None) or {}
+    idx = len(cards) + index + 1
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 

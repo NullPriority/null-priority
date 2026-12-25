@@ -12,15 +12,55 @@ import re
 from .context import card_has_semantic_capability, SemanticNodeError
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
-from .semantic_runtime_helpers_01 import shared_emit_event_404cca7f as _emit_event
-from .semantic_runtime_helpers_01 import shared_effective_type_line_fc9c1fb1 as _effective_type_line
-from .semantic_runtime_helpers_02 import shared_find_card_by_object_id_1ec87c90 as _find_card_by_object_id
-from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _find_card_by_ref
-from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
+from .event_logging import build_and_append_event
+
+
+def _emit_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+    *,
+    changed_objects: list[str] | tuple[str, ...] = (),
+    changed_players: list[str] | tuple[str, ...] = (),
+    visibility: str = "public",
+) -> Any:
+    return build_and_append_event(
+        sink,
+        actor,
+        code,
+        summary,
+        details,
+        changed_objects=changed_objects,
+        changed_players=changed_players,
+        visibility=visibility,
+        importance=1,
+        update_yield_epochs=True,
+    )
+def _effective_type_line(card_db: Any, card: CardInstance) -> str:
+    ann = card.annotations if isinstance(card.annotations, Mapping) else {}
+    tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    if card_db is not None:
+        try:
+            rec = card_db.lookup(card.printed_name)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
+def _find_card_by_object_id(state: Any, object_id: str | None) -> CardInstance | None:
+    if not object_id:
+        return None
+    return state.cards.get(object_id)
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
+    return lookup_card_by_ref(state, ref, match_object_id=True)
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_08_runtime ===
@@ -123,6 +163,8 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,
@@ -135,11 +177,36 @@ def _current_resolving_item(
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
     """Return exact integer mana value of ``card``, or ``None`` if unavailable."""
-    return shared_effective_card_mana_value(host, card, check_rec_cmc=True, require_nonneg=True)
+    eff = host._effective_card_data(card)
+    raw = eff.get("mana_value")
+    if raw is None:
+        raw = eff.get("cmc")
+    if raw is None:
+        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is None:
+                raw = getattr(rec, "cmc", None)
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw >= 0 else None
+    if isinstance(raw, float) and raw.is_integer():
+        val = int(raw)
+        return val if val >= 0 else None
+    return None
 
 
 def _is_permanent_card(host: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host, card, PERMANENT_TYPES, type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")), lowercase_types=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host,
+        card,
+        PERMANENT_TYPES,
+        type_parts_fn=lambda h, c: h._type_parts(str(h._effective_card_data(c).get("type_line") or "")),
+        lowercase_types=True,
+    )
 
 
 def is_legal_desecrate_exile_target(host: Any, card: Any | None, actor: str, opponent: str) -> bool:
@@ -400,7 +467,13 @@ def _strip_reminder_text(text: str) -> str:
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, check_phased_out=True, fallback_owner=True)
+    if card is None or bool(getattr(card, "phased_out", False)) or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:

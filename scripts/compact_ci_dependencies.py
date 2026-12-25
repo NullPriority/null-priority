@@ -6,8 +6,17 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
+import sys
 from typing import Iterable, Mapping
 from types import MappingProxyType
+
+if __package__:
+    from scripts.tooling_io import read_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json  # type: ignore[no-redef]
 
 from quorune.util import normalize_card_name
 from scripts.source_syntax import SourceFiles, SyntaxSnapshot
@@ -129,7 +138,7 @@ def load_dependency_manifest(
     root: Path,
 ) -> dict[str, object]:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = read_json(path)
     except (OSError, json.JSONDecodeError) as exc:
         raise CompactCIDependencyError(
             f"Compact CI fixture manifest cannot be read: {path}"
@@ -308,7 +317,7 @@ def _aliases(card: Mapping[str, object]) -> dict[str, int]:
 
 def read_card_fixture(path: Path) -> object:
     """Read public fixture data, expanding explicit references to shared cards."""
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = read_json(path)
     if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
         return payload
 
@@ -320,7 +329,7 @@ def read_card_fixture(path: Path) -> object:
         return payload
 
     pool_file = path.with_name("shared-card-records.json")
-    pool = json.loads(pool_file.read_text(encoding="utf-8"))
+    pool = read_json(pool_file)
     if (
         not isinstance(pool, dict)
         or pool.keys() != {"schema_version", "cards"}

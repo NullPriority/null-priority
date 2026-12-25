@@ -14,7 +14,6 @@ from ..life_gain_permission import FixedLifeGainProhibitionSpec, ControllerLifeT
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .current_ability_components import program_has_current_ability_fragments
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_relation_predicate
 
 
 _LIFE_GAIN_HANDLER_ID = "replacement.life.gain.multiplier.v1"
@@ -96,7 +95,11 @@ def _relation_condition(
     relation: str,
     source_controller: str,
 ) -> Mapping[str, Any] | None:
-    return shared_relation_predicate(relation, source_controller)
+    if relation == "any":
+        return None
+    if relation == "source_controller":
+        return {"eq": source_controller}
+    return {"not_in": [source_controller, None]}
 
 
 def _relation(value: Any, *, field: str) -> str:

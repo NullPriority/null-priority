@@ -22,10 +22,8 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_resolve_target_ref_from_effect_or_item,
-)
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -83,10 +81,36 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:
-    return shared_card_name_query(host_or_query, card, sources=("printed", "ann", "db"))
+    if card is None:
+        return ""
+    val = getattr(card, "printed_name", None)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        val = anns.get("name")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    oracle_id = getattr(card, "oracle_id", None)
+    card_db = getattr(host_or_query, "card_db", None)
+    if oracle_id and card_db is not None:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                val = getattr(by_oid(oracle_id), "name", None)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            except Exception:
+                pass
+    return ""
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
@@ -122,7 +146,6 @@ def _hand_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone
 from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_09 import shared_card_name_query
 
 
 def _resolve_rakdos_target(

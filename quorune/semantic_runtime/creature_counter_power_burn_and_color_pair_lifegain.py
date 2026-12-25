@@ -23,9 +23,12 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -281,7 +284,9 @@ def _card_for_stack_item(host_or_query: Any, item: Any) -> Any:
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, coerce_iterables=True, missing_zones_error=SemanticNodeError)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, coerce="iterables", missing_zones_error=SemanticNodeError)
 
 
 def _iter_stack(host_or_query: Any) -> list[Any]:

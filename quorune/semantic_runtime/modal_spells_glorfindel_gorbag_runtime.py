@@ -19,9 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
+from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .card_type_queries import card_record_for as shared_card_record_for
 from .draw_replacements import draw_one_card
 
 # ---------------------------------------------------------------------------
@@ -103,7 +103,7 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_record_for, require_strip=False)
+    return effective_type_line(host_or_query, card)
 
 
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
@@ -121,19 +121,9 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _ensure_player_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = []
-        stats[key] = entries
-    return entries
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key)
 
 
 def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> Any | None:

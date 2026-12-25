@@ -12,7 +12,11 @@ from typing import Any, Callable, Mapping
 from ..characteristic_evaluation import type_parts
 from ..compiler.token_templates import PREDEFINED_TOKENS
 from ..entity_models import CardInstance, StackItem
-from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _find_card(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, direct_lookup=True)
 from ..rules.random_selection import flip_fixed_coin
 from .context import (
     card_has_semantic_capability,
@@ -21,12 +25,17 @@ from .context import (
     shared_require_version_flag,
 )
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
-from .semantic_runtime_helpers_05 import shared_card_type_parts_merged
+from .card_type_queries import card_type_parts_merged as shared_card_type_parts_merged
 from .event_logging import emit_log_event
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 # === p2_b3_31_runtime ===
@@ -698,10 +707,27 @@ def _card_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host, card, db_attrs=("db",),
-        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "printed_name")),
-    )
+    if card is None:
+        return None
+    db = getattr(host, "db", None)
+    if db is None:
+        return None
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card, "oracle_id", None)),
+        ("lookup", getattr(card, "printed_name", None) or ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _get_seed(sink: Any) -> Any:

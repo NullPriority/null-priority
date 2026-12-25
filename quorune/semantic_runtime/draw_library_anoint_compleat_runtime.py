@@ -57,7 +57,7 @@ P2_B6_41_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -77,7 +77,31 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, allow_str_float=True, first_non_none=True)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        if isinstance(val, str):
+            try:
+                return int(float(val.strip()))
+            except ValueError:
+                return 0
+        return 0
+    return 0
 
 
 def _player_poison(state: Any, seat: str) -> int:
@@ -131,11 +155,52 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    shared_move_card_to_exile_zto(sink, card, exiling_controller=exiling_controller, zto_controller_owner=True, catch_zto_error=True, clear_all_seats=True)
+    oid = str(getattr(card, "object_id", ""))
+    owner = str(getattr(card, "owner", None) or exiling_controller)
+    if hasattr(sink, "move_card"):
+        try:
+            from ..zone_transitions import ZoneTransitionOwner
+
+            ZoneTransitionOwner(sink).move_card(
+                oid,
+                "exile",
+                exiling_controller=exiling_controller,
+                controller=owner,
+            )
+            return
+        except Exception:
+            pass
+    state = _resolve_state(sink)
+    old_zone = str(getattr(card, "zone", "") or "")
+    old_controller = str(getattr(card, "controller", None) or owner)
+    players = getattr(state, "players", {}) or {}
+    for pseat in (old_controller, owner, exiling_controller):
+        ps = players.get(pseat)
+        if ps is not None and old_zone in ps.zones:
+            while oid in ps.zones[old_zone]:
+                ps.zones[old_zone].remove(oid)
+    card.zone = "exile"
+    card.controller = owner
+    card.tapped = False
+    dest_player = players.get(owner)
+    if dest_player is not None:
+        dest_zone = dest_player.zones.setdefault("exile", [])
+        if oid not in dest_zone:
+            dest_zone.append(oid)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return draw_one_card(sink, seat)
+    drawn = draw_one_card(sink, seat)
+    if not drawn:
+        return drawn
+    state = getattr(sink, "state", sink)
+    cards = getattr(state, "cards", None) or {}
+    if drawn in cards:
+        return drawn
+    for oid, card in cards.items():
+        if getattr(card, "ref", None) == drawn:
+            return str(getattr(card, "object_id", None) or oid)
+    return drawn
 
 
 # ---------------------------------------------------------------------------
@@ -143,19 +208,13 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
-)
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_lookup,
-    shared_move_card_to_exile_zto,
-)
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
 from .draw_replacements import draw_one_card
 
 

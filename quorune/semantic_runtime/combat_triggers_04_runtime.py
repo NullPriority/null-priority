@@ -14,16 +14,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_09 import (
-    shared_card_by_ref,
-    shared_is_on_battlefield_in_state,
-    shared_creature_effective_power,
-)
-from .semantic_runtime_helpers_10 import (
-    shared_card_mana_value,
-    shared_is_permanent_card,
-)
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 
 
 # === p2_b2_31_runtime ===
@@ -610,7 +601,16 @@ _PERMANENT_TYPES: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(host_or_sink: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(host_or_sink, ref, unwrap_state=True, require_mapping=True)
+    if not ref:
+        return None
+    state = getattr(host_or_sink, "state", host_or_sink)
+    cards = getattr(state, "cards", None)
+    if not isinstance(cards, Mapping) or not cards:
+        return None
+    for card in cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
 
 
 def _card_type_line(host_or_sink: Any, card: Any) -> str:
@@ -618,15 +618,54 @@ def _card_type_line(host_or_sink: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_sink: Any, card: Any) -> int:
-    return int(shared_card_mana_value(
-        host_or_sink, card,
-        sources=("ann_mv", "card_mv", "db_by_oid", "card_cost", "ann_cost"),
-        mv_from_cost_fn=mana_value_from_cost, require_int_float=True,
-    ))
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    ann_map = ann if isinstance(ann, Mapping) else None
+    if ann_map is not None:
+        raw = ann_map.get("mana_value")
+        if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+            return int(raw)
+    raw = getattr(card, "mana_value", None)
+    if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+        return int(raw)
+    card_db = getattr(host_or_sink, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_sink, "db", None)
+    if card_db is not None:
+        oid = getattr(card, "oracle_id", None)
+        rec = None
+        if oid:
+            for lname in ("by_oracle_id", "lookup_by_oracle_id"):
+                fn = getattr(card_db, lname, None)
+                if callable(fn):
+                    try:
+                        rec = fn(oid)
+                        if rec is not None:
+                            break
+                    except Exception:
+                        pass
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return int(raw)
+            rcost = getattr(rec, "mana_cost", None)
+            if isinstance(rcost, str) and rcost.strip():
+                return int(mana_value_from_cost(rcost))
+    raw_cost = getattr(card, "mana_cost", None)
+    if isinstance(raw_cost, str) and raw_cost.strip():
+        return int(mana_value_from_cost(raw_cost))
+    if ann_map is not None:
+        acost = ann_map.get("mana_cost")
+        if isinstance(acost, str) and acost.strip():
+            return int(mana_value_from_cost(acost))
+    return 0
 
 
 def _is_permanent_card(host_or_sink: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_sink, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_sink, card, _PERMANENT_TYPES, type_line_fn=_card_type_line)
 
 
 def _is_land_card(host_or_sink: Any, card: Any) -> bool:
@@ -637,14 +676,17 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
     return "land" in types
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .draw_replacements import draw_one_card
 from .event_logging import emit_log_event
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_sink, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_sink, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _row_type_line(row: Any) -> str:
@@ -688,7 +730,16 @@ def _is_in_zone(state: Any, card: Any, player_id: str, zone_name: str) -> bool:
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, zone_is_sufficient=True, scan_all_players=True)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) == "battlefield":
+        return True
+    oid = getattr(card, "object_id", None)
+    for player in (getattr(state, "players", None) or {}).values():
+        bf = player.zones.get("battlefield")
+        if bf is not None and oid in bf:
+            return True
+    return False
 
 
 def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
@@ -697,9 +748,37 @@ def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
 
 
 def _card_power(host_or_sink: Any, card: Any) -> int:
-    return shared_creature_effective_power(
-        host_or_sink, card, use_effective_power=True, check_eff_attr=True,
-    )
+    if card is None:
+        return 0
+    ep_fn = getattr(host_or_sink, "effective_power", None)
+    if callable(ep_fn):
+        try:
+            val = ep_fn(card, _maximum_layer=None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return int(val)
+        except Exception:
+            pass
+    ea = getattr(card, "effective_power", None)
+    if isinstance(ea, (int, float)) and not isinstance(ea, bool):
+        return int(ea)
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return base
 
 
 def _is_attacking_card(state: Any, card: Any) -> bool:

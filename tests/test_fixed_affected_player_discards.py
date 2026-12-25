@@ -781,7 +781,8 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/affected-player-hand-exile-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Hand-exile witnesses')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Hand-exile witnesses', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -940,7 +941,8 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/fixed-context-discard-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Context discard', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Context discard', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -1145,7 +1147,8 @@ class OppressionNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "oppression.sqlite3"
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "oppression-cards.json"], database)
-        attach_fixture_db_deck(cls, database, 'Casting-player discard')
+        cls.db = CardDatabase(database)
+        attach_fixture_db_deck(cls, database, 'Casting-player discard', db=cls.db)
 
     def test_oppression_makes_both_its_controller_and_the_opposing_caster_choose_a_private_discard(self):
         game = self.session(65123120)

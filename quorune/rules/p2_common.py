@@ -83,6 +83,7 @@ __all__ = [
     "normalize_tokens_ordered",
     "normalize_types",
     "primary_types",
+    "require_bool",
     "require_nonneg_int",
     "split_type_line",
     "state_replay_hash",
@@ -313,10 +314,28 @@ def non_empty_str(
     return value
 
 
-def require_nonneg_int(value: Any, label: str = "value") -> int:
+def require_bool(
+    value: Any,
+    label: str = "value",
+    *,
+    error_cls: type[Exception] = ValueError,
+) -> bool:
+    """Validate that ``value`` is an exact ``bool``."""
+    if type(value) is not bool:
+        raise error_cls(f"{label} must be a bool")
+    return value
+
+
+def require_nonneg_int(
+    value: Any,
+    label: str = "value",
+    *,
+    error_cls: type[Exception] = ValueError,
+    noun: str = "a non-negative integer",
+) -> int:
     """Validate that ``value`` is a non-negative exact ``int`` (rejects ``bool``)."""
     if type(value) is not int or value < 0:
-        raise ValueError(f"{label} must be a non-negative integer")
+        raise error_cls(f"{label} must be {noun}")
     return value
 
 

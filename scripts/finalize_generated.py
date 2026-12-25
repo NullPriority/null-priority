@@ -17,6 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+if __package__:
+    from scripts.tooling_io import read_json, sha256_file
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, sha256_file  # type: ignore[no-redef]
+
 from scripts.generated_artifacts import (
     GeneratorSpec,
     all_outputs,
@@ -85,7 +93,7 @@ def output_snapshot(
     for relative in all_outputs(specs):
         path = root / relative
         snapshot[relative] = (
-            hashlib.sha256(path.read_bytes()).hexdigest()
+            sha256_file(path)
             if path.is_file()
             else None
         )
@@ -206,9 +214,9 @@ def _require_current_cohort_probe_ids(
     if owner is None or owner.write_policy != "database" or owner.write is not None:
         return
     try:
-        catalog = json.loads((root / "platform/rules-subsystems.json").read_bytes())
+        catalog = read_json(root / "platform/rules-subsystems.json")
         coverage = catalog["work_selection"]["coverage_family"]
-        report = json.loads((root / owner.outputs[0]).read_bytes())
+        report = read_json(root / owner.outputs[0])
         probe_ids = {
             bundle["bundle_id"]: bundle.get("measurement_probe_id")
             for bundle in coverage["candidate_bundles"]

@@ -25,17 +25,35 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
+from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+def _card_printed_power(host_or_query: Any, card: Any) -> int:
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    s = str(raw).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return 0
+
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
-from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from ..target_predicates import controlled_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b5_06_runtime ===
@@ -241,7 +259,7 @@ def _sacrifice_permanent(sink: Any, card: Any) -> bool:
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,
@@ -270,7 +288,7 @@ def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, 
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -282,7 +300,7 @@ def legal_nontoken_artifacts_or_enchantments(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of nontoken artifacts or enchantments controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,
@@ -382,12 +400,39 @@ def cleanup_dathon_temba_eot_effects(
     turn_sequence: int | None = None,
 ) -> int:
     """Remove expired Temba end-of-turn riders."""
-    return shared_cleanup_stats_riders_and_annotations(
-        host_or_query,
-        stats_key=DATHON_TEMBA_STATS_KEY,
-        annotation_kind=DATHON_TEMBA_ANNOTATION,
-        turn_sequence=turn_sequence,
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    removed = 0
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, dict):
+            continue
+        entries = stats.get(DATHON_TEMBA_STATS_KEY)
+        if not isinstance(entries, list):
+            continue
+        kept: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                removed += 1
+                continue
+            if turn_sequence is None or entry.get("turn_sequence") == turn_sequence:
+                removed += 1
+            else:
+                kept.append(dict(entry))
+        stats[DATHON_TEMBA_STATS_KEY] = kept
+    anns = getattr(state, "annotations", None)
+    if isinstance(anns, list):
+        kept_anns = []
+        for ann in anns:
+            if (
+                isinstance(ann, Mapping)
+                and ann.get("kind") == DATHON_TEMBA_ANNOTATION
+                and (turn_sequence is None or ann.get("turn_sequence") == turn_sequence)
+            ):
+                continue
+            kept_anns.append(ann)
+        state.annotations = kept_anns
+    return removed
 
 
 # ---------------------------------------------------------------------------
@@ -764,16 +809,29 @@ P2_B5_53_OPS: frozenset[str] = frozenset(
 
 
 
+def _has_subtype_annotation_fallback(host_or_query: Any, card: Any, subtype: str) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if tl and subtype in type_parts(tl)[1]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        subtypes = annotations.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)):
+            if any(str(st).lower() == subtype for st in subtypes):
+                return True
+    return False
+
+
 def _is_bison(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "bison", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "bison")
 
 
 def _is_saga(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "saga", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "saga")
 
 
 def _is_bard(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "bard", type_line_fn=_card_type_line)
+    return _has_subtype_annotation_fallback(host_or_query, card, "bard")
 
 
 

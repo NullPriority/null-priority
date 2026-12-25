@@ -25,10 +25,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-    shared_is_creature_predicate,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -118,7 +114,28 @@ GRAVEYARD_NAMED_COPY_EXILE_AND_SOULBOND_ATTACK_BLOCK_GATE_INTENT_TYPES: tuple[ty
 
 
 def _card_name(host: Any, card: Any) -> str:
-    return shared_card_name_query(host, card, sources=("eff", "printed", "name", "rec"), record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                val = data.get("name")
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        except Exception:
+            pass
+    for attr in ("printed_name", "name"):
+        val = getattr(card, attr, None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    rec = _card_record_for(host, card)
+    if rec is not None:
+        val = getattr(rec, "name", None)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
 
 
 def _resolve_card_from_zone_entry(state: Any, entry: Any) -> Any | None:
@@ -381,11 +398,9 @@ def _card_is_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host,
-        card,
-        type_line_fn=lambda h, c: " ".join(_safe_type_parts(h, c)[0]),
-    )
+    if card is None:
+        return False
+    return "creature" in _safe_type_parts(host, card)[0]
 
 
 def _collect_card_keywords(host: Any, card: Any) -> set[str]:

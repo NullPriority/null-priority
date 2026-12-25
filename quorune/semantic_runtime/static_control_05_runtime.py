@@ -17,14 +17,45 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_2713b122 as _is_battlefield_creature
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_02 import shared_move_card_to_zone_7d1a2196 as _move_card_to_zone
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+
+
+def _move_card_to_zone(
+    sink: Any,
+    card: Any,
+    destination: str,
+    dest_controller: str,
+) -> None:
+    oid = str(getattr(card, "object_id", ""))
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=dest_controller or None,
+        ),
+    )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_06 import shared_card_has_keyword
-from .semantic_runtime_helpers_11 import shared_add_counters
 
 
 # === p2_b2_02_runtime ===
@@ -899,11 +930,29 @@ def _is_goblin_or_orc_type_line(type_line: str) -> bool:
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    return shared_card_has_keyword(
-        host_or_query, card, keyword, sources=("card", "ann", "rec"),
-        record_for_fn=_card_record_for, card_attrs=("temporary_keywords",),
-        check_ann_self_flag=True, flag_strict_true=True, allow_str_ann_kw=True,
-    )
+    if card is None:
+        return False
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    raw = getattr(card, "temporary_keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in raw):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(target) is True:
+            return True
+        vals = ann.get("keywords")
+        if (isinstance(vals, str) and vals.strip().lower() == target) or (
+            isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals)
+        ):
+            return True
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
+    return False
 
 
 
@@ -913,13 +962,18 @@ def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
 
 
 def _add_plus_one_counters(card: Any, count: int) -> int:
-    return shared_add_counters(
-        card,
-        count,
-        counter_name="+1/+1",
-        return_current_on_nonpositive=True,
-        copy_mapping=False,
-    )
+    if count <= 0:
+        return int((getattr(card, "counters", None) or {}).get("+1/+1", 0))
+    if card is None:
+        return 0
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        new_total = int(counters.get("+1/+1", 0) or 0) + count
+        counters["+1/+1"] = new_total
+        return new_total
+    new_counters = {"+1/+1": count}
+    card.counters = new_counters
+    return count
 
 
 # ---------------------------------------------------------------------------

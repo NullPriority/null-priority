@@ -16,18 +16,52 @@ from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
-from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9 as _card_type_line
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .event_logging import log_event_dict_fallback
-from .semantic_runtime_helpers_10 import (
-    shared_filtered_active_seats,
-    shared_legal_any_target_refs,
-)
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
+from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
+
+
+def _card_type_line(host: Any, card: Any) -> str:
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    printed_tl = getattr(card, "type_line", None)
+    if isinstance(printed_tl, str) and printed_tl.strip():
+        return printed_tl
+    db = getattr(host, "db", None)
+    if db is not None and getattr(card, "oracle_id", None):
+        try:
+            rec = db.by_oracle_id(card.oracle_id)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
 
 
 # === p2_b3_55_runtime ===
@@ -122,7 +156,7 @@ def _seed_for_sink(sink: Any) -> Any:
 
 
 def _active_seats(sink: Any) -> tuple[str, ...]:
-    return shared_filtered_active_seats(sink, resolve_state_fn=lambda s: s.state, direct_if_not_none=False, allow_non_mapping_players=True)
+    return filtered_active_seats(sink, resolve_state_fn=lambda s: s.state, direct_if_not_none=False, allow_non_mapping_players=True)
 
 
 def _turn_sequence(sink: Any) -> int:
@@ -142,9 +176,16 @@ def _is_damageable_permanent(host: Any, card: Any) -> bool:
 def legal_any_target_refs(host: Any) -> tuple[str, ...]:
     """Return legal refs for 'any target': active player seats plus battlefield
     creatures, planeswalkers, and battles."""
-    return shared_legal_any_target_refs(
-        host, seats_fn=_active_seats, card_filter_fn=_is_damageable_permanent,
-    )
+    refs: list[str] = list(_active_seats(host))
+    state = getattr(host, "state", None)
+    raw_cards = getattr(state, "cards", {}) if state is not None else {}
+    cards = raw_cards.values() if isinstance(raw_cards, Mapping) else ()
+    for card in cards:
+        if _is_damageable_permanent(host, card):
+            ref = getattr(card, "ref", "")
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+    return tuple(refs)
 
 
 def opponent_seats(host: Any, controller: str) -> tuple[str, ...]:
@@ -330,36 +371,24 @@ def _deal_single_damage(
 def _sacrifice_permanent(sink: Any, actor: str, card: Any, reason: str) -> bool:
     if not _is_on_battlefield(card):
         return False
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             card.object_id,
             "graveyard",
-            controller=getattr(card, "owner", actor),
-            reason=reason,
-        )
-        return True
-    old_zone = card.zone
-    card.zone = "graveyard"
-    owner = getattr(card, "owner", actor)
-    players = getattr(sink.state, "players", {})
-    if isinstance(players, Mapping) and owner in players:
-        p = players[owner]
-        zones = getattr(p, "zones", None)
-        if isinstance(zones, Mapping):
-            bf = zones.get(old_zone)
-            if isinstance(bf, list) and card.object_id in bf:
-                bf.remove(card.object_id)
-            gy = zones.get("graveyard")
-            if isinstance(gy, list) and card.object_id not in gy:
-                gy.append(card.object_id)
-    _record_log(
-        sink,
-        actor,
-        "permanent.sacrificed",
-        f"{actor} sacrificed {card.printed_name}.",
-        {"player": actor, "card_ref": card.ref, "reason": reason},
+            controller=str(getattr(card, "owner", actor) or "") or None,
+            reason=reason or "",
+        ),
     )
+    if outcome.backend == "minimal_state":
+        _record_log(
+            sink,
+            actor,
+            "permanent.sacrificed",
+            f"{actor} sacrificed {card.printed_name}.",
+            {"player": actor, "card_ref": card.ref, "reason": reason},
+        )
     return True
 
 

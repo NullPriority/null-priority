@@ -16,22 +16,31 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import (
-    shared_roll_fixed_die_result,
-    shared_top_n_library_cards,
-)
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 from ..turn_history import current_turn_history_events
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 
 # === p2_b4_15_runtime ===
@@ -104,7 +113,15 @@ P2_B4_15_OPS: frozenset[str] = frozenset(
 
 
 
-from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
+def _player_stats(state: Any, seat: str) -> dict[str, Any]:
+    player_state = state.players.get(seat)
+    if player_state is None:
+        raise SemanticNodeError(f"Unknown player seat: {seat}")
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    return stats
 
 
 
@@ -121,10 +138,16 @@ def _active_player_seat(state: Any) -> str:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures."""
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        check_phased_out=True, is_creature_fn=_is_creature, return_refs=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    out = [
+        ref for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+        and _is_creature(host_or_query, card)
+        and (ref := str(getattr(card, "ref", "") or ""))
+    ]
+    out.sort()
+    return tuple(out)
 
 
 def roll_netherese_d4(
@@ -135,11 +158,16 @@ def roll_netherese_d4(
     ordinal: int = 1,
 ) -> int:
     """Return a deterministic d4 roll using ``plan_fixed_die_roll``."""
-    return shared_roll_fixed_die_result(
-        host_or_query, 4, seat=seat, source_ref=source_ref, ordinal=ordinal,
-        key_prefix="p2_b4_15:netherese", resolve_state_fn=_resolve_state,
-        turn_sequence_fn=_current_turn_sequence, turn_seed_fn=_turn_seed, plan_die_roll_fn=plan_fixed_die_roll,
+    state = _resolve_state(host_or_query)
+    turn_seq = _current_turn_sequence(state)
+    instruction_key = f"p2_b4_15:netherese:{source_ref}:t{turn_seq}:r{ordinal}"
+    occurrence = plan_fixed_die_roll(
+        4,
+        seed=_turn_seed(state),
+        instruction_key=instruction_key,
+        seat=seat,
     )
+    return occurrence.single_result
 
 
 def top_n_library_cards(
@@ -266,7 +294,7 @@ class HurlThroughHellIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "HurlThroughHellIntent", error_cls=SemanticNodeError
         )
 
@@ -794,7 +822,7 @@ class WillowduskCountersIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "WillowduskCountersIntent", error_cls=SemanticNodeError
         )
 

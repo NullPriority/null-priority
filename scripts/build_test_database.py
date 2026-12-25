@@ -19,6 +19,14 @@ ROOT = _MODULE_ROOT
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 from quorune.carddb import CardDatabase, CardRecord, SCHEMA_VERSION, build_card_database
 from quorune.deck import DeckLoader
 from quorune.util import stable_json
@@ -330,7 +338,7 @@ def _fixture_cache_key(fixture_paths: list[Path]) -> str:
 
 def _read_cache_receipt(receipt_path: Path, cache_key: str) -> dict | None:
     try:
-        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+        data = read_json(receipt_path)
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict):

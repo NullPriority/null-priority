@@ -12,7 +12,7 @@ from quorune.carddb import CardRecord
 from quorune.runtime import GameActor
 
 from .game_deck_routes import GameDeckRuntime, submitted_deck_display
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, StrictModel, _bearer, _csrf, _guest, _runtime
 from .spectator_admission import WatchDecision
 from .spectator_delay import game_spectator_delay
 from .spectator_share import (
@@ -23,7 +23,7 @@ from .spectator_share import (
 from .store import StoreForbidden
 
 
-_ID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_ID = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 
 
 class _ShareRuntime(GameDeckRuntime, Protocol):

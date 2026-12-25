@@ -17,11 +17,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,19 +75,41 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-    shared_is_creature_predicate,
-    shared_is_targetable_by,
-)
+from ..characteristic_evaluation import type_parts
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _card_name(host_or_query: Any, card: Any) -> str:
-    return shared_card_name_query(host_or_query, card, sources=("ann_strict", "printed", "db"), check_face_down=True)
+    if card is None:
+        return ""
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        if anns.get("face_down") is True:
+            return ""
+        val = anns.get("name")
+        if isinstance(val, str):
+            return val.strip()
+    val = getattr(card, "printed_name", None)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    oracle_id = getattr(card, "oracle_id", None)
+    card_db = getattr(host_or_query, "card_db", None)
+    if oracle_id and card_db is not None:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                val = getattr(by_oid(oracle_id), "name", None)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            except Exception:
+                pass
+    return ""
 
 
 def _normalized_card_name(host_or_query: Any, card: Any) -> str:
@@ -96,15 +117,50 @@ def _normalized_card_name(host_or_query: Any, card: Any) -> str:
 
 
 def _parse_int(value: Any) -> int | None:
-    return shared_parse_int(value)
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
 
 
 def _creature_power(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_power_query(
-        host_or_query, card, base_sources=("ann", "db"),
-        db_attr="card_db", db_lookup="by_oracle_id",
-        add_counters=True, ann_mod_keys=("power_modifier",), default=None,
-    )
+    if card is None:
+        return None
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    ann = getattr(card, "annotations", None)
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None and (db := getattr(host_or_query, "card_db", None)) is not None:
+        try:
+            key = getattr(card, "oracle_id", None)
+            row = db.by_oracle_id(key) if key else None
+            base = _parse_int(getattr(row, "power", None)) if row is not None else None
+        except Exception:
+            pass
+    if base is None:
+        return None
+    total = base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_modifier")) or 0
+    return total
 
 
 def _controller_has_ferocious(host_or_query: Any, controller: str) -> bool:
@@ -123,7 +179,14 @@ def _controller_has_ferocious(host_or_query: Any, controller: str) -> bool:
 
 
 def _is_targetable_by(card: Any, caster: str) -> bool:
-    return shared_is_targetable_by(card, caster, check_ann_has_flags=True)
+    controller = getattr(card, "controller", None)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return True
+    if ann.get("has_shroud") is True or (ann.get("has_hexproof") is True and controller != caster):
+        return False
+    kws = {str(k).strip().casefold() for k in (ann.get("keywords") or ())}
+    return "shroud" not in kws and not ("hexproof" in kws and controller != caster)
 
 
 def _legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -352,14 +415,12 @@ def execute_p2_b7_25_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_25_effect(
+def _bind_p2_b7_25_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_25_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     target_ref = raw_effect.get("target_ref")
     if not target_ref:
@@ -369,3 +430,9 @@ def bind_p2_b7_25_effect(
     if isinstance(target_ref, str) and target_ref:
         bound["target_ref"] = target_ref
     return bound
+
+
+bind_p2_b7_25_effect = make_op_guarded_host_effect_binder(
+    P2_B7_25_OPS,
+    _bind_p2_b7_25_effect_impl,
+)

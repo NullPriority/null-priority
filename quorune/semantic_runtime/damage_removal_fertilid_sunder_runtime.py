@@ -21,10 +21,6 @@ from typing import Any, Mapping
 
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -95,19 +91,60 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _card_record_for
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        try:
+            rec = card_db.by_oracle_id(oid)
+            if rec is not None:
+                return rec
+        except Exception:
+            pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_card_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+from ..characteristic_evaluation import type_parts
 
 
 def _card_type_sets(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     """Return lowercase ``(types, subtypes, supertypes)``."""
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
@@ -204,9 +241,24 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_basic_lands_in_library(host_or_query: Any, seat: str) -> tuple[str, ...]:
-    return shared_legal_zone_card_refs(
-        host_or_query, seat, "library", resolve_state_fn=_resolve_state, filter_fn=_is_basic_land,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for oid in (getattr(pstate, "zones", None) or {}).get("library") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if _is_basic_land(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def legal_artifacts_or_creatures(host_or_query: Any) -> tuple[str, ...]:

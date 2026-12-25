@@ -5,12 +5,12 @@ from __future__ import annotations
 import hmac
 import os
 import re
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -60,7 +60,16 @@ CSRF_COOKIE_NAME = f"commander_csrf{_COOKIE_SUFFIX}"
 TAB_HEADER_NAME = "X-Commander-Tab"
 TAB_COOKIE_PREFIX = f"{COOKIE_NAME}_tab_"
 TAB_PROTOCOL_PREFIX = "commander.tab."
-TAB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+HEX_ID_32_PATTERN = r"^[0-9a-f]{32}$"
+SHA256_HEX_PATTERN = r"^[0-9a-f]{64}$"
+ORACLE_UUID_PATTERN = r"^[0-9a-f-]{36}$"
+HEX_ID_32_RE = re.compile(HEX_ID_32_PATTERN)
+SHA256_HEX_RE = re.compile(SHA256_HEX_PATTERN)
+ORACLE_UUID_RE = re.compile(ORACLE_UUID_PATTERN)
+HexId32 = Annotated[str, StringConstraints(pattern=HEX_ID_32_PATTERN)]
+Sha256Hex = Annotated[str, StringConstraints(pattern=SHA256_HEX_PATTERN)]
+OracleUuid = Annotated[str, StringConstraints(pattern=ORACLE_UUID_PATTERN)]
+TAB_ID_RE = HEX_ID_32_RE
 
 
 def _http_origin(value: str) -> tuple[str, str, int] | None:
@@ -96,6 +105,10 @@ def _websocket_origin_allowed(
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class RevisionCheck(StrictModel):
+    deck_revision: Sha256Hex
 
 
 def _tab_cookie_name(tab_id: str) -> str:

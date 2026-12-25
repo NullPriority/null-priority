@@ -22,4 +22,4 @@ def finish_declared_mulligans(session):
 
 def advance_to_a_precombat_main(engine, session):
     """Pass at most twenty-four issued priority actions toward A's main phase."""
-    pass_until_seat_main_loop(session)
+    pass_until_seat_main_loop(session, engine=engine)

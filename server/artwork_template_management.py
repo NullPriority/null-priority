@@ -39,17 +39,17 @@ from .deck_artwork_media import (
 )
 from .deck_artwork_queue import ArtworkRenderQueue, retry_storage, run_recipe_workers
 from .permissions import has_permission, require_live_permission
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json as _private
+from .request_auth import HexId32, RequestRuntime, Sha256Hex, StrictModel, _bearer, _csrf, _guest, _runtime, private_json as _private
 
 _PERMISSION = "artwork.manage_templates"
 _ID = Annotated[str, StringConstraints(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
-_DIGEST = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+_DIGEST = Sha256Hex
 _UUID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
 _NAME = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 _CARD_NAME = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 _ORACLE = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$")]
 _VERSION = Annotated[int, Field(ge=0)]
-_RUN_ID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+_RUN_ID = HexId32
 _INGREDIENT_GROUP = Literal["medium", "composition", "frame", "panel", "lettering", "palette", "lighting", "surface"]
 _QUEUE_KEY = ArtworkDeck("artwork-template-management", "collection", "gallery-previews")
 _RECIPE = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]

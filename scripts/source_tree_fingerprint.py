@@ -3,7 +3,16 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import re
-import subprocess
+
+if __package__:
+    from scripts.tooling_io import run_git as _run_git
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git as _run_git
 
 
 SOURCE_TREE_FINGERPRINT_ALGORITHM = "tracked-git-clean-blobs-sha256-v3"
@@ -17,15 +26,7 @@ TRACKED_PLATFORM_OUTPUTS = frozenset(
 
 
 def _git(root: Path, *args: str, input_bytes: bytes | None = None) -> bytes:
-    completed = subprocess.run(
-        ["git", *args],
-        cwd=root,
-        check=True,
-        input=input_bytes,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    return completed.stdout
+    return _run_git(root, *args, input_bytes=input_bytes)
 
 
 def is_generated_report(

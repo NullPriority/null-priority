@@ -22,6 +22,7 @@ import re
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .event_logging import emit_log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .context import (
     shared_player_stats,
@@ -97,11 +98,43 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card_type_line
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        ann_tl = annotations.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl.strip():
+            return ann_tl
+    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl.strip():
+            return rec_tl
+    return ""
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("types",), ann_subtype_keys=("subtypes",), ann_only_if_no_tl=True, return_frozenset=True)
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and not tl:
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -139,18 +172,36 @@ def _parse_mana_cost_value(mana_cost: str) -> int:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_mana_value_query(
-        host_or_query, card, record_for_fn=_card_record_for,
-        mana_value_from_cost_fn=_parse_mana_cost_value,
-        check_ann=True, check_card_attr=False, clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("mana_value")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return max(0, int(raw))
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return max(0, int(raw))
+        mc = getattr(rec, "mana_cost", None)
+        if isinstance(mc, str) and mc.strip():
+            return max(0, int(_parse_mana_cost_value(mc)))
+    for mc in (ann.get("mana_cost") if isinstance(ann, Mapping) else None, getattr(card, "mana_cost", None)):
+        if isinstance(mc, str) and mc.strip():
+            return max(0, int(_parse_mana_cost_value(mc)))
+    return 0
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
-from .semantic_runtime_helpers_09 import (
-    shared_card_types_and_subtypes_query,
-    shared_card_mana_value_query,
-)
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _deal_damage_to_permanent(

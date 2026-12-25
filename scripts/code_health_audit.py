@@ -20,8 +20,17 @@ from pathlib import Path, PureWindowsPath
 import stat
 import subprocess
 import sys
-import tempfile
 import tokenize
+
+if __package__:
+    from scripts.tooling_io import run_git as _run_git
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git as _run_git
 
 
 DEFAULTS = {
@@ -108,16 +117,17 @@ def config_from(path):
 
 def git(root, *args, allowed=(0,)):
     # Optional locks and fsmonitor are disabled; stdout is bounded before loading.
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-        result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                                 "-C", str(root), *args], stdout=output, stderr=errors,
-                                timeout=30, check=False)
-        if result.returncode not in allowed:
-            raise AuditError(f"git {args[0]} failed (exit {result.returncode})")
-        if output.tell() > 8388608:
-            raise AuditError("git output exceeds 8 MiB; audit stopped")
-        output.seek(0)
-        return output.read()
+    return _run_git(
+        root,
+        *args,
+        allowed=allowed,
+        no_optional_locks=True,
+        disable_fsmonitor=True,
+        use_dash_c=True,
+        timeout=30,
+        max_stdout_bytes=8388608,
+        error_factory=AuditError,
+    )
 
 
 def paths_from_git(root, include_untracked, config):

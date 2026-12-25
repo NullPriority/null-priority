@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..escalate_mana_model import EscalateManaModeSpec
@@ -39,10 +40,8 @@ from .semantic_runtime_helpers_01 import (
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-)
-from .semantic_runtime_helpers_11 import shared_is_tapped
+from ..object_query import is_battlefield_creature
+from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Assembled Alphas constants
@@ -111,7 +110,7 @@ BLOCK_BURN_AND_ESCALATE_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
+    return is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
 
 
 def _is_attacking(card: Any) -> bool:
@@ -523,14 +522,12 @@ def execute_block_burn_or_escalate_intent(sink: Any, intent: Any) -> tuple[str, 
     raise TypeError(f"Unsupported block_burn_and_escalate intent: {type(intent).__name__}")
 
 
-def bind_block_burn_or_escalate_effect(
+def _bind_block_burn_or_escalate_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in BLOCK_BURN_AND_ESCALATE_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -548,6 +545,12 @@ def bind_block_burn_or_escalate_effect(
             if key not in bound and key in item_ctx:
                 bound[key] = item_ctx[key]
     return bound
+
+
+bind_block_burn_or_escalate_effect = make_op_guarded_host_effect_binder(
+    BLOCK_BURN_AND_ESCALATE_OPS,
+    _bind_block_burn_or_escalate_effect_impl,
+)
 
 
 __all__ = [

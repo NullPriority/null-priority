@@ -791,6 +791,8 @@ def _query_objects_native(rows, spec):
 
 
 def _query_objects_direct_native(rows, spec):
+    if _quorune_rules_native is None:
+        return None
     validated = _validate_native_query_spec(spec)
     if validated is None:
         return None
@@ -812,6 +814,8 @@ def _query_objects_direct_native(rows, spec):
 def _count_objects_direct_native(rows, specs):
     if not specs:
         return 0
+    if _quorune_rules_native is None:
+        return None
     need_frozen = False
     plans = []
     for spec in specs:
@@ -854,7 +858,9 @@ def _is_direct_numeric_creature_query(spec: ObjectQuerySpec) -> bool:
 
 
 def _query_numeric_creatures_native(rows, spec):
-    if (type(rows) is not tuple or type(spec) is not ObjectQuerySpec
+    if (
+        _quorune_rules_native is None
+        or type(rows) is not tuple or type(spec) is not ObjectQuerySpec
             or not _supports_native_numeric(spec.numeric_characteristic)
             or not (spec.controller is None or type(spec.controller) is str)):
         return None
@@ -1260,12 +1266,67 @@ def controlled_creature_refs(
     return tuple(refs)
 
 
+def is_battlefield_creature(
+    host_or_query: Any,
+    card: Any,
+    *,
+    check_phased_out: bool = False,
+    casefold_zone: bool = False,
+    types_fn: Any = None,
+    type_parts_fn: Any = None,
+    is_creature_fn: Any = None,
+    card_data_fn: Any = None,
+    check_ann_is_creature: bool = False,
+    ann_card_types_fallback: bool = False,
+    ann_added_types_fallback: bool = False,
+) -> bool:
+    """Return True iff ``card`` is a creature currently on the battlefield."""
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if (str(zone or "").casefold() if casefold_zone else zone) != "battlefield":
+        return False
+    if check_phased_out and bool(getattr(card, "phased_out", False)):
+        return False
+    if is_creature_fn is not None:
+        return is_creature_fn(host_or_query, card)
+    if card_data_fn is not None:
+        from .characteristic_evaluation import type_parts
+        tl = str(card_data_fn(host_or_query, card).get("type_line") or "")
+        return bool(tl) and "creature" in type_parts(tl)[0]
+    if type_parts_fn is not None:
+        if "creature" in type_parts_fn(host_or_query, card)[0]:
+            return True
+    elif types_fn is not None:
+        res = types_fn(host_or_query, card)
+        types = res[0] if isinstance(res, tuple) else res
+        if "creature" in types:
+            return True
+    else:
+        from .characteristic_evaluation import effective_type_line, type_parts
+        tl = effective_type_line(host_or_query, card)
+        if tl and "creature" in type_parts(tl)[0]:
+            return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if check_ann_is_creature and bool(ann.get("is_creature", False)):
+            return True
+        if ann_card_types_fallback and any(str(t).casefold() == "creature" for t in (ann.get("card_types") or ())):
+            return True
+        if ann_added_types_fallback:
+            extra = ann.get("added_types")
+            if isinstance(extra, (list, tuple, set, frozenset)) and any(str(t).casefold() == "creature" for t in extra):
+                return True
+    return False
+
+
 __all__ = [
     "CANONICAL_CHARACTERISTIC_NAMES",
     "CharacteristicProjection",
     "CharacteristicProjectionSpec",
     "characteristic_matches_isolated",
     "controlled_creature_refs",
+    "is_battlefield_creature",
     "project_object_characteristics",
     "contextual_you",
     "variant_controller",

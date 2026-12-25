@@ -21,13 +21,30 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict,
-    shared_is_targetable_by_3d89c6d0 as _is_targetable_by,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_05 import shared_card_types_casefold_frozen
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_zone_list
+from ..object_query import is_battlefield_creature
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
+
+
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,7 +124,11 @@ PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_INTENT_TYPES: tuple[type[Any], ...]
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_casefold_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _subtypes, _supertypes = type_parts(tl)
+    return frozenset(t.casefold() for t in types)
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -115,14 +136,31 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types(host_or_query, card)
 
 
-from .semantic_runtime_helpers_01 import shared_state_cards_sequence as _iter_state_cards
+def _iter_state_cards(host_or_query: Any) -> list[Any]:
+    from collections.abc import Sequence as _Sequence
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return []
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    if isinstance(cards, _Sequence) and not isinstance(cards, (str, bytes)):
+        return list(cards)
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _player_zone_list(player: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(player, zone_name, mapping_ok=True)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None)
+    if isinstance(zones, Mapping):
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return None
 
 
 def _is_legal_battlefield_creature(
@@ -130,7 +168,7 @@ def _is_legal_battlefield_creature(
     card: Any | None,
     caster: str,
 ) -> bool:
-    if not shared_is_battlefield_creature(
+    if not is_battlefield_creature(
         host_or_query, card, check_phased_out=True, is_creature_fn=is_creature_card
     ):
         return False

@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .event_logging import emit_log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -77,22 +77,72 @@ from .semantic_runtime_helpers_03 import shared_card_types_f5a10b6c as _card_typ
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("added_subtypes",), preserve_order=True)
+    tl = _card_type_line(host_or_query, card)
+    ordered: list[str] = []
+    seen: set[str] = set()
+    if tl:
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val and val not in seen:
+                seen.add(val)
+                ordered.append(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("added_subtypes")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for st in raw:
+                val = str(st).strip().lower()
+                if val and val not in seen:
+                    seen.add(val)
+                    ordered.append(val)
+    return tuple(ordered)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_colors_extended(host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record_for, include_added_colors=True, return_tuple=True)
+    if card is None:
+        return ()
+    found: list[str] = []
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s and s not in seen:
+            seen.add(s)
+            found.append(s)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        raw = getattr(rec, "colors", None)
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+        for c in anns.get("added_colors") or ():
+            _add(c)
+    return tuple(found)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
-    return shared_ensure_stats_list(pstate, key, copy_mapping=True)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, copy_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _move_cards_to_owners_hand(sink: Any, cards: list[Any]) -> list[str]:
@@ -182,11 +232,9 @@ def _move_card_to_battlefield(
 # Public legality & tracking helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
-)
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_colors_extended, shared_card_subtypes_with_annotations, shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 
 def legal_controlled_battlefield_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

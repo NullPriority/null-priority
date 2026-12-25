@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_f433ba60
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import type_parts
 
 
@@ -956,37 +957,17 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 def _move_card_to_owner_hand(sink: Any, card: Any, actor: str) -> None:
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-    if callable(getattr(sink, "move_card", None)) and callable(getattr(sink, "active_seats", None)):
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(oid, "hand", controller=owner)
-            return
-        except Exception:
-            pass
-    elif callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(oid, "hand", controller=owner)
-            return
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    old_zone = str(getattr(card, "zone", ""))
-    old_controller = str(getattr(card, "controller", "") or owner)
-    players = getattr(state, "players", {}) or {}
-    for pseat in (old_controller, owner, actor):
-        ps = players.get(pseat)
-        if ps is not None and old_zone in ps.zones:
-            while oid in ps.zones[old_zone]:
-                ps.zones[old_zone].remove(oid)
-    card.zone = "hand"
-    card.controller = owner
-    card.tapped = False
-    owner_ps = players.get(owner)
-    if owner_ps is not None:
-        hand = owner_ps.zones.setdefault("hand", [])
-        if oid not in hand:
-            hand.append(oid)
+    if not oid:
+        return
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "hand",
+            controller=owner or None,
+        ),
+    )
 
 
 def _move_card_to_owner_library(
@@ -1060,9 +1041,7 @@ def legal_in_game_players(host_or_query: Any) -> tuple[str, ...]:
     return tuple(sorted(set(seats)))
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures,
-)
+from ..target_predicates import legal_controlled_battlefield_creatures as _shared_legal_controlled_bf_creatures
 from .draw_replacements import draw_one_card
 
 

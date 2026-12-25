@@ -19,7 +19,6 @@ from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_11 import shared_player_is_in_game
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,7 +158,11 @@ def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
 
 
 def _player_is_in_game(state: Any, seat: str) -> bool:
-    return shared_player_is_in_game(state, seat)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
 
 
 def legal_opponent_targets(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -197,7 +200,7 @@ def legal_damage_targets(host_or_query: Any) -> tuple[str, ...]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -207,7 +210,7 @@ def _log_event(
     message: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         event_type,

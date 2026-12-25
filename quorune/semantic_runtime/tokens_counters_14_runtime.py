@@ -5,7 +5,7 @@ Bundles: p2_b1_w05_runtime, p2_b5_09_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..rules.p2_b1_w05 import (
     MOTHERLODE_ATTACK_RUNTIME_DEPS,
@@ -25,8 +25,14 @@ from .context import (
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from .semantic_runtime_helpers_05 import shared_is_targetable_by_keywords_and_protections
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -39,10 +45,29 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters_dict
-from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
+def _graveyard_to_battlefield_zone_move_intent(
+    intent: Any,
+    card: Any,
+    *,
+    zone_move_cls: type[Any],
+    entry_counter_cls: type[Any],
+) -> Any:
+    return zone_move_cls(
+        actor=intent.actor,
+        object_ref=intent.card_ref,
+        expected_zones=("graveyard",),
+        destination="battlefield",
+        reason=intent.reason,
+        new_controller=intent.actor,
+        tapped_policy="untapped",
+        optional_if_missing=True,
+        expected_zone_change_counter=card.zone_change_counter,
+        effect_entry_counters=(
+            entry_counter_cls(intent.counter, 1, intent.actor, intent.stack_ref, "122.6a"),
+        ),
+    )
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_card_keywords_query, shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 # === p2_b1_w05_runtime ===
@@ -555,7 +580,7 @@ def execute_admiral_brass_reanimate_intent(sink: Any, intent: AdmiralBrassReanim
         return None
 
     object_id = card.object_id
-    zone_intent = shared_graveyard_to_battlefield_zone_move_intent(
+    zone_intent = _graveyard_to_battlefield_zone_move_intent(
         intent, card, zone_move_cls=ZoneMoveIntent, entry_counter_cls=EffectEntryCounter
     )
     sink.move_object_intent(zone_intent)
@@ -692,12 +717,27 @@ P2_B5_09_OPS: frozenset[str] = frozenset(
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        card_attrs=("keywords", "temporary_keywords"),
-        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
-        ann_mapping_keys=True, return_type="set",
-    )
+    if card is None:
+        return set()
+    out: list[str] = []
+    for attr in ("keywords", "temporary_keywords"):
+        raw = getattr(card, attr, None)
+        if raw is not None and not isinstance(raw, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().lower() for k in vals if k)
+            elif isinstance(vals, Mapping):
+                out.extend(str(k).strip().lower() for k in vals.keys() if k)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return set(out)
 
 
 def _is_targetable_by_shields_up(
@@ -733,7 +773,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", empty_actor_as_none=True, default_phase="main", default_step="main")
 
 
 def _grant_temp_keyword(card: Any, keyword: str, tag: str) -> None:
@@ -913,11 +953,13 @@ def _execute_shields_up(
     sink: Any,
     intent: ShieldsUpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ref = intent.target_ref
     if not target_ref:

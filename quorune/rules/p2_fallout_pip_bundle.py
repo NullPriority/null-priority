@@ -38,6 +38,7 @@ from .p2_common import (
     card_types,
     is_creature,
     non_empty_str,
+    require_bool,
     require_nonneg_int,
     state_replay_hash,
 )
@@ -79,12 +80,6 @@ WASTELAND_SURVIVAL_GUIDE_EQUIP_COST = "{1}"
 
 def _require_int(value: Any, label: str) -> int:
     return require_int(value, label, noun="an int")
-
-
-def _require_bool(value: Any, label: str) -> bool:
-    if type(value) is not bool:
-        raise ValueError(f"{label} must be a bool")
-    return value
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +136,7 @@ def resolve_legate_lanius_decimate(
     each creature sacrificed by an opponent.
     """
     non_empty_str(controller, "controller")
-    _require_bool(lanius_on_battlefield, "lanius_on_battlefield")
+    require_bool(lanius_on_battlefield, "lanius_on_battlefield")
     turn_order = apnap_order(seats, active_seat)
     if controller not in turn_order:
         raise ValueError(f"controller {controller!r} is not in seats")
@@ -348,7 +343,7 @@ def resolve_overseer_beginning_of_combat(
     the reflexive +1/+1 counter and vigilance-until-end-of-turn ability.
     """
     non_empty_str(controller, "controller")
-    _require_bool(is_controllers_turn, "is_controllers_turn")
+    require_bool(is_controllers_turn, "is_controllers_turn")
     if not is_controllers_turn:
         raise ValueError("Overseer of Vault 76 triggers only at the beginning of combat on your turn")
 
@@ -434,7 +429,7 @@ def resolve_strong_enrage_damage(
     - If Strong leaves the battlefield before resolution (e.g., lethal damage),
       you still get 3 rad counters, and 0 +1/+1 counters are placed on Strong.
     """
-    _require_bool(strong_still_on_battlefield, "strong_still_on_battlefield")
+    require_bool(strong_still_on_battlefield, "strong_still_on_battlefield")
     total_damage = 0
     for dmg in damage_amounts_from_sources:
         total_damage += require_nonneg_int(dmg, "damage amount")
@@ -499,7 +494,7 @@ def resolve_radiation_trigger_with_strong(
     per nonland card milled, but gains 1 life per nonland card milled instead of
     losing 1 life.
     """
-    _require_bool(strong_active, "strong_active")
+    require_bool(strong_active, "strong_active")
     life_start = _require_int(starting_life, "starting_life")
     normalized_lib = _normalize_lib_for_rad(library_top_to_bottom)
     base = resolve_rad_counter_trigger(
@@ -531,7 +526,7 @@ def apply_strong_life_change_replacement(
     strong_active: bool,
 ) -> tuple[str, int]:
     """Replace only radiation-caused life loss with life gain when Strong is active."""
-    _require_bool(strong_active, "strong_active")
+    require_bool(strong_active, "strong_active")
     qty = require_nonneg_int(amount, "amount")
     if strong_active and cause == RADIATION_CAUSE and direction == "loss" and qty > 0:
         return "gain", qty

@@ -9,6 +9,18 @@ import subprocess
 import sys
 from urllib.parse import unquote
 
+if __package__:
+    from scripts.tooling_io import read_json, run_git, sha256_file
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, run_git, sha256_file  # type: ignore[no-redef]
+
+
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "platform" / "documentation-policy.json"
 FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -22,7 +34,7 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.+\-Z]+)?$")
 
 
 def load_policy(path: Path = POLICY_PATH) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_json(path)
 
 
 def parse_front_matter(text: str) -> dict[str, str]:
@@ -45,14 +57,14 @@ def discover_documents(root: Path, policy: dict) -> list[Path]:
         for path in root.glob(pattern)
         if path.is_file()
     }
-    tracked = subprocess.run(
-        ["git", "ls-files", "*.md"],
-        cwd=root,
+    tracked = run_git(
+        root,
+        "ls-files",
+        "*.md",
+        check=False,
+        return_result=True,
         text=True,
         encoding="utf-8",
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        check=False,
     )
     if tracked.returncode == 0:
         paths.update(
@@ -331,7 +343,7 @@ def _artifact_output_paths(root: Path) -> frozenset[str]:
     manifest_path = root / "platform" / "generated-artifacts.json"
     if not manifest_path.is_file():
         return frozenset()
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    data = read_json(manifest_path)
     return frozenset(
         output
         for row in data.get("generators", ())
@@ -365,7 +377,7 @@ def generated_source_failures(root: Path, policy: dict) -> list[str]:
             failures.append(f"{relative}: generation_command metadata is stale")
         if rule["command"] not in text:
             failures.append(f"{relative}: exact generation command is not documented")
-        expected = hashlib.sha256(source.read_bytes()).hexdigest()
+        expected = sha256_file(source)
         if metadata.get("verified") != expected:
             failures.append(f"{relative}: generated Markdown is stale for {rule['source']}")
     return failures

@@ -11,17 +11,54 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
+
+def _is_creature_card(host: Any, card: Any) -> bool:
+    tl = shared_card_type_line_80ceb73c(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
+
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
-from .semantic_runtime_helpers_11 import shared_is_token_card
 
 
 # === p2_b3_59_runtime ===
@@ -67,7 +104,12 @@ P2_B3_59_OPS: frozenset[str] = frozenset(
 
 
 def _is_token_card(card: Any) -> bool:
-    return shared_is_token_card(card)
+    if bool(getattr(card, "is_token", False)):
+        return True
+    if getattr(card, "token_definition", None) is not None:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("is_token", False))
 
 
 def _engine_seed(sink: Any) -> Any:
@@ -438,17 +480,14 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
         lookup = getattr(db, "by_oracle_id", None)
         rec = lookup(oracle_id) if callable(lookup) else None
         if rec is not None:
-            from ..characteristic_evaluation import effective_type_line, type_parts
-
             types, _subtypes, _supertypes = type_parts(getattr(rec, "type_line", "") or "")
             if types:
                 return "creature" in types
-    return shared_is_creature_predicate(
-        host_or_query,
-        card,
-        type_line_fn=effective_type_line,
-        check_ann_is_creature=True,
-    )
+    tl = effective_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _move_card_via_owner_or_direct(
@@ -561,7 +600,13 @@ def _count_creatures_in_graveyard(host_or_query: Any, seat: str) -> int:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 def _transform_to_back_face(card: Any, back_face_name: str) -> bool:

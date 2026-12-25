@@ -19,12 +19,8 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_parts_resolved,
-    shared_is_legal_battlefield_creature_by_fn,
-)
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
+from ..target_predicates import battlefield_creature_refs_from_zone
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,14 +83,31 @@ def _card_type_parts(host_or_query: Any, card: Any) -> tuple[set[str], set[str],
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query,
-        card,
-        type_line_fn=lambda h, c: " ".join(_card_type_parts(h, c)[0]),
-    )
+    if card is None:
+        return False
+    return "creature" in _card_type_parts(host_or_query, card)[0]
 
 
-from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _shared_effective_card_data_0d486ff2
+
+
+def _numeric_power(host_or_query: Any, card: Any) -> int:
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        return int(stat_fn(card.object_id, "power"))
+    data = _shared_effective_card_data_0d486ff2(host_or_query, card)
+    raw = data.get("power")
+    base = 0
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        base = int(raw)
+    elif isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.lstrip("-").isdigit():
+            base = int(stripped)
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    return base + plus - minus
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 
 
@@ -157,7 +170,7 @@ def legal_doomsday_pool(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
@@ -284,7 +297,11 @@ def bind_p2_b5_27_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return _card_is_creature(sink, card)
 
 
 def _execute_doomsday(sink: Any, intent: DoomsdayIntent) -> tuple[str, dict[str, Any]]:

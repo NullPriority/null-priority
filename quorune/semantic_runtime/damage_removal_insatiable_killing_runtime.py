@@ -16,8 +16,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
-from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -56,7 +54,7 @@ P2_B6_10_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
@@ -72,7 +70,20 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_3816411c as _card_types_and_subtypes
+
+def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset(), frozenset()
+    types, subtypes, _ = _type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+    )
+
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -110,11 +121,25 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
+from .effective_stats import effective_int_stat_from_annotations as _effective_int_stat
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_10_riders", init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_10_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_10_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -126,7 +151,15 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_de8a03b1 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
+
 
 
 def _is_legal_controlled_food(host_or_query: Any, card: Any, controller: str) -> bool:
@@ -153,14 +186,14 @@ from .semantic_runtime_helpers_02 import shared_move_card_to_graveyard_aed72672 
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
     """Extract non-negative X value from effect or stack item context (CR 107.1b / 107.3)."""
-    return shared_extract_x_value(
-        item,
-        effect,
-        effect_keys=("x_value", "x", "chosen_x"),
-        context_keys=("x_value", "x", "chosen_x"),
-        strict_int=True,
-        clamp_negative=True,
-    )
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "chosen_x"):
+                if key in mapping:
+                    val = mapping.get(key)
+                    if type(val) is int:
+                        return max(0, val)
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +201,7 @@ def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )

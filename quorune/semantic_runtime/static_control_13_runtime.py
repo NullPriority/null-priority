@@ -12,14 +12,41 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
-from .semantic_runtime_helpers_03 import shared_card_is_creature_2def719e as _card_is_creature
-from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
+from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
+
+def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    data = shared_effective_card_data_0d486ff2(host_or_query, card)
+    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
+    types, _subtypes, _supertypes = type_parts(type_line)
+    return "creature" in types
+
+from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _shared_effective_card_data_0d486ff2
+
+
+def _numeric_power(host_or_query: Any, card: Any) -> int:
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        return int(stat_fn(card.object_id, "power"))
+    data = _shared_effective_card_data_0d486ff2(host_or_query, card)
+    raw = data.get("power")
+    base = 0
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        base = int(raw)
+    elif isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.lstrip("-").isdigit():
+            base = int(stripped)
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    return base + plus - minus
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_05 import shared_is_legal_battlefield_creature_by_fn
+from ..target_predicates import battlefield_creature_refs_from_zone
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import shared_resolve_state_cards
 
@@ -117,7 +144,24 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_direct(sink, seat)
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return None
+    library = player.zones.get("library", [])
+    if not library:
+        return None
+    hand = player.zones.setdefault("hand", [])
+    oid = library.pop(0)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = seat
+        drawn_ref = str(getattr(card, "ref", oid))
+    else:
+        drawn_ref = str(oid)
+    hand.append(oid)
+    return drawn_ref
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +170,7 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
@@ -155,7 +199,6 @@ def validate_teamwork_payment(
 
 
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
-from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 # ---------------------------------------------------------------------------
@@ -246,7 +289,11 @@ def bind_p2_b5_14_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    return _card_is_creature(sink, card)
 
 
 def _execute_heroic_teamwork(sink: Any, intent: HeroicTeamworkIntent) -> tuple[str, dict[str, Any]]:

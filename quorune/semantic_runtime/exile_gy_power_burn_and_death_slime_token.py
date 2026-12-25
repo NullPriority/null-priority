@@ -14,25 +14,65 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
-    shared_effective_card_data_08a00de1 as _effective_card_data,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from ..characteristic_evaluation import type_parts
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
+
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_next_token_object_id_02d20422 as _next_token_object_id,
 )
-from .semantic_runtime_helpers_04 import (
-    shared_is_creature_via_type_line,
-    shared_card_ref as _card_ref,
-)
-from .semantic_runtime_helpers_10 import (
-    shared_resolve_effective_type_line,
-    shared_zone_list,
-)
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -147,7 +187,16 @@ def _is_in_graveyard(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").casefold() == "graveyard"
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
@@ -155,7 +204,9 @@ from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, mapping_ok=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, mapping_ok=True)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
@@ -183,14 +234,36 @@ def _ensure_card_counters(card: Any) -> dict[str, int]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("eff_fn", "tl_fn", "card"),
-        eff_data_fn=_effective_card_data, type_line_fn=_card_type_line,
-    )
+    if card is None:
+        return ""
+    eff = _effective_card_data(host_or_query, card)
+    if eff is not None:
+        tl = getattr(eff, "type_line", None)
+        if tl is None and isinstance(eff, Mapping):
+            tl = eff.get("type_line")
+        if isinstance(tl, str) and tl:
+            return tl
+        if tl:
+            return str(tl)
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        return str(tl)
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    if tl:
+        return str(tl)
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_effective_type_line)
+    if card is None:
+        return False
+    tl = _effective_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _parse_power_int(raw: Any) -> int | None:

@@ -38,12 +38,12 @@ from .deck_tokens import artwork_deck_definition, deck_tokens, resolve_saved_dec
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
-from .request_auth import StrictModel, _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, HexId32, OracleUuid, Sha256Hex, StrictModel, _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
 _LOG = logging.getLogger(__name__)
 _MAX_PRIMER_CHARS = 64_000
-DeckEditorInstance = Annotated[str | None, Header(alias="X-Deck-Editor-Instance", pattern=r"^[0-9a-f]{32}$")]
+DeckEditorInstance = Annotated[str | None, Header(alias="X-Deck-Editor-Instance", pattern=HEX_ID_32_PATTERN)]
 
 
 class WorkspaceEntry(StrictModel):
@@ -52,7 +52,7 @@ class WorkspaceEntry(StrictModel):
     board: DeckBoard
     tags: list[str] = Field(default_factory=list)
     printing: dict[str, Any] | None = None
-    token_oracle_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+    token_oracle_id: OracleUuid | None = None
 
 
 class WorkspaceTokenList(StrictModel):
@@ -67,13 +67,13 @@ class WorkspaceOrigin(StrictModel):
 class WorkspaceDraft(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     entries: list[WorkspaceEntry] = Field(max_length=2000)
-    previous_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    previous_id: HexId32 | None = None
     origin: WorkspaceOrigin | None = None
 
 
 class WorkspaceArtworkSelection(StrictModel):
-    deck_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    artwork_revision: str = Field(pattern=r"^[0-9a-f]{32}$")
+    deck_revision: Sha256Hex
+    artwork_revision: HexId32
 
 
 class WorkspacePublication(StrictModel):
@@ -106,8 +106,8 @@ class WorkspacePrimer(StrictModel):
 
 class WorkspaceCodexRequest(WorkspaceDraft):
     brief: str = Field(default="", max_length=2000)
-    review_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    primer_draft_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    review_revision: HexId32 | None = None
+    primer_draft_key: Sha256Hex | None = None
     keep_primer_as_draft: bool = Field(default=False, strict=True)
     replacement_row: int | None = Field(default=None, ge=0, lt=2000, strict=True)
     review_bracket: int | None = Field(default=None, ge=1, le=5, strict=True)
@@ -311,14 +311,14 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
     register_deck_share_routes(app)
 
     @app.get("/api/v1/me/decks/{deck_id}/primer")
-    def saved_primer(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime)):
+    def saved_primer(deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             return runtime.store.saved_deck_primer(guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
 
     @app.put("/api/v1/me/decks/{deck_id}/primer", dependencies=[Depends(_csrf)])
-    def save_primer(body: WorkspacePrimerUpdate, deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    def save_primer(body: WorkspacePrimerUpdate, deck_id: str = Path(pattern=HEX_ID_32_PATTERN),
                     guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             return runtime.store.saved_deck_primer(guest["guest_id"], deck_id, {
@@ -353,7 +353,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
     @app.get("/api/v1/me/decks/{deck_id}/previous-revision")
     def previous_revision(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), workspace: bool = False,
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), workspace: bool = False,
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
@@ -370,7 +370,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
     @app.get("/api/v1/me/decks/{deck_id}/previous-revision/legality")
     def previous_revision_legality(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
             pair = runtime.store.saved_deck_revision_pair(guest["guest_id"], deck_id)
@@ -467,7 +467,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
 def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
     @app.get("/api/v1/me/decks/{deck_id}/reviews")
-    def saved_deck_reviews(response: Response, deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    def saved_deck_reviews(response: Response, deck_id: str = Path(pattern=HEX_ID_32_PATTERN),
                            offset: int = Query(0, ge=0, le=10000),
                            guest=Depends(_guest), runtime=Depends(_runtime)):
         response.headers["Cache-Control"] = "private, no-store"
@@ -486,8 +486,8 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
         }
 
     @app.put("/api/v1/me/decks/{deck_id}/reviews/{review_id}/decision", dependencies=[Depends(_csrf)])
-    def deck_review_decision(body: WorkspaceReviewDecision, deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
-                             review_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    def deck_review_decision(body: WorkspaceReviewDecision, deck_id: str = Path(pattern=HEX_ID_32_PATTERN),
+                             review_id: str = Path(pattern=HEX_ID_32_PATTERN),
                              guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             return {"decisions": runtime.store.decide_deck_review(
@@ -497,8 +497,8 @@ def _register_deck_advice_routes(app: FastAPI, catalog_card_details) -> None:
             raise _translate_store_error(exc) from exc
 
     @app.post("/api/v1/me/decks/{deck_id}/reviews/{review_id}/proposal", dependencies=[Depends(_csrf)])
-    def staged_review_proposal(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), apply_all: bool = Query(False),
-                               review_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    def staged_review_proposal(deck_id: str = Path(pattern=HEX_ID_32_PATTERN), apply_all: bool = Query(False),
+                               review_id: str = Path(pattern=HEX_ID_32_PATTERN),
                                guest=Depends(_guest), runtime=Depends(_runtime)):
         try:
             deck, report, decisions = runtime.store.reviewed_deck_for_staging(guest["guest_id"], deck_id, review_id)
@@ -601,7 +601,7 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
     @app.get("/api/v1/me/deck-editor/codex/jobs/active")
     async def active_codex_deck_job(
         request: Request, response: Response, instance: DeckEditorInstance = None,
-        deck_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+        deck_id: Annotated[str | None, Query(pattern=HEX_ID_32_PATTERN)] = None,
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         response.headers["Cache-Control"] = "private, no-store"
@@ -617,7 +617,7 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
         return await runtime.codex_lobby.deck_advice_models()
 
     @app.get("/api/v1/me/deck-editor/codex/jobs/{job_id}")
-    async def codex_deck_job_status(request: Request, response: Response, job_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+    async def codex_deck_job_status(request: Request, response: Response, job_id: str = Path(pattern=HEX_ID_32_PATTERN),
                                     guest=Depends(_guest), runtime=Depends(_runtime)):
         owner = guest["guest_id"]
         job = runtime.codex_lobby.deck_advice_job(owner, job_id)
@@ -766,7 +766,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
 
     @app.get("/api/v1/public/decks/{deck_id}", dependencies=[Depends(_uncached_public_deck_response)])
     def public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN),
         workspace: bool = Query(default=False),
         viewer_id: str | None = Depends(_public_deck_viewer),
         runtime=Depends(_runtime),
@@ -785,7 +785,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
             raise _translate_store_error(exc) from exc
 
     @app.get("/api/v1/public/decks/{deck_id}/export", dependencies=[Depends(_uncached_public_deck_response)])
-    def export_deck(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), runtime=Depends(_runtime)) -> Response:
+    def export_deck(deck_id: str = Path(pattern=HEX_ID_32_PATTERN), runtime=Depends(_runtime)) -> Response:
         payload = runtime.store.public_deck_export(deck_id)
         if payload is None:
             raise HTTPException(404, "This deck revision is no longer public.")
@@ -798,7 +798,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
 
     @app.put("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
     def follow_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
             return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=True)}
@@ -807,13 +807,13 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
 
     @app.delete("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
     def unfollow_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=False)}
 
     @app.put("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
     def like_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
             return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=True)}
@@ -822,7 +822,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
 
     @app.delete("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
     def unlike_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=False)}
 
@@ -841,7 +841,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
     @app.get("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
              dependencies=[Depends(_uncached_public_deck_response)])
     def followed_revision(
-        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        lineage_id: str = Path(pattern=HEX_ID_32_PATTERN), revision_id: str = Path(pattern=HEX_ID_32_PATTERN),
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
@@ -855,7 +855,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
     @app.post("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy", status_code=201,
               dependencies=[Depends(_csrf)])
     def copy_followed_revision(
-        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        lineage_id: str = Path(pattern=HEX_ID_32_PATTERN), revision_id: str = Path(pattern=HEX_ID_32_PATTERN),
         guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
@@ -867,7 +867,7 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
 
     @app.post("/api/v1/public/decks/{deck_id}/copy", status_code=201, dependencies=[Depends(_csrf)])
     def copy_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=HEX_ID_32_PATTERN), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
             deck = runtime.store.copy_public_deck(guest["guest_id"], deck_id)

@@ -21,9 +21,9 @@ from typing import Any
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 from .revealed_library_top import shared_top_library_refs
-from .semantic_runtime_helpers_11 import shared_deterministic_shuffle
+from .library_shuffle import deterministic_shuffle
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,7 +76,16 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -144,7 +153,7 @@ def legal_adventure_awaits_creatures(
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,
@@ -162,7 +171,7 @@ def _deterministic_shuffle(
     turn_seq = getattr(state, "turn_sequence", 0)
     revision = getattr(state, "revision", 0)
     material = f"{base_seed}:{turn_seq}:{revision}:{controller}:{source_ref}:{','.join(items)}"
-    return shared_deterministic_shuffle(items, material=material)  # type: ignore[return-value]
+    return deterministic_shuffle(items, material=material)
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:

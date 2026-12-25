@@ -30,7 +30,6 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import PERMANENT_TYPES, is_permanent_type_line
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -95,9 +94,16 @@ P2_B2_43_ORACLE_IDS: dict[str, str] = {
 # Internal helpers (aligned to real quorune.model.GameState / CardInstance)
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_is_creature_predicate
+def _card_record(card_db: Any, card: Any) -> Any | None:
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if not oid:
+        return None
+    try:
+        return card_db.by_oracle_id(oid)
+    except Exception:
+        return None
 
 
 def _card_type_line(card: Any, card_db: Any = None) -> str:
@@ -121,15 +127,44 @@ def _card_is_permanent_card(card: Any, card_db: Any = None) -> bool:
 
 
 def _card_is_creature(card: Any, card_db: Any = None) -> bool:
-    return shared_is_creature_predicate(card_db, card, type_line_fn=lambda d, c: _card_type_line(c, d), check_raw_types=True)
+    if card is None:
+        return False
+    tl = _card_type_line(card, card_db)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    raw_types = getattr(card, "types", None)
+    return bool(raw_types) and "creature" in {str(t).strip().casefold() for t in raw_types}
 
 
 def _card_mana_value(card: Any, card_db: Any = None) -> int:
-    return shared_resolve_mana_value(card_db, card, sources=("rec", "ann"), keys=("mana_value",), record_for_fn=_card_record, clamp_nonneg=True)
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (_card_record(card_db, card), ann if isinstance(ann, Mapping) else None):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+    return 0
 
 
 def _card_toughness(card: Any, card_db: Any = None) -> int:
-    return shared_card_toughness_query(card_db, card, record_for_fn=_card_record, check_override=True)
+    ann = getattr(card, "annotations", None) or {}
+    if isinstance(ann, Mapping) and "toughness_override" in ann:
+        try:
+            return int(ann["toughness_override"])
+        except (TypeError, ValueError):
+            pass
+    rec = _card_record(card_db, card)
+    raw = getattr(rec, "toughness", None) if rec is not None else None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
 def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:
@@ -145,7 +180,18 @@ def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:
 
 
 def _player_zone_list(state: Any, seat: str, zone: str) -> list[str]:
-    return shared_zone_list(state.players.get(seat), zone, create=True, default_empty_list=True)
+    pstate = state.players.get(seat)
+    if pstate is None:
+        return []
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone)
+        if isinstance(z, list):
+            return z
+        new_list: list[str] = []
+        zones[zone] = new_list
+        return new_list
+    return []
 
 
 def _player_graveyard_cards(state: Any, seat: str) -> tuple[CardInstance, ...]:

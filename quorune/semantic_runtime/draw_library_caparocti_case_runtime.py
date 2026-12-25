@@ -21,12 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
+from .card_type_queries import card_record_for as shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,20 +91,42 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(
-        shared_card_mana_value_lookup(
-            host_or_query,
-            card,
-            record_for_fn=_card_record_for,
-            sources=("ann", "rec"),
-            check_none=True,
-            first_non_none=True,
-        )
-    )
+    if card is None:
+        return 0
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        return 0
+    return 0
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
@@ -190,7 +207,21 @@ def preview_discover_scan(
 
 
 def legal_hand_card_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_zone_card_refs(host_or_query, controller, "hand", resolve_state_fn=_resolve_state, sort=False, dedupe=False)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        refs.append(ref)
+    return tuple(refs)
 
 
 def is_case_solved(host_or_query: Any, case_card: Any) -> bool:

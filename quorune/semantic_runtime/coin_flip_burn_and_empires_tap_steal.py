@@ -11,7 +11,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_record_for_1d70c5ca as _card_record_for,
@@ -23,11 +22,15 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_is_on_battlefield,
-)
+from ..object_query import is_battlefield_creature
 from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -165,7 +168,11 @@ def _effective_card_name(host: Any, card: Any) -> str:
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and getattr(card, "zone", "") == "battlefield"
+    )
 
 
 def _battlefield_cards(state: Any) -> list[Any]:
@@ -196,7 +203,7 @@ def _seed_for_sink(sink: Any, state: Any) -> Any:
 
 
 def _is_creature(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
+    return is_battlefield_creature(host, card, type_parts_fn=_effective_type_parts) if _is_on_battlefield(card) else False
 
 
 def _is_any_target_permanent(host: Any, card: Any) -> bool:

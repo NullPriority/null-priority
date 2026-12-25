@@ -1,7 +1,7 @@
 """Tests for Compelling Deterrence and Liliana's Indignation semantic runtime & choices."""
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
+from fake_runtime_support import FallbackStateEventSink as _TestSink
 import json
 from pathlib import Path
 import unittest
@@ -67,17 +67,6 @@ REGISTRY_PATH = (
     / "rules"
     / "capability-registry.json"
 )
-
-
-class _TestSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), seed: int = 17) -> GameState:

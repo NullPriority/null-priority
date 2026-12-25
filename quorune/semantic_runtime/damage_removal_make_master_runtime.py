@@ -25,7 +25,7 @@ from ..fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats
+from ..rules.p2_host_helpers import filtered_active_seats
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,21 +87,34 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 from .event_logging import emit_log_with_annotation
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:
-    return shared_filtered_active_seats(query_or_sink, resolve_state_fn=lambda s: getattr(s, "state", None), filter_in_game=True, stringify=False, return_type=list)
+    return filtered_active_seats(query_or_sink, resolve_state_fn=lambda s: getattr(s, "state", None), filter_in_game=True, stringify=False, return_type=list)
 
 
 def ordered_opponents(query_or_sink: Any, controller: str) -> tuple[str, ...]:
@@ -143,7 +156,12 @@ def controlled_creature_refs(query: Any, seat: str) -> tuple[str, ...]:
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> list[str]:
-    return shared_draw_one_card_strict(sink, player, reason=reason)
+    if hasattr(sink, "draw"):
+        return list(sink.draw(player, 1, reason=reason))
+    if hasattr(sink, "_draw_cards"):
+        sink._draw_cards(player, 1, reason=reason)
+        return []
+    raise SemanticNodeError(f"Sink {type(sink).__name__!r} does not support drawing cards")
 
 
 def _emit_event(

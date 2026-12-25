@@ -37,7 +37,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, apnap_order, mana_value_from_cost
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,10 +130,38 @@ def _mana_value_from_cost(mana_cost: str | None) -> int:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host, card, sources=("eff", "ann", "db"), cost_fallback=_mana_value_from_cost,
-        db_attrs=("db",), clamp_nonneg=True,
-    )
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return max(0, int(val))
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return _mana_value_from_cost(mc)
+        return None
+    if callable(fn := getattr(host, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (res := _extract(data)) is not None:
+                return res
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
+    db = getattr(host, "db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    return 0
 
 
 def is_artifact_card(host: Any, card: Any) -> bool:
@@ -163,7 +190,27 @@ def _library_top_card(sink: Any, player: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
+from .event_logging import emit_log_event
+
+
+def _emit_event(
+    sink: Any,
+    kind: str,
+    message: str,
+    details: Mapping[str, Any],
+    *,
+    actor: str | None = None,
+    changed_players: list[str] | None = None,
+) -> None:
+    emit_log_event(
+        sink,
+        kind,
+        message,
+        details,
+        actor=actor,
+        changed_players=changed_players or [],
+        importance=2,
+    )
 
 
 def _move_to_zone(

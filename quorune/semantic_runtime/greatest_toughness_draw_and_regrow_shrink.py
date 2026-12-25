@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
@@ -15,25 +16,51 @@ from .semantic_runtime_helpers_01 import (
     shared_resolve_state_87928090 as _resolve_state,
 )
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_02 import (
-    shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_draw_one_card_7018ca30 as _draw_one_card,
-)
+from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
+
+
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
 from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_creature_toughness
-from .semantic_runtime_helpers_05 import (
-    shared_is_graveyard_creature_owned_by,
-    shared_iter_card_refs_for_seat_sorted,
-    shared_temporary_toughness_delta,
-)
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
-from .semantic_runtime_helpers_11 import (
-    shared_counter_toughness_delta,
-    shared_parse_int,
-)
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -123,7 +150,7 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_graveyard_creature_owned_by(
@@ -131,19 +158,27 @@ def is_graveyard_creature_owned_by(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
+    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return is_creature_card(host_or_query, card)
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_battlefield_creature_refs as _shared_legal_bf_creature_refs,
-)
-from .semantic_runtime_helpers_06 import shared_move_card_to_state_zone
 
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    return _shared_legal_bf_creature_refs(
-        host_or_query, iter_state_cards_fn=_iter_state_cards, is_creature_on_bf_fn=is_creature_on_battlefield,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if is_creature_on_battlefield(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_graveyard_creature_refs(host_or_query: Any, owner: str) -> tuple[str, ...]:
@@ -157,27 +192,102 @@ def legal_graveyard_creature_refs(host_or_query: Any, owner: str) -> tuple[str, 
 
 
 def _parse_int_or_none(raw: Any) -> int | None:
-    return shared_parse_int(raw, coerce_str=True)
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
-    return shared_temporary_toughness_delta(card, modifiers_key=TEMPORARY_PT_MODIFIERS_KEY, parse_int_fn=_parse_int_or_none, turn_sequence=turn_sequence)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return 0
+    mods = ann.get(TEMPORARY_PT_MODIFIERS_KEY)
+    if not isinstance(mods, list):
+        return 0
+    total = 0
+    for entry in mods:
+        if not isinstance(entry, Mapping):
+            continue
+        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
+            continue
+        parsed = _parse_int_or_none(entry.get("toughness_delta", 0))
+        if parsed is not None:
+            total += parsed
+    return total
 
 
 def _counter_toughness_delta(card: Any) -> int:
-    return shared_counter_toughness_delta(card)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, Mapping):
+        return 0
+    plus = _parse_int_or_none(counters.get("+1/+1", 0)) or 0
+    minus = _parse_int_or_none(counters.get("-1/-1", 0)) or 0
+    return plus - minus
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:
     """Compute effective toughness for a creature on the battlefield."""
-    return shared_creature_toughness(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        parse_int_fn=_parse_int_or_none,
-        counter_delta_fn=_counter_toughness_delta,
-        temp_delta_fn=_temporary_toughness_delta,
-    )
+    if card is None:
+        return 0
+    on_battlefield = str(getattr(card, "zone", "") or "") == "battlefield"
+
+    if on_battlefield:
+        eff_fn = getattr(host_or_query, "effective_toughness", None)
+        if callable(eff_fn):
+            try:
+                parsed = _parse_int_or_none(eff_fn(card))
+                if parsed is not None:
+                    return parsed
+            except Exception:
+                pass
+        eff_pt_fn = getattr(host_or_query, "effective_pt", None)
+        if callable(eff_pt_fn):
+            try:
+                pt = eff_pt_fn(card)
+                if isinstance(pt, (tuple, list)) and len(pt) == 2:
+                    parsed = _parse_int_or_none(pt[1])
+                    if parsed is not None:
+                        return parsed
+            except Exception:
+                pass
+
+    base: int | None = None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("effective_toughness", "toughness", "printed_toughness"):
+            if key in ann:
+                parsed = _parse_int_or_none(ann.get(key))
+                if parsed is not None:
+                    base = parsed
+                    break
+
+    if base is None:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            parsed = _parse_int_or_none(getattr(rec, "toughness", None))
+            if parsed is not None:
+                base = parsed
+
+    if base is None:
+        parsed = _parse_int_or_none(getattr(card, "toughness", None))
+        if parsed is not None:
+            base = parsed
+
+    total = base if base is not None else 0
+    if on_battlefield:
+        state = _resolve_state(host_or_query)
+        turn_seq = _parse_int_or_none(getattr(state, "turn_sequence", None)) if state is not None else None
+        total += _counter_toughness_delta(card)
+        total += _temporary_toughness_delta(card, turn_sequence=turn_seq)
+    return total
 
 
 def controls_greatest_toughness(
@@ -224,7 +334,44 @@ def _move_card_to_zone(
     *,
     owner_zone: bool = True,
 ) -> None:
-    shared_move_card_to_state_zone(state, card, zone, owner_zone=owner_zone, include_zones_dict=True, remove_from_all_zones_fn=_remove_from_all_zones, owner_fn=_card_owner, controller_fn=_card_controller)
+    oid = str(getattr(card, "object_id", "") or "")
+    if oid:
+        _remove_from_all_zones(state, oid)
+    card.zone = zone
+    if zone == "battlefield":
+        ctrl = _card_controller(card)
+        pstate = (getattr(state, "players", None) or {}).get(ctrl)
+        if pstate is not None:
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                zlist = zones.setdefault("battlefield", [])
+                if isinstance(zlist, list) and oid and oid not in zlist:
+                    zlist.append(oid)
+            zone_list = getattr(pstate, "battlefield", None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        bf_list = getattr(state, "battlefield", None)
+        if isinstance(bf_list, list) and oid and oid not in bf_list:
+            bf_list.append(oid)
+    elif owner_zone:
+        owner = _card_owner(card)
+        pstate = (getattr(state, "players", None) or {}).get(owner)
+        if pstate is not None:
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                zlist = zones.setdefault(zone, [])
+                if isinstance(zlist, list) and oid and oid not in zlist:
+                    zlist.append(oid)
+            zone_list = getattr(pstate, zone, None)
+            if isinstance(zone_list, list) and oid and oid not in zone_list:
+                zone_list.append(oid)
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
+    else:
+        global_list = getattr(state, zone, None)
+        if isinstance(global_list, list) and oid and oid not in global_list:
+            global_list.append(oid)
 
 
 def _apply_temporary_pt_modifier(
@@ -401,14 +548,12 @@ def execute_greatest_toughness_draw_and_regrow_shrink_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_greatest_toughness_draw_and_regrow_shrink_effect(
+def _bind_greatest_toughness_draw_and_regrow_shrink_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -422,6 +567,12 @@ def bind_greatest_toughness_draw_and_regrow_shrink_effect(
             if key not in bound and key in item_ctx:
                 bound[key] = item_ctx[key]
     return bound
+
+
+bind_greatest_toughness_draw_and_regrow_shrink_effect = make_op_guarded_host_effect_binder(
+    GREATEST_TOUGHNESS_DRAW_AND_REGROW_SHRINK_OPS,
+    _bind_greatest_toughness_draw_and_regrow_shrink_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

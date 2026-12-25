@@ -18,6 +18,14 @@ from urllib.parse import quote, urlparse
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 import zipfile
 
+if __package__:
+    from scripts.tooling_io import run_git, write_json
+else:
+    _tooling_dir = str(Path(__file__).resolve().parent)
+    if _tooling_dir not in sys.path:
+        sys.path.insert(0, _tooling_dir)
+    from tooling_io import run_git, write_json  # type: ignore[no-redef]
+
 try:
     from scripts.generated_artifacts import all_outputs, load_manifest
     from scripts.generated_finalization_receipt import (
@@ -559,10 +567,8 @@ def verify_pr_archive(
     """Compare a downloaded receipt with the exact PR head's Linux checkout."""
     receipt = receipt_from_archive(raw)
     try:
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root).decode().strip()
-        changes = subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,
-        )
+        head = run_git(root, "rev-parse", "HEAD", check=True, text=True, strip=True)
+        changes = run_git(root, "status", "--porcelain", "--untracked-files=no", check=True)
         if head != exact_head_sha or changes:
             raise CertificationReceiptError("A clean checkout of the exact PR head is required")
 
@@ -570,10 +576,12 @@ def verify_pr_archive(
         entries = []
         for path in sorted(all_outputs(specs)):
             # The certification checkout uses Linux line endings and Git attributes.
-            data = subprocess.check_output(
-                ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-                 "cat-file", "--filters", f"{head}:{path}"],
-                cwd=root,
+            data = run_git(
+                root,
+                "-c", "core.autocrlf=false",
+                "-c", "core.eol=lf",
+                "cat-file", "--filters", f"{head}:{path}",
+                check=True,
             )
             entries.append((path, hashlib.sha256(data).hexdigest()))
     except (OSError, subprocess.CalledProcessError) as exc:
@@ -871,12 +879,7 @@ def _read_needs(raw: str) -> Mapping[str, Any]:
 
 def _write_receipt(receipt: CertificationReceipt, output: str | Path) -> None:
     path = Path(output)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(receipt.to_dict(), indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_json(path, receipt.to_dict(), indent=2, sort_keys=True, ensure_ascii=True, trailing_newline=True, mkdir=True)
 
 
 def _write_github_output(

@@ -23,10 +23,7 @@ from .zone_move_intent import ZoneMoveIntent
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
-    shared_is_targetable_by_keywords_and_protections,
-)
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -39,7 +36,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _res
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_11 import shared_parse_int
 
 
 # === p2_b2_47_runtime ===
@@ -589,13 +585,25 @@ def _is_player_targetable_by_shadow(
     actor: str,
 ) -> bool:
     """Respect shroud, hexproof (for opponents), and protection from black/sorceries."""
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("black", "b", "sorcery", "sorceries", "everything"),
-        in_game_fn=_player_in_game,
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (_player_in_game(pstate)):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("black", "b", "sorcery", "sorceries", "everything")):
+                return False
+    return True
 
 
 def _is_targetable_by_galion(
@@ -625,7 +633,19 @@ def _append_card_annotation(card: Any, key: str, value: Any) -> None:
 
 
 def _parse_int(val: Any) -> int | None:
-    return shared_parse_int(val)
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str):
+        text = val.strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
 
 
 def _card_effective_pt(

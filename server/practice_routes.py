@@ -24,12 +24,12 @@ from .practice import (
     StartingSeat, close_unstarted_practice_room, create_practice_room, practice_library,
     lesson_setup, practice_opponent_deck, practice_setup, save_practice_setup,
 )
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 from .store import RoomStartSpec, StoreConflict, StoreForbidden, StoreNotFound
 
 
-_HEX_ID = r"^[0-9a-f]{32}$"
+_HEX_ID = HEX_ID_32_PATTERN
 
 
 class _Settings(Protocol):

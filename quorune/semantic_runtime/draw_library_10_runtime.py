@@ -18,15 +18,13 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
-from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
-from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_09 import (
-    shared_card_colors_extended,
-    shared_card_types_and_subtypes_query,
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
 )
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
+from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .library_shuffle import shuffle_library
 
 
 # === p2_b7_05_runtime ===
@@ -117,7 +115,23 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping) and "colors" in ann:
         return _normalize_color_set(ann.get("colors"))
-    raw = shared_card_colors_extended(host_or_query, card, sources=("card", "rec"), record_for_fn=_card_record_for)
+    raw: set[str] = set()
+    if card is not None:
+        c_colors = getattr(card, "colors", None)
+        if isinstance(c_colors, (list, tuple, set, frozenset)):
+            for c in c_colors:
+                s = str(c).strip().upper()
+                if s:
+                    raw.add(s)
+        if not raw:
+            rec = _card_record_for(host_or_query, card)
+            if rec is not None:
+                r_colors = getattr(rec, "colors", None)
+                if isinstance(r_colors, (list, tuple, set, frozenset)):
+                    for c in r_colors:
+                        s = str(c).strip().upper()
+                        if s:
+                            raw.add(s)
     return _normalize_color_set(raw)
 
 
@@ -178,7 +192,9 @@ def _is_legal_outside_card(host_or_query: Any, card: Any, owner: str) -> bool:
 
 
 def _ensure_zone_list(pstate: Any, zone: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone, create_zones_dict=True, coerce_tuple_set_only=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone, ensure=True, create="zones_dict", coerce="tuple_set")
 
 
 def _remove_from_stack(state: Any, card: Any) -> None:
@@ -575,7 +591,28 @@ P2_B7_34_OPS: frozenset[str] = frozenset(
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("added_types",), ann_subtype_keys=("added_subtypes",), split_faces=True, return_frozenset=True)
+    if card is None:
+        return frozenset(), frozenset()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        for seg in tl.split("//"):
+            s = seg.strip()
+            if s:
+                t_p, s_p, _ = type_parts(s)
+                types_out.update(t.lower() for t in t_p)
+                subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("added_types", types_out), ("added_subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return frozenset(types_out), frozenset(subs_out)
 
 
 
@@ -614,7 +651,10 @@ def _extract_target_refs(item: Any, effect: Mapping[str, Any]) -> tuple[str, ...
 
 def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
     """Return True iff ``card`` is currently a creature on the battlefield."""
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
 
 
 def legal_creature_target_refs(host_or_query: Any) -> tuple[str, ...]:
@@ -736,7 +776,10 @@ def should_trigger_becomes_blocked_once(blocker_refs: Sequence[str]) -> bool:
 
 
 def is_planeswalker_on_battlefield(host_or_query: Any, card: Any | None) -> bool:
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "planeswalker", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "planeswalker" in types
 
 
 def _resolve_combat_defender(
@@ -902,17 +945,7 @@ def _execute_invent(
                     skipped_refs.append(ref)
                     continue
                 revealed_refs.append(ref)
-                owner = str(getattr(card, "owner", "") or intent.controller)
-                owner_state = (getattr(state, "players", None) or {}).get(owner) or pstate
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    card.zone = "hand"
-                    card.controller = owner
+                dispatch_zone_move(sink, card, ZoneMoveRequest(oid, "hand"))
                 moved_refs.append(ref)
         else:
             skipped_refs.extend(intent.selected_refs)

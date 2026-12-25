@@ -12,6 +12,7 @@ import pathlib
 import unittest
 from typing import Any
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.model import CardInstance, Event, GameState, StackItem
 from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -89,27 +90,15 @@ def _make_state(
     return state
 
 
-class _TestSink:
-    def __init__(self, state: GameState, actor: str = "p1") -> None:
-        self.state = state
-        self.actor = actor
-        self.card_db = None
+class _TestSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _active_player_mode = "state_getattr_actor"
+    _getattr_phase_step = True
 
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=getattr(self.state, "active_player", None),
-                phase=str(getattr(self.state, "phase", "") or ""),
-                step=str(getattr(self.state, "step", "") or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    def __init__(self, state: GameState, actor: str = "p1") -> None:
+        super().__init__(state, None)
+        self.actor = actor
 
 
 def _add_damage_event(

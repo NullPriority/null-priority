@@ -11,7 +11,6 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _get_player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_record_for_1d70c5ca as _card_record_for,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -22,13 +21,38 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
-    shared_top_library_refs_d623cc8d as _top_library_refs,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-    shared_card_mana_cost,
-)
+
+
+def _get_player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
+
+
+def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
+    if count <= 0:
+        return ()
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") or []
+    cards = getattr(state, "cards", None) or {}
+    take = min(count, len(library))
+    if take <= 0:
+        return ()
+    top_oids = list(reversed(library[-take:]))
+    refs: list[str] = []
+    for oid in top_oids:
+        card = cards.get(oid)
+        if card is not None:
+            refs.append(str(getattr(card, "ref", oid)))
+    return tuple(refs)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -121,14 +145,33 @@ UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES: tuple[type[Any], ..
 def _card_name(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
-    return (
-        shared_card_name_query(host_or_query, card, sources=("printed_or_name", "rec"), record_for_fn=_card_record_for)
-        or str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
-    )
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if val:
+        return str(val)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_name = getattr(rec, "name", None)
+        if isinstance(rec_name, str) and rec_name.strip():
+            return rec_name.strip()
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _card_mana_cost(host_or_query: Any, card: Any) -> str:
-    return str(shared_card_mana_cost(host_or_query, card, sources=("card", "rec", "ann"), record_for_fn=_card_record_for, default=""))
+    if card is None:
+        return ""
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc:
+        return mc
+    rec = _card_record_for(host_or_query, card)
+    mc = getattr(rec, "mana_cost", None) if rec is not None else None
+    if isinstance(mc, str) and mc:
+        return mc
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
+    return ""
 
 
 def _card_oracle_text(host_or_query: Any, card: Any) -> str:

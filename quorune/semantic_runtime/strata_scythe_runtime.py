@@ -18,7 +18,6 @@ from typing import Any, Mapping
 from ..entity_models import CardInstance
 from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 
 STRATA_SCYTHE_NAME = "Strata Scythe"
 STRATA_SCYTHE_IMPRINT_OP = "strata_scythe_imprint_etb"
@@ -58,7 +57,26 @@ STRATA_SCYTHE_INTENT_TYPES: tuple[type[Any], ...] = (StrataScytheImprintIntent,)
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    return shared_require_source_identity_for_item(host, item, label="Strata Scythe")
+    source_oid = getattr(item, "source_object_id", None)
+    ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
+    if type(source_oid) is not str or not source_oid:
+        source_ref = ctx.get("source")
+        if isinstance(source_ref, str) and source_ref:
+            found = next((c for c in host.state.cards.values() if c.ref == source_ref), None)
+            if found is not None:
+                source_oid = found.object_id
+    if type(source_oid) is not str or not source_oid:
+        raise ValueError("Strata Scythe trigger requires a source object identity")
+    card = host.state.cards.get(source_oid)
+    logical = (
+        getattr(item, "source_logical_object_id", None)
+        or ctx.get("source_logical_object_id")
+        or (card.logical_object_id if card is not None else None)
+    )
+    ref = card.ref if card is not None else (ctx.get("source") or source_oid)
+    if type(logical) is not str or not logical:
+        raise ValueError("Strata Scythe trigger requires a source logical identity")
+    return source_oid, logical, str(ref)
 
 
 def bind_strata_scythe_effect(

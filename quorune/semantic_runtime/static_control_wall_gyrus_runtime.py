@@ -28,8 +28,7 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_copied_profile
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from ..token_creation_identity import next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
@@ -123,15 +122,41 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=lambda h, c: _card_type_line(c), record_for_fn=_lookup_card_record, check_ann_is_creature=True, check_copied=True)
+    if card is None:
+        return False
+    tl = _card_type_line(card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
+            return True
+        copied = ann.get("copied_characteristics")
+        if isinstance(copied, Mapping):
+            ctl = str(copied.get("type_line") or "")
+            if ctl and "creature" in type_parts(ctl)[0]:
+                return True
+    rec = _lookup_card_record(host_or_query, card)
+    rec_tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    return bool(rec_tl) and "creature" in type_parts(rec_tl)[0]
 
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
     """Parse a card's printed power (works in graveyard and other non-battlefield zones)."""
-    return shared_card_printed_power(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        missing_value=None, mapping_only=False,
-    )
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), dict):
+        raw = ann.get("power")
+    if raw is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
 def _card_effective_power(host_or_query: Any, card: Any) -> int:
@@ -183,15 +208,23 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba8cda9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        created: dict[str, Any] = {}
+        setattr(card, "annotations", created)
+        return created
+    if isinstance(anns, Mapping):
+        created = dict(anns)
+        setattr(card, "annotations", created)
+        return created
+    return {}
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-    shared_card_printed_power,
-)
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -296,7 +329,7 @@ def legal_copy_targets_for_wall(
     """Return refs of all creatures currently on the battlefield excluding
     Wall of Stolen Identity itself (non-targeting replacement effect, CR 707.5).
     """
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -341,7 +374,16 @@ def wall_of_stolen_identity_copied_profile(
     wall_ref_or_id: str,
 ) -> dict[str, Any] | None:
     """Return the active copied profile (with Wall + defender) for a Wall of Stolen Identity."""
-    return shared_copied_profile(host_or_query, wall_ref_or_id, _resolve_state, _card_by_object_id_or_ref, _on_battlefield)
+    state = _resolve_state(host_or_query)
+    card = _card_by_object_id_or_ref(state, wall_ref_or_id)
+    if card is None or not _on_battlefield(card):
+        return None
+    card_anns = getattr(card, "annotations", None)
+    if isinstance(card_anns, Mapping):
+        copied = card_anns.get("copied_characteristics")
+        if isinstance(copied, Mapping):
+            return dict(copied)
+    return None
 
 
 def cleanup_wall_of_stolen_identity_locks(host_or_query: Any) -> int:

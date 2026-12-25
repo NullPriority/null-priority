@@ -27,12 +27,10 @@ from ..continuous_effect_model import (
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_card_has_type_via_parts,
-    shared_card_type_line_ordered,
+from .card_type_queries import (
+    card_has_type_via_parts as shared_card_has_type_via_parts,
+    card_type_line_ordered as shared_card_type_line_ordered,
 )
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
-from .semantic_runtime_helpers_10 import shared_ensure_annotations_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -173,11 +171,14 @@ def _card_data_snapshot(host_or_query: Any, card: Any) -> dict[str, Any]:
     }
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_planeswalker(host_or_query: Any, card: Any) -> bool:
@@ -196,7 +197,9 @@ from .event_logging import log_event_with_id
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list(state)
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state)
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
@@ -277,11 +280,27 @@ def _move_card_zone(
 
 def legal_hand_cards(host_or_query: Any, player_id: str) -> tuple[Any, ...]:
     """Return all cards currently in ``player_id``'s hand in deterministic order."""
-    return shared_legal_hand_cards(
-        host_or_query, player_id, resolve_state_fn=_resolve_state,
-        source="zone", return_cards=True, require_hand_zone=True,
-        scan_fallback=True, sort_unique=False,
-    )
+    state = _resolve_state(host_or_query)
+    if not player_id:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return ()
+    hand = pstate.zones.get("hand") or ()
+    result: list[Any] = []
+    seen: set[str] = set()
+    for oid in hand:
+        card = cards.get(oid)
+        if card is not None and getattr(card, "zone", None) == "hand" and oid not in seen:
+            seen.add(oid)
+            result.append(card)
+    for oid, card in cards.items():
+        if oid not in seen and getattr(card, "zone", None) == "hand" and str(getattr(card, "owner", "")) == player_id:
+            seen.add(oid)
+            result.append(card)
+    return tuple(result)
 
 
 def legal_creatures_and_planeswalkers(host_or_query: Any) -> tuple[Any, ...]:

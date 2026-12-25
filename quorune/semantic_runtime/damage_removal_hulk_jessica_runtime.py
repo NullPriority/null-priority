@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 
 from .context import (
     SemanticNodeError,
@@ -27,10 +28,6 @@ from .context import (
     shared_require_version_flag,
     shared_resolve_state_cards,
     shared_resolve_state_player,
-)
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
 )
 
 if TYPE_CHECKING:
@@ -95,9 +92,9 @@ P2_B5_21_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
 
 
@@ -162,20 +159,59 @@ def _is_targetable_by_hulk_smash(
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
     if "indestructible" in _card_keywords(host_or_query, card):
         return True
-    return shared_card_has_keyword(
-        host_or_query, card, "indestructible", sources=("ann",), ann_keys=(),
-        check_ann_self_flag=True, flag_strict_true=True,
-    )
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("indestructible") is True
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power using Layer 7c when available."""
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
-        base_sources=("ann", "rec", "card"), record_for_fn=_lookup_card_record,
-        try_host_attr=True, pass_max_layer_none=True,
-        add_counters=True, ann_mod_keys=("power_mod",), default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    hosts = (host_or_query, getattr(host_or_query, "host", None))
+    if oid:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "effective_power", None)):
+                continue
+            try:
+                try:
+                    v = _parse_int(fn(str(oid), _maximum_layer=None))
+                except TypeError:
+                    v = _parse_int(fn(str(oid)))
+                if v is not None:
+                    return v
+            except Exception:
+                continue
+    if oid is not None:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "_numeric_stat", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(oid, "power"))) is not None:
+                    return v
+            except Exception:
+                continue
+    ann = getattr(card, "annotations", None)
+    base = _parse_int(ann.get("power")) if isinstance(ann, Mapping) else None
+    if base is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None))
+    if base is None:
+        base = _parse_int(getattr(card, "power", None))
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
@@ -189,7 +225,44 @@ from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
-from .semantic_runtime_helpers_02 import shared_move_card_safely_ac5233ae as _move_card_safely
+def _move_card_safely(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+) -> bool:
+    state = _resolve_state(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    dest_l = dest.lower()
+    request = ZoneMoveRequest(
+        object_id,
+        dest_l,
+        controller=controller or None,
+        exiling_controller=exiling_controller or None,
+        reason=reason or "",
+    )
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    sink_has_zto = sink_zto is not None and callable(getattr(sink_zto, "move_card", None))
+    engine = getattr(sink, "engine", None)
+    target = sink
+    if (
+        engine is not None
+        and not sink_has_zto
+        and not _is_zone_transition_host(sink)
+        and not callable(getattr(sink, "move_card", None))
+        and (
+            _is_zone_transition_host(engine)
+            or callable(getattr(engine, "move_card", None))
+            or callable(getattr(getattr(engine, "zone_transition_owner", None), "move_card", None))
+        )
+    ):
+        target = engine
+    return dispatch_zone_move(target, card, request).moved
 
 
 def _normalize_hulk_smash_mode(raw: Any) -> str:

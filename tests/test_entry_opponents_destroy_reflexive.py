@@ -1,4 +1,5 @@
 """Unverified source witnesses for the self-entry paid opponent-target child."""
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 import unittest
 
@@ -78,7 +79,8 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf-8')
         database = folder / 'entry-opponents-destroy.sqlite3'
         build_fixture_database([fixture], database)
-        attach_fixture_db_deck(cls, database, 'Entry opponent choices')
+        cls.db = CardDatabase(database)
+        attach_fixture_db_deck(cls, database, 'Entry opponent choices', db=cls.db)
 
     def test_original_entry_payment_compiles_and_mutated_native_ingress_rejects(self):
         from unittest.mock import patch

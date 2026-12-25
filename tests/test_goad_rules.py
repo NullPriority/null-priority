@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -123,7 +124,8 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "attached-exile-activation-cards.json",
             fixtures / "attached-goad-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Attached goad')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Attached goad', db=cls.db)
 
     def declaration(self, session, kind, seat):
         self.until(session, lambda s: s.state.pending_decision is not None
@@ -238,7 +240,8 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'fixed-goad.sqlite3'
         build_fixture_database([root/'tests/fixtures/bound-effect-program-cards.json',
             root/'tests/fixtures/fixed-goad-instruction-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Generic Goad Deck')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic Goad Deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -375,7 +378,8 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "next-turn-duration-cards.json",
             fixtures / "activated-self-transform-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Goad departure')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Goad departure', db=cls.db)
 
     def test_resolved_goad_lasts_through_other_regular_turns_only(self):
         # CR 701.15a. A's sorcery must last past cleanup and B's attack,
@@ -1391,12 +1395,15 @@ class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from common import resolve_pinned_card_db
         from quorune.deck import DeckDefinition, DeckEntry
+        _db_path = resolve_pinned_card_db()
+        cls.db = CardDatabase(_db_path)
         attach_fixture_db_deck(
             cls,
-            resolve_pinned_card_db(),
+            _db_path,
             'Subtype anthem',
             commander='Isamaru, Hound of Konda',
             land='Plains',
+            db=cls.db,
         )
 
     tearDownClass = native_database_teardown(temporary_attribute=None)

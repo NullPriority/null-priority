@@ -19,20 +19,37 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import mana_value_from_cost
 from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
+def _card_record(host_or_query: Any, card: Any) -> Any | None:
+    getter = getattr(host_or_query, "card_record", None)
+    if callable(getter):
+        rec = getter(card)
+        if rec is not None:
+            return rec
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        card_db = getattr(host_or_query, "db", None)
+    if card_db is not None:
+        lookup = getattr(card_db, "lookup", None)
+        if callable(lookup):
+            try:
+                return lookup(card.printed_name)
+            except Exception:
+                return None
+    return None
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
-from .semantic_runtime_helpers_09 import (
-    shared_card_mana_value_query,
-)
 
 
 # === p2_b2_28_runtime ===
@@ -653,10 +670,8 @@ class EleventhHourCh3Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "The Eleventh Hour ch3 intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("The Eleventh Hour ch3 intent requires nonempty identities")
 
 
 def execute_eleventh_hour_ch3_intent(sink: Any, intent: EleventhHourCh3Intent) -> tuple[str, ...]:
@@ -859,7 +874,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
@@ -868,11 +887,21 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_mana_value_query(
-        host_or_query, card, record_for_fn=_card_record,
-        mana_value_from_cost_fn=mana_value_from_cost,
-        check_card_attr=False, clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+    rec = _card_record(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return max(0, int(raw))
+        mc = getattr(rec, "mana_cost", None)
+        if isinstance(mc, str) and mc.strip():
+            return max(0, int(mana_value_from_cost(mc)))
+    mc = getattr(card, "mana_cost", None)
+    if isinstance(mc, str) and mc.strip():
+        return max(0, int(mana_value_from_cost(mc)))
+    return 0
 
 
 def battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:

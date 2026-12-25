@@ -25,6 +25,8 @@ for path in (str(ROOT), str(TESTS)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
+from scripts.tooling_io import read_json as _read_json
+
 
 class TestShardError(ValueError):
     pass
@@ -39,7 +41,7 @@ BALANCED_FUNCTIONAL_SHARD_PREFIX = "functional-"
 
 
 def load_manifest(path: Path = MANIFEST) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _read_json(path)
     if not isinstance(value, dict) or set(value) != {
         "schema_version",
         "execution_order",

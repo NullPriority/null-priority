@@ -19,15 +19,8 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import (
-    shared_card_type_line_ann_rec,
-    shared_ensure_annotations_list_bucket,
-)
-from .semantic_runtime_helpers_05 import (
-    shared_card_record_for,
-    shared_legal_battlefield_creatures_for_relation,
-)
-from .semantic_runtime_helpers_06 import shared_card_power_query
+from .card_type_queries import card_record_for as shared_card_record_for
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,27 +96,81 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("subtypes", "granted_subtypes"))
+    tl = _card_type_line(host_or_query, card)
+    seen: set[str] = set()
+    if tl:
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val:
+                seen.add(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("subtypes", "granted_subtypes"):
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for st in raw:
+                    val = str(st).strip().lower()
+                    if val:
+                        seen.add(val)
+    return frozenset(seen)
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
     """Compute effective power including +1/+1, -1/-1 counters and EOT deltas."""
-    total = int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn",),
-        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
-        add_counters=True, add_counters_on_host=True, default=0,
-    ))
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    total = 0
+    if card is not None:
+        base: int | None = None
+        oid = getattr(card, "object_id", None)
+        if host_or_query is not None and oid and callable(fn := getattr(host_or_query, "effective_power", None)):
+            try:
+                base = _parse_int(fn(str(oid)))
+            except Exception:
+                pass
+        if base is None:
+            ann = getattr(card, "annotations", None)
+            if isinstance(ann, Mapping):
+                base = _parse_int(ann.get("power"))
+        if base is None and (rec := _card_record_for(host_or_query, card)) is not None:
+            base = _parse_int(getattr(rec, "power", None))
+        total = 0 if base is None else base
+        cmap = getattr(card, "counters", None)
+        if isinstance(cmap, Mapping):
+            total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
     state = _resolve_state(host_or_query)
     state_ann = getattr(state, "annotations", None)
     if isinstance(state_ann, list):
@@ -144,18 +191,25 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_30_riders", init_when_none=False)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_30_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_30_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_09 import (
-    shared_card_subtypes_with_annotations,
-    shared_is_battlefield_creature,
-)
+from ..characteristic_evaluation import type_parts
+from ..object_query import is_battlefield_creature
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 # ---------------------------------------------------------------------------

@@ -955,7 +955,8 @@ class QualifiedDeclarationRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "qualified-declaration.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/qualified-declaration-cards.json"], path)
-        attach_fixture_db_deck(cls, path, 'Qualified declaration', land_count=99)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Qualified declaration', land_count=99, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -1280,7 +1281,8 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/group-declaration-rules.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Group declarations', land_count=10)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Group declarations', land_count=10, db=cls.db)
 
     tearDownClass = native_database_teardown()
 

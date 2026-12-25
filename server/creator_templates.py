@@ -11,18 +11,18 @@ from .artwork_recipe_library import Identifier, SavedRecipeRequest
 from .deck_artwork import ArtworkConflict, ArtworkNotFound, ArtworkStore, checked_theme_brief
 from .deck_artwork_faces import _face_fields
 from .deck_artwork_media import FULL_CARD_KIND, artwork_preview_webp
-from .request_auth import StrictModel, _csrf, _guest, private_json
+from .request_auth import OracleUuid, Sha256Hex, StrictModel, _csrf, _guest, private_json
 
 
 class TemplateSave(SavedRecipeRequest):
-    deck_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    deck_revision: Sha256Hex
     public: StrictBool
     candidate: Identifier | None = None
     revision: Identifier | None = None
-    oracle: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    oracle: OracleUuid
     face: int = Field(ge=0, le=9)
     copy_number: int | None = Field(default=None, ge=1)
-    image_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    image_sha256: Sha256Hex
 
 
 class TemplateVisibility(StrictModel):

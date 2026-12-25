@@ -19,9 +19,7 @@ from .semantic_runtime_helpers_01 import (
 from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
-from .semantic_runtime_helpers_06 import shared_card_colors_query
-from .semantic_runtime_helpers_11 import shared_card_ref_of
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -112,45 +110,76 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-    shared_is_on_battlefield,
-)
 
 
 def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_casefold(
-        host_or_query,
-        card,
-        type_line_fn=_card_type_line,
-        record_for_fn=_card_record_for,
-    )
+    if card is None:
+        return frozenset(), frozenset(), frozenset()
+    type_line = _card_type_line(host_or_query, card)
+    if not type_line:
+        rec = _card_record_for(host_or_query, card)
+        type_line = (
+            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+        )
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(t).casefold() for t in types),
+            frozenset(str(s).casefold() for s in subtypes),
+            frozenset(str(s).casefold() for s in supertypes),
+        )
+    return frozenset(), frozenset(), frozenset()
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card, casefold=True)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return "creature" in _card_type_parts(host_or_query, card)[0] or shared_is_creature_predicate(
-        host_or_query, card, check_added_types=True
-    )
+    if card is None:
+        return False
+    if "creature" in _card_type_parts(host_or_query, card)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase MTG color letters for ``card`` at the current moment."""
-    found = shared_card_colors_query(
-        host_or_query, card, sources=("card", "ann"), mode="union",
-        check_color_override=True,
-    )
+    if card is None:
+        return frozenset()
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and isinstance((ov := ann.get("color_override")), (list, tuple, set, frozenset)):
+        found = frozenset(n for item in ov if (n := str(item).strip().upper()))
+    else:
+        collected: list[Any] = []
+        cc = getattr(card, "colors", None)
+        if isinstance(cc, (list, tuple, set, frozenset)):
+            collected.extend(cc)
+        if isinstance(ann, Mapping) and isinstance((ac := ann.get("colors")), (list, tuple, set, frozenset)):
+            collected.extend(ac)
+        found = frozenset(n for item in collected if (n := str(item).strip().upper())) if collected else frozenset()
     if found:
         return found
-    return shared_card_colors_query(
-        host_or_query, card, sources=("rec",), mode="union", record_for_fn=_card_record_for,
-    )
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None and isinstance((rc := getattr(rec, "colors", None)), (list, tuple, set, frozenset)):
+        return frozenset(n for item in rc if (n := str(item).strip().upper()))
+    return frozenset()
 
 
 def _is_white_creature(host_or_query: Any, card: Any) -> bool:
@@ -158,7 +187,11 @@ def _is_white_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_ref_of(card: Any, fallback_idx: int = 0) -> str:
-    return shared_card_ref_of(card, fallback_idx)
+    for attr in ("ref", "object_id", "id", "logical_object_id"):
+        val = getattr(card, attr, None)
+        if val:
+            return str(val)
+    return f"card-{fallback_idx}"
 
 
 # ---------------------------------------------------------------------------

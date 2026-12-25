@@ -19,7 +19,8 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -72,12 +73,47 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
-from .semantic_runtime_helpers_06 import shared_card_colors_from_ann_or_db
+from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_from_ann_or_db(host_or_query, card)
+    if card is None:
+        return frozenset()
+    annotations = getattr(card, "annotations", None) or {}
+    if isinstance(annotations, Mapping) and "colors" in annotations:
+        raw = annotations.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            return frozenset(
+                str(c).strip().upper()
+                for c in raw
+                if isinstance(c, str) and str(c).strip()
+            )
+    oracle_id = getattr(card, "oracle_id", None)
+    card_db = getattr(host_or_query, "card_db", None)
+    if oracle_id and card_db is not None:
+        by_oid = getattr(card_db, "by_oracle_id", None)
+        if callable(by_oid):
+            try:
+                entry = by_oid(oracle_id)
+                raw_colors = getattr(entry, "colors", None)
+                if isinstance(raw_colors, (list, tuple, set, frozenset)):
+                    return frozenset(
+                        str(c).strip().upper()
+                        for c in raw_colors
+                        if isinstance(c, str) and str(c).strip()
+                    )
+            except Exception:
+                pass
+    return frozenset()
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -150,34 +186,13 @@ def _move_to_battlefield(sink: Any, card: Any, controller: str) -> None:
     oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(oid, "battlefield", controller=controller)
-        return
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(oid, "battlefield", controller=controller)
-        return
-    # Pure unit-test fake fallback
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner_seat = str(getattr(card, "owner", "") or controller)
-    old_player = players.get(old_owner_seat)
-    if old_player is not None:
-        old_list = old_player.zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        bf = dest_player.zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "battlefield", controller=controller or None),
+    )
+    if outcome.backend == "minimal_state":
+        card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
 
 
 # ---------------------------------------------------------------------------

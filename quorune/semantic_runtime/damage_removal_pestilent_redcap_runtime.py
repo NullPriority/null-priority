@@ -16,12 +16,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
-from .semantic_runtime_helpers_09 import shared_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -71,7 +70,15 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 
 
 def _card_by_ref(host_or_query: Any, ref: str) -> tuple[str | None, Any | None]:
-    return shared_card_by_ref(_resolve_state(host_or_query), ref, return_oid=True)
+    if not ref:
+        return (None, None)
+    cards = getattr(_resolve_state(host_or_query), "cards", None)
+    if not cards:
+        return (None, None)
+    for oid, card in cards.items():
+        if getattr(card, "ref", None) == ref:
+            return (str(oid), card)
+    return (None, None)
 
 
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
@@ -81,7 +88,17 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card
 
 
 def card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_with_added_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    types_found: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        types, _, _ = type_parts(tl)
+        types_found.update(t.lower() for t in types)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)):
+            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
+    return frozenset(types_found)
 
 
 def card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -386,14 +403,12 @@ def execute_p2_b7_21_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_21_effect(
+def _bind_p2_b7_21_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_21_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -411,3 +426,9 @@ def bind_p2_b7_21_effect(
                     bound["target_ref"] = targets[0]
 
     return bound
+
+
+bind_p2_b7_21_effect = make_op_guarded_host_effect_binder(
+    P2_B7_21_OPS,
+    _bind_p2_b7_21_effect_impl,
+)

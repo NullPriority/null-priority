@@ -46,7 +46,6 @@ from ..rules.prevention_component_shapes import (
     OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES, OTHER_CREATURE_COUNTER_PREVENTION_HANDLER,
     other_creature_counter_prevention_descriptor,
 )
-from .semantic_runtime_helpers_05 import shared_relation_predicate
 
 
 _QUANTITY_HANDLER_ID = "replacement.damage.quantity.v1"
@@ -341,18 +340,18 @@ def _event_conditions(
     # Unpreventable damage remains positive, so CR 615.12 still applies every
     # applicable prevention effect once without reducing the amount.
     result: dict[str, Any] = {"amount": {"not_in": [0]}}
-    source = shared_relation_predicate(
-        condition.source_controller_relation,
-        context.source_controller,
-    )
-    if source is not None:
-        result["source_controller"] = source
-    target = shared_relation_predicate(
-        condition.target_controller_relation,
-        context.source_controller,
-    )
-    if target is not None:
-        result["target_controller"] = target
+    if condition.source_controller_relation != "any":
+        result["source_controller"] = (
+            {"eq": context.source_controller}
+            if condition.source_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
+    if condition.target_controller_relation != "any":
+        result["target_controller"] = (
+            {"eq": context.source_controller}
+            if condition.target_controller_relation == "source_controller"
+            else {"not_in": [context.source_controller, None]}
+        )
     if condition.target_kinds:
         result["target_kind"] = {"in": list(condition.target_kinds)}
     if condition.source_types_all:

@@ -19,11 +19,13 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_09 import (
-    shared_total_controlled_creature_power,
+from ..target_predicates import (
+    controlled_creature_refs_unsorted,
+    legal_battlefield_creature_refs_unsorted,
 )
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -111,10 +113,48 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
 
 
-from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
+
+
+from .effective_stats import effective_power_raw as _effective_power_raw
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
@@ -261,17 +301,30 @@ def total_controlled_creature_power(
     turn_sequence: int | None = None,
 ) -> int:
     """Return the total effective power of creatures controlled by ``controller_seat``."""
-    return shared_total_controlled_creature_power(
-        host_or_query, controller_seat, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
-        is_creature_fn=_is_creature_card,
-        power_fn=lambda h, c: p2_b5_05_effective_power(h, c, turn_sequence=turn_sequence),
+    if not controller_seat:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller_seat,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(p2_b5_05_effective_power(host_or_query, c, turn_sequence=turn_sequence)),
+        )
+        for oid, c in cards.items()
+        if _on_battlefield(c) and _card_controller(c) == controller_seat and _is_creature_card(host_or_query, c)
     )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def legal_creatures_for_a_good_day_to_die(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -283,7 +336,7 @@ def legal_controlled_creatures_for_cantankerous_captain(
     controller_seat: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller_seat``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller_seat,
         on_battlefield_fn=_on_battlefield,

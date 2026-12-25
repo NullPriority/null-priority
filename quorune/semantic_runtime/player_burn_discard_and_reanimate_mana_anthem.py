@@ -20,8 +20,11 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -123,7 +126,7 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 
 def _active_in_game_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -186,7 +189,17 @@ def _card_in_player_zone(
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, coerce_iterables=True, missing_zones_error=SemanticNodeError)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    if pstate is None:
+        raise SemanticNodeError("PlayerState for '?' lacks mutable zones dict")
+    return zone_list(
+        pstate,
+        zone_name,
+        ensure=True,
+        coerce="iterables",
+        missing_zones_error=SemanticNodeError,
+    )  # type: ignore[return-value]
 
 
 def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -201,7 +214,7 @@ def _is_planeswalker_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, check_phased_out=True, casefold_zone=True, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, check_phased_out=True, casefold_zone=True, type_parts_fn=_card_type_parts)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

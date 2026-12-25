@@ -15,10 +15,17 @@ from ..entity_models import StackItem
 from ..ring_state import commit_ring_bearer_choice
 from ..ring_model import RING_TEMPTED_EVENT, RingBearerChoicePlan
 from ..rules.p2_common import non_empty_str
-from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
-from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
+def _card_record(card_db: Any, card: Any) -> Any | None:
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if not oid:
+        return None
+    try:
+        return card_db.by_oracle_id(oid)
+    except Exception:
+        return None
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_37_runtime ===
@@ -122,6 +129,8 @@ def _current_resolving_item(
     actor: str,
     allowed_kinds: frozenset[str],
 ) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,
@@ -698,7 +707,13 @@ def apnap_order(seats: Sequence[str], active_seat: str) -> tuple[str, ...]:
 
 def tally_galadriel_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:
     """Count ``dominion`` and ``guidance`` votes from ordered ``(seat, choice)`` pairs."""
-    return shared_tally_two_way_votes(ballots, ("dominion", "guidance"), label="Galadriel")
+    counts = {"dominion": 0, "guidance": 0}
+    for _seat, choice in ballots:
+        key = str(choice).casefold()
+        if key not in counts:
+            raise ValueError(f"Invalid Galadriel vote choice: {choice!r}")
+        counts[key] += 1
+    return counts
 
 
 def galadriel_outcome(ballots: Sequence[tuple[str, str]]) -> str:

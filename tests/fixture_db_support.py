@@ -240,12 +240,13 @@ def attach_fixture_db_deck(
     commander: str = DEFAULT_BOUND_COMMANDER,
     land: str = "Generic Bound Plains",
     land_count: int = 30,
+    db: CardDatabase | None = None,
 ) -> None:
     """Attach ``db``, default capability ``registry``, and a 2-entry ``deck``."""
     from quorune.deck import DeckDefinition, DeckEntry
     from quorune.rules.capabilities import load_default_capability_registry
 
-    cls.db = CardDatabase(db_path)
+    cls.db = db if db is not None else CardDatabase(db_path)
     cls.registry = load_default_capability_registry()
     cls.deck = DeckDefinition(
         deck_name,

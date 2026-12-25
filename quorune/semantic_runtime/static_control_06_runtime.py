@@ -9,7 +9,37 @@ from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
 from .intents import IntentPlan
 from ..connive import (
     CONNIVE_CAPABILITY,
@@ -29,9 +59,46 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from .semantic_runtime_helpers_03 import (
+    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
+    shared_resolve_state_87928090 as _shared_resolve_state,
+)
+
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = _shared_resolve_state(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_shared_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
+def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
+    oid = str(getattr(card, "object_id", "") or "")
+    ref = str(getattr(card, "ref", "") or "")
+    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
+from ..target_predicates import controlled_creature_refs_unsorted
 from ..mana import shared_spend_generic_mana
 
 
@@ -101,11 +168,6 @@ P2_B2_26_OPS: frozenset[str] = frozenset({
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
-from .semantic_runtime_helpers_06 import (
-    shared_draw_one_card_via_move,
-    shared_move_card_to_zone_zto_fallback,
-    shared_move_card_zone_fallback_ext,
-)
 
 
 # ---------------------------------------------------------------------------
@@ -489,11 +551,48 @@ def _move_card_zone_fallback(
     *,
     owner_seat: str | None = None,
 ) -> bool:
-    return shared_move_card_zone_fallback_ext(state, card, destination, owner_seat=owner_seat, update_battlefield_attrs=False, owner_fn=_card_owner, controller_fn=_card_controller, remove_from_zone_list_fn=_remove_from_zone_list)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    players = getattr(state, "players", None) or {}
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_owner = _card_owner(card)
+    old_ctrl = _card_controller(card)
+    for seat_key in (old_owner, old_ctrl):
+        pstate = players.get(seat_key)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
+            _remove_from_zone_list(zones[old_zone], card)
+
+    dst_seat = owner_seat or old_owner
+    dst_pstate = players.get(dst_seat) or players.get(old_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            dst_list = zones.get(destination)
+            if isinstance(dst_list, list):
+                _remove_from_zone_list(dst_list, card)
+                dst_list.append(oid)
+    card.zone = destination
+    return True
 
 
 def _move_card_to_zone(sink: Any, card: Any, destination: str) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, pass_controller_to_fallback=False, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    state = _resolve_state(sink)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        owner.move_card(oid, destination)
+        return True
+    except Exception:
+        pass
+    return _move_card_zone_fallback(state, card, destination, owner_seat=_card_owner(card))
 
 
 def _draw_one_card(sink: Any, seat: str) -> tuple[str | None, bool]:
@@ -501,7 +600,28 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[str | None, bool]:
 
     Returns ``(drawn_ref, empty_library)``.
     """
-    return shared_draw_one_card_via_move(sink, seat, card_by_id_or_ref_fn=_card_by_object_id_or_ref, move_card_to_zone_fn=_move_card_to_zone, return_empty_flag=True, append_missing_to_hand=True)
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return (None, True)
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return (None, True)
+    lib = zones.get("library")
+    if not isinstance(lib, list) or not lib:
+        return (None, True)
+    top_id = str(lib[0])
+    card = _card_by_object_id_or_ref(state, top_id)
+    if card is None:
+        lib.pop(0)
+        hand = zones.get("hand")
+        if isinstance(hand, list):
+            hand.append(top_id)
+        return (top_id, False)
+    _move_card_to_zone(sink, card, "hand")
+    ref = str(getattr(card, "ref", "") or top_id)
+    return (ref, False)
 
 
 def _discard_one_card(
@@ -691,7 +811,7 @@ def legal_creatures_for_unstable_experiment(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of phased-in creatures controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,
@@ -809,7 +929,7 @@ def bind_p2_b5_18_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_18_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_18_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_18_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

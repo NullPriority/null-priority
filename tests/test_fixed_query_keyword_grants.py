@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -2631,7 +2632,8 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'source-counter-anthems.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/source-counter-anthem-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Source-counter anthem', land_count=18)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Source-counter anthem', land_count=18, db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -2723,7 +2725,8 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "qualified-keyword-grant-cards.json",
             fixtures / "announced-x-activation-cards.json",
         ], path)
-        attach_fixture_db_deck(cls, path, 'Qualified grants', land_count=18)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Qualified grants', land_count=18, db=cls.db)
 
     def test_other_countered_creatures_receive_only_the_printed_keyword(self):
         for index, (name, mana, keyword) in enumerate((

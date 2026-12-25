@@ -26,12 +26,24 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
-from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _get_player_stats
+
+
+def _get_player_stats(state: Any, seat: str) -> dict[str, Any] | None:
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    stats = getattr(pstate, "stats", None)
+    if not isinstance(stats, dict):
+        stats = {}
+        pstate.stats = stats
+    return stats
+
+
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
+from ..characteristic_evaluation import type_parts
 from .draw_replacements import draw_one_card
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b1_15_runtime ===
@@ -858,7 +870,16 @@ P2_B5_52_OPS: frozenset[str] = frozenset(
 
 
 def _is_human(host_or_query: Any, card: Any) -> bool:
-    return shared_has_subtype_annotation_fallback(host_or_query, card, "human", type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if tl and "human" in type_parts(tl)[1]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        subtypes = annotations.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)):
+            if any(str(st).lower() == "human" for st in subtypes):
+                return True
+    return False
 
 
 def _is_token(card: Any) -> bool:
@@ -904,7 +925,11 @@ def _add_mana_to_pool(state: Any, actor: str, color: str) -> None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> None:
-    shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    counters["+1/+1"] = int(counters.get("+1/+1", 0)) + amount
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.model import CardInstance, Event, GameState, StackItem
+from fake_runtime_support import ConfigurableEventSink
+from quorune.model import CardInstance, GameState, StackItem
 from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
@@ -67,29 +68,9 @@ class _FakeCardDb:
         return SimpleNamespace(**data)
 
 
-class _TestSink:
-    def __init__(self, state: GameState, card_db: _FakeCardDb) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        eid = self._next_event_id
-        self._next_event_id += 1
-        self.state.events.append(
-            Event(
-                event_id=eid,
-                revision=eid,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _TestSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
 
 
 def _make_card(

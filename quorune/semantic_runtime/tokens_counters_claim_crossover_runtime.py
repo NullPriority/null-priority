@@ -24,9 +24,39 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..rules.activation_costs import FixedTapCostCandidate
 from .context import SemanticNodeError, shared_bind_versioned_actor_source, shared_player_stats
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
+from ..target_predicates import controlled_creature_refs_unsorted
+from .zone_move_intent import shared_move_card_to_zone
 from ..rules.p2_host_helpers import active_seat
 
 if TYPE_CHECKING:
@@ -136,31 +166,41 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .semantic_runtime_helpers_03 import (
+    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
+    shared_resolve_state_87928090 as _shared_resolve_state,
+)
 
 
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_06 import shared_move_card_to_zone_zto_fallback
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = _shared_resolve_state(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
 
-
-def _move_card_zone_fallback(
-    state: Any,
-    card: Any,
-    destination: str,
-    *,
-    owner_seat: str | None = None,
-    controller: str | None = None,
-) -> bool:
-    return shared_move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=owner_seat,
-        controller=controller,
-        owner_fn=_card_owner,
-        controller_fn=_card_controller,
-        remove_from_zone_list_fn=_remove_from_zone_list,
-    )
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_shared_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
 
 
 def _move_card_to_zone(
@@ -171,7 +211,14 @@ def _move_card_to_zone(
     controller: str | None = None,
     exiling_controller: str | None = None,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, exiling_controller=exiling_controller, handle_exile=True, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    target_ctrl = (controller or _card_owner(card)) if destination == "battlefield" else controller
+    return shared_move_card_to_zone(
+        sink,
+        card,
+        destination,
+        controller=target_ctrl,
+        exiling_controller=exiling_controller,
+    )
 
 
 def _create_treasure_token(sink: Any, controller: str, source_ref: str) -> Any:
@@ -291,7 +338,7 @@ def validate_and_pay_teamwork(
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``actor``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         actor,
         on_battlefield_fn=_on_battlefield,
@@ -424,7 +471,7 @@ def bind_p2_b5_20_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_20_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_20_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_20_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

@@ -18,10 +18,7 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
-from .semantic_runtime_helpers_04 import shared_card_keywords_lower
-from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_11 import shared_gain_life
+from .card_type_queries import card_record_for as shared_card_record_for
 
 
 # === p2_b2_03_runtime ===
@@ -105,11 +102,16 @@ _SOLDIER_TOKEN_CHARACTERISTICS = FrozenMap({
 })
 
 
-from .semantic_runtime_helpers_04 import shared_require_resolving_item as _shared_require_resolving_item
-
-
 def _require_resolving_item(sink: Any, *, actor: str, stack_ref: str, label: str) -> Any:
-    return _shared_require_resolving_item(sink, stack_ref, actor, label)
+    item = sink.state.stack[-1] if sink.state.stack else None
+    if (
+        item is None
+        or item.ref != stack_ref
+        or item.controller != actor
+        or item.context.get("currently_resolving") is not True
+    ):
+        raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return item
 
 
 def _normalize_entries(raw: Any, label: str) -> tuple[tuple[str, str, str], ...]:
@@ -902,42 +904,124 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from ..characteristic_evaluation import type_parts
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_effective_int_stat_with_riders,
-    shared_is_battlefield_creature,
-)
+from ..object_query import is_battlefield_creature
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_lower(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        current_turn_sequence_fn=_current_turn_sequence,
-    )
+    keywords: set[str] = set()
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        keywords.update(str(k).lower() for k in raw)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_kw = ann.get("keywords")
+        if isinstance(ann_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in ann_kw)
+        if ann.get("indestructible"):
+            keywords.add("indestructible")
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_kw = getattr(rec, "keywords", None)
+        if isinstance(rec_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in rec_kw)
+        ot = str(getattr(rec, "oracle_text", None) or "").lower()
+        if "indestructible" in ot:
+            keywords.add("indestructible")
+    state = _resolve_state(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = _current_turn_sequence(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        for entry in state_ann:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            granted = entry.get("granted_keywords")
+            if isinstance(granted, (list, tuple, set, frozenset)):
+                keywords.update(str(k).lower() for k in granted)
+    return keywords
 
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
     """Compute effective power/toughness including counters and Layer 7c deltas."""
-    return shared_effective_int_stat_with_riders(
-        host_or_query, card, stat,
-        record_for_fn=_card_record_for,
-        resolve_state_fn=_resolve_state,
-        current_turn_fn=_current_turn_sequence,
-    )
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                return val
+        except Exception:
+            base = None
+    if base is None:
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+                break
+    counters = getattr(card, "counters", None) or {}
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    total = (base if base is not None else 0) + cnet
+    state = _resolve_state(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = _current_turn_sequence(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        delta_key = f"{stat}_delta"
+        for entry in state_ann:
+            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            d = entry.get(delta_key)
+            if isinstance(d, int) and not isinstance(d, bool):
+                total += d
+    return total
 
 
 
@@ -958,13 +1042,16 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:
-    return shared_gain_life(
-        sink,
-        seat,
-        amount,
-        state=_resolve_state(sink),
-        require_in_game=True,
-    )
+    if amount <= 0:
+        return 0
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None or not bool(getattr(pstate, "in_game", True)):
+        return 0
+    current = int(getattr(pstate, "life", 0) or 0)
+    pstate.life = current + amount
+    return amount
 
 
 # ---------------------------------------------------------------------------

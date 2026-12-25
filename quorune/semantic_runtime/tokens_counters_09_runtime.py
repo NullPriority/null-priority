@@ -13,7 +13,37 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
 from .intents import IntentPlan, PlacePlayerCountersIntent, ZoneMoveIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -26,14 +56,16 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        return counters
+    counters = {}
+    setattr(card, "counters", counters)
+    return counters
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import shared_move_card_zone_fallback
-from .semantic_runtime_helpers_06 import (
-    shared_draw_one_card_via_move,
-    shared_move_card_to_zone_zto_fallback,
-)
+from .zone_move_intent import shared_move_card_to_zone
 
 
 # === p2_b1_17_runtime ===
@@ -844,35 +876,6 @@ P2_B5_32_OPS: frozenset[str] = frozenset(
 
 
 
-def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    ref = str(getattr(card, "ref", "") or "")
-    for idx in range(len(zone_list) - 1, -1, -1):
-        entry = zone_list[idx]
-        if entry == oid or (ref and entry == ref) or entry is card:
-            zone_list.pop(idx)
-
-
-def _move_card_zone_fallback(
-    state: Any,
-    card: Any,
-    destination: str,
-    *,
-    owner_seat: str | None = None,
-    controller: str | None = None,
-) -> bool:
-    return shared_move_card_zone_fallback(
-        state,
-        card,
-        destination,
-        owner_seat=owner_seat,
-        controller=controller,
-        owner_fn=_card_owner,
-        controller_fn=_card_controller,
-        remove_from_zone_list_fn=_remove_from_zone_list,
-    )
-
-
 def _move_card_to_zone(
     sink: Any,
     card: Any,
@@ -880,12 +883,30 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, handle_battlefield=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    target_ctrl = (controller or _card_owner(card)) if destination == "battlefield" else controller
+    return shared_move_card_to_zone(sink, card, destination, controller=target_ctrl)
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
     """Draw a single card from ``seat``'s library into their hand."""
-    return shared_draw_one_card_via_move(sink, seat, card_by_id_or_ref_fn=_card_by_object_id_or_ref, move_card_to_zone_fn=_move_card_to_zone, include_object_id_fallback=True)
+    state = _resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return None
+    lib = zones.get("library")
+    if not isinstance(lib, list) or not lib:
+        return None
+    top_id = str(lib[0])
+    card = _card_by_object_id_or_ref(state, top_id)
+    if card is None:
+        lib.pop(0)
+        return top_id
+    _move_card_to_zone(sink, card, "hand")
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or top_id)
 
 
 def _create_robot_villain_token(sink: Any, controller: str, source_ref: str) -> Any:
@@ -1013,7 +1034,7 @@ def bind_p2_b5_32_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_32_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_32_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_32_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping) and op == STRATEGIC_INTERVENTION_OP:

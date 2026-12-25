@@ -41,6 +41,7 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
 from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from fake_runtime_support import FakeEventSink
 from stub_state_support import StubAnnotatedPlayer, StubCard, StubState as _StubState
 
 INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
@@ -61,9 +62,7 @@ class _StubCard(StubCard):
             self.owner = self.controller
 
 
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
+_StubHost = FakeEventSink
 
 
 def _make_state(*, include_forest: bool = True) -> _StubState:

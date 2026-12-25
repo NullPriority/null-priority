@@ -10,16 +10,63 @@ from typing import Any, Mapping
 from dataclasses import dataclass
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
-from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
+def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:
+    keywords = {str(k).casefold() for k in host._combat_keywords(card)}
+    if "shroud" in keywords:
+        return False
+    if "hexproof" in keywords and card.controller != actor:
+        return False
+    return True
+def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
+    src_oid = str(getattr(item, "source_object_id", None) or "")
+    src_lid = str(
+        getattr(item, "source_logical_object_id", None)
+        or (item.context or {}).get("source_logical_object_id")
+        or ""
+    )
+    if src_oid and not src_lid:
+        src_card = host.state.cards.get(src_oid)
+        if src_card is not None:
+            src_lid = src_card.logical_object_id
+    return src_oid, src_lid
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from ..rules.p2_host_helpers import lookup_card_by_ref
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_17_runtime ===
@@ -127,6 +174,8 @@ _MUTANT_TOKEN_CHARACTERISTICS: dict[str, Any] = {
 
 
 def _require_resolving_stack_item(sink: Any, stack_ref: str, actor: str, label: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,
@@ -397,10 +446,8 @@ class CurseOfFenricCh2Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "Curse of Fenric ch2 intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Curse of Fenric ch2 intent requires nonempty identities")
 
 
 def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent) -> str | None:

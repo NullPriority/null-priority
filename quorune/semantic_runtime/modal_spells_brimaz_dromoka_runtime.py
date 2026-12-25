@@ -103,10 +103,25 @@ def _non_empty_str(value: Any, *, field: str) -> str:
 
 
 def _lookup_card_record(card_db: Any, card_or_row: Any) -> Any | None:
-    return shared_lookup_card_record(
-        card_db, card_or_row, db_is_direct=True,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"), ("lookup", "name")),
-    )
+    if card_or_row is None or card_db is None:
+        return None
+    name = getattr(card_or_row, "printed_name", None) or getattr(card_or_row, "name", None)
+    for method_name, arg in (
+        ("by_oracle_id", getattr(card_or_row, "oracle_id", None)),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(card_db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _types_and_subtypes(obj: Any, card_db: Any = None) -> tuple[set[str], set[str]]:
@@ -235,11 +250,11 @@ def phyrexian_died_under_control_this_turn(
     return False
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-    shared_creature_effective_power,
-)
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 
 
 def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:
@@ -251,11 +266,30 @@ def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:
 
 def _creature_effective_power(sink: Any, card: Any) -> int:
     """Compute a creature's current power including +1/+1 and -1/-1 counters."""
-    return shared_creature_effective_power(
-        sink, card,
-        record_for_fn=lambda h, c: _lookup_card_record(h.card_db, c) if getattr(h, "card_db", None) is not None else None,
-        min_zero=True,
-    )
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None and getattr(sink, "card_db", None) is not None:
+        rec = _lookup_card_record(sink.card_db, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return max(0, base)
 
 
 def _apply_damage_to_creature(sink: Any, target: Any, amount: int) -> None:

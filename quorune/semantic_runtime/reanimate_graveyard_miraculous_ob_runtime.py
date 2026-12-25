@@ -19,7 +19,7 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .context import (
     shared_plus_minus_counter_delta,
@@ -83,7 +83,32 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _car
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e62f1e85 as _card_types
+
+def _card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
+    from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = shared_card_record_for_232dc343(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
+
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    from ..characteristic_evaluation import type_parts as _type_parts
+    tl = _card_type_line_e7000627(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = _type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -116,7 +141,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_05 import shared_iter_player_riders
 
 
 def _record_rider_on_state(
@@ -139,7 +163,18 @@ def _record_rider_on_state(
 
 
 def _iter_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
-    return shared_iter_player_riders(state, stats_key)
+    riders: list[Mapping[str, Any]] = []
+    players = getattr(state, "players", None) or {}
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, Mapping):
+            continue
+        bucket = stats.get(stats_key)
+        if isinstance(bucket, list):
+            for entry in bucket:
+                if isinstance(entry, Mapping):
+                    riders.append(entry)
+    return riders
 
 
 def _base_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
@@ -329,7 +364,7 @@ def legal_own_graveyard_creatures(
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of creatures currently on the battlefield."""
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )

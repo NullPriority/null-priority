@@ -10,7 +10,6 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
@@ -19,12 +18,7 @@ from ..continuous_effect_state import (
 )
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
-from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .library_shuffle import deterministic_shuffle
-from .semantic_runtime_helpers_11 import (
-    shared_extract_x_value,
-)
 
 
 # === p2_b2_13_runtime ===
@@ -107,11 +101,18 @@ def _card_is_land(host: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    return int(shared_card_mana_value(
-        host, card, sources=("eff_cost", "eff_mv"),
-        mv_from_cost_fn=mana_value_from_cost, hybrid_max=True,
-        exact_int_float_type=True, clamp_nonneg=True,
-    ))
+    if card is None:
+        return 0
+    eff = host._effective_card_data(card)
+    raw_cost = eff.get("mana_cost")
+    if isinstance(raw_cost, str) and raw_cost.strip():
+        return max(0, int(mana_value_from_cost(raw_cost, hybrid_max=True)))
+    raw_mv = eff.get("mana_value")
+    if type(raw_mv) is int:
+        return max(0, raw_mv)
+    if type(raw_mv) is float:
+        return max(0, int(raw_mv))
+    return 0
 
 
 def _spell_damage_source_snapshot(host: Any, item: Any, fallback_name: str) -> Any:
@@ -501,10 +502,8 @@ class EnsnaredMaraFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "Ensnared by the Mara free-cast intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Ensnared by the Mara free-cast intent requires nonempty identities")
 
 
 def execute_ensnared_mara_free_cast_intent(
@@ -598,10 +597,8 @@ class GreatIntelligenceFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "Great Intelligence free-cast intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Great Intelligence free-cast intent requires nonempty identities")
 
 
 def execute_great_intelligence_free_cast_intent(
@@ -634,10 +631,8 @@ class HuntedByTheFamilyTransformIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "Hunted by The Family transform intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Hunted by The Family transform intent requires nonempty identities")
 
 
 def execute_hunted_by_the_family_transform_intent(
@@ -718,10 +713,8 @@ class HuntedByTheFamilyCopyTokenIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "Hunted by The Family copy-token intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Hunted by The Family copy-token intent requires nonempty identities")
 
 
 def execute_hunted_by_the_family_copy_token_intent(
@@ -886,10 +879,18 @@ def legal_players(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> list[Any]:
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=is_creature_card,
-        check_phased_out=True, sorted_refs=True, return_cards=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    results = [
+        card
+        for card in cards.values()
+        if getattr(card, "zone", None) == "battlefield"
+        and not getattr(card, "phased_out", False)
+        and str(getattr(card, "ref", "") or "")
+        and is_creature_card(host_or_query, card)
+    ]
+    results.sort(key=lambda c: str(c.ref))
+    return results
 
 
 def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:
@@ -907,14 +908,24 @@ def controlled_zombies(host_or_query: Any, player: str) -> list[Any]:
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any] | None = None) -> int:
-    return shared_extract_x_value(
-        item,
-        raw_effect,
-        effect_keys=("_x_value", "x_value", "chosen_x", "x"),
-        context_keys=("x_value", "chosen_x", "cast_x", "x"),
-        item_attrs=("x_value", "chosen_x"),
-        strict_int=True,
-    )
+    if isinstance(raw_effect, Mapping):
+        for key in ("_x_value", "x_value", "chosen_x", "x"):
+            if key in raw_effect:
+                val = raw_effect.get(key)
+                if type(val) is int and val >= 0:
+                    return val
+    ctx = getattr(item, "context", None)
+    if isinstance(ctx, Mapping):
+        for key in ("x_value", "chosen_x", "cast_x", "x"):
+            if key in ctx:
+                val = ctx.get(key)
+                if type(val) is int and val >= 0:
+                    return val
+    for attr in ("x_value", "chosen_x"):
+        val = getattr(item, attr, None)
+        if type(val) is int and val >= 0:
+            return val
+    return 0
 
 
 def _log_event(

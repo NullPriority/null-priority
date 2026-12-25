@@ -17,16 +17,7 @@ from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_query,
-    shared_card_mana_value_lookup,
-)
 from .event_logging import emit_log_with_annotation
-from .semantic_runtime_helpers_09 import (
-    shared_card_by_ref,
-    shared_has_keyword_local,
-)
-from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
 
 # === p2_b2_11_runtime ===
@@ -679,7 +670,18 @@ def _all_player_ids(obj: Any) -> list[str]:
 
 
 def _card_by_ref(obj: Any, ref: str) -> Any | None:
-    return shared_card_by_ref(_state(obj), ref, match_object_id=True, stringify=True, require_mapping=True)
+    if not ref:
+        return None
+    cards = getattr(_state(obj), "cards", None)
+    if not isinstance(cards, Mapping) or not cards:
+        return None
+    needle = str(ref)
+    for card in cards.values():
+        if str(getattr(card, "ref", None)) == needle:
+            return card
+        if str(getattr(card, "object_id", None)) == needle:
+            return card
+    return None
 
 
 def _card_type_line(card: Any, db: Any | None = None) -> str:
@@ -705,27 +707,85 @@ def _card_type_line(card: Any, db: Any | None = None) -> str:
 
 
 def _card_mana_value(card: Any, db: Any | None = None) -> float:
-    return float(shared_card_mana_value_lookup(
-        db, card,
-        record_for_fn=lambda d, c: d.lookup(getattr(c, "printed_name", None) or getattr(c, "name", None)) if d is not None and (getattr(c, "printed_name", None) or getattr(c, "name", None)) else None,
-        sources=("card", "ann", "rec"), keys=("mana_value", "cmc"),
-        return_type="float", default=0.0, allow_str_float=True, first_non_none=True,
-    ))
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            rec_name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            obj = db.lookup(rec_name) if db is not None and rec_name else None
+            if obj is None:
+                continue
+            is_map = False
+        for key in ("mana_value", "cmc"):
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if val is None:
+                continue
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+            if isinstance(val, str):
+                try:
+                    return float(int(float(val.strip())))
+                except ValueError:
+                    return 0.0
+            return 0.0
+    return 0.0
 
 
 def _card_colors(card: Any, db: Any | None = None) -> set[str]:
-    return shared_card_colors_query(
-        type("_DB", (), {"card_db": db})(), card,
-        sources=("card", "ann", "db"), mode="first", return_type="set", allowed=COLORS_FIVE,
-    )
+    if card is None:
+        return set()
+    vals: Any = None
+    cc = getattr(card, "colors", None)
+    if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+        vals = cc
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            ac = ann.get("colors")
+            if isinstance(ac, (list, tuple, set, frozenset)):
+                vals = ac
+    if vals is None:
+        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+        if db is not None and name and hasattr(db, "lookup"):
+            try:
+                rec = db.lookup(str(name))
+                rc = getattr(rec, "colors", None) if rec is not None else None
+                if isinstance(rc, (list, tuple, set, frozenset)):
+                    vals = rc
+            except Exception:
+                pass
+    if vals is None:
+        return set()
+    return {n for item in vals if (n := str(item).strip().upper()) and n in COLORS_FIVE}
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
-    return shared_has_keyword_local(card, "indestructible", db=db, ann_first=False, ann_truthy=True)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
+        return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
+            except Exception:
+                pass
+    return False
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:
-    return shared_is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(card, db, PERMANENT_TYPES, type_line_fn=_card_type_line, lowercase_types=True)
 
 
 def _is_multicolored(card: Any, db: Any | None = None) -> bool:

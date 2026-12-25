@@ -39,9 +39,7 @@ from .semantic_runtime_helpers_02 import (
     shared_current_turn_sequence_3606e6e2 as _current_turn_sequence,
 )
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
-from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,16 +88,14 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _iter_state_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards_mapping_only(host_or_query, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None)
+    if isinstance(cards, Mapping):
+        return list(cards.values())
+    return []
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_is_legal_creature_target as _shared_is_legal_creature_target,
-)
-from .semantic_runtime_helpers_05 import (
-    shared_iter_state_cards_mapping_only,
-    shared_legal_creature_target_refs,
-)
+from ..target_protection import is_legal_creature_target as _shared_is_legal_creature_target
 
 
 def is_legal_creature_target(
@@ -135,7 +131,16 @@ def legal_creature_target_refs(
     controller: str = "",
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    return shared_legal_creature_target_refs(host_or_query, iter_state_cards_fn=_iter_state_cards, is_legal_target_fn=is_legal_creature_target, controller=controller, source_ref=source_ref)
+    refs: list[str] = []
+    for card in _iter_state_cards(host_or_query):
+        if is_legal_creature_target(
+            host_or_query,
+            card,
+            controller=controller,
+            source_ref=source_ref,
+        ):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_opponent_creature_refs(
@@ -144,12 +149,18 @@ def legal_opponent_creature_refs(
     *,
     source_ref: str = "",
 ) -> tuple[str, ...]:
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        predicate_fn=lambda hq, c: is_legal_opponent_creature_target(
-            hq, c, controller=controller, source_ref=source_ref
-        ),
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        if is_legal_opponent_creature_target(
+            host_or_query, card, controller=controller, source_ref=source_ref
+        ):
+            ref = str(card.ref)
+            if ref not in seen:
+                seen.add(ref)
+                refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_player_seats(host_or_query: Any) -> tuple[str, ...]:
@@ -211,16 +222,30 @@ def _return_card_to_owner_hand(sink: Any, state: Any, card: Any) -> str:
 
 
 def _draw_cards_for_player(sink: Any, state: Any, seat: str, count: int) -> list[str]:
-    result = shared_draw_cards_for_player(
-        sink,
-        state,
-        seat,
-        count,
-        return_refs=True,
-        set_controller=True,
-        dedup_hand=True,
-    )
-    return list(result) if isinstance(result, list) else []
+    if count <= 0:
+        return []
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        draw_fn(seat, count)
+        return []
+    player = state.players.get(seat)
+    if player is None:
+        return []
+    lib = player.zones.setdefault("library", [])
+    hand = player.zones.setdefault("hand", [])
+    drawn_refs: list[str] = []
+    for _ in range(count):
+        if not lib:
+            break
+        oid = lib.pop(0)
+        card = state.cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+            card.controller = seat
+        if oid not in hand:
+            hand.append(oid)
+        drawn_refs.append(str(getattr(card, "ref", oid) if card is not None else oid))
+    return drawn_refs
 
 
 # ---------------------------------------------------------------------------

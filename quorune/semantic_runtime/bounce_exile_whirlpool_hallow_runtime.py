@@ -23,9 +23,38 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError, shared_bind_versioned_actor_source
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_10 import shared_top_library_card
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,7 +153,32 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_card_mana_value_with_cost_fallback(host_or_query, card, record_for_fn=_lookup_card_record, mana_value_from_cost_fn=_mana_value_from_cost)
+    for attr in ("mana_value", "cmc"):
+        raw = getattr(card, attr, None)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            return int(raw)
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        for key in ("mana_value", "cmc"):
+            raw = annotations.get(key)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
+        cost = annotations.get("mana_cost")
+        if isinstance(cost, str) and cost:
+            return _mana_value_from_cost(cost)
+    cost = getattr(card, "mana_cost", None)
+    if isinstance(cost, str) and cost:
+        return _mana_value_from_cost(cost)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return int(raw)
+        rec_cost = getattr(rec, "mana_cost", None)
+        if isinstance(rec_cost, str) and rec_cost:
+            return _mana_value_from_cost(rec_cost)
+    return 0
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
@@ -136,15 +190,47 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 from ..counter_state import ensure_card_counters_dict as _ensure_counters_dict
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
-
-
-from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_with_cost_fallback,
-    shared_move_card_to_zone_zto_fallback,
-    shared_move_card_zone_fallback_ext,
+from .semantic_runtime_helpers_03 import (
+    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
+    shared_resolve_state_87928090 as _shared_resolve_state,
 )
+
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = _shared_resolve_state(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_shared_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
+
+
+def _remove_from_zone_list(zone_list: list[Any], card: Any) -> None:
+    oid = str(getattr(card, "object_id", "") or "")
+    ref = str(getattr(card, "ref", "") or "")
+    zone_list[:] = [x for x in zone_list if x != oid and x != ref]
 
 
 def _move_card_zone_fallback(
@@ -156,7 +242,40 @@ def _move_card_zone_fallback(
     controller: str | None = None,
     to_top: bool = False,
 ) -> bool:
-    return shared_move_card_zone_fallback_ext(state, card, destination, owner_seat=owner_seat, controller=controller, to_top=to_top, owner_fn=_card_owner, controller_fn=_card_controller, remove_from_zone_list_fn=_remove_from_zone_list)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    players = getattr(state, "players", None) or {}
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_owner = _card_owner(card)
+    old_ctrl = _card_controller(card)
+    for seat_key in (old_owner, old_ctrl):
+        pstate = players.get(seat_key)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
+            _remove_from_zone_list(zones[old_zone], card)
+
+    dst_seat = owner_seat or old_owner
+    if destination == "battlefield" and controller:
+        dst_seat = controller
+    dst_pstate = players.get(dst_seat) or players.get(old_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            dst_list = zones.get(destination)
+            if isinstance(dst_list, list):
+                _remove_from_zone_list(dst_list, card)
+                if to_top:
+                    dst_list.insert(0, oid)
+                else:
+                    dst_list.append(oid)
+    card.zone = destination
+    if destination == "battlefield":
+        card.controller = controller or old_owner
+        card.tapped = False
+    return True
 
 
 def _move_card_to_zone(
@@ -168,13 +287,51 @@ def _move_card_to_zone(
     exiling_controller: str | None = None,
     to_top: bool = False,
 ) -> bool:
-    return shared_move_card_to_zone_zto_fallback(sink, card, destination, controller=controller, exiling_controller=exiling_controller, to_top=to_top, handle_exile=True, handle_battlefield=True, short_circuit_library_top=True, pass_to_top_to_fallback=True, owner_fn=_card_owner, fallback_fn=_move_card_zone_fallback)
+    state = _resolve_state(sink)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
+        return False
+    if destination == "library" and to_top:
+        return _move_card_zone_fallback(
+            state, card, "library", owner_seat=_card_owner(card), to_top=True
+        )
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        if destination == "exile":
+            owner.move_card(oid, "exile", exiling_controller=exiling_controller)
+        elif destination == "battlefield":
+            owner.move_card(oid, "battlefield", controller=controller or _card_owner(card))
+        else:
+            owner.move_card(oid, destination)
+        return True
+    except Exception:
+        pass
+    return _move_card_zone_fallback(
+        state,
+        card,
+        destination,
+        owner_seat=_card_owner(card),
+        controller=controller,
+        to_top=to_top,
+    )
 
 
 def _top_library_card(state: Any, seat: str) -> Any | None:
-    return shared_top_library_card(
-        state, seat, require_list=True, card_lookup_fn=_card_by_object_id_or_ref,
-    )
+    if state is None:
+        return None
+    players = getattr(state, "players", None)
+    pstate = players.get(seat) if isinstance(players, Mapping) else None
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, Mapping):
+        return None
+    lib = zones.get("library")
+    if not isinstance(lib, list) or not lib:
+        return None
+    return _card_by_object_id_or_ref(state, str(lib[0]))
 
 
 def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str:
@@ -212,7 +369,7 @@ def _place_library_card(state: Any, seat: str, card: Any, placement: str) -> str
 
 def legal_creatures_for_whirlpool_whelm(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_card,
@@ -355,7 +512,7 @@ def bind_p2_b5_02_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_02_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_02_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_02_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

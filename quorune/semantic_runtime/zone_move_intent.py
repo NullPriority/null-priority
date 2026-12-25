@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import inspect
-from typing import Any, Literal, Mapping, TYPE_CHECKING
+from typing import Any, Callable, Literal, Mapping, TYPE_CHECKING
 
 from ..entry_counter_model import EffectEntryCounter
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
@@ -814,4 +814,86 @@ def remove_from_all_player_zones(state: Any, object_id: str) -> None:
         for zone_list in zones.values():
             if isinstance(zone_list, list) and object_id in zone_list:
                 zone_list.remove(object_id)
+
+
+def shared_move_card_to_zone(
+    sink: Any,
+    card: Any,
+    dest_zone: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    tapped: bool | None = None,
+    controller_fn: Callable[[Any], str] | None = None,
+    owner_fn: Callable[[Any], str] | None = None,
+) -> bool:
+    """Move ``card`` to ``dest_zone`` via ``dispatch_zone_move`` without masking errors."""
+    object_id = str(getattr(card, "object_id", "") or "")
+    if not object_id:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            object_id,
+            dest_zone,
+            controller=controller or None,
+            exiling_controller=exiling_controller or None,
+            tapped=tapped,
+        ),
+    ).moved
+
+
+def shared_move_card_to_owner_hand(
+    sink: Any,
+    card: Any,
+    *,
+    controller_fn: Callable[[Any], str] | None = None,
+    owner_fn: Callable[[Any], str] | None = None,
+) -> bool:
+    """Move ``card`` to its owner's hand via ``dispatch_zone_move`` without masking errors."""
+    object_id = str(getattr(card, "object_id", "") or "")
+    if not object_id:
+        return False
+    card_owner = (
+        owner_fn(card)
+        if owner_fn is not None
+        else str(getattr(card, "owner", "") or "")
+    )
+    if not card_owner:
+        return False
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(object_id, "hand", controller=card_owner),
+    ).moved
+
+
+def shared_move_card_to_graveyard(
+    state: Any,
+    card: Any,
+    *,
+    remove_from_all_zones_fn: Callable[[Any, str], None] | None = None,
+    card_owner_fn: Callable[[Any], str] | None = None,
+) -> None:
+    """Move ``card`` into its owner's graveyard and mirror onto ``state.graveyard``."""
+    oid = str(getattr(card, "object_id", "") or "")
+    if oid:
+        if remove_from_all_zones_fn is not None:
+            remove_from_all_zones_fn(state, oid)
+        else:
+            remove_from_all_player_zones(state, oid)
+    card.zone = "graveyard"
+    owner = (
+        card_owner_fn(card)
+        if card_owner_fn is not None
+        else str(getattr(card, "owner", "") or "")
+    )
+    pstate = (getattr(state, "players", None) or {}).get(owner)
+    gy_list = getattr(pstate, "graveyard", None) if pstate is not None else None
+    if isinstance(gy_list, list) and oid and oid not in gy_list:
+        gy_list.append(oid)
+    global_gy = getattr(state, "graveyard", None)
+    if isinstance(global_gy, list) and oid and oid not in global_gy:
+        global_gy.append(oid)
 

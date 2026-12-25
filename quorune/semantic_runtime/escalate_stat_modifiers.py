@@ -17,11 +17,6 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .event_logging import emit_event_with_fallback
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-    shared_is_targetable_by,
-)
 
 # ---------------------------------------------------------------------------
 # Card, capability, op, handler, event, and annotation constants
@@ -234,10 +229,16 @@ def _resolve_card_db(host_or_query: Any) -> Any | None:
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, resolve_db_fn=_resolve_card_db,
-        lookup_order=(("by_oracle_id", "oracle_id_raw"),), catch_all=False,
-    )
+    if card is None:
+        return None
+    db = _resolve_card_db(host_or_query)
+    oracle_id = getattr(card, "oracle_id", None)
+    if db is None or not oracle_id:
+        return None
+    fn = getattr(db, "by_oracle_id", None)
+    if not callable(fn):
+        return None
+    return fn(oracle_id)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -279,9 +280,11 @@ def _keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 def is_legal_creature_target(host_or_query: Any, card: Any, actor: str) -> bool:
     """Return True when ``card`` can legally be targeted by ``actor``."""
-    return is_creature_permanent(host_or_query, card) and shared_is_targetable_by(
-        card, actor, keywords=_keywords_lower(host_or_query, card), fallback_owner=True,
-    )
+    if not is_creature_permanent(host_or_query, card):
+        return False
+    controller = getattr(card, "controller", None) or getattr(card, "owner", None)
+    kws = {str(k).strip().casefold() for k in (_keywords_lower(host_or_query, card) or ())}
+    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
 
 
 def find_card_by_ref(host_or_query: Any, ref: str | None) -> Any | None:
@@ -307,7 +310,9 @@ def legal_creature_target_refs(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def _ensure_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key, create_stats_dict=False)
 
 
 def _append_pt_modifier(

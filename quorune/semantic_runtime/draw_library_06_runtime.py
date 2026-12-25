@@ -15,7 +15,17 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
+def _stack_source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
+    src_oid = item.source_object_id
+    src_lid = item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None
+    if not src_lid and src_oid:
+        source_card = host.state.cards.get(src_oid)
+        if source_card is not None:
+            src_lid = source_card.logical_object_id
+    return (
+        src_oid if isinstance(src_oid, str) and src_oid else None,
+        src_lid if isinstance(src_lid, str) and src_lid else None,
+    )
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c as _current_turn_sequence
@@ -26,11 +36,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_11 import (
-    shared_apply_eot_pt_mod,
-    shared_resolve_target_ref,
-)
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 
 # === p2_b1_13_runtime ===
@@ -657,7 +663,7 @@ P2_B7_37_OPS: frozenset[str] = frozenset(
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ordered(host_or_query, card, steps=("ann", "rec"), record_for_fn=_card_db_entry, require_card=True)
+    return effective_type_line(host_or_query, card)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -689,12 +695,15 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(colors)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def is_green_creature_spell(host_or_query: Any, card: Any) -> bool:
@@ -738,12 +747,33 @@ def _battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    return shared_resolve_target_ref(
-        effect,
-        item,
-        keys=("target_ref", "haunted_ref", "target"),
-        inspect_ctx_target_mapping=False,
-    )
+    keys = ("target_ref", "haunted_ref", "target")
+    for key in keys:
+        raw = effect.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    targets = effect.get("targets")
+    if isinstance(targets, (list, tuple)) and targets:
+        first = targets[0]
+        if isinstance(first, str) and first.strip():
+            return first.strip()
+        if isinstance(first, Mapping):
+            for key in ("ref", "target_ref", "object_id"):
+                val = first.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    context = getattr(item, "context", None)
+    if isinstance(context, Mapping):
+        for key in keys:
+            raw = context.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        targets = context.get("targets")
+        if isinstance(targets, (list, tuple)) and targets:
+            first = targets[0]
+            if isinstance(first, str) and first.strip():
+                return first.strip()
+    return ""
 
 
 def _resolve_spell_ref(effect: Mapping[str, Any], item: Any) -> str:
@@ -825,14 +855,25 @@ def _apply_eot_pt_mod(
     source_tag: str,
     turn_sequence: int,
 ) -> None:
-    shared_apply_eot_pt_mod(
-        card,
-        power_delta=power_delta,
-        toughness_delta=toughness_delta,
-        source_ref=source_ref,
-        turn_sequence=turn_sequence,
-        source_tag=source_tag,
-        update_pt_totals=True,
+    anns = getattr(card, "annotations", None)
+    if not isinstance(anns, dict):
+        anns = dict(anns) if isinstance(anns, Mapping) else {}
+        setattr(card, "annotations", anns)
+    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + power_delta
+    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + toughness_delta
+    mods = anns.get("temporary_modifiers")
+    if not isinstance(mods, list):
+        mods = []
+        anns["temporary_modifiers"] = mods
+    mods.append(
+        {
+            "power_delta": int(power_delta),
+            "toughness_delta": int(toughness_delta),
+            "duration": "until_end_of_turn",
+            "source_ref": source_ref,
+            "turn_sequence": int(turn_sequence),
+            "source_tag": source_tag,
+        }
     )
 
 

@@ -22,11 +22,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-    shared_opponent_seats_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -139,9 +134,12 @@ def _ensure_player_stats(pstate: Any) -> dict[str, Any]:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(
-        card, keyword, check_granted_attr=True, ann_first=False, ann_truthy=True,
-    )
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    if _seq(getattr(card, "keywords", None)) or _seq(getattr(card, "granted_keywords", None)):
+        return True
+    anns = getattr(card, "annotations", None)
+    return isinstance(anns, Mapping) and (bool(anns.get(needle)) or _seq(anns.get("keywords")))
 
 
 def _creature_is_targetable_by(card: Any, controller: str) -> bool:
@@ -152,13 +150,41 @@ def _creature_is_targetable_by(card: Any, controller: str) -> bool:
     return True
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None or not seat:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    if not bool(getattr(pstate, "in_game", True)):
+        return False
+    if bool(getattr(pstate, "eliminated", False)):
+        return False
+    active_seats = getattr(host_or_query, "active_seats", None)
+    if active_seats is not None and seat not in {str(s) for s in active_seats}:
+        return False
+    return True
 
 
 def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_opponent_seats_query(
-        host_or_query, controller, resolve_state_fn=_resolve_state, order="apnap", in_game_fn=_player_in_game,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    if controller in raw_order:
+        idx = raw_order.index(controller)
+        candidates = list(raw_order[idx:] + raw_order[:idx])
+    else:
+        candidates = list(raw_order)
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != controller else None
+        if pstate is None or not _player_in_game(host_or_query, seat):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> None:
@@ -217,11 +243,23 @@ def legal_opponent_creature_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of targetable creatures controlled by opponents."""
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        controller_fn=_card_controller, is_creature_fn=is_creature_on_battlefield,
-        targetable_fn=_creature_is_targetable_by,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if not is_creature_on_battlefield(host_or_query, card):
+            continue
+        card_ctrl = _card_controller(card)
+        if not card_ctrl or card_ctrl == controller:
+            continue
+        if not _creature_is_targetable_by(card, controller):
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def is_legal_public_execution_target(

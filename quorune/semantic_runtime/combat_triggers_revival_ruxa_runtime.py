@@ -23,8 +23,7 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_10 import shared_host_card_record
-from .semantic_runtime_helpers_11 import shared_card_data
+from ..rules.p2_host_helpers import host_card_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,14 +95,22 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_host_card_record(
+    return host_card_record(
         host_or_query, card, db_attrs=("card_db", "db"),
         lookup_order=(("lookup", "printed_name"), ("get_by_name", "printed_name"), ("get", "printed_name")),
     )
 
 
 def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
-    return shared_card_data(host_or_query, card)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                return data
+        except Exception:
+            pass
+    return {}
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -131,12 +138,15 @@ def card_permanent_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(t for t in types if t in PERMANENT_TYPE_SET)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .event_logging import log_minimal_event
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def graveyard_cards_of_permanent_type(

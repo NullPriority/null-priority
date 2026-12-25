@@ -24,16 +24,24 @@ def _escape_scope_matches(host, card, descriptor):
     if "required_card_type" not in descriptor:
         return True
     from ...characteristic_read_frames import read_characteristic_field
-    from ...native_rules import native, packed_object_query
     from ...object_predicate import ObjectQuerySpec
+    from ...object_query import ObjectQueryResult, object_matches_query
 
     physical = host.state.cards.get(card.object_id)
     if physical is None:
         return False
     types, _, _ = host._type_parts(str(read_characteristic_field(host, physical, "type_line") or ""))
     query = ObjectQuerySpec(zones=("graveyard",), types_all=(descriptor["required_card_type"],))
-    row = (physical.zone, tuple(types), (), (), (), False)
-    return bool(native.count_characteristic_matches([(row, False)], [(packed_object_query(query), None)]))
+    row = ObjectQueryResult(
+        object_id=physical.object_id,
+        ref="",
+        printed_name="",
+        owner="",
+        controller=None,
+        zone=physical.zone,
+        types=tuple(types),
+    )
+    return object_matches_query(row, query)
 
 
 def _current_escape_grants(host, seat, card):

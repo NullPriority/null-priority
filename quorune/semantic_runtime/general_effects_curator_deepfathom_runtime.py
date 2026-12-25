@@ -19,15 +19,9 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
+from .card_type_queries import card_has_type_via_parts as shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ensure_annotations_list
-from .semantic_runtime_helpers_09 import (
-    shared_card_keywords,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,20 +84,42 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return int(
-        shared_card_mana_value_lookup(
-            host_or_query,
-            card,
-            record_for_fn=_card_record_for,
-            sources=("ann", "rec"),
-            check_none=True,
-            first_non_none=True,
-        )
-    )
+    if card is None:
+        return 0
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if val is None:
+            continue
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+        return 0
+    return 0
 
 
 def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:
@@ -121,9 +137,21 @@ def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_keywords(
-        host_or_query, card, record_for_fn=_card_record_for, normalize=False, return_type="tuple",
-    )
+    if card is None:
+        return ()
+    out: list[str] = []
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("keywords")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            out.extend(str(k) for k in raw if k)
+    if not out:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "keywords", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                out.extend(str(k) for k in raw if k)
+    return tuple(out)
 
 
 def _is_land(host_or_query: Any, card: Any) -> bool:
@@ -140,11 +168,22 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
     return "creature" in types
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
+def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
+    stats = getattr(pstate, "stats", None)
+    if stats is None:
+        stats = {}
+        setattr(pstate, "stats", stats)
+    existing = stats.get(key)
+    if not isinstance(existing, list):
+        existing = []
+        stats[key] = existing
+    return existing
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list(state, suppress_setattr_errors=True)
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state, suppress_setattr_errors=True)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -192,7 +231,13 @@ def _move_card_to_zone(
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 # ---------------------------------------------------------------------------

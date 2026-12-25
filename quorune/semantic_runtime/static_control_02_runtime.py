@@ -23,10 +23,7 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_is_player_targetable_by_protections,
-    shared_is_targetable_by_keywords_and_protections,
-)
+from .zone_target_queries import is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
@@ -37,22 +34,69 @@ from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _
 from .semantic_runtime_helpers_03 import shared_card_type_line_e3629961 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_72afb50a as _is_creature
 from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_keywords
-from .semantic_runtime_helpers_02 import shared_active_players_de2d3fa3 as _active_players
+def _active_players(host_or_query: Any, actor: str) -> tuple[str, ...]:
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    turn_order = tuple(getattr(state, "turn_order", None) or players.keys())
+    if not turn_order:
+        return ()
+    ordered = apnap_order(turn_order, actor if actor in turn_order else turn_order[0])
+    result: list[str] = []
+    for seat in ordered:
+        pstate = players.get(seat)
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        result.append(seat)
+    return tuple(result)
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_log_event_b593ccdd as _log_event
-from .semantic_runtime_helpers_02 import shared_apply_temp_pt_mod_ca767931 as _apply_temp_pt_mod
-from .semantic_runtime_helpers_02 import shared_remove_temp_pt_mods_by_tag_ee677077 as _remove_temp_pt_mods_by_tag
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
+def _apply_temp_pt_mod(
+    card: Any,
+    power_delta: int,
+    toughness_delta: int,
+    source_tag: str,
+    turn_seq: int,
+) -> dict[str, Any]:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        mods = list(mods) if isinstance(mods, (tuple, list)) else []
+    entry = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "layer": "7c",
+        "duration": "until_end_of_turn",
+        "source_tag": source_tag,
+        "turn_sequence": turn_seq,
+    }
+    mods.append(entry)
+    anns["pt_modifiers"] = mods
+    anns["power_mod"] = int(anns.get("power_mod", 0) or 0) + int(power_delta)
+    anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) + int(toughness_delta)
+    return entry
+
+
+def _remove_temp_pt_mods_by_tag(card: Any, source_tag: str) -> int:
+    anns = _ensure_card_annotations_dict(card)
+    mods = anns.get("pt_modifiers")
+    if not isinstance(mods, list):
+        return 0
+    removed = [
+        m for m in mods if isinstance(m, Mapping) and m.get("source_tag") == source_tag
+    ]
+    if not removed:
+        return 0
+    remaining = [
+        m for m in mods if not (isinstance(m, Mapping) and m.get("source_tag") == source_tag)
+    ]
+    anns["pt_modifiers"] = remaining
+    for m in removed:
+        anns["power_mod"] = int(anns.get("power_mod", 0) or 0) - int(m.get("power_delta", 0) or 0)
+        anns["toughness_mod"] = int(anns.get("toughness_mod", 0) or 0) - int(m.get("toughness_delta", 0) or 0)
+    return len(removed)
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_06 import (
-    shared_card_mana_value_lookup,
-)
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-)
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_51_runtime ===
@@ -104,6 +148,8 @@ P2_B2_51_OPS: frozenset[str] = frozenset({
 
 def _require_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
     """Confirm the named resolving triggered ability is on top of the stack."""
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,
@@ -617,7 +663,23 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, return_type="float", default=0.0)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _lookup_card_record(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    return 0.0
 
 
 
@@ -650,12 +712,25 @@ def _is_player_targetable_by_green_spell(
     spell_type: str,
 ) -> bool:
     type_plural = "sorceries" if spell_type == "sorcery" else "instants"
-    return shared_is_player_targetable_by_protections(
-        host_or_query,
-        seat,
-        actor,
-        blocked_protection_tokens=("green", "g", spell_type, type_plural, "everything"),
-    )
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    if not (bool(getattr(pstate, "in_game", True))):
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if isinstance(stats, Mapping):
+        if stats.get("shroud") is True:
+            return False
+        if seat != actor and stats.get("hexproof") is True:
+            return False
+        prot = stats.get("protection") or ()
+        if isinstance(prot, (list, tuple, set, frozenset)):
+            prot_lower = {str(p).strip().lower() for p in prot}
+            if prot_lower & set(("green", "g", spell_type, type_plural, "everything")):
+                return False
+    return True
 
 
 
@@ -721,10 +796,42 @@ def _shuffle_library(sink: Any, seat: str) -> bool:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power including Layer 7c modifiers."""
-    return shared_creature_effective_power(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        use_effective_power=True, use_engine_effective=True, bonus_keys=("power_mod",),
-    )
+    if card is None:
+        return 0
+    arg = getattr(card, "object_id", None)
+    for owner in (host_or_query, getattr(host_or_query, "engine", None)):
+        ep_fn = getattr(owner, "effective_power", None) if owner is not None else None
+        if callable(ep_fn) and arg is not None:
+            try:
+                val = ep_fn(arg, _maximum_layer=None)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    return int(val)
+            except Exception:
+                pass
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping) and isinstance(v := ann.get("power_mod"), int) and not isinstance(v, bool):
+        base += v
+    return base
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:
@@ -1085,11 +1192,13 @@ def _execute_terrific_team_up(
     sink: Any,
     intent: TerrificTeamUpIntent,
 ) -> tuple[str, dict[str, Any]]:
-    _state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    _state = _resolve_state(sink)
+    _players = getattr(_state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     # Deduplicate preserving order
     seen: set[str] = set()

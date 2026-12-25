@@ -29,12 +29,8 @@ from .semantic_runtime_helpers_03 import shared_is_land_64c1fcf1 as _is_land
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import (
-    shared_is_card_type_or_annotation_flag,
-    shared_zone_seat_matching_refs,
-)
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_15_runtime ===
@@ -661,9 +657,19 @@ def _is_tapped(card: Any) -> bool:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True, check_added_types=True
-    )
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get("is_creature") is True:
+            return True
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
@@ -734,7 +740,14 @@ def crashing_wave_recorded_x(
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_cards(host_or_query, is_bf_creature_fn=lambda h, c: _on_battlefield(c) and _is_creature(h, c))
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def legal_tapped_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:

@@ -12,13 +12,18 @@ import sys
 import sysconfig
 import tomllib
 
+if __package__:
+    from scripts.tooling_io import sha256_file as digest
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import sha256_file as digest
+
 ROOT = Path(__file__).resolve().parents[1]
 EXTENSION = "_quorune_rules_native" + sysconfig.get_config_var("EXT_SUFFIX")
-
-
-def digest(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def identity() -> dict:

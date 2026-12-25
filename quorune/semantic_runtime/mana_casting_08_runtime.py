@@ -17,17 +17,30 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_top_n_library_cards
+from .zone_target_queries import top_n_library_cards as shared_top_n_library_cards
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 from ..rules.p2_host_helpers import lookup_card_by_ref
-from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 
 # === p2_b3_17_runtime ===
@@ -95,10 +108,29 @@ P2_B3_17_OPS: frozenset[str] = frozenset({
 
 
 def _lookup_card_record(host: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host, card, skip_tokens=True,
-        lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name")),
-    )
+    if card is None or getattr(card, "is_token", False):
+        return None
+    db = getattr(host, "card_db", None)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    for method_name, arg in (
+        ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+        ("lookup", str(name) if name else ""),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
 def _card_types(host: Any, card: Any) -> set[str]:
@@ -152,23 +184,57 @@ def _card_is_instant_or_sorcery(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return integer mana value for a card/permanent (CR 202.3)."""
-    return shared_resolve_mana_value(
-        host, card, sources=("public_query", "chars", "rec"), keys=("mana_value",),
-        record_for_fn=_lookup_card_record, clamp_nonneg=False,
-    )
+    if card is None:
+        return 0
+    if getattr(card, "zone", None) == "battlefield" and callable(fn := getattr(host, "_public_object_query_result", None)):
+        try:
+            val = getattr(fn(card), "mana_value", None)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        except Exception:
+            pass
+    ch = getattr(card, "characteristics", None)
+    if isinstance(ch, Mapping):
+        val = ch.get("mana_value")
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    rec = _lookup_card_record(host, card)
+    if rec is not None:
+        val = rec.get("mana_value") if isinstance(rec, Mapping) else getattr(rec, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    return 0
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any]) -> int:
     """Extract nonnegative integer X from a resolving StackItem or effect."""
-    return shared_extract_x_value(
-        item,
-        raw_effect,
-        effect_keys=("x_value",),
-        context_keys=("x_value", "chosen_x", "x", "X"),
-        item_attrs=("x_value", "chosen_x"),
-        context_first=True,
-        error_label=SUMMONS_NAME,
-    )
+    found = False
+    raw: Any = None
+    ctx = getattr(item, "context", None)
+    if isinstance(ctx, Mapping):
+        for key in ("x_value", "chosen_x", "x", "X"):
+            if key in ctx and ctx.get(key) is not None:
+                raw = ctx.get(key)
+                found = True
+                break
+    if not found:
+        for attr in ("x_value", "chosen_x"):
+            val = getattr(item, attr, None)
+            if val is not None:
+                raw = val
+                found = True
+                break
+    if not found and isinstance(raw_effect, Mapping):
+        if "x_value" in raw_effect and raw_effect.get("x_value") is not None:
+            raw = raw_effect.get("x_value")
+            found = True
+    if not found:
+        return 0
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError(f"{SUMMONS_NAME} requires an integer X value, got {raw!r}")
+    if raw < 0:
+        raise ValueError(f"{SUMMONS_NAME} requires nonnegative X, got {raw}")
+    return raw
 
 
 def _find_controlled_armies(host: Any, controller: str) -> list[Any]:
@@ -698,8 +764,15 @@ P2_B4_24_OPS: frozenset[str] = frozenset(
 
 
 
-from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
+def _player_stats(state: Any, seat: str) -> dict[str, Any]:
+    player_state = state.players.get(seat)
+    if player_state is None:
+        raise SemanticNodeError(f"Unknown player seat: {seat}")
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    return stats
 
 
 
@@ -984,7 +1057,7 @@ class NikoChapter3Intent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "NikoChapter3Intent", error_cls=SemanticNodeError
         )
 

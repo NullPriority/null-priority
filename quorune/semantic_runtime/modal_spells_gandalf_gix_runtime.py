@@ -31,11 +31,8 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
+from ..target_predicates import battlefield_creature_refs_from_cards
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-)
 from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
@@ -159,9 +156,32 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return shared_creature_effective_power(
-        host_or_query, card, record_for_fn=_card_record_for, bonus_keys=("power_bonus",),
-    )
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping) and isinstance(v := ann.get("power_bonus"), int) and not isinstance(v, bool):
+        base += v
+    return base
 
 
 def _has_indestructible(host_or_query: Any, card: Any) -> bool:
@@ -331,7 +351,7 @@ def legal_battlefield_permanents(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )

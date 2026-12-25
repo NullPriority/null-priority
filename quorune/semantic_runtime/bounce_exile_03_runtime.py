@@ -23,10 +23,31 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
-from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
+from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
+
+
+def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    for attr in ("mana_value", "cmc"):
+        val = getattr(card, attr, None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    rec = shared_card_record_for_371592cf(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
+
+
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_11 import shared_resolve_item_source_identity
 
 
 # === p2_b1_14_runtime ===
@@ -304,6 +325,8 @@ def _apnap_seat_order(host: Any) -> tuple[str, ...]:
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     """Resolve (object_id, logical_object_id, card_ref) for a resolving trigger's source."""
+    from ..stack_resolution import shared_resolve_item_source_identity
+
     return shared_resolve_item_source_identity(
         host,
         item,
@@ -313,7 +336,30 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
     )
 
 
-from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
+def _steamboat_linked_exiled_cards(host: Any, source_oid: str, source_logical: str) -> list[Any]:
+    """Return current exiled cards linked to this exact source incarnation."""
+    from ..conditional_exile_model import (
+        conditional_return_objects,
+        source_conditional_bindings,
+    )
+    from ..continuous_effect_model import ContinuousObjectIdentity
+
+    source = host.state.cards.get(source_oid)
+    if source is None or source.logical_object_id != source_logical:
+        return []
+    identity = ContinuousObjectIdentity(source_oid, source_logical)
+    result: list[Any] = []
+    seen: set[str] = set()
+    for binding in source_conditional_bindings(source):
+        if binding.source != identity:
+            continue
+        for exiled in conditional_return_objects(binding, host.state.cards):
+            if exiled.zone == "exile" and exiled.object_id not in seen:
+                seen.add(exiled.object_id)
+                result.append(exiled)
+    return result
+
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .event_logging import log_event_with_id
 

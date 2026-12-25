@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
+from ..target_predicates import battlefield_creature_refs_from_zone
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import type_parts
 
@@ -87,7 +87,6 @@ P2_B5_40_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import shared_player_zone_matching_refs_sorted
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -119,7 +118,6 @@ def _card_is_creature_or_land(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
 
 
 def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) -> None:
@@ -142,7 +140,24 @@ def _move_card_to_zone(sink: Any, card: Any, dest_zone: str, controller: str) ->
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    return shared_draw_one_card_direct(sink, seat)
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return None
+    library = player.zones.get("library", [])
+    if not library:
+        return None
+    hand = player.zones.setdefault("hand", [])
+    oid = library.pop(0)
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = seat
+        drawn_ref = str(getattr(card, "ref", oid))
+    else:
+        drawn_ref = str(oid)
+    hand.append(oid)
+    return drawn_ref
 
 
 # ---------------------------------------------------------------------------
@@ -151,35 +166,61 @@ def _draw_one_card(sink: Any, seat: str) -> str | None:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
 
 def legal_creatures_controlled_by(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield controlled by ``seat``."""
-    return shared_player_zone_matching_refs_sorted(
-        host_or_query,
-        seat,
-        "battlefield",
-        predicate_fn=_card_is_creature,
-        require_controller=True,
-    )
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("battlefield", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if getattr(card, "controller", None) != seat:
+            continue
+        if _card_is_creature(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of all cards currently in ``seat``'s hand."""
-    return shared_player_zone_matching_refs_sorted(host_or_query, seat, "hand", predicate_fn=lambda _h, _c: True)
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("hand", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_graveyard_creature_or_land_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creature or land cards in ``seat``'s graveyard."""
-    return shared_player_zone_matching_refs_sorted(
-        host_or_query,
-        seat,
-        "graveyard",
-        predicate_fn=_card_is_creature_or_land,
-    )
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("graveyard", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if _card_is_creature_or_land(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_in_game_players(host_or_query: Any, excluded: Sequence[str] = ()) -> tuple[str, ...]:

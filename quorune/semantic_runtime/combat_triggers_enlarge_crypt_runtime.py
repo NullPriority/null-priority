@@ -18,12 +18,7 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import (
-    shared_battlefield_creature_refs_from_cards,
-    shared_ensure_annotations_list_bucket,
-    shared_card_types_via_type_line,
-)
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -75,14 +70,52 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8 as _card_record_for
+def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        return None
+    oid = getattr(card, "oracle_id", None)
+    if isinstance(oid, str) and oid:
+        try:
+            rec = card_db.by_oracle_id(oid)
+            if rec is not None:
+                return rec
+        except Exception:
+            pass
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    if not name:
+        return None
+    try:
+        return card_db.lookup(name)
+    except Exception:
+        return None
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_e4b918c3 as _card_type_line
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    from ..characteristic_evaluation import type_parts
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -110,14 +143,27 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, types_fn=_card_types)
+    return is_battlefield_creature(host_or_query, card, types_fn=_card_types)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_43_riders", init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_43_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_43_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -140,10 +186,14 @@ def _player_mana_pool(state: Any, seat: str) -> dict[str, int]:
 
 def legal_enlarge_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all legal creature targets on the battlefield."""
-    return shared_battlefield_creature_refs_from_cards(
-        host_or_query,
-        is_bf_creature_fn=_is_battlefield_creature,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _is_battlefield_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def enlarge_active_riders_for(host_or_query: Any, target_ref: str) -> list[dict[str, Any]]:

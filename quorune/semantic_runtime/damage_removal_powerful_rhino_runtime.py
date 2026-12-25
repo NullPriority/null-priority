@@ -21,8 +21,7 @@ from typing import Any, Mapping
 
 from ..native_rules import native
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,7 +91,27 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
 
 
-from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
+
+
+from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
+def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    for attr in ("mana_value", "cmc"):
+        val = getattr(card, attr, None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    rec = shared_card_record_for_371592cf(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -138,11 +157,26 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
     return keywords
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_a7bb913a as _effective_int_stat
+
+from .effective_stats import effective_int_stat as _effective_int_stat
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b5_31_riders", init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b5_31_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b5_31_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -154,7 +188,15 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 
 
-from .semantic_runtime_helpers_03 import shared_is_legal_battlefield_creature_d5c06a33 as _is_legal_battlefield_creature
+
+def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
+    from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a
+
+    if not shared_is_battlefield_permanent_dba5647e(card):
+        return False
+    return "creature" in shared_card_types_2a1d806a(host_or_query, card)
+
 
 
 from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _is_in_game_player
@@ -234,14 +276,14 @@ def parse_broker_target(host_or_query: Any, raw_target: str) -> tuple[str, str]:
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,
     )
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures as _shared_legal_opponent_creatures
+from ..target_predicates import legal_opponent_creatures as _shared_legal_opponent_creatures
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:

@@ -18,8 +18,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_11 import shared_extract_x_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,10 +79,31 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133 as _card
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("types",), ann_subtype_keys=("subtypes",))
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+    return types_out, subs_out
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_stats_list_87463cd5 as _ensure_stats_list
+def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -103,14 +122,12 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_card_types_and_subtypes_query,
-    shared_is_battlefield_creature,
-)
+from ..characteristic_evaluation import type_parts
+from ..object_query import is_battlefield_creature
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, types_fn=_card_types_and_subtypes
     ) if _is_battlefield_permanent(card) else False
 
@@ -154,14 +171,14 @@ def _move_card_zone(sink: Any, card: Any, dest_zone: str, actor: str) -> None:
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
     """Extract non-negative X value from effect or stack item context (CR 107.1b / 107.3)."""
-    return shared_extract_x_value(
-        item,
-        effect,
-        effect_keys=("x_value", "x", "chosen_x"),
-        context_keys=("x_value", "x", "chosen_x"),
-        strict_int=True,
-        clamp_negative=True,
-    )
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "chosen_x"):
+                if key in mapping:
+                    val = mapping.get(key)
+                    if type(val) is int:
+                        return max(0, val)
+    return 0
 
 
 def controller_controls_faerie(host_or_query: Any, controller: str) -> bool:
@@ -199,10 +216,14 @@ def extract_controlled_faerie_on_cast(
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
-        host_or_query,
-        is_bf_creature_fn=_is_legal_battlefield_creature,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _is_legal_battlefield_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def legal_graveyard_cards_of_type(

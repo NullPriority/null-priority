@@ -38,6 +38,7 @@ from session_fixture_support import open_recovery_db as _open_recovery_db
 
 
 ROOT = Path(__file__).resolve().parents[1]
+from fake_runtime_support import FakeEventSink
 from stub_state_support import StubAnnotatedPlayer as _StubPlayer, StubCard, StubState as _StubState
 
 
@@ -51,9 +52,7 @@ class _StubCard(StubCard):
             self.owner = self.controller
 
 
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
+_StubHost = FakeEventSink
 
 
 def _make_base_state() -> _StubState:

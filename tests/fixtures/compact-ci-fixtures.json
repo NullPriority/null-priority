@@ -6524,17 +6524,6 @@
     },
     {
       "card_names": [
-        "Dauthi Voidwalker"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The helper accepts explicit replacement-source witness names; this module calls it only for Dauthi Voidwalker.",
-      "source": "tests/test_surveil_rules.py",
-      "symbol": "FixedSurveilRuntimeTests.register"
-    },
-    {
-      "card_names": [
         "Mana Reflection",
         "Nyxbloom Ancient",
         "Virtue of Strength // Garenbrig Growth"

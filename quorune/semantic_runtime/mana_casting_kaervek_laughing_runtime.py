@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import (
     card_has_semantic_capability,
@@ -27,8 +28,8 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_type_line_card_ann_rec
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_legal_opponent_seats_sorted
+from ..characteristic_evaluation import type_parts
+from .card_type_queries import card_record_for as shared_card_record_for
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -97,7 +98,17 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
+def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
+    if not ident:
+        return None
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    if ident in cards:
+        return cards[ident]
+    return next(
+        (card for card in cards.values() if getattr(card, "ref", None) == ident),
+        None,
+    )
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -105,18 +116,73 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
-
-
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_extended(host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_card_record_for, check_mana_cost=True)
+    if card is None:
+        return frozenset()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            raw = anns.get("colors")
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(anns.get("mana_cost"))
+    if not seen:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    return frozenset(seen)
 
 
 def is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -138,7 +204,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_colors_extended
+import re
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
@@ -232,7 +298,15 @@ def legal_graveyard_black_cards(
 
 def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted seats of in-game opponents of ``controller``."""
-    return shared_legal_opponent_seats_sorted(host_or_query, controller, resolve_state_fn=_resolve_state)
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    result: list[str] = []
+    for seat, pstate in players.items():
+        if seat == controller:
+            continue
+        if bool(getattr(pstate, "in_game", True)):
+            result.append(str(seat))
+    return tuple(sorted(result))
 
 
 def controller_has_jasper_flint(host_or_query: Any, controller: str) -> bool:
@@ -579,16 +653,20 @@ def execute_p2_b6_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_19_effect(
+def _bind_p2_b6_19_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_19_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == JASPER_OP:
         bound["outlaw_count"] = count_controlled_outlaws(host, controller)
         bound["turn_sequence"] = _current_turn_sequence(host)
     return bound
+
+
+bind_p2_b6_19_effect = make_op_guarded_host_effect_binder(
+    P2_B6_19_OPS,
+    _bind_p2_b6_19_effect_impl,
+)

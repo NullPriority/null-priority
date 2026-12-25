@@ -23,9 +23,8 @@ from typing import Any, Mapping
 from ..rules.random_selection import resolve_coin
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-)
+from ..rules.p2_host_helpers import lookup_card_by_ref
+from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -76,17 +75,26 @@ P2_B3_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def _live_players(host: Any) -> tuple[str, ...]:
@@ -103,7 +111,19 @@ def _live_players(host: Any) -> tuple[str, ...]:
     return tuple(live)
 
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+def _game_seed(host: Any) -> Any:
+    config = getattr(host, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    state = getattr(host, "state", None)
+    if state is not None:
+        cfg = getattr(state, "config", None)
+        if cfg is not None and getattr(cfg, "seed", None) is not None:
+            return cfg.seed
+        seed = getattr(state, "seed", None)
+        if seed is not None:
+            return seed
+    return 0
 
 
 def _turn_sequence(host: Any) -> int:

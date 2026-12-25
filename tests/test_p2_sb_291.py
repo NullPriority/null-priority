@@ -37,7 +37,7 @@ from quorune.semantic_runtime.tokens_counters_04_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
-from fake_runtime_support import IndexedStateEventSink
+from fake_runtime_support import ConfigurableEventSink
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 WIRE_SPEC_PATH = (
@@ -49,7 +49,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-_FakeSink = IndexedStateEventSink
+_FakeSink = ConfigurableEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

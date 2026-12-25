@@ -23,9 +23,6 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_09 import (
-    shared_opponent_seats_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -92,7 +89,23 @@ def _ordered_seats(state: Any, fallback_actor: str = "") -> tuple[str, ...]:
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        data = eff(card)
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl.strip():
+        return tl
+    return ""
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
@@ -115,15 +128,41 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_owner
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
-from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:
-    return shared_draw_one_card_via_draw_card(sink, controller, card_by_ref_fn=_card_by_ref, set_controller=True)
+    draw_fn = getattr(sink, "draw_card", None)
+    if callable(draw_fn):
+        drawn = draw_fn(controller)
+        return str(getattr(drawn, "ref", drawn)) if drawn is not None else None
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(controller)
+    if player is None:
+        return None
+    zones = getattr(player, "zones", None) or {}
+    library = zones.get("library")
+    if not library:
+        return None
+    card_id = library[0]
+    card = state.cards.get(card_id) or _card_by_ref(state, card_id)
+    if card is None:
+        return None
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        move_fn(card.object_id, "hand", controller=controller)
+    else:
+        library.pop(0)
+        zones.setdefault("hand", []).append(card.object_id)
+        card.zone = "hand"
+        card.controller = controller
+    return str(card.ref)
 
 
 def _move_to_owner_hand(sink: Any, card: Any) -> bool:
@@ -209,9 +248,17 @@ def _create_beast_tokens(
 
 def legal_opponents(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return opponent seats still in the game, ordered by APNAP."""
-    return shared_opponent_seats_query(
-        host_or_query, actor, resolve_state_fn=_resolve_state, order="preserve", ordered_seats_fn=_ordered_seats,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    out: list[str] = []
+    for seat in _ordered_seats(state, actor):
+        pstate = players.get(seat) if seat and seat != actor else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        out.append(seat)
+    return tuple(out)
 
 
 def opponent_artifact_count(host_or_query: Any, opponent_seat: str) -> int:

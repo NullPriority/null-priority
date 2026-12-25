@@ -25,8 +25,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
-from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -87,24 +85,78 @@ from .semantic_runtime_helpers_01 import (
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(sink.state, card, zone_is_sufficient=True)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) == "battlefield":
+        return True
+    players = getattr(sink.state, "players", None) or {}
+    ctrl = getattr(card, "controller", None)
+    player = players.get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _card_type_line(host: Any, card: Any) -> str:
     return effective_type_line(host, card)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_row
+def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if not isinstance(tl, str) or not tl.strip():
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 
 
@@ -256,7 +308,35 @@ def players_dealt_combat_damage_this_turn(
 
 
 def _draw_cards_for_player(sink: Any, player_id: str, count: int, reason: str) -> int:
-    return int(shared_draw_cards_for_player(sink, sink.state, player_id, count, reason=reason))
+    if count <= 0:
+        return 0
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            result = draw_fn(player_id, count, reason=reason)
+        except TypeError:
+            result = draw_fn(player_id, count)
+        if isinstance(result, int):
+            return result
+        if isinstance(result, (list, tuple)):
+            return len(result)
+        return count
+    player = sink.state.players.get(player_id)
+    if player is None:
+        return 0
+    lib = player.zones.setdefault("library", [])
+    hand = player.zones.setdefault("hand", [])
+    drawn_count = 0
+    for _ in range(count):
+        if not lib:
+            break
+        oid = lib.pop(0)
+        card = sink.state.cards.get(oid)
+        if card is not None:
+            card.zone = "hand"
+        hand.append(oid)
+        drawn_count += 1
+    return drawn_count
 
 
 def _copy_token_characteristics(host: Any, card: Any) -> dict[str, Any]:

@@ -20,8 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_04 import shared_card_colors
-from .semantic_runtime_helpers_05 import shared_next_state_seq
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -108,7 +107,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    shared_emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
+    emit_typed_event(sink, event_type, payload, use_sink_actor=True, turn_sequence_fn=_current_turn_sequence, dict_fallback_kind=True)
 
 
 def _move_card(
@@ -168,17 +167,56 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
-from .semantic_runtime_helpers_06 import shared_emit_typed_event, shared_resolve_mana_value
+from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
+from ..characteristic_evaluation import type_parts
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
+from .event_logging import emit_typed_event
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_has_keyword_local
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     """Return normalized uppercase color letters (W/U/B/R/G) for ``card``."""
-    return shared_card_colors(
-        host_or_query, card, record_for_fn=_lookup_card_record
-    )
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        copied = anns.get("copied_characteristics")
+        if isinstance(copied, Mapping) and copied.get("colors") is not None:
+            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
+        if anns.get("colors") is not None:
+            raw = anns["colors"]
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                return tuple(str(c).upper() for c in raw if str(c).strip())
+            if isinstance(raw, str) and raw.strip():
+                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
+    raw_colors = getattr(card, "colors", None)
+    if raw_colors is not None:
+        if isinstance(raw_colors, (list, tuple, set, frozenset)):
+            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
+        if isinstance(raw_colors, str) and raw_colors.strip():
+            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
+    mana_cost = str(getattr(card, "mana_cost", "") or "")
+    if not mana_cost and isinstance(anns, Mapping):
+        mana_cost = str(anns.get("mana_cost") or "")
+    if not mana_cost:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None:
+            rec_colors = getattr(rec, "colors", None)
+            if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
+                return tuple(str(c).upper() for c in rec_colors if str(c).strip())
+            mana_cost = str(getattr(rec, "mana_cost", "") or "")
+    found: list[str] = []
+    for ch in mana_cost.upper():
+        if ch in "WUBRG" and ch not in found:
+            found.append(ch)
+    return tuple(found)
 
 
 def _is_white_card(host_or_query: Any, card: Any) -> bool:
@@ -211,7 +249,12 @@ def _is_attacking_card(host_or_query: Any, card: Any, attacker_refs: Iterable[st
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(card, keyword)
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get(needle) is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _is_legal_spell_target(card: Any, caster: str) -> bool:
@@ -291,7 +334,16 @@ def _build_copiable_profile(host_or_query: Any, target: Any) -> dict[str, Any]:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_resolve_mana_value(host_or_query, card, sources=("ann", "card", "rec"), keys=("mana_value",), record_for_fn=_lookup_card_record, clamp_nonneg=False)
+    if card is None:
+        return 0
+    ann = getattr(card, "annotations", None)
+    for obj in (ann if isinstance(ann, Mapping) else None, card, _lookup_card_record(host_or_query, card)):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return int(val)
+    return 0
 
 
 def _library_cards_for_seat(state: Any, seat: str) -> list[Any]:

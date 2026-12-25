@@ -22,12 +22,12 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_require_controller_and_bind_source,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_or_id
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
-from .semantic_runtime_helpers_09 import (
-    shared_iter_state_cards,
-)
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+
+
+def _card_ref_or_id(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -114,11 +114,32 @@ UNBLOCKED_TOP_LIBRARY_PEEK_AND_COUNTER_STRIP_PUMP_INTENT_TYPES: tuple[type[Any],
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_resolve_effective_type_line(
-        host_or_query, card, sources=("host_eff", "tl_fn", "rec", "ann"),
-        type_line_fn=_card_type_line, record_for_fn=_card_record_for,
-        require_strip=True, catch_all=True,
-    )
+    if card is None:
+        return ""
+    eff_fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff_fn):
+        try:
+            data = eff_fn(card)
+        except Exception:
+            data = None
+        if isinstance(data, Mapping):
+            tl = data.get("type_line")
+            if isinstance(tl, str) and tl.strip():
+                return tl
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        return str(tl)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    return ""
 
 
 def _card_type_parts(
@@ -197,7 +218,15 @@ def _resolve_card_obj(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _iter_battlefield_cards(host_or_query: Any) -> list[Any]:
-    return shared_iter_state_cards(host_or_query, resolve_state_fn=_resolve_state, battlefield_only=True)
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) if state is not None else None
+    if isinstance(cards, Mapping):
+        items = list(cards.values())
+    elif isinstance(cards, (list, tuple)):
+        items = list(cards)
+    else:
+        return []
+    return [c for c in items if str(getattr(c, "zone", "") or "") == "battlefield"]
 
 
 # ---------------------------------------------------------------------------

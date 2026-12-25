@@ -19,17 +19,24 @@ from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .intents import ShuffleLibraryIntent
 from .roll_d4_treasure_pass_right import player_to_right
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_creature
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
-from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
+def _turn_seed(state: Any) -> Any:
+    config = getattr(state, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
-from .semantic_runtime_helpers_05 import shared_roll_fixed_die_result
 
 
 # === p2_b3_15_runtime ===
@@ -608,11 +615,16 @@ def roll_revivify_d20(
     ordinal: int = 1,
 ) -> int:
     """Roll a deterministic d20 using ``plan_fixed_die_roll``."""
-    return shared_roll_fixed_die_result(
-        host_or_query, 20, seat=seat, source_ref=source_ref, ordinal=ordinal,
-        key_prefix="p2_b4_16:revivify", resolve_state_fn=_resolve_state,
-        turn_sequence_fn=_current_turn_sequence, turn_seed_fn=_turn_seed, plan_die_roll_fn=plan_fixed_die_roll,
+    state = _resolve_state(host_or_query)
+    turn_seq = _current_turn_sequence(state)
+    instruction_key = f"p2_b4_16:revivify:{source_ref}:t{turn_seq}:r{ordinal}"
+    occurrence = plan_fixed_die_roll(
+        20,
+        seed=_turn_seed(state),
+        instruction_key=instruction_key,
+        seat=seat,
     )
+    return occurrence.single_result
 
 
 def _graveyard_from_battlefield_incarnations_this_turn(host_or_query: Any) -> frozenset[str]:

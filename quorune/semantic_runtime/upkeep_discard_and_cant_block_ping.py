@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -151,15 +151,20 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     return "creature" in _card_types_normalized(host_or_query, card)
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_battlefield_creature_refs as _shared_legal_bf_creature_refs,
-)
 
 
 def legal_creature_refs_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
-    return _shared_legal_bf_creature_refs(
-        host_or_query, iter_state_cards_fn=_iter_state_cards, is_creature_on_bf_fn=is_creature_on_battlefield,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if is_creature_on_battlefield(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def hand_refs_for(host_or_query: Any, player: str) -> tuple[str, ...]:
@@ -205,7 +210,7 @@ def ordered_players_from_controller(host_or_query: Any, controller: str) -> tupl
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 
 
 def _move_card_to_graveyard(state: Any, card: Any) -> None:

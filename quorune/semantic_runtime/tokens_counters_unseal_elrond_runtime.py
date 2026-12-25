@@ -22,9 +22,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_bind_controller_source, shared_resolve_state_cards
-from .semantic_runtime_helpers_09 import (
-    shared_legal_battlefield_creatures,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -99,15 +96,32 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card_type_line
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        ann_tl = annotations.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl.strip():
+            return ann_tl
+    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl.strip():
+            return rec_tl
+    return ""
+
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_phased_out(card: Any) -> bool:
@@ -214,12 +228,23 @@ def legal_graveyard_creature_cards(
 
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_legal_battlefield_creatures(
-        host_or_query, resolve_state_fn=_resolve_state,
-        check_phased_out=True,
-        is_creature_fn=lambda h, c: (not _is_phased_out(c)) and _is_creature_card(h, c),
-        return_refs=True, dedupe=True,
-    )
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    seen: set[str] = set()
+    out: list[str] = []
+    for card in cards.values():
+        if (
+            getattr(card, "zone", None) != "battlefield"
+            or bool(getattr(card, "phased_out", False))
+            or _is_phased_out(card)
+            or not _is_creature_card(host_or_query, card)
+        ):
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
+    out.sort()
+    return tuple(out)
 
 
 # ---------------------------------------------------------------------------

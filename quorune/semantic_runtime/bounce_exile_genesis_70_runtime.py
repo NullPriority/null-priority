@@ -90,7 +90,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from ..target_predicates import legal_battlefield_creature_refs_unsorted
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -256,9 +256,7 @@ def genesis_in_owner_graveyard(
     return _in_graveyard(card) and _card_owner(card) == actor
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner,
-)
+from ..target_predicates import legal_graveyard_creatures_for_owner as _shared_legal_gy_creatures_for_owner
 from .library_shuffle import shuffle_library_count
 
 
@@ -272,7 +270,7 @@ def legal_graveyard_creatures_for_player(host_or_query: Any, owner_seat: str) ->
 
 def legal_targets_for_light_years(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures and Spacecrafts currently on the battlefield."""
-    return shared_legal_battlefield_creature_refs_unsorted(
+    return legal_battlefield_creature_refs_unsorted(
         host_or_query,
         on_battlefield_fn=_on_battlefield,
         is_creature_fn=_is_creature_or_spacecraft,

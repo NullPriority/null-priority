@@ -102,8 +102,17 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -113,7 +122,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", active_player_fn=_active_player_seat)
+    log_event_with_defaults(sink, actor, code, summary, details, use_callable_check=True, turn_sequence_fn=_current_turn_sequence, turn_seq_arg="sink", active_player_fn=_active_player_seat)
 
 
 def _in_game_seats(host_or_query: Any) -> tuple[str, ...]:

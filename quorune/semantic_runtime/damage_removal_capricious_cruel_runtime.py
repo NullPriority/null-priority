@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import (
@@ -26,11 +26,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_09 import (
-    shared_opponent_seats_query,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -133,10 +129,24 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        flag_keys=("shroud", "hexproof", "indestructible"), flag_strict_true=True,
-    )
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    raw = getattr(card, "keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().lower() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().lower() for k in vals if k)
+        out.extend(f for f in ("shroud", "hexproof", "indestructible") if ann.get(f) is True)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return frozenset(out)
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
@@ -263,9 +273,22 @@ def legal_opponents(
     controller: str,
 ) -> tuple[str, ...]:
     """Return in-game opponent player IDs targetable by ``controller``."""
-    return shared_opponent_seats_query(
-        host_or_query, controller, resolve_state_fn=_resolve_state, order="turn", skip_hexproof_shroud=True,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+    candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys()))))
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != controller else None
+        if pstate is None or not bool(getattr(pstate, "in_game", True)):
+            continue
+        if isinstance(stats := getattr(pstate, "stats", None), Mapping):
+            if stats.get("hexproof") is True or stats.get("shroud") is True:
+                continue
+        out.append(seat)
+    return tuple(out)
 
 
 def _player_creatures_on_battlefield(

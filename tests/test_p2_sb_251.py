@@ -11,6 +11,7 @@ import json
 import pathlib
 import unittest
 
+from fake_runtime_support import FakeLoggedSink as _MiniSink
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -32,16 +33,6 @@ from tests.engine_card_fixture_support import _build_card_instance, place_zone_c
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-
-class _MiniSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
 
 
 def _make_state() -> GameState:

@@ -21,18 +21,45 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_03 import shared_player_in_game_cf070c8a as _player_in_game
+
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+    state = shared_resolve_state_87928090(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(seat)
+    if pstate is None:
+        return False
+    return bool(getattr(pstate, "in_game", True))
+
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
+from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+def _card_printed_power(host_or_query: Any, card: Any) -> int:
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    s = str(raw).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return 0
+
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_lookup_card_record,
-)
 
 
 # === p2_b3_25_runtime ===
@@ -86,9 +113,28 @@ def _card_is_creature(host: Any, card: Any) -> bool:
         tl = str(chars.get("type_line") or "")
         if tl:
             return "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
-    rec = shared_lookup_card_record(
-        host, card, skip_tokens=True, lookup_order=(("lookup_by_oracle_id", "oracle_id"), ("lookup", "name"))
-    )
+    rec = None
+    if card is not None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        if db is not None:
+            oracle_id = getattr(card, "oracle_id", None)
+            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+            for method_name, arg in (
+                ("lookup_by_oracle_id", str(oracle_id) if oracle_id else ""),
+                ("lookup", str(name) if name else ""),
+            ):
+                if not arg:
+                    continue
+                fn = getattr(db, method_name, None)
+                if not callable(fn):
+                    continue
+                try:
+                    found = fn(arg)
+                    if found is not None:
+                        rec = found
+                        break
+                except Exception:
+                    continue
     tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
     return bool(tl) and "creature" in {str(v).casefold() for v in type_parts(tl)[0] if v}
 

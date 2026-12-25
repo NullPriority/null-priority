@@ -33,10 +33,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
-from .semantic_runtime_helpers_09 import shared_card_by_ref
-from .semantic_runtime_helpers_10 import shared_zone_list
-from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
+
+
+def _card_key(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,7 +91,19 @@ def _resolve_state(host_or_query: Any) -> Any:
 
 
 def _card_by_ref(host_or_query: Any, card_ref: str) -> Any | None:
-    return shared_card_by_ref(_resolve_state(host_or_query), card_ref, direct_lookup_first=True, match_object_id=True)
+    if not card_ref:
+        return None
+    cards = getattr(_resolve_state(host_or_query), "cards", None)
+    if not cards:
+        return None
+    if isinstance(cards, Mapping):
+        direct = cards.get(card_ref)
+        if direct is not None:
+            return direct
+    for card in cards.values():
+        if getattr(card, "ref", None) == card_ref or getattr(card, "object_id", None) == card_ref:
+            return card
+    return None
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -107,7 +120,9 @@ def is_land_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _zone_list(pstate: Any, zone_name: str, *, create: bool = False) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, create=create, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, create=create, fallback_attr=True)
 
 
 def _player_library_cards(host_or_query: Any, seat: str) -> list[Any]:
@@ -157,11 +172,15 @@ def legal_library_land_refs(host_or_query: Any, controller: str) -> tuple[str, .
 
 
 def _ensure_annotations(card: Any) -> dict[str, Any]:
-    return shared_ensure_card_annotations(card)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, dict):
+        ann = {}
+        setattr(card, "annotations", ann)
+    return ann
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -171,7 +190,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         host_or_query,
         actor,
         code,

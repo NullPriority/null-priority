@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 import hashlib
-import json
 from pathlib import Path
 from random import Random
 import statistics
@@ -12,18 +11,19 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns, process_time_ns
 
-
-def read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+if __package__:
+    from scripts.tooling_io import read_json, sha256_file as sha256, write_json as _tooling_write_json
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, sha256_file as sha256, write_json as _tooling_write_json
 
 
 def write_json(path: Path, payload):
-    path.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+    _tooling_write_json(path, payload, compact=True, mkdir=False)
 
 
 def source_fingerprint(source: Path) -> str:

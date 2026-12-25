@@ -22,10 +22,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_can_pay_generic_mana,
-    shared_resolve_target_ref_from_effect_or_item,
-)
+from .zone_target_queries import resolve_target_ref_from_effect_or_item as shared_resolve_target_ref_from_effect_or_item
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -84,7 +81,16 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_is_creature_card_7d799f5b as _is_creature_card
+from ..characteristic_evaluation import type_parts
+from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _subtypes, _supertypes = type_parts(tl)
+    return "creature" in types
 
 
 from .query_effect_amounts import resolve_x_value as _resolve_x_value
@@ -130,10 +136,42 @@ def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
     )
 
 
-from .semantic_runtime_helpers_02 import shared_top_library_refs_d623cc8d as _top_library_refs
+def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
+    if count <= 0:
+        return ()
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") or []
+    cards = getattr(state, "cards", None) or {}
+    take = min(count, len(library))
+    if take <= 0:
+        return ()
+    top_oids = list(reversed(library[-take:]))
+    refs: list[str] = []
+    for oid in top_oids:
+        card = cards.get(oid)
+        if card is not None:
+            refs.append(str(getattr(card, "ref", oid)))
+    return tuple(refs)
 
 
-from .semantic_runtime_helpers_02 import shared_find_stack_item_b31b7cc6 as _find_stack_item
+def _find_stack_item(host_or_query: Any, target_ref: str) -> tuple[int, Any] | tuple[None, None]:
+    if not target_ref:
+        return None, None
+    state = _resolve_state(host_or_query)
+    stack = getattr(state, "stack", None)
+    if not isinstance(stack, list):
+        return None, None
+    for idx, entry in enumerate(stack):
+        ref = str(getattr(entry, "ref", "") or "")
+        sid = str(getattr(entry, "stack_id", "") or "")
+        if ref == target_ref or sid == target_ref:
+            return idx, entry
+    return None, None
 
 
 from .semantic_runtime_helpers_02 import shared_is_spell_stack_item_f321c337 as _is_spell_stack_item
@@ -143,10 +181,43 @@ from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
-    return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
+    if amount <= 0:
+        return True
+    state = _resolve_state(host_or_query)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..util import normalize_mana_bundle, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    return spendable_total(pool) >= amount
 
 
-from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana
+def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:
+    if amount <= 0:
+        return True
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..mana_provenance import ManaProvenanceError, spend_mana
+    from ..util import normalize_mana_bundle, pay_mana_from_pool, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    if spendable_total(pool) < amount:
+        return False
+    remaining, spent = pay_mana_from_pool(pool, {"GENERIC": amount})
+    try:
+        spend_mana(
+            player,
+            spent,
+            snow_payment=None,
+            restriction_allows=lambda _origin, _ctx: True,
+            spend_context=context,
+        )
+    except ManaProvenanceError:
+        player.mana_pool = remaining
+    return True
 
 
 from .semantic_runtime_helpers_02 import shared_move_card_to_zone_6f84c6d5 as _move_card_to_zone

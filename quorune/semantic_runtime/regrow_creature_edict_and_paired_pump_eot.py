@@ -22,9 +22,13 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats, shared_zone_list
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
+from ..rules.p2_host_helpers import filtered_active_seats
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,18 +128,34 @@ def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
 def _active_seats(host_or_query: Any) -> tuple[str, ...]:
-    return shared_filtered_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
+    return filtered_active_seats(host_or_query, resolve_state_fn=_resolve_state, direct_if_not_none=False, skip_empty=True)
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, mapping_ok=True, require_key_in_zones=True)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, Mapping) and zone_name in zones:
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return None
 
 
 def _move_card_to_zone(

@@ -7,7 +7,7 @@ from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Response
 
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime
+from .request_auth import HEX_ID_32_PATTERN, RequestRuntime, StrictModel, _csrf, _guest, _runtime
 from .spectator_admission import (
     SpectatorAdmissionError,
     WatchDecision,
@@ -18,7 +18,7 @@ from .spectator_admission import (
 )
 
 
-_ID = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+_ID = Annotated[str, Path(pattern=HEX_ID_32_PATTERN)]
 
 
 class _ProjectionNotifications(Protocol):

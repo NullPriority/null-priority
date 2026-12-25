@@ -29,8 +29,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,7 +101,11 @@ _INSTANT_OR_SORCERY_TYPES: frozenset[str] = frozenset({"instant", "sorcery"})
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
+
+
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True)
 from .event_logging import emit_log_event
 
 
@@ -112,7 +114,15 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_lower(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def is_land_card(host: Any, card: Any) -> bool:
@@ -447,7 +457,31 @@ def pay_psionic_ritual_replicate_cost(
 
 
 def validate_psionic_ritual_replicate_fact(fact: Any) -> dict[str, Any]:
-    return shared_validate_tap_replicate_fact(fact, label="Psionic Ritual", kind="tap_untapped_horror")
+    if not isinstance(fact, Mapping):
+        raise ValueError("Psionic Ritual replicate fact must be a mapping")
+    if fact.get("schema_version") != 1 or fact.get("kind") != "tap_untapped_horror":
+        raise ValueError("Psionic Ritual replicate fact schema or kind mismatch")
+    count = fact.get("count")
+    if type(count) is not int or count < 0:
+        raise ValueError("Psionic Ritual replicate count must be a non-negative integer")
+    tapped_oids = tuple(fact.get("tapped_object_ids") or ())
+    tapped_refs = tuple(fact.get("tapped_refs") or ())
+    tapped_logical_ids = tuple(fact.get("tapped_logical_ids") or ())
+    if (
+        len(tapped_oids) != count
+        or len(tapped_refs) != count
+        or len(tapped_logical_ids) != count
+        or len(set(tapped_oids)) != count
+    ):
+        raise ValueError("Psionic Ritual replicate tapped identities do not match count")
+    return {
+        "schema_version": 1,
+        "kind": "tap_untapped_horror",
+        "count": count,
+        "tapped_object_ids": tapped_oids,
+        "tapped_refs": tapped_refs,
+        "tapped_logical_ids": tapped_logical_ids,
+    }
 
 
 def legal_psionic_ritual_targets(host: Any) -> tuple[str, ...]:

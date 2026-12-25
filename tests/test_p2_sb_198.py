@@ -49,13 +49,14 @@ from quorune.semantic_runtime.static_control_06_runtime import (
 )
 from runtime_assertion_support import make_history_state as _make_history_state
 from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
-from fake_runtime_support import StateRevisionEventSink
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_18.json"
 
 
-_FakeSink = StateRevisionEventSink
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), *, turn_seq: int = 1) -> GameState:

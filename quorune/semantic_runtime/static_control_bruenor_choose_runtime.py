@@ -29,8 +29,7 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_11 import shared_parse_int
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -93,10 +92,18 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, check_engine_db=True,
-        lookup_order=(("by_oracle_id", "oracle_id"),), catch_all=False,
-    )
+    if card is None:
+        return None
+    db = getattr(host_or_query, "card_db", None)
+    if db is None:
+        db = getattr(getattr(host_or_query, "engine", None), "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    if db is None or not oracle_id:
+        return None
+    fn = getattr(db, "by_oracle_id", None)
+    if not callable(fn):
+        return None
+    return fn(str(oracle_id))
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -116,12 +123,22 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
-    result = shared_parse_int(value, default=default)
-    return default if result is None else result
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return default
+        try:
+            return int(text)
+        except ValueError:
+            return default
+    return default
 
 
 def _creature_has_flying(host_or_query: Any, card: Any) -> bool:

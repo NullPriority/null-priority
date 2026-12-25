@@ -16,22 +16,11 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import (
-    shared_card_type_line_card_ann_rec,
-    shared_ensure_annotations_list_bucket,
-)
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
+from ..characteristic_evaluation import type_parts
+from ..target_predicates import legal_own_creature_refs
+from .card_type_queries import card_record_for as shared_card_record_for
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_legal_zone_card_refs,
-)
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b2_19_runtime ===
@@ -90,16 +79,40 @@ def _is_creature(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int | None:
-    return shared_card_power_query(
-        engine, card, host_sources=("numeric_stat",), base_sources=(), default=None,
-    )
+    if card is None or engine is None:
+        return None
+    oid = getattr(card, "object_id", None)
+    if oid is None or not callable(fn := getattr(engine, "_numeric_stat", None)):
+        return None
+    try:
+        val = fn(oid, "power")
+    except Exception:
+        return None
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+        return int(s)
+    return None
 
 
 def _has_keyword(engine: Any, card: Any, keyword: str) -> bool:
-    return shared_card_has_keyword(
-        engine, card, keyword, sources=("card", "eff"),
-        card_attrs=("temporary_keywords",), case="casefold",
-    )
+    if card is None:
+        return False
+    target = str(keyword).strip().casefold()
+    if not target:
+        return False
+    raw = getattr(card, "temporary_keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
+        return True
+    if engine is not None and callable(fn := getattr(engine, "_effective_card_data", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (fn(card).get("keywords") or ())):
+                return True
+        except Exception:
+            pass
+    return False
 
 
 def mesmerist_source_power(engine: Any, source_object_id: str, item: Any = None) -> int | None:
@@ -568,18 +581,38 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_card_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
-
-
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower as _shared_card_type_parts_lower
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return _shared_card_type_parts_lower(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
+    )
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts_lower)
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -592,11 +625,26 @@ def _is_basic_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, RAMPAGING_GROWTH_STATS_KEY, init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault(RAMPAGING_GROWTH_STATS_KEY, [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann[RAMPAGING_GROWTH_STATS_KEY] = bucket
+        return bucket
+    return []
 
 
 
@@ -718,7 +766,7 @@ def opponent_lost_life_last_turn(
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``controller``."""
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,
@@ -731,10 +779,27 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_basic_lands_in_library(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    return shared_legal_zone_card_refs(
-        host_or_query, controller, "library", resolve_state_fn=_resolve_state,
-        filter_fn=_is_basic_land, fallback_scan=True,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None:
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            return
+        if _is_basic_land(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("library") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
+        for card in cards.values():
+            if getattr(card, "zone", None) == "library" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(sorted(refs))
 
 
 def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:

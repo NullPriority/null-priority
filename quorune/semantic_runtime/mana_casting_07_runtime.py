@@ -17,7 +17,11 @@ from .context import (
     shared_resolve_state_player,
 )
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
+def _program_has_op(program: Any, op: str) -> bool:
+    if program is None:
+        return False
+    effects = getattr(program, "effects", ()) or ()
+    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
@@ -27,13 +31,12 @@ from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _car
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_line_ordered,
-    shared_is_card_type_or_annotation_flag,
+from .card_type_queries import (
+    card_type_line_ordered as shared_card_type_line_ordered,
+    is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag,
 )
 from .draw_replacements import draw_one_card
 from .event_logging import log_event_with_id
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 
 
 # === p2_b2_20_runtime ===
@@ -811,7 +814,13 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_ann_is_creature=True)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("is_creature") is True
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:

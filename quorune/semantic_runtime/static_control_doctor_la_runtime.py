@@ -24,14 +24,13 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_card_counters_dict
-from .semantic_runtime_helpers_05 import (
-    shared_is_targetable_by_keywords_and_protections,
-    shared_sorted_oid_battlefield_target_refs,
+from .zone_target_queries import (
+    is_targetable_by_keywords_and_protections as shared_is_targetable_by_keywords_and_protections,
+    sorted_oid_battlefield_target_refs as shared_sorted_oid_battlefield_target_refs,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-    shared_total_controlled_creature_power,
-)
+from ..object_query import ObjectQueryResult
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
+from ..public_characteristic_aggregates import controlled_creature_power_totals
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -140,7 +139,6 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
-from .semantic_runtime_helpers_02 import shared_resolve_intent_actor_source_turn
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -229,7 +227,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d
 
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _log_event(
@@ -239,7 +237,7 @@ def _log_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(
+    log_event_with_defaults(
         sink,
         actor,
         code,
@@ -265,10 +263,36 @@ def _parse_int_stat(value: Any) -> int | None:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power from base power + counters + bonuses."""
-    return shared_creature_effective_power(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        bonus_keys=("temp_power_bonus", "power_bonus"), include_ueot_delta=True,
-    )
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping):
+        for k in ("temp_power_bonus", "power_bonus"):
+            if isinstance(v := ann.get(k), int) and not isinstance(v, bool):
+                base += v
+        if isinstance(ann.get("until_end_of_turn"), Mapping):
+            base += int(ann["until_end_of_turn"].get("power_delta") or 0)
+    return base
 
 
 def _creature_effective_toughness(host_or_query: Any, card: Any) -> int:
@@ -335,11 +359,28 @@ def total_controlled_creature_power(
 ) -> int:
     """Return the total effective power of all creatures controlled by
     ``controller`` on the battlefield (negative powers subtract per CR 107.1b)."""
-    return shared_total_controlled_creature_power(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
-        is_creature_fn=_is_creature, power_fn=_creature_effective_power, sort_oids=True,
+    if not controller:
+        return 0
+    cards = getattr(_resolve_state(host_or_query), "cards", None) or {}
+    rows = tuple(
+        ObjectQueryResult(
+            object_id=str(getattr(c, "object_id", oid) or oid),
+            ref=str(getattr(c, "ref", "") or ""),
+            printed_name=str(getattr(c, "printed_name", "") or ""),
+            owner=str(getattr(c, "owner", "") or ""),
+            controller=controller,
+            zone="battlefield",
+            types=("creature",),
+            effective_power=int(_creature_effective_power(host_or_query, c)),
+        )
+        for oid in sorted(cards.keys())
+        if (c := cards[oid]) is not None
+        and _on_battlefield(c)
+        and _card_controller(c) == controller
+        and _is_creature(host_or_query, c)
     )
+    totals = controlled_creature_power_totals(rows, CONTROLLED_CREATURES_POWER_QUERY)
+    return totals[0] if totals is not None else 0
 
 
 def laan_trigger_condition_met(
@@ -450,11 +491,13 @@ def _execute_im_a_doctor_not_a(
     sink: Any,
     intent: ImADoctorNotAIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
 
     target_ref = intent.target_ref
     if not target_ref:
@@ -719,11 +762,13 @@ def _execute_laan_noonien_singh(
     sink: Any,
     intent: LaAnNoonienSinghIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state, _players, actor, actor_pstate, _source, source_oid, turn_seq = (
-        shared_resolve_intent_actor_source_turn(
-            sink, intent, resolve_state_fn=_resolve_state, card_by_ref_fn=_card_by_ref, turn_seq_fn=_current_turn_sequence
-        )
-    )
+    state = _resolve_state(sink)
+    _players = getattr(state, "players", None) or {}
+    actor = intent.actor
+    actor_pstate = _players.get(actor)
+    _source = _card_by_ref(sink, intent.source_ref) if intent.source_ref else None
+    source_oid = str(getattr(_source, "object_id", "") or "") if _source is not None else ""
+    turn_seq = intent.turn_sequence or _current_turn_sequence(sink)
     current_total_power = total_controlled_creature_power(sink, actor)
 
     if not intent.trigger_condition_met:

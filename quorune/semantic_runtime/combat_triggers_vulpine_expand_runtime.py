@@ -32,9 +32,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .zone_move_intent import ZoneMoveIntent
-from .semantic_runtime_helpers_09 import (
-    shared_card_mana_value_query,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -82,7 +79,11 @@ P2_B3_24_OPS: frozenset[str] = frozenset(
 # Card characteristic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
+def _card_by_ref(sink: Any, ref: str) -> Any | None:
+    return next(
+        (card for card in sink.state.cards.values() if card.ref == ref),
+        None,
+    )
 
 
 def _record_for(card_or_row: Any, card_db: Any = None) -> Any | None:
@@ -166,7 +167,18 @@ def is_land_card(card_or_row: Any, card_db: Any = None) -> bool:
 
 def card_mana_value(card_or_row: Any, card_db: Any = None) -> float:
     """Return the mana value of ``card_or_row`` (defaults to 0.0 if unknown)."""
-    return float(shared_card_mana_value_query(card_db, card_or_row, record_for_fn=lambda db, c: _record_for(c, db), as_float=True))
+    if card_or_row is None:
+        return 0.0
+    mv = getattr(card_or_row, "mana_value", None)
+    if mv is not None:
+        return float(mv)
+    rec = _record_for(card_or_row, card_db)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return float(raw)
+    return 0.0
 
 
 def _parse_int_power(raw: Any) -> int | None:

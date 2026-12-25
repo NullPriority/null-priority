@@ -34,9 +34,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-)
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -89,17 +87,53 @@ P2_B4_06_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
-from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9 as _card_type_line
+def _card_type_line(host: Any, card: Any) -> str:
+    eff = getattr(host, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        tl = ann.get("type_line")
+        if isinstance(tl, str) and tl.strip():
+            return tl
+    printed_tl = getattr(card, "type_line", None)
+    if isinstance(printed_tl, str) and printed_tl.strip():
+        return printed_tl
+    db = getattr(host, "db", None)
+    if db is not None and getattr(card, "oracle_id", None):
+        try:
+            rec = db.by_oracle_id(card.oracle_id)
+            if rec is not None and getattr(rec, "type_line", None):
+                return str(rec.type_line)
+        except Exception:
+            pass
+    return ""
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_vampire_creature_card(host: Any, card: Any) -> bool:

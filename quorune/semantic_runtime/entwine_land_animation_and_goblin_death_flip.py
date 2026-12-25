@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -23,7 +24,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_10 import shared_top_library_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -360,11 +360,38 @@ def _spend_two_red(host_or_query: Any, seat: str) -> bool:
 
 
 def _top_library_card(host_or_query: Any, owner: str) -> Any | None:
-    return shared_top_library_card(
-        host_or_query, owner, resolve_state_fn=_resolve_state,
-        lib_attr_fallback=True, card_lookup_fn=_card_by_ref, lookup_with_host=True,
-        state_cards_fallback=True, card_owner_fn=_card_owner, sort_by_zone_index=True,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None or not owner:
+        return None
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(owner) if isinstance(players, Mapping) else None
+    if pstate is not None:
+        lib = getattr(pstate, "library", None)
+        if isinstance(lib, (list, tuple)) and lib:
+            top = lib[0]
+            if isinstance(top, str):
+                return _card_by_ref(host_or_query, top)
+            return top
+    lib_cards = [
+        c
+        for c in cards.values()
+        if str(getattr(c, "zone", "") or "") == "library"
+        and _card_owner(c) == owner
+    ]
+    if not lib_cards:
+        return None
+
+    def _lib_key(c: Any) -> tuple[int, str]:
+        idx = getattr(c, "zone_index", None)
+        if idx is None:
+            ann = getattr(c, "annotations", None)
+            if isinstance(ann, Mapping):
+                idx = ann.get("library_index")
+        return (int(idx) if isinstance(idx, int) else 0, str(getattr(c, "ref", "") or ""))
+
+    lib_cards.sort(key=_lib_key)
+    return lib_cards[0]
 
 
 def _remove_from_library_list(host_or_query: Any, owner: str, card_ref: str) -> None:
@@ -615,14 +642,12 @@ def _execute_skirk_drill_sergeant(
 # ---------------------------------------------------------------------------
 
 
-def bind_entwine_land_animation_and_goblin_death_flip_effect(
+def _bind_entwine_land_animation_and_goblin_death_flip_effect_impl(
     host_or_query: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if op == RUDE_AWAKENING_OP:
@@ -636,6 +661,12 @@ def bind_entwine_land_animation_and_goblin_death_flip_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_entwine_land_animation_and_goblin_death_flip_effect = make_op_guarded_host_effect_binder(
+    ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS,
+    _bind_entwine_land_animation_and_goblin_death_flip_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

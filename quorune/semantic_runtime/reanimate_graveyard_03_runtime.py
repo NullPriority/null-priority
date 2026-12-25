@@ -18,7 +18,16 @@ from .context import (
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+
+def _game_seed(host_or_query: Any) -> int:
+    state = shared_resolve_state_87928090(host_or_query)
+    config = getattr(state, "config", None)
+    seed = getattr(config, "seed", 0)
+    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+
+
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
@@ -29,12 +38,11 @@ from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import (
-    shared_parse_int_or_none,
-    shared_plan_single_d20_roll,
+from .zone_target_queries import (
+    parse_int_or_none as shared_parse_int_or_none,
+    plan_single_d20_roll as shared_plan_single_d20_roll,
 )
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b7_16_runtime ===
@@ -91,9 +99,22 @@ P2_B7_16_OPS: frozenset[str] = frozenset(
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_and_subtypes_query(
-        host_or_query, card, type_line_fn=_card_type_line, ann_type_keys=("added_types",), return_frozenset=True
-    )[0]
+    if card is None:
+        return frozenset()
+    types_out: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        t_p, _, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        raw = ann.get("added_types")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for item in raw:
+                val = str(item).strip().lower()
+                if val:
+                    types_out.add(val)
+    return frozenset(types_out)
 
 
 
@@ -610,7 +631,22 @@ P2_B7_32_OPS: frozenset[str] = frozenset(
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "card", "rec"), default=None, check_none=True, require_key_in_ann=True)
+    if card is None:
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and "mana_value" in ann:
+        val = ann.get("mana_value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    val = getattr(card, "mana_value", None)
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        val = getattr(rec, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return None
 
 
 def _parse_int_stat(value: Any) -> int | None:

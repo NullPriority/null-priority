@@ -19,7 +19,8 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_land_card
@@ -29,12 +30,9 @@ from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_
 from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_move_intent import shared_move_card_to_owner_hand
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_09 import (
-    shared_card_has_type,
-)
 
 
 # === p2_b5_03_runtime ===
@@ -806,10 +804,14 @@ P2_B5_26_OPS: frozenset[str] = frozenset(
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(
-        host_or_query, card, card_type, type_line_fn=_card_type_line,
-        check_is_flag=True,
-    )
+    if card is None:
+        return False
+    target = card_type.lower()
+    tl = _card_type_line(host_or_query, card)
+    if tl and target in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return bool(isinstance(ann, Mapping) and ann.get(f"is_{target}") is True)
 
 
 

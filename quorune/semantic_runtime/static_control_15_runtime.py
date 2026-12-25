@@ -20,10 +20,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
-from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
-from .semantic_runtime_helpers_11 import shared_apply_eot_pt_mod
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b7_14_runtime ===
@@ -79,7 +76,23 @@ P2_B7_14_OPS: frozenset[str] = frozenset(
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | None:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), default=None, check_none=True)
+    if card is None:
+        return None
+    for source in ("ann", "rec"):
+        if source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return int(val)
+    return None
 
 
 
@@ -496,7 +509,17 @@ P2_B7_17_OPS: frozenset[str] = frozenset(
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host_or_query, card, type_line_fn=_card_type_line, check_added_types=True)
+    if card is None:
+        return False
+    tl = _card_type_line(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)) and any(str(t).strip().lower() == "creature" for t in added):
+            return True
+    return False
 
 
 
@@ -511,14 +534,23 @@ def _apply_eot_pt_mod(
     source_ref: str,
     turn_sequence: int,
 ) -> dict[str, Any]:
-    return shared_apply_eot_pt_mod(
-        card,
-        power_delta=power_delta,
-        toughness_delta=toughness_delta,
-        source_ref=source_ref,
-        turn_sequence=turn_sequence,
-        mods_key=ROOKIE_MISTAKE_PT_MODS_KEY,
-    )
+    anns = getattr(card, "annotations", None)
+    if not isinstance(anns, dict):
+        anns = dict(anns) if isinstance(anns, Mapping) else {}
+        setattr(card, "annotations", anns)
+    mods = anns.get(ROOKIE_MISTAKE_PT_MODS_KEY)
+    if not isinstance(mods, list):
+        mods = []
+        anns[ROOKIE_MISTAKE_PT_MODS_KEY] = mods
+    entry: dict[str, Any] = {
+        "power_delta": int(power_delta),
+        "toughness_delta": int(toughness_delta),
+        "duration": "until_end_of_turn",
+        "source_ref": source_ref,
+        "turn_sequence": int(turn_sequence),
+    }
+    mods.append(entry)
+    return entry
 
 
 # ---------------------------------------------------------------------------
@@ -882,7 +914,15 @@ P2_B7_31_OPS: frozenset[str] = frozenset(
 
 
 def _card_name(card: Any) -> str:
-    return shared_card_name_query(None, card, sources=("ann_override", "printed_or_name"))
+    if card is None:
+        return ""
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        override = anns.get("name_override") or anns.get("copied_name")
+        if isinstance(override, str) and override:
+            return override
+    val = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    return str(val) if val else ""
 
 
 
@@ -958,7 +998,14 @@ def is_land_controlled_by(
 ) -> bool:
     """Return True iff ``card`` is a land on the battlefield controlled by
     ``controller`` (CR 115.1a)."""
-    return shared_is_land_controlled_by(host_or_query, card, controller, card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or not controller:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    if str(getattr(card, "controller", "") or "") != controller:
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "land" in types
 
 
 def legal_controlled_land_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

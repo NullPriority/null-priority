@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..landwalk_vocabulary import BASIC_LAND_TYPES
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
@@ -137,7 +137,23 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_lookup_card_record, return_type="float", default=0.0)
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _lookup_card_record(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        val = obj.get("mana_value") if is_map else getattr(obj, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    return 0.0
 
 
 
@@ -145,9 +161,81 @@ def _card_mana_value(host_or_query: Any, card: Any) -> float:
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 
 
-from .semantic_runtime_helpers_03 import shared_destroy_permanent_14fb7c7d as _destroy_permanent
+
+def _destroy_permanent(sink: Any, card: Any) -> bool:
+    """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
+    from .semantic_runtime_helpers_01 import (
+        shared_card_controller_0e92d43a,
+        shared_card_owner_b8fc6491,
+        shared_on_battlefield_b40dc9a3,
+        shared_resolve_state_87928090,
+    )
+    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+    if not shared_on_battlefield_b40dc9a3(card):
+        return False
+    _indestructible = False
+    _annotations = getattr(card, "annotations", None)
+    if isinstance(_annotations, Mapping):
+        if _annotations.get("indestructible") is True:
+            _indestructible = True
+        else:
+            _kws = _annotations.get("keywords")
+            if isinstance(_kws, (list, tuple, set, frozenset)):
+                if any(str(k).lower() == "indestructible" for k in _kws):
+                    _indestructible = True
+    if not _indestructible:
+        _rec = shared_lookup_card_record_f7917812(sink, card)
+        if _rec is not None:
+            _kws = getattr(_rec, "keywords", None) or ()
+            if any(str(k).lower() == "indestructible" for k in _kws):
+                _indestructible = True
+    if _indestructible:
+        return False
+    state = shared_resolve_state_87928090(sink)
+    object_id = str(getattr(card, "object_id", "") or "")
+    card_owner = shared_card_owner_b8fc6491(card)
+    if not object_id or not card_owner:
+        return False
+
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        owner.move_card(object_id, "graveyard", controller=card_owner)
+        return True
+    except Exception:
+        pass
+
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_ctrl = shared_card_controller_0e92d43a(card)
+    players = getattr(state, "players", None) or {}
+    for seat in dict.fromkeys((old_ctrl, card_owner)):
+        pstate = players.get(seat)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict):
+            src_list = zones.get(old_zone)
+            if isinstance(src_list, list):
+                src_list[:] = [
+                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
+                ]
+
+    dst_pstate = players.get(card_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            gy_list = zones.setdefault("graveyard", [])
+            if isinstance(gy_list, list) and object_id not in gy_list:
+                gy_list.append(object_id)
+
+    card.zone = "graveyard"
+    card.controller = card_owner
+    card.tapped = False
+    return True
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 
 
 def _apply_case(src: str, dst: str) -> str:

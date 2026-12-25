@@ -16,13 +16,39 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_6554e55c a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_by_ref_a5850602 as _card_by_ref
-from .semantic_runtime_helpers_03 import shared_card_type_parts_ab100d0e as _card_type_parts
+
+def _card_type_parts(
+    host_or_query: Any,
+    card: Any,
+) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    card_db = getattr(host_or_query, "card_db", None)
+    if card_db is None:
+        engine = getattr(host_or_query, "engine", None)
+        card_db = getattr(engine, "card_db", None)
+    oracle_id = getattr(card, "oracle_id", None)
+    tl = ""
+    if card_db is not None and oracle_id:
+        lookup = getattr(card_db, "by_oracle_id", None)
+        if callable(lookup):
+            entry = lookup(str(oracle_id))
+            if entry is not None:
+                cand_tl = getattr(entry, "type_line", None)
+                if not cand_tl and isinstance(entry, Mapping):
+                    cand_tl = entry.get("type_line")
+                if isinstance(cand_tl, str) and cand_tl:
+                    tl = cand_tl
+    if not tl:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            cand_tl = annotations.get("type_line")
+            if isinstance(cand_tl, str) and cand_tl:
+                tl = cand_tl
+    return type_parts(tl)
+
 from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_add_plus_one_counter
 
 
 # === p2_b6_59_runtime ===
@@ -178,7 +204,20 @@ def _legal_kamis_flare_target_refs(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:
-    return shared_apply_damage_to_permanent(host_or_query, card, amount, card_type_parts_fn=_card_type_parts)
+    if amount <= 0:
+        return
+    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
+    if "creature" in types:
+        current = getattr(card, "marked_damage", 0)
+        if not isinstance(current, int) or isinstance(current, bool):
+            current = 0
+        card.marked_damage = current + amount
+    if "planeswalker" in types:
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            loyalty = counters.get("loyalty", 0)
+            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
+                counters["loyalty"] = max(0, loyalty - amount)
 
 
 def _next_token_seq(pstate: Any) -> int:
@@ -543,7 +582,13 @@ def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
 
 
 def _add_plus_one_counter(card: Any, count: int = 1) -> int:
-    return shared_add_plus_one_counter(card, count)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0)) + count
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 # ---------------------------------------------------------------------------

@@ -26,11 +26,8 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_is_creature_predicate,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -73,7 +70,19 @@ P2_B4_11_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+def _game_seed(host: Any) -> Any:
+    config = getattr(host, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    state = getattr(host, "state", None)
+    if state is not None:
+        cfg = getattr(state, "config", None)
+        if cfg is not None and getattr(cfg, "seed", None) is not None:
+            return cfg.seed
+        seed = getattr(state, "seed", None)
+        if seed is not None:
+            return seed
+    return 0
 
 
 def _turn_sequence(host: Any) -> int:
@@ -94,7 +103,8 @@ def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
 
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 def _card_type_line(host: Any, card: Any) -> str:
@@ -102,13 +112,43 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host, card, sources=("eff", "ann", "db"), db_attrs=("db",), clamp_nonneg=False,
-    )
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        for k in ("mana_value", "cmc"):
+            val = get(k)
+            if not isinstance(val, bool) and isinstance(val, (int, float)):
+                return int(val)
+        return None
+    if callable(fn := getattr(host, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (res := _extract(data)) is not None:
+                return res
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
+    db = getattr(host, "db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    return 0
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line)
+    if card is None:
+        return False
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_instant_or_sorcery_card(host: Any, card: Any) -> bool:

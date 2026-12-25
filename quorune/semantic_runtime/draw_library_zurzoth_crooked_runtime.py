@@ -26,9 +26,6 @@ from ..rules.p2_common import apnap_order
 from ..rules.random_selection import flip_fixed_coin
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -100,14 +97,28 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def is_devil_card(host: Any, card: Any) -> bool:
@@ -118,14 +129,31 @@ def is_devil_card(host: Any, card: Any) -> bool:
     return "devil" in subtypes
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_row as is_creature_row
+def is_creature_row(row: Any) -> bool:
+    """Return True if ``row``'s type line or annotation type line contains ``creature``."""
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if not isinstance(tl, str) or not tl.strip():
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_indestructible(host: Any, card: Any) -> bool:
-    return shared_has_keyword_local(
-        card, "indestructible", host_or_query=host,
-        check_effective_data=True, strip=True, ann_truthy=True,
-    )
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (bool(anns.get("indestructible")) or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if host is not None and callable(getattr(host, "_effective_card_data", None)):
+        data = host._effective_card_data(card)
+        if isinstance(data, Mapping) and _seq(data.get("keywords")):
+            return True
+    return False
 
 
 def _engine_seed(sink: Any) -> int:
@@ -177,7 +205,39 @@ def _move_card_to_zone(sink: Any, card: Any, to_zone: str, *, reason: str) -> No
     )
 
 
-from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
+def _emit_event(
+    sink: Any,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+    *,
+    changed_players: list[str] | tuple[str, ...] = (),
+    actor: str | None = None,
+) -> None:
+    log_fn = getattr(sink, "_log", None)
+    if callable(log_fn):
+        log_fn(
+            actor,
+            code,
+            summary,
+            dict(details),
+            importance=2,
+            changed_players=list(changed_players),
+        )
+        return
+    emit = getattr(sink, "_emit", None) or getattr(sink, "emit", None)
+    if callable(emit):
+        try:
+            emit(code, summary, details, changed_players=list(changed_players))
+            return
+        except TypeError:
+            try:
+                emit(code, summary, details)
+                return
+            except TypeError:
+                pass
+    if actor and hasattr(sink.state, "annotations") and isinstance(sink.state.annotations, list):
+        sink.state.annotations.append({"code": code, "actor": actor, **details})
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

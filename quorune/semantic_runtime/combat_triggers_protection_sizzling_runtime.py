@@ -29,12 +29,9 @@ from ..declaration_fragments import DeclarationRequirementTemplate
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_resolve_mana_value,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -80,7 +77,18 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 
 
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_validate_intent_actor_source_target
+def _validate_intent_actor_source_target(
+    intent: Any,
+    intent_name: str,
+    *,
+    error_cls: type[Exception],
+) -> None:
+    if type(intent.actor) is not str or not intent.actor:
+        raise error_cls(f"{intent_name} requires a valid actor")
+    if type(intent.source_ref) is not str or not intent.source_ref:
+        raise error_cls(f"{intent_name} requires a valid source_ref")
+    if type(intent.target_ref) is not str or not intent.target_ref:
+        raise error_cls(f"{intent_name} requires a valid target_ref")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -88,15 +96,47 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    return shared_resolve_mana_value(
-        host_or_query, card, sources=("eff", "ann", "card", "db"),
-        keys=("mana_value",), db_attrs=("db",), clamp_nonneg=True,
-    )
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
+    db = getattr(host_or_query, "db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
+    return 0
 
 
 def protection_racket_opponents_in_turn_order(
@@ -131,10 +171,17 @@ def top_library_card(host_or_query: Any, player: str) -> Any | None:
 def legal_opponent_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield, non-phased-out creatures controlled by opponents."""
     opponents = set(protection_racket_opponents_in_turn_order(host_or_query, actor))
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature, controller_mode="in_set",
-        allowed_controllers=opponents, check_phased_out=True, sorted_refs=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield" or getattr(card, "phased_out", False):
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl in opponents and _is_creature(host_or_query, card):
+            refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def sizzling_soloist_resolution_count_this_turn(
@@ -157,7 +204,6 @@ def sizzling_soloist_resolution_count_this_turn(
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +245,7 @@ class SizzlingSoloistIntent:
     target_ref: str
 
     def __post_init__(self) -> None:
-        shared_validate_intent_actor_source_target(
+        _validate_intent_actor_source_target(
             self, "SizzlingSoloistIntent", error_cls=SemanticNodeError
         )
 

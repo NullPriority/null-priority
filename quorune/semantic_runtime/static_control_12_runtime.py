@@ -23,13 +23,35 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
-from .semantic_runtime_helpers_03 import shared_card_has_any_type_3882a08e as _card_has_any_type
+
+def _card_has_any_type(
+    host_or_query: Any,
+    card: Any,
+    wanted_types: frozenset[str],
+) -> bool:
+    from collections.abc import Mapping as _Mapping
+    from ..characteristic_evaluation import type_parts as _type_parts
+    from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl:
+        types = _type_parts(tl)[0]
+        if any(t in types for t in wanted_types):
+            return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, _Mapping):
+        for t in wanted_types:
+            if annotations.get(f"is_{t}") is True:
+                return True
+    return False
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_move_card_to_owner_hand
+from .zone_move_intent import shared_move_card_to_owner_hand
 from .draw_replacements import draw_cards_batch
 
 

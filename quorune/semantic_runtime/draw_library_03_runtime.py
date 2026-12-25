@@ -10,14 +10,16 @@ import copy
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_program_has_op_458e1482 as _program_has_op
+def _program_has_op(program: Any, op: str) -> bool:
+    if program is None:
+        return False
+    effects = getattr(program, "effects", ()) or ()
+    return any(isinstance(e, Mapping) and e.get("op") == op for e in effects)
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_10 import shared_top_library_card
 from ..characteristic_evaluation import shared_is_historic_type_line
 
 
@@ -97,7 +99,6 @@ P2_B2_21_OPS: frozenset[str] = frozenset({
 
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 
@@ -851,9 +852,19 @@ def _active_seats_in_apnap_order(host_or_query: Any, start_seat: str | None = No
 
 def _top_library_card(host_or_query: Any, player: str) -> Any | None:
     """Return the top card of ``player``'s library (``library[-1]``), or ``None``."""
-    return shared_top_library_card(
-        host_or_query, player, resolve_state_fn=_resolve_state, top_index=-1,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return None
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(player) if isinstance(players, Mapping) else None
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    lib = (zones or {}).get("library")
+    if not lib:
+        return None
+    return cards.get(lib[-1])
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
@@ -861,15 +872,49 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
     """Return the nonnegative integer mana value of ``card``."""
-    return shared_resolve_mana_value(
-        host_or_query, card, sources=("eff", "ann", "card", "db"),
-        keys=("mana_value",), db_attrs=("db", "card_db"), clamp_nonneg=True,
-    )
+    if card is None:
+        return 0
+    def _num(val: Any) -> int | None:
+        if not isinstance(val, bool) and isinstance(val, (int, float)):
+            return max(0, int(val))
+        return None
+    if callable(fn := getattr(host_or_query, "_effective_card_data", None)):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and (n := _num(data.get("mana_value"))) is not None:
+                return n
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (n := _num(ann.get("mana_value"))) is not None:
+        return n
+    if (n := _num(getattr(card, "mana_value", None))) is not None:
+        return n
+    db = getattr(host_or_query, "db", None)
+    if db is None:
+        db = getattr(host_or_query, "card_db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    row = lfn(str(arg))
+                    if row is not None:
+                        val = row.get("mana_value") if isinstance(row, Mapping) else getattr(row, "mana_value", None)
+                        if (n := _num(val)) is not None:
+                            return n
+                except Exception:
+                    pass
+    return 0
 
 
 def greatest_owned_commander_mv(host_or_query: Any, player: str) -> int:

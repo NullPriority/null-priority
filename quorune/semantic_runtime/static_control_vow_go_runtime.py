@@ -25,11 +25,37 @@ from .context import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
 )
-from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_power_query,
-)
+
+def _bind_actor_source_optional_ids(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Copy an effect and conditionally bind ``_source_ref`` and ``_source_object_id``."""
+    bound = dict(raw_effect)
+    controller = str(
+        bound.get("_actor")
+        or getattr(item, "controller", "")
+        or ""
+    )
+    bound["_actor"] = controller
+    source_oid = str(
+        bound.get("_source_object_id")
+        or getattr(item, "source_object_id", "")
+        or getattr(item, "card_object_id", "")
+        or ""
+    )
+    source_ref = str(bound.get("_source_ref") or "")
+    if source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(host, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    if source_ref:
+        bound["_source_ref"] = source_ref
+    if source_oid:
+        bound["_source_object_id"] = source_oid
+    return bound
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -96,7 +122,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
+from ..target_predicates import controlled_creature_refs_unsorted
 
 
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
@@ -146,12 +172,49 @@ def _is_equipment(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("effective_power_fn", "numeric_stat"),
-        base_sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        try_host_attr=True, allow_float=True, add_counters=True,
-        ann_mod_keys=("power_mod",), default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any, *, allow_float: bool = False) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int) or (allow_float and isinstance(val, float)):
+            return int(val)
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    hosts = (host_or_query, getattr(host_or_query, "host", None))
+    if oid:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "effective_power", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(str(oid)), allow_float=True)) is not None:
+                    return v
+            except Exception:
+                continue
+    if oid is not None:
+        for obj in hosts:
+            if obj is None or not callable(fn := getattr(obj, "_numeric_stat", None)):
+                continue
+            try:
+                if (v := _parse_int(fn(oid, "power"), allow_float=True)) is not None:
+                    return v
+            except Exception:
+                continue
+    base = _parse_int(getattr(card, "power", None), allow_float=True)
+    ann = getattr(card, "annotations", None)
+    if base is None and isinstance(ann, Mapping):
+        base = _parse_int(ann.get("power"), allow_float=True)
+    if base is None and (rec := _lookup_card_record(host_or_query, card)) is not None:
+        base = _parse_int(getattr(rec, "power", None), allow_float=True)
+    total = 0 if base is None else base
+    cmap = getattr(card, "counters", None)
+    if isinstance(cmap, Mapping):
+        total += (_parse_int(cmap.get("+1/+1")) or 0) - (_parse_int(cmap.get("-1/-1")) or 0)
+    if isinstance(ann, Mapping):
+        total += _parse_int(ann.get("power_mod")) or 0
+    return total
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
@@ -195,7 +258,41 @@ def _attach_equipment(state: Any, equipment: Any, target: Any) -> None:
         tgt_atts.append(eq_oid)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
+from .semantic_runtime_helpers_03 import (
+    shared_current_turn_sequence_d6fcaa9f as _shared_current_turn_sequence,
+    shared_resolve_state_87928090 as _shared_resolve_state,
+)
+
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: Mapping[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = _shared_resolve_state(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_shared_current_turn_sequence(state),
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or "main"),
+                step=str(getattr(state, "step", "") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 
 
@@ -226,7 +323,7 @@ def legal_creatures_controlled_by(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by ``controller``."""
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller,
         on_battlefield_fn=_on_battlefield,
@@ -237,9 +334,16 @@ def legal_creatures_controlled_by(
 
 def legal_all_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return refs of all creatures currently on the battlefield."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and _is_creature_card(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_opponent_creatures(
@@ -247,10 +351,17 @@ def legal_opponent_creatures(
     controller: str,
 ) -> tuple[str, ...]:
     """Return refs of all creatures on the battlefield controlled by opponents."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
-        controller_mode="opponent", sorted_refs=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if ref and ctrl and ctrl != controller and _is_creature_card(host_or_query, card):
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_equipment_controlled_by(
@@ -325,7 +436,7 @@ def bind_p2_b5_13_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_13_OPS:
         return None
-    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_13_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_13_version", op=op, bind_fn=_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

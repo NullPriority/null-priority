@@ -1,6 +1,7 @@
 """Bind source-attack damage to the controller's live equipped creature count."""
 
 from .rdup_3_common import (
+    SOURCE_ATTACK,
     bind_defending_player_damage,
     defending_player_damage_capabilities,
     defending_player_damage_effect,

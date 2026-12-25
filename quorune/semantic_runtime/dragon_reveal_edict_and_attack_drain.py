@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -25,9 +26,9 @@ from .semantic_runtime_helpers_03 import (
     shared_log_event_1bf4bccd as _log_event,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -142,7 +143,7 @@ def is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
     """Return True if ``card`` is a creature permanent on the battlefield."""
-    return shared_is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
+    return is_battlefield_creature(host_or_query, card, type_parts_fn=_card_type_parts)
 
 
 def is_dragon_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -409,14 +410,12 @@ def execute_dragon_reveal_edict_and_attack_drain_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_dragon_reveal_edict_and_attack_drain_effect(
+def _bind_dragon_reveal_edict_and_attack_drain_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -453,6 +452,12 @@ def bind_dragon_reveal_edict_and_attack_drain_effect(
                 bound["target_opponent"] = str(item_targets[0])
 
     return bound
+
+
+bind_dragon_reveal_edict_and_attack_drain_effect = make_op_guarded_host_effect_binder(
+    DRAGON_REVEAL_EDICT_AND_ATTACK_DRAIN_OPS,
+    _bind_dragon_reveal_edict_and_attack_drain_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

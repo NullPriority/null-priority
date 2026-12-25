@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,11 +85,33 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_14_riders", init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_14_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_14_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -119,11 +140,29 @@ def _move_card_zone(sink: Any, card: Any, destination: str, *, controller: str |
 
 
 def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
-    return shared_draw_one_card_direct(sink, seat, from_end=True, dedup_hand=True, return_tuple=True)
+    state = _resolve_state(sink)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return (False, None)
+    library = player.zones.setdefault("library", [])
+    if not library:
+        return (False, None)
+    hand = player.zones.setdefault("hand", [])
+    oid = library.pop()
+    card = (getattr(state, "cards", None) or {}).get(oid)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = seat
+        drawn_ref = str(getattr(card, "ref", oid))
+    else:
+        drawn_ref = str(oid)
+    if oid not in hand:
+        hand.append(oid)
+    return (True, drawn_ref)
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
-from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
+from .effective_stats import effective_int_stat_from_annotations as _effective_int_stat
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

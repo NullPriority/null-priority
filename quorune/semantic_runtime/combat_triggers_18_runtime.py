@@ -21,12 +21,8 @@ from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
-from .semantic_runtime_helpers_10 import shared_legal_hand_cards
-from .semantic_runtime_helpers_11 import shared_extract_x_value
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b7_01_runtime ===
@@ -81,7 +77,23 @@ P2_B7_01_OPS: frozenset[str] = frozenset(
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("added_subtypes", "subtypes"))
+    tl = _card_type_line(host_or_query, card)
+    seen: set[str] = set()
+    if tl:
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val:
+                seen.add(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("added_subtypes", "subtypes"):
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for st in raw:
+                    val = str(st).strip().lower()
+                    if val:
+                        seen.add(val)
+    return frozenset(seen)
 
 
 def _is_citizen(host_or_query: Any, card: Any) -> bool:
@@ -99,7 +111,19 @@ def _is_citizen(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int | float:
-    return shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for, sources=("ann", "rec"), return_type="int_or_round", require_key_in_ann=True, round_decimals=4)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and "mana_value" in ann:
+        val = ann.get("mana_value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            fval = float(val)
+            return int(fval) if fval.is_integer() else round(fval, 4)
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        val = getattr(rec, "mana_value", None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            fval = float(val)
+            return int(fval) if fval.is_integer() else round(fval, 4)
+    return 0
 
 
 
@@ -134,10 +158,19 @@ def _move_card_zone(
 # ---------------------------------------------------------------------------
 
 def legal_hand_cards(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_hand_cards(
-        host_or_query, controller, resolve_state_fn=_resolve_state,
-        source="scan", owner_fallback_controller=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "hand":
+            continue
+        owner = str(getattr(card, "owner", getattr(card, "controller", "")) or "")
+        if owner != controller:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref:
+            refs.append(ref)
+    return tuple(sorted(set(refs)))
 
 
 def distinct_graveyard_mana_values(
@@ -446,11 +479,17 @@ P2_B7_35_OPS: frozenset[str] = frozenset(
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any | None) -> bool:
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
 
 
 def _is_battlefield_planeswalker(host_or_query: Any, card: Any | None) -> bool:
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "planeswalker", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "planeswalker" in types
 
 
 def _is_battlefield_battle(host_or_query: Any, card: Any | None) -> bool:
@@ -539,13 +578,12 @@ def _extract_target_player(item: Any, effect: Mapping[str, Any]) -> str:
 
 
 def _extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:
-    return shared_extract_x_value(
-        item,
-        effect,
-        effect_keys=("x_value", "x", "amount"),
-        context_keys=("x_value", "x", "amount"),
-        coerce_fn=_extract_nonneg_int,
-    )
+    for mapping in (effect, getattr(item, "context", None)):
+        if isinstance(mapping, Mapping):
+            for key in ("x_value", "x", "amount"):
+                if key in mapping and mapping.get(key) is not None:
+                    return _extract_nonneg_int(mapping.get(key), 0)
+    return 0
 
 
 # ---------------------------------------------------------------------------

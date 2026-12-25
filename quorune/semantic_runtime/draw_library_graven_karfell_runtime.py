@@ -93,7 +93,27 @@ def _resolve_snow_mana_spent(effect: Mapping[str, Any], item: Any) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_top_library_refs_d623cc8d as _top_library_refs
+def _top_library_refs(host_or_query: Any, controller: str, count: int) -> tuple[str, ...]:
+    if count <= 0:
+        return ()
+    state = _resolve_state(host_or_query)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(controller)
+    if pstate is None:
+        return ()
+    zones = getattr(pstate, "zones", None) or {}
+    library = zones.get("library") or []
+    cards = getattr(state, "cards", None) or {}
+    take = min(count, len(library))
+    if take <= 0:
+        return ()
+    top_oids = list(reversed(library[-take:]))
+    refs: list[str] = []
+    for oid in top_oids:
+        card = cards.get(oid)
+        if card is not None:
+            refs.append(str(getattr(card, "ref", oid)))
+    return tuple(refs)
 
 
 def _has_summoning_sickness(host_or_query: Any, card: Any) -> bool:

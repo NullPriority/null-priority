@@ -26,8 +26,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
+from .card_type_queries import card_type_line_ordered as shared_card_type_line_ordered
 from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
@@ -122,14 +121,44 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list(state)
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(pstate, key)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -185,7 +214,15 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_query, card, PERMANENT_CARD_TYPES, type_line_fn=_card_type_line, check_annotations=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(
+        host_or_query,
+        card,
+        PERMANENT_CARD_TYPES,
+        type_line_fn=_card_type_line,
+        check_annotations=True,
+    )
 
 
 def _snapshot_counters(card: Any) -> dict[str, int]:

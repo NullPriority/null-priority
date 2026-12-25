@@ -17,15 +17,6 @@ _PRIVATE_ZONES = frozenset({"hand", "library", "graveyard", "exile"})
 
 KeyByMode = Literal["object_id", "ref"]
 ZoneOwnerMode = Literal["owner", "controller", "bf_controller", "private_owner", "library_owner", "glh_owner"]
-ZoneStorageMode = Literal[
-    "zones_setdefault",
-    "zones_if_present",
-    "zones_strict",
-    "zones_get_list",
-    "attr_if_present",
-    "non_stack_strict",
-    "none",
-]
 
 
 def _insert_entry_key(bucket: list[str], entry_key: str, *, dedup: bool = False, insert_front: bool = False) -> None:

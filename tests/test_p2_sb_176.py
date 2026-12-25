@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from fake_runtime_support import FakeEventSink
 from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
@@ -90,11 +91,10 @@ def _make_state(
     )
 
 
-class _Host:
+class _Host(FakeEventSink):
     def __init__(self, state: SimpleNamespace, actor: str = "p1") -> None:
-        self.state = state
+        super().__init__(state, None)
         self.actor = actor
-        self.card_db = None
 
 
 class TestP2Sb176(unittest.TestCase):

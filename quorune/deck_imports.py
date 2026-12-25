@@ -341,7 +341,7 @@ def _download(host: str, endpoint: str, timeout: float, budget: HttpsFetchBudget
             endpoint,
             headers={
                 "Accept": "application/json,text/csv,text/plain;q=0.9,*/*;q=0.1",
-                "User-Agent": f"Quorune/{__version__} public deck import",
+                "User-Agent": f"NullPriority/{__version__} public deck import",
             },
             allowed_hosts=frozenset({host, f"www.{host}"}),
             timeout=timeout, budget=budget,

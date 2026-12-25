@@ -11,7 +11,6 @@ from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_player_state_direct as _get_player_state
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -24,13 +23,18 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import (
-    shared_current_turn_sequence,
-    shared_legal_opponent_creature_refs,
-)
-from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
+
+def _get_player_state(state: Any, seat: str) -> Any | None:
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return players.get(seat)
+    return None
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -162,11 +166,17 @@ def _is_battlefield_land(host_or_query: Any, card: Any) -> bool:
 
 
 def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> int | None:
-    return shared_current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
+    from ..effect_runtime.state_and_permissions import current_turn_sequence
+
+    return current_turn_sequence(host_or_query, fallback, resolve_state_fn=_resolve_state, attrs=("turn_sequence", "turn_number", "turn"), default=None)
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    return shared_ensure_card_annotations(card)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, dict):
+        ann = {}
+        setattr(card, "annotations", ann)
+    return ann
 
 
 def _move_to_graveyard(sink: Any, card: Any) -> None:
@@ -205,11 +215,21 @@ def _is_player_eliminated(pstate: Any) -> bool:
 
 def legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by opponents of controller."""
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        ref_fn=_card_ref, controller_fn=_card_controller,
-        is_creature_fn=_is_battlefield_creature,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = _card_ref(card)
+        if not ref or ref in seen:
+            continue
+        if not _is_battlefield_creature(host_or_query, card):
+            continue
+        card_ctrl = _card_controller(card)
+        if not card_ctrl or card_ctrl == controller:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_target_player_seats(host_or_query: Any, controller: str = "") -> tuple[str, ...]:

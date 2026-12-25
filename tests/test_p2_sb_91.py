@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.carddb import CardDatabase
+from fake_query_host_support import filter_query_rows
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -190,19 +191,12 @@ class _FakeQuery:
         results = []
         for zone in zones:
             if owner is not None:
-                oids = list(self._host.state.players[owner].zones[zone])
+                cards = [self._host.state.cards[oid] for oid in self._host.state.players[owner].zones[zone]]
             elif controller is not None:
-                oids = list(self._host.state.players[controller].zones[zone])
+                cards = [self._host.state.cards[oid] for oid in self._host.state.players[controller].zones[zone]]
             else:
-                oids = [
-                    cid for cid, c in self._host.state.cards.items() if c.zone == zone
-                ]
-            for oid in oids:
-                c = self._host.state.cards[oid]
-                if owner is not None and c.owner != owner:
-                    continue
-                if controller is not None and c.controller != controller:
-                    continue
+                cards = list(self._host.state.cards.values())
+            for c in filter_query_rows(cards, zones=(zone,), owner=owner, controller=controller):
                 results.append(
                     SimpleNamespace(
                         ref=c.ref,

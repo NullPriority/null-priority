@@ -12,18 +12,19 @@ from collections.abc import Mapping, Sequence
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
+from .stack_item_queries import stack_source_ids as _stack_source_ids
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
-from .semantic_runtime_helpers_06 import shared_card_has_keyword
+def _card_by_ref(host: Any, ref: str) -> Any | None:
+    if not isinstance(ref, str) or not ref:
+        return None
+    return next(
+        (card for card in host.state.cards.values() if card.ref == ref),
+        None,
+    )
 from .event_logging import emit_log_event
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_card_name_query,
-)
-from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_11_runtime ===
@@ -88,6 +89,8 @@ P2_B3_11_ORACLE_IDS: dict[str, str] = {
 
 
 def _current_resolving_item(sink: Any, stack_ref: str, actor: str) -> Any:
+    from ..stack_resolution import shared_find_resolving_item
+
     return shared_find_resolving_item(
         sink,
         stack_ref,
@@ -585,7 +588,17 @@ def _card_type_parts(card: Any, host: Any | None = None) -> tuple[frozenset[str]
 
 
 def _card_name(card: Any, host: Any | None = None) -> str:
-    return shared_card_name_query(host, card, sources=("printed", "name", "ann")) or str(getattr(card, "ref", "Token"))
+    if card is not None:
+        for attr in ("printed_name", "name"):
+            val = getattr(card, attr, None)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            val = anns.get("name")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return str(getattr(card, "ref", "Token"))
 
 
 def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:
@@ -600,12 +613,28 @@ def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:
 
 
 def _is_indestructible(card: Any, host: Any | None = None) -> bool:
-    return shared_card_has_keyword(
-        host, card, "indestructible", sources=("chars_of", "card", "ann"),
-        card_attrs=("keywords", "temporary_keywords"),
-        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
-        check_ann_self_flag=True, flag_strict_true=False, case="casefold",
-    )
+    if card is None:
+        return False
+    target = "indestructible"
+    if host is not None and callable(fn := getattr(host, "characteristics_of", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (getattr(fn(card), "keywords", ()) or ())):
+                return True
+        except Exception:
+            pass
+    for attr in ("keywords", "temporary_keywords"):
+        raw = getattr(card, attr, None)
+        if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
+            return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if bool(ann.get(target)):
+            return True
+        for key in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in vals):
+                return True
+    return False
 
 
 def _has_changeling(card: Any, host: Any | None = None) -> bool:

@@ -7,6 +7,7 @@ import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckExport } from "./DeckExport";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { deckFormatLabel } from "./DeckWorkspace";
+import { copyTextToClipboard } from "./clipboard";
 import "./deck-discovery.css";
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
@@ -192,10 +193,9 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   async function copyMoxfieldList() {
     setProblem("");
     setNotice("");
-    try {
-      await navigator.clipboard.writeText(deckEditorText(entries, { moxfield: true }));
+    if (await copyTextToClipboard(deckEditorText(entries, { moxfield: true }))) {
       setNotice("Decklist copied.");
-    } catch {
+    } else {
       setProblem("Couldn’t copy the decklist.");
     }
   }

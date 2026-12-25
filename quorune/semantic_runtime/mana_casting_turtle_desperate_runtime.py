@@ -19,9 +19,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_10 import shared_numeric_power
+from ..target_predicates import battlefield_creature_refs_from_zone
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,7 +85,6 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_05 import shared_player_zone_matching_refs_sorted
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
@@ -96,25 +95,74 @@ from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_a
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    return shared_effective_card_data_query(host_or_query, card, ann_fallback=True)
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+            }
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    return {
+        "name": name,
+        "type_line": str(ann_map.get("type_line") or getattr(card, "type_line", "") or ""),
+        "power": ann_map.get("power", getattr(card, "printed_power", None)),
+        "toughness": ann_map.get("toughness", getattr(card, "printed_toughness", None)),
+        "keywords": list(ann_map.get("keywords") or getattr(card, "keywords", ()) or ()),
+        "colors": list(ann_map.get("colors") or getattr(card, "colors", ()) or ()),
+        "mana_cost": str(ann_map.get("mana_cost") or getattr(card, "mana_cost", "") or ""),
+        "mana_value": ann_map.get("mana_value", getattr(card, "mana_value", None)),
+    }
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(
-        host_or_query,
-        card,
-        type_line_fn=lambda h, c: str(_effective_card_data(h, c).get("type_line") or getattr(c, "type_line", "") or ""),
-    )
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 from ..util import parse_optional_int as _parse_optional_int
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, check_base_power_override=True,
-    )
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    base = _parse_optional_int(ann_map.get("base_power_override"))
+    if base is None:
+        base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:
@@ -132,10 +180,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_effective_card_data_query,
-    shared_is_creature_predicate,
-)
 
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:
@@ -237,19 +281,26 @@ def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 
 
 def legal_graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of creature cards in ``seat``'s graveyard."""
-    return shared_player_zone_matching_refs_sorted(
-        host_or_query,
-        seat,
-        "graveyard",
-        predicate_fn=_card_is_creature,
-    )
+    state = _resolve_state(host_or_query)
+    player = getattr(state, "players", {}).get(seat)
+    if player is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in player.zones.get("graveyard", ()):
+        card = cards.get(oid)
+        if card is None:
+            continue
+        if _card_is_creature(host_or_query, card):
+            refs.append(str(card.ref))
+    return tuple(sorted(set(refs)))
 
 
 def legal_desperate_plea_modes(

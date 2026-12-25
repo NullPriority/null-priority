@@ -21,11 +21,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import Event
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from ..rules.p2_host_helpers import host_card_record
-from .semantic_runtime_helpers_09 import (
-    shared_card_mana_cost,
-)
-from .semantic_runtime_helpers_11 import shared_move_card_safely
+from ..rules.p2_host_helpers import host_card_record, lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -77,7 +73,8 @@ P2_B4_02_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
@@ -92,7 +89,26 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_mana_cost(host: Any, card: Any) -> str:
-    return str(shared_card_mana_cost(host, card, sources=("eff", "ann", "rec"), record_for_fn=_card_record, default=""))
+    if card is None:
+        return ""
+    if callable(eff := getattr(host, "_effective_card_data", None)):
+        try:
+            data = eff(card)
+            mc = data.get("mana_cost") if isinstance(data, Mapping) else None
+            if isinstance(mc, str) and mc:
+                return mc
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        mc = ann.get("mana_cost")
+        if isinstance(mc, str) and mc:
+            return mc
+    rec = _card_record(host, card)
+    mc = getattr(rec, "mana_cost", None) if rec is not None else None
+    if isinstance(mc, str) and mc:
+        return mc
+    return ""
 
 
 def _card_is_token(card: Any) -> bool:
@@ -175,15 +191,38 @@ def _move_card_safely(
     reason: str = "",
 ) -> Any:
     """Move ``card`` using the canonical engine/ZoneTransitionOwner API."""
-    return shared_move_card_safely(
-        sink,
-        card,
-        destination,
-        controller=controller,
-        exiling_controller=exiling_controller,
-        reason=reason,
-        token_check_fn=_card_is_token,
-    )
+    if destination == "exile" and exiling_controller is not None:
+        zto = getattr(sink, "_zone_transition_owner", None)
+        if zto is not None and callable(getattr(zto, "move_card", None)):
+            return zto.move_card(
+                card.object_id,
+                destination,
+                controller=controller,
+                exiling_controller=exiling_controller,
+                reason=reason,
+            )
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        kwargs: dict[str, Any] = {"reason": reason}
+        if controller is not None:
+            kwargs["controller"] = controller
+        return move_fn(card.object_id, destination, **kwargs)
+    state = getattr(sink, "state", None)
+    if state is not None:
+        old_ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+        old_zone = getattr(card, "zone", None)
+        if old_ctrl in state.players and old_zone in state.players[old_ctrl].zones:
+            zlist = state.players[old_ctrl].zones[old_zone]
+            if card.object_id in zlist:
+                zlist.remove(card.object_id)
+        new_ctrl = controller if controller is not None else getattr(card, "owner", old_ctrl)
+        if new_ctrl in state.players and destination in state.players[new_ctrl].zones:
+            if not (destination == "hand" and _card_is_token(card)):
+                state.players[new_ctrl].zones[destination].append(card.object_id)
+        card.zone = destination
+        if destination == "battlefield":
+            card.controller = new_ctrl
+    return card
 
 
 def _record_rider_stat(sink: Any, player_id: str, key: str, value: Any) -> None:

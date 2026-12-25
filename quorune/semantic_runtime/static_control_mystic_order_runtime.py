@@ -21,8 +21,8 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
-from .semantic_runtime_helpers_05 import shared_next_state_seq
+from ..target_predicates import controlled_creature_refs_unsorted
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -113,7 +113,17 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
@@ -129,12 +139,22 @@ def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_06 import shared_emit_typed_event
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        new_anns: dict[str, Any] = {}
+        setattr(card, "annotations", new_anns)
+        return new_anns
+    new_anns = dict(anns)
+    setattr(card, "annotations", new_anns)
+    return new_anns
+from .event_logging import emit_typed_event
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    shared_emit_typed_event(sink, event_type, payload)
+    emit_typed_event(sink, event_type, payload)
 
 
 def normalize_direction(value: Any) -> str | None:
@@ -314,7 +334,7 @@ def legal_creatures_for_controller(
     """Return refs of all creatures currently on the battlefield controlled by
     ``controller_seat``.
     """
-    return shared_controlled_creature_refs_unsorted(
+    return controlled_creature_refs_unsorted(
         host_or_query,
         controller_seat,
         on_battlefield_fn=_on_battlefield,

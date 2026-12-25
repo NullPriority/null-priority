@@ -22,8 +22,8 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_05 import shared_card_types_and_subtypes_lower_frozen
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .card_type_queries import card_types_and_subtypes_lower_frozen as shared_card_types_and_subtypes_lower_frozen
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -146,19 +146,23 @@ def _is_dragon_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int:
     """Return integer printed power for a card (e.g. a Dragon card in hand)."""
-    return int(shared_card_printed_power(host_or_query, card, record_for_fn=_card_record_for, missing_value=0) or 0)
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _card_record_for(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            return int(text)
+    return 0
 
 
-def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
-    """Compute effective power/toughness including Layer 7c deltas."""
-    return shared_effective_int_stat_with_riders(
-        host_or_query, card, stat,
-        record_for_fn=_card_record_for,
-        resolve_state_fn=_resolve_state,
-        current_turn_fn=_current_turn_sequence,
-        short_circuit_eff=False,
-        strip_str=True,
-    )
+from .effective_stats import effective_int_stat_mapping_safe as _effective_int_stat
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -244,7 +248,7 @@ def legal_dragons_fire_targets(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_pigment_storm_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures."""
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_legal_battlefield_creature,
     )
@@ -349,10 +353,6 @@ P2_B6_04_INTENT_TYPES = (
 # ---------------------------------------------------------------------------
 
 from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
-from .semantic_runtime_helpers_09 import (
-    shared_effective_int_stat_with_riders,
-    shared_card_printed_power,
-)
 
 
 def _execute_dragons_fire(

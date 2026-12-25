@@ -19,12 +19,23 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _ensure_stats_dict
-from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
+def _card_by_object_id_or_ref(host_or_query: Any, ident: str) -> Any | None:
+    if not ident:
+        return None
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    if ident in cards:
+        return cards[ident]
+    return next(
+        (card for card in cards.values() if getattr(card, "ref", None) == ident),
+        None,
+    )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
-from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_is_creature_predicate
 from .library_shuffle import deterministic_shuffle_in_place
 
 
@@ -100,7 +111,12 @@ def _printed_type_line(host: Any, card: Any) -> str:
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_predicate(host, card, type_line_fn=_card_type_line, check_face_down=True)
+    if card is None:
+        return False
+    if getattr(card, "face_down", False):
+        return True
+    tl = _card_type_line(host, card)
+    return bool(tl) and "creature" in type_parts(tl)[0]
 
 
 def is_creature_row(row: Any) -> bool:
@@ -605,17 +621,29 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    return shared_card_mana_value_lookup(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        sources=("card", "ann", "rec"),
-        keys=("mana_value", "cmc"),
-        return_type="float",
-        default=None,
-        check_none=True,
-        first_non_none=True,
-    )
+    if card is None:
+        return None
+    for source in ("card", "ann", "rec"):
+        if source == "card":
+            obj, is_map = card, False
+        elif source == "ann":
+            obj = getattr(card, "annotations", None)
+            if not isinstance(obj, Mapping):
+                continue
+            is_map = True
+        else:
+            obj = _card_record_for(host_or_query, card)
+            if obj is None:
+                continue
+            is_map = False
+        for key in ("mana_value", "cmc"):
+            val = obj.get(key) if is_map else getattr(obj, key, None)
+            if val is None:
+                continue
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+            return None
+    return None
 
 
 def _move_card_zone(

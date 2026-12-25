@@ -725,20 +725,20 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
         )
     )
     capabilities = load_default_capability_registry()
-    if any(row["id"] == CHOSEN_NAME_CAST_COST_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(CHOSEN_NAME_CAST_COST_CAPABILITY) is not None:
         registry.register(ChosenNameSpellCostIncreaseHandler())
     from ..rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
-    if any(row["id"] == TURN_CAST_SERRA_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(TURN_CAST_SERRA_CAPABILITY) is not None:
         from .turn_cast_grants import death_exile_life_turn_grant_handler
 
         registry.register(death_exile_life_turn_grant_handler())
     from ..rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_CAPABILITY
-    if any(row["id"] == TURN_CAST_SUBTYPE_RETRACE_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(TURN_CAST_SUBTYPE_RETRACE_CAPABILITY) is not None:
         from .turn_cast_grants import subtype_retrace_turn_grant_handler
 
         registry.register(subtype_retrace_turn_grant_handler())
     from ..rules.optional_life_cost_model import BLACK_PHYREXIAN_LIFE_CAPABILITY
-    if any(row["id"] == BLACK_PHYREXIAN_LIFE_CAPABILITY for row in capabilities.capabilities()):
+    if capabilities.capability(BLACK_PHYREXIAN_LIFE_CAPABILITY) is not None:
         from .optional_life_costs import BlackToPhyrexianLifeHandler
 
         registry.register(BlackToPhyrexianLifeHandler())

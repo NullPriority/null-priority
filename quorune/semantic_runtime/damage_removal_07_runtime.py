@@ -8,16 +8,22 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_bind_controller_source
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_05 import (
-    shared_card_record_for,
-    shared_log_event_or_append,
-)
+from .card_type_queries import card_record_for as shared_card_record_for
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+
+
+def _next_synthetic_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
@@ -495,7 +501,31 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], set[str]]:
-    return shared_card_types_and_subtypes_query(host_or_query, card, record_for_fn=_card_record_for, ann_type_keys=("types",), ann_subtype_keys=("subtypes",), ann_first=True)
+    if card is None:
+        return set(), set()
+    types_out: set[str] = set()
+    subs_out: set[str] = set()
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for k, target in (("types", types_out), ("subtypes", subs_out)):
+            raw = ann.get(k)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for item in raw:
+                    val = str(item).strip().lower()
+                    if val:
+                        target.add(val)
+        tl_ann = ann.get("type_line")
+        if isinstance(tl_ann, str) and tl_ann.strip():
+            t_p, s_p, _ = type_parts(tl_ann)
+            types_out.update(t_p)
+            subs_out.update(s_p)
+    rec = _card_record_for(host_or_query, card)
+    tl = str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+    if tl:
+        t_p, s_p, _ = type_parts(tl)
+        types_out.update(t.lower() for t in t_p)
+        subs_out.update(st.lower() for st in s_p)
+    return types_out, subs_out
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -579,15 +609,29 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_or_append(
-        host,
-        actor,
-        code,
-        summary,
-        details,
-        turn_sequence_fn=_current_turn_sequence,
-        default_phase="main",
-    )
+    log_fn = getattr(host, "_log", None)
+    if callable(log_fn):
+        log_fn(actor, code, summary, dict(details))
+        return
+    state = _resolve_state(host)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=_current_turn_sequence(state),
+                active_player=str(getattr(state, "active_player", actor) or actor),
+                phase=str(getattr(state, "phase", "main") or "main"),
+                step=str(getattr(state, "step", "main") or "main"),
+                actor=actor,
+                code=code,
+                summary=summary,
+                details=dict(details),
+            )
+        )
 
 
 def _normalize_x_value(raw: Any) -> int:
@@ -689,21 +733,15 @@ def resolve_purphoros_delayed_end_step_sacrifices(
             old_controller = getattr(card, "controller", controller)
             owner = getattr(card, "owner", old_controller)
 
-            move_fn = getattr(host, "move_card", None)
-            if callable(move_fn):
-                move_fn(card.object_id, "graveyard", controller=owner)
-            else:
-                src_player = players.get(old_controller)
-                if src_player is not None and isinstance(src_player.zones.get(old_zone), list):
-                    try:
-                        src_player.zones[old_zone].remove(card.object_id)
-                    except ValueError:
-                        pass
-                card.zone = "graveyard"
-                card.controller = owner
-                dst_player = players.get(owner)
-                if dst_player is not None:
-                    dst_player.zones.setdefault("graveyard", []).append(card.object_id)
+            dispatch_zone_move(
+                host,
+                card,
+                ZoneMoveRequest(
+                    card.object_id,
+                    "graveyard",
+                    controller=str(owner) if owner else None,
+                ),
+            )
 
             sacrificed_refs.append(str(getattr(card, "ref", token_ref) or token_ref))
             _log_event(

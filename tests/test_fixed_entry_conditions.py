@@ -844,7 +844,8 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'entry-library-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                               ROOT/'tests/fixtures/conditional-entry-library-targets.json'],path)
-        attach_fixture_db_deck(cls, path, 'Entry library targets', land_count=12)
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Entry library targets', land_count=12, db=cls.db)
 
     tearDownClass = native_database_teardown()
 

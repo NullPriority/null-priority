@@ -28,12 +28,11 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import (
-    shared_is_creature_via_type_line,
-    shared_card_ref as _card_ref,
-)
-from .semantic_runtime_helpers_11 import shared_move_card_to_owner_zone
-from .semantic_runtime_helpers_10 import shared_ensure_zone_list
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -154,7 +153,20 @@ def _card_object_id_or_ref(card: Any) -> str:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(host_or_query, card, card_type_line_fn=_card_type_line)
+    eff = getattr(host_or_query, "_effective_card_data", None)
+    if callable(eff):
+        try:
+            data = eff(card)
+            if isinstance(data, Mapping):
+                tl = data.get("type_line")
+                if isinstance(tl, str) and tl.strip():
+                    return tl
+        except Exception:
+            pass
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        return str(tl)
+    return str(getattr(card, "type_line", "") or "")
 
 
 def _effective_oracle_text(host_or_query: Any, card: Any) -> str:
@@ -189,7 +201,13 @@ def _effective_keywords(host_or_query: Any, card: Any) -> set[str]:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_effective_type_line)
+    if card is None:
+        return False
+    tl = _effective_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -220,19 +238,29 @@ def _is_phased_out(card: Any) -> bool:
     return bool(getattr(card, "phased_out", False))
 
 
-from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
+def _current_turn_sequence(host_or_query: Any, fallback: Any = None) -> int | None:
+    if isinstance(fallback, int) and not isinstance(fallback, bool):
+        return fallback
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return None
+    val = getattr(state, "turn_sequence", None)
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return None
 
 
 from .semantic_runtime_helpers_01 import shared_player_state as _player_state
 
 
-from .semantic_runtime_helpers_04 import shared_record_stats as _shared_record_stats
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:
-    _shared_record_stats(
-        sink, seat, key, entry, player_state_fn=_player_state, ensure_stats_list_fn=_ensure_stats_list,
-    )
+    pstate = _player_state(sink, seat)
+    if pstate is None:
+        return
+    bucket = _ensure_stats_list(pstate, key)
+    bucket.append(dict(entry))
 
 
 def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -245,22 +273,40 @@ def _append_annotation(sink: Any, entry: dict[str, Any]) -> None:
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_ensure_zone_list(pstate, zone_name, create_zones_dict=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, ensure=True, create="zones_dict")
 
 
 def _move_card_to_owner_zone(sink: Any, card: Any, zone_name: str) -> str:
-    return shared_move_card_to_owner_zone(
-        _resolve_state(sink),
-        card,
-        zone_name,
-        remove_from_all_zones_fn=_remove_from_all_zones,
-        owner_fn=_card_owner,
-        player_state_fn=lambda _st, seat: _player_state(sink, seat),
-        token_fn=_card_object_id_or_ref,
-        ensure_zone_list_fn=_ensure_zone_list,
-        ref_fn=_card_ref,
-        reset_permanent_state=True,
-    )
+    state = _resolve_state(sink)
+    if state is None or card is None:
+        return ""
+    oid = _card_object_id_or_ref(card)
+    ref = _card_ref(card)
+    if oid:
+        _remove_from_all_zones(state, oid)
+    if ref and ref != oid:
+        _remove_from_all_zones(state, ref)
+    owner = _card_owner(card)
+    owner_pstate = _player_state(sink, owner)
+    if owner_pstate is not None:
+        token = oid or ref
+        if token:
+            zlist = _ensure_zone_list(owner_pstate, zone_name)
+            if token not in zlist:
+                zlist.append(token)
+    if hasattr(card, "zone"):
+        card.zone = zone_name
+    if owner and hasattr(card, "controller"):
+        card.controller = owner
+    if hasattr(card, "tapped"):
+        card.tapped = False
+    if hasattr(card, "marked_damage"):
+        card.marked_damage = 0
+    if hasattr(card, "phased_out"):
+        card.phased_out = False
+    return ref or oid
 
 
 def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
@@ -275,8 +321,20 @@ def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
     return None
 
 
-from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
-from .semantic_runtime_helpers_05 import shared_effective_type_line
+def _active_seats(host_or_query: Any) -> tuple[str, ...]:
+    active = getattr(host_or_query, "active_seats", None)
+    if active:
+        return tuple(str(s) for s in active)
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None:
+        return ()
+    turn_order = getattr(state, "turn_order", None)
+    if turn_order:
+        return tuple(str(s) for s in turn_order)
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        return tuple(str(s) for s in players.keys())
+    return ()
 
 
 def _find_card_in_zone(host_or_query: Any, seat: str, zone_name: str, ref: str) -> Any | None:

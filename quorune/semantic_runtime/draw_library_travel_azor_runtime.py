@@ -30,8 +30,6 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order, non_empty_str
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_11 import shared_gain_life
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -145,10 +143,22 @@ def is_basic_land_card(card_db: Any, card: Any) -> bool:
 
 def card_mana_value(card_db: Any, card: Any) -> int:
     """Return the integer mana value of a card (CR 202.3; lands have MV 0)."""
-    return shared_resolve_mana_value(
-        card_db, card, sources=("chars", "rec"), keys=("mana_value",),
-        record_for_fn=_card_record, clamp_nonneg=True, allow_str_float=True,
-    )
+    if card is None:
+        return 0
+    ch = getattr(card, "characteristics", None)
+    for obj in (ch if isinstance(ch, Mapping) else None, _card_record(card_db, card)):
+        if obj is None:
+            continue
+        val = obj.get("mana_value") if isinstance(obj, Mapping) else getattr(obj, "mana_value", None)
+        if isinstance(val, bool) or val is None:
+            continue
+        if isinstance(val, (int, float)):
+            return max(0, int(val))
+        try:
+            return max(0, int(float(val)))
+        except (TypeError, ValueError):
+            continue
+    return 0
 
 
 def tally_caradhras_votes(ballots: Sequence[tuple[str, str]]) -> dict[str, int]:
@@ -175,7 +185,15 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
     return frozenset(mvs)
 
 
-from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str) -> Any | None:
+    for card in state.cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
+
+
 from .draw_replacements import draw_one_card
 from .library_shuffle import shuffle_library_with_method
 
@@ -231,7 +249,31 @@ def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
 
 
 def _gain_life(sink: Any, player_id: str, amount: int, reason: str) -> int:
-    return shared_gain_life(sink, player_id, amount, reason=reason, emit_fn=_emit_event)
+    if amount <= 0:
+        return 0
+    gain = getattr(sink, "gain_life", None)
+    if callable(gain):
+        try:
+            gain(player_id, amount, reason=reason)
+            return amount
+        except TypeError:
+            pass
+    state = getattr(sink, "state", None)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(player_id)
+    if pstate is None:
+        return 0
+    current = int(getattr(pstate, "life", 0) or 0)
+    pstate.life = current + amount
+    _emit_event(
+        sink,
+        "life.gain",
+        f"{player_id} gained {amount} life.",
+        {"player": player_id, "amount": amount, "life": pstate.life, "reason": reason},
+        importance=1,
+        changed_players=[player_id],
+    )
+    return amount
 
 
 # ---------------------------------------------------------------------------

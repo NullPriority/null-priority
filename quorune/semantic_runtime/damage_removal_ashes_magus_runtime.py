@@ -21,10 +21,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
-from .semantic_runtime_helpers_09 import (
-    shared_has_keyword_local,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,7 +78,7 @@ from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatc
 
 
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 def _active_player_seat(host_or_query: Any, fallback: str = "") -> str:
@@ -175,7 +172,17 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    return shared_has_keyword_local(card, "indestructible", host_or_query=host_or_query, record_for_fn=_lookup_card_record)
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == "indestructible" for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get("indestructible") is True or _seq(anns.get("keywords"))):
+        return True
+    if _seq(getattr(card, "keywords", None)):
+        return True
+    if host_or_query is not None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None and _seq(getattr(rec, "keywords", None)):
+            return True
+    return False
 
 
 def _move_card(

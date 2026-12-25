@@ -22,10 +22,12 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
-from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield
-from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
+from ..characteristic_evaluation import type_parts
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -147,16 +149,34 @@ def _card_type_parts(
     host_or_query: Any,
     card: Any,
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_casefold(
-        host_or_query,
-        card,
-        type_line_fn=_card_type_line,
-        record_for_fn=_card_record_for,
-    )
+    if card is None:
+        return frozenset(), frozenset(), frozenset()
+    type_line = _card_type_line(host_or_query, card)
+    if not type_line:
+        rec = _card_record_for(host_or_query, card)
+        type_line = (
+            str(getattr(rec, "type_line", "") or "") if rec is not None else ""
+        )
+    if not type_line:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            type_line = str(ann.get("type_line") or "")
+    if type_line:
+        types, subtypes, supertypes = type_parts(type_line)
+        return (
+            frozenset(str(t).casefold() for t in types),
+            frozenset(str(s).casefold() for s in subtypes),
+            frozenset(str(s).casefold() for s in supertypes),
+        )
+    return frozenset(), frozenset(), frozenset()
 
 
 def _is_on_battlefield(card: Any) -> bool:
-    return shared_is_on_battlefield(card, casefold=True)
+    return (
+        card is not None
+        and not bool(getattr(card, "phased_out", False))
+        and str(getattr(card, "zone", "") or "").casefold() == "battlefield"
+    )
 
 
 def _is_damageable_permanent(host_or_query: Any, card: Any) -> bool:
@@ -220,10 +240,21 @@ def legal_any_target_refs(host_or_query: Any, controller: str = "") -> tuple[str
                 return False
         return True
 
-    return shared_legal_any_target_refs(
-        host_or_query, resolve_state_fn=_resolve_state, player_filter_fn=_player_ok,
-        cards_fn=_iter_state_cards, card_filter_fn=_card_ok, ref_fn=_card_ref,
-    )
+    refs: list[str] = []
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return ()
+    players = getattr(state, "players", None)
+    if isinstance(players, Mapping):
+        for seat in players.keys():
+            if _player_ok(state, str(seat), players[seat]):
+                refs.append(str(seat))
+    for card in _iter_state_cards(host_or_query):
+        if _card_ok(host_or_query, card):
+            ref = _card_ref(card)
+            if isinstance(ref, str) and ref:
+                refs.append(ref)
+    return tuple(refs)
 
 
 def classify_target_kind(host_or_query: Any, target_ref: str) -> str:

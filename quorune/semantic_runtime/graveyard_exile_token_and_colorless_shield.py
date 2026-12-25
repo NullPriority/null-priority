@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
@@ -26,12 +27,9 @@ from .semantic_runtime_helpers_03 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_05 import (
-    shared_card_type_parts_resolved,
-    shared_is_graveyard_creature_owned_by,
-    shared_iter_card_refs_for_seat_sorted,
-)
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -141,11 +139,15 @@ def is_graveyard_creature_owned_by(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_graveyard_creature_owned_by(host_or_query, card, owner, card_owner_fn=_card_owner, is_creature_card_fn=is_creature_card)
+    if card is None or str(getattr(card, "zone", "") or "") != "graveyard":
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return is_creature_card(host_or_query, card)
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def legal_graveyard_creature_refs(
@@ -160,15 +162,20 @@ def legal_graveyard_creature_refs(
     )
 
 
-from .semantic_runtime_helpers_04 import (
-    shared_legal_battlefield_creature_refs as _shared_legal_bf_creature_refs,
-)
 
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
-    return _shared_legal_bf_creature_refs(
-        host_or_query, iter_state_cards_fn=_iter_state_cards, is_creature_on_bf_fn=is_creature_on_battlefield,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if is_creature_on_battlefield(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 # ---------------------------------------------------------------------------
@@ -574,14 +581,12 @@ def execute_graveyard_exile_token_and_colorless_shield_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_graveyard_exile_token_and_colorless_shield_effect(
+def _bind_graveyard_exile_token_and_colorless_shield_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -604,6 +609,12 @@ def bind_graveyard_exile_token_and_colorless_shield_effect(
                 bound["target_ref"] = str(first)
                 bound.setdefault("target_explicit", True)
     return bound
+
+
+bind_graveyard_exile_token_and_colorless_shield_effect = make_op_guarded_host_effect_binder(
+    GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS,
+    _bind_graveyard_exile_token_and_colorless_shield_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

@@ -9,6 +9,15 @@ from statistics import mean
 from typing import Mapping
 
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "platform" / "ci-escape-source.json"
 JSON_OUTPUT = ROOT / "coverage" / "ci-escape-report.json"
@@ -307,7 +316,7 @@ def markdown(report: Mapping) -> str:
 
 
 def _render() -> tuple[str, str]:
-    source = json.loads(SOURCE.read_text(encoding="utf-8"))
+    source = read_json(SOURCE)
     report = build_report(source)
     return (
         json.dumps(report, indent=2, sort_keys=True) + "\n",

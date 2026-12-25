@@ -22,13 +22,9 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
-from .semantic_runtime_helpers_05 import (
-    shared_is_card_type_or_annotation_flag,
-    shared_next_state_seq,
-)
+from .card_type_queries import is_card_type_or_annotation_flag as shared_is_card_type_or_annotation_flag
+from .zone_target_queries import next_state_seq as shared_next_state_seq
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,26 +97,61 @@ from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
 def _lookup_card_record(host_or_query: Any, card: Any) -> Any | None:
-    return shared_lookup_card_record(
-        host_or_query, card, db_attrs=("card_db", "db"),
-        lookup_order=(("lookup", "name"), ("by_oracle_id", "oracle_id"), ("get_by_oracle_id", "oracle_id"), ("by_name", "name"), ("get", "name")),
-    )
+    if card is None:
+        return None
+    db = getattr(host_or_query, "card_db", None)
+    if db is None:
+        db = getattr(host_or_query, "db", None)
+    if db is None:
+        return None
+    oracle_id = getattr(card, "oracle_id", None)
+    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+    oid_arg = str(oracle_id) if oracle_id else ""
+    name_arg = str(name) if name else ""
+    for method_name, arg in (
+        ("by_oracle_id", oid_arg),
+        ("get_by_oracle_id", oid_arg),
+        ("lookup", name_arg),
+        ("by_name", name_arg),
+        ("get", name_arg),
+    ):
+        if not arg:
+            continue
+        fn = getattr(db, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            rec = fn(arg)
+            if rec is not None:
+                return rec
+        except Exception:
+            continue
+    return None
 
 
+from .event_logging import emit_coded_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_ordered,
-    shared_emit_coded_event,
-)
-from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any]) -> None:
-    shared_emit_coded_event(sink, event_code, summary, payload, turn_sequence_fn=_current_turn_sequence, full_event=True)
+    emit_coded_event(sink, event_code, summary, payload, turn_sequence_fn=_current_turn_sequence, full_event=True)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_copied_ann_card_rec(host_or_query, card, record_for_fn=_lookup_card_record)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        copied = anns.get("copied_characteristics")
+        if isinstance(copied, Mapping) and copied.get("type_line"):
+            return str(copied["type_line"])
+        if anns.get("type_line"):
+            return str(anns["type_line"])
+    tl = getattr(card, "type_line", None)
+    if tl:
+        return str(tl)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None and getattr(rec, "type_line", None):
+        return str(rec.type_line)
+    return ""
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -128,7 +159,36 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_colors_ordered(host_or_query, card, record_for_fn=_lookup_card_record)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        copied = anns.get("copied_characteristics")
+        if isinstance(copied, Mapping) and copied.get("colors") is not None:
+            return tuple(str(c).upper() for c in copied["colors"] if str(c).strip())
+        if anns.get("colors") is not None:
+            raw = anns["colors"]
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                return tuple(str(c).upper() for c in raw if str(c).strip())
+            if isinstance(raw, str) and raw.strip():
+                return tuple(ch for ch in raw.upper() if ch in "WUBRG")
+    raw_colors = getattr(card, "colors", None)
+    if raw_colors is not None:
+        if isinstance(raw_colors, (list, tuple, set, frozenset)):
+            return tuple(str(c).upper() for c in raw_colors if str(c).strip())
+        if isinstance(raw_colors, str) and raw_colors.strip():
+            return tuple(ch for ch in raw_colors.upper() if ch in "WUBRG")
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rec_colors = getattr(rec, "colors", None)
+        if isinstance(rec_colors, (list, tuple, set, frozenset)) and rec_colors:
+            return tuple(str(c).upper() for c in rec_colors if str(c).strip())
+        mana_cost = str(getattr(rec, "mana_cost", "") or "")
+    else:
+        mana_cost = str(getattr(card, "mana_cost", "") or "")
+    found: list[str] = []
+    for ch in mana_cost.upper():
+        if ch in "WUBRG" and ch not in found:
+            found.append(ch)
+    return tuple(found)
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
@@ -281,7 +341,14 @@ def _create_token_copy(
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(pstate, zone_name)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return None
 
 
 def _hand_card_refs(host_or_query: Any, player: str) -> tuple[str, ...]:

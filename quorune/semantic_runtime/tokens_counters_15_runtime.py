@@ -11,15 +11,21 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_types
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_b2445c55 as _is_battlefield_creature
+
+def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_03 import shared_card_types_f2200280
+
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in shared_card_types_f2200280(host_or_query, card)
+    )
+
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 from .context import (
     shared_player_stats,
     shared_resolve_state_cards,
@@ -758,24 +764,21 @@ def _move_card_compat(
     *,
     controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
     oid = str(card.object_id)
-    target_owner = controller if controller is not None else str(getattr(card, "owner", "") or "")
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if destination == "battlefield":
-            ZoneTransitionOwner(sink).move_card(oid, destination, controller=target_owner)
-        else:
-            ZoneTransitionOwner(sink).move_card(oid, destination)
-        return
-    _remove_from_all_zones(state, oid)
-    dest_seat = target_owner if destination == "battlefield" else str(getattr(card, "owner", "") or "")
-    dest_player = (getattr(state, "players", None) or {}).get(dest_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault(destination, []).append(oid)
-    card.zone = destination
-    card.controller = dest_seat
+    ctrl = (
+        (controller if controller is not None else str(getattr(card, "owner", "") or ""))
+        if destination == "battlefield"
+        else None
+    )
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=ctrl or None,
+        ),
+    )
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any], *keys: str) -> str:
@@ -815,11 +818,27 @@ def legal_graveyard_creature_refs(
     excluded_refs: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Return refs of creature cards in ``controller``'s graveyard."""
-    return shared_legal_zone_card_refs(
-        host_or_query, controller, "graveyard", resolve_state_fn=_resolve_state,
-        filter_fn=_is_creature_card, sort=False, fallback_scan=True,
-        require_card_zone=True, excluded_refs=excluded_refs,
-    )
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None or getattr(card, "zone", None) != "graveyard":
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in excluded_refs or ref in seen:
+            return
+        if _is_creature_card(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get("graveyard") or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if not refs:
+        for card in cards.values():
+            if getattr(card, "zone", None) == "graveyard" and str(getattr(card, "owner", "") or "") == controller:
+                _maybe_add(card)
+    return tuple(refs)
 
 
 # ---------------------------------------------------------------------------

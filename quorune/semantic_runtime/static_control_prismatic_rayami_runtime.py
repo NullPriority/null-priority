@@ -23,7 +23,6 @@ from typing import Any, Iterable, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
-from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -161,7 +160,13 @@ def _in_graveyard(card: Any) -> bool:
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 
 
-from .semantic_runtime_helpers_02 import shared_is_token_a892f160 as _is_token
+def _is_token(card: Any) -> bool:
+    if bool(getattr(card, "is_token", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and bool(ann.get("is_token")):
+        return True
+    return False
 
 
 def _normalize_color(value: Any) -> str | None:
@@ -172,9 +177,28 @@ def _normalize_color(value: Any) -> str | None:
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_query(
-        host_or_query, card, sources=("eff", "card", "ann"), mode="first", normalize_fn=_normalize_color,
-    )
+    if card is None:
+        return frozenset()
+    vals: Any = None
+    fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(fn):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and isinstance(data.get("colors"), (list, tuple, set, frozenset)):
+                vals = data["colors"]
+        except Exception:
+            pass
+    if vals is None:
+        cc = getattr(card, "colors", None)
+        if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+            vals = cc
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping) and isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
+            vals = ann["colors"]
+    if vals is None:
+        return frozenset()
+    return frozenset(n for item in vals if (n := _normalize_color(item)))
 
 
 def _card_is_white(host_or_query: Any, card: Any) -> bool:
@@ -239,7 +263,10 @@ from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
+def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 
 
 # ---------------------------------------------------------------------------

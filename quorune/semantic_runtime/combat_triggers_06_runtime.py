@@ -23,18 +23,8 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from ..util import parse_optional_int as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
-from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
 from ..combat import resolve_defending_player as _combat_resolve_defending_player
-from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_effective_card_data_query,
-    shared_card_has_type,
-)
-from .semantic_runtime_helpers_10 import (
-    shared_ensure_stats_list,
-    shared_numeric_power,
-)
 
 
 # === p2_b3_01_runtime ===
@@ -627,6 +617,26 @@ P2_B5_48_OPS: frozenset[str] = frozenset(
 _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
+def _parse_mana_value_from_cost(mana_cost: str) -> int:
+    """Compute mana value by summing brace-delimited symbols in ``mana_cost``."""
+    total = 0
+    for token in _MANA_SYMBOL_RE.findall(mana_cost or ""):
+        sym = token.strip().upper()
+        if sym.isdigit():
+            total += int(sym)
+        elif sym in ("X", "Y", "Z"):
+            total += 0
+        elif "/" in sym:
+            parts = sym.split("/")
+            if parts[0].isdigit():
+                total += int(parts[0])
+            else:
+                total += 1
+        else:
+            total += 1
+    return total
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -644,14 +654,56 @@ _MANA_SYMBOL_RE = re.compile(r"\{([^}]+)\}")
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    return shared_effective_card_data_query(host_or_query, card, ann_effective_fallback=True)
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+            }
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    ann_tl = str(ann_map.get("effective_type_line") or "")
+    return {
+        "name": name,
+        "type_line": str(ann_tl or getattr(card, "type_line", "") or ""),
+        "power": ann_map.get("base_power", getattr(card, "printed_power", None)),
+        "toughness": ann_map.get("base_toughness", getattr(card, "printed_toughness", None)),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+        "mana_cost": str(getattr(card, "mana_cost", "") or ""),
+        "mana_value": getattr(card, "mana_value", None),
+    }
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(
-        host_or_query, card, card_type, effective_data_fn=_effective_card_data,
-        check_earthbent=True, check_added_types=True,
-    )
+    if card is None:
+        return False
+    target = card_type.lower()
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if target in ("creature", "land") and ann.get("earthbent"):
+            return True
+        if isinstance(ann.get("added_types"), (list, tuple, set, frozenset)) and target in {str(t).lower() for t in ann["added_types"]}:
+            return True
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and target in type_parts(tl)[0]
 
 
 def _card_is_land(host_or_query: Any, card: Any) -> bool:
@@ -665,20 +717,46 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(
-        host_or_query, card, effective_card_data_fn=_effective_card_data,
-        parse_int_fn=_parse_optional_int, earthbent_ann_base=True,
-    )
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    if ann_map.get("earthbent"):
+        base = _parse_optional_int(ann_map.get("base_power"))
+    else:
+        base = _parse_optional_int(_effective_card_data(host_or_query, card).get("power"))
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:
-    return shared_mana_value_from_effective_data(host_or_query, card, effective_card_data_fn=_effective_card_data, parse_mana_value_fn=_parse_mana_value_from_cost)
+    data = _effective_card_data(host_or_query, card)
+    raw_mv = data.get("mana_value")
+    if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
+        return int(raw_mv)
+    cost = str(data.get("mana_cost") or "")
+    if cost:
+        return _parse_mana_value_from_cost(cost)
+    return 0
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(player_state, key, check_is_dict=False)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, check_is_dict=False)
 
 
 def _battlefield_cards_for_seat(host_or_query: Any, seat: str) -> list[Any]:

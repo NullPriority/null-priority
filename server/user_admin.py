@@ -13,7 +13,7 @@ from pydantic import Field
 from .site_controls import controls
 from .deck_artwork import erase_account_artwork
 from .permissions import PERMISSIONS, bootstrap_admin, effective_permissions, role_permissions
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json
+from .request_auth import HEX_ID_32_PATTERN, HexId32, RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, private_json
 from .store import ServerStore, StoreForbidden, require_session, token_hash, utc_now
 
 
@@ -40,8 +40,8 @@ class RoleEdit(StrictModel):
 
 
 class GrantEdit(StrictModel):
-    guest_id: str = Field(pattern=r"^[0-9a-f]{32}$")
-    role_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    guest_id: HexId32
+    role_id: HexId32
     game_id: str | None = Field(default=None, max_length=80)
     enabled: bool = Field(strict=True)
 
@@ -169,7 +169,7 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
 
 
 def admin_analytics(
-    request: Request, player: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+    request: Request, player: Annotated[str | None, Query(pattern=HEX_ID_32_PATTERN)] = None,
     guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
 ):
     from .admin_analytics import analytics, player_statistics
@@ -229,7 +229,7 @@ def register_user_admin_routes(app: FastAPI) -> None:
     @router.get("")
     def administration(
         query: Annotated[str, Query(max_length=80)] = "",
-        profile: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+        profile: Annotated[str | None, Query(pattern=HEX_ID_32_PATTERN)] = None,
         guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
     ) -> dict:
         store = runtime.store

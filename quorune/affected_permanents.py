@@ -21,6 +21,7 @@ from .mana_value_filter import ManaValueComparison, ManaValueFilter
 from .rules.influence_snapshot import in_scope
 
 _STOCK_IN_SCOPE = in_scope
+_STOCK_MANA_VALUE_MATCHES = ManaValueFilter.matches
 _MIN_NATIVE_ROWS = 8
 _EXACT_INT_LIMIT = 1 << 53
 _MANA_VALUE_CMP_CODES = {
@@ -582,6 +583,7 @@ def _try_native_select_affected(
         and (spec.random_survivor is None or type(spec.random_survivor) is str)
         and type(spec.exclude_source) is bool
         and standard_object_matchers_active()
+        and _quorune_rules_native is not None
     ):
         return None
     mv_filter = spec.mana_value_filter
@@ -589,6 +591,7 @@ def _try_native_select_affected(
     if mv_filter is not None:
         if not (
             type(mv_filter) is ManaValueFilter
+            and ManaValueFilter.matches is _STOCK_MANA_VALUE_MATCHES
             and type(mv_filter.comparison) is ManaValueComparison
             and type(mv_filter.value) is int
             and 0 <= mv_filter.value < _EXACT_INT_LIMIT

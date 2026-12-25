@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import unittest
 
+from fake_runtime_support import FakeLoggedSink
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, GameState, StackItem
 from tests.engine_card_fixture_support import build_card_instance
@@ -94,14 +95,10 @@ def _make_state(
     return state
 
 
-class _Sink:
+class _Sink(FakeLoggedSink):
     def __init__(self, state: GameState) -> None:
-        self.state = state
+        super().__init__(state)
         self.actor = "p1"
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
 
 
 class TestP2Sb233(unittest.TestCase):

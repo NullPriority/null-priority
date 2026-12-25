@@ -5,6 +5,7 @@ import "./deck-import-match.css";
 import { api, deckProviderHint, deckProviderNames, errorMessage, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels, deckEditorText } from "./DeckEditor";
+import { copyTextToClipboard } from "./clipboard";
 
 type ImportReview = DeckImportPreview;
 
@@ -189,9 +190,16 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
         <button type="button" className="secondary-button" disabled={busy || entries.length === 0}
           onClick={() => { setInput("text", deckEditorText(entries)); setReview(undefined); setInput("editingCurrentText", true); }}>Edit current deck text</button>
         <button type="button" className="link-button" disabled={entries.length === 0}
-          onClick={() => { void navigator.clipboard.writeText(deckEditorText(entries))
-            .then(() => { setMessage("Deck text copied."); setError(""); })
-            .catch(() => setError("Clipboard unavailable. Use Edit current deck text to copy the list.")); }}>
+          onClick={() => {
+            void copyTextToClipboard(deckEditorText(entries)).then((copied) => {
+              if (copied) {
+                setMessage("Deck text copied.");
+                setError("");
+              } else {
+                setError("Clipboard unavailable. Use Edit current deck text to copy the list.");
+              }
+            });
+          }}>
           Copy deck text
         </button>
       </div>}

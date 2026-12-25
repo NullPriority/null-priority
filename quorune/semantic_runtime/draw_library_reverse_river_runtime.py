@@ -27,7 +27,6 @@ from ..continuous_effect_model import ContinuousEffectDuration, ContinuousObject
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from .context import ReadOnlyHandlerContext, SemanticNodeError
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 
 P2_B2_16_VERSION = 1
@@ -1091,10 +1090,8 @@ class DiaryUpkeepCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "River Song's Diary cast intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("River Song's Diary cast intent requires nonempty identities")
 
 
 def execute_diary_upkeep_cast_intent(sink: Any, intent: DiaryUpkeepCastIntent) -> str | None:

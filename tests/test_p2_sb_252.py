@@ -43,6 +43,7 @@ from tests.engine_card_fixture_support import _build_card_instance, make_gamesta
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_12.json"
 
+from fake_runtime_support import ConfigurableEventSink
 # Generic real-format fixture IDs for synthetic test cards.
 FIXTURE_BEAR_OID = "00000000-0000-0000-0000-000000000101"
 FIXTURE_TITAN_OID = "00000000-0000-0000-0000-000000000102"
@@ -51,29 +52,14 @@ FIXTURE_INSTANT_OID = "00000000-0000-0000-0000-000000000104"
 FIXTURE_SORCERY_OID = "00000000-0000-0000-0000-000000000105"
 
 
-class _TestSink:
+class _TestSink(ConfigurableEventSink):
     """Lightweight GameState-backed sink implementing _log and move_card."""
 
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or "p1",
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _active_player_mode = "state_or_actor"
+    _phase = "main1"
+    _step = "main"
 
     def move_card(
         self,

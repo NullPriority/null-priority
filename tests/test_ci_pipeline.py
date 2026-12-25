@@ -1353,7 +1353,12 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("schedule:", nightly)
         rules = nightly.split("  rules-analysis:", 1)[1].split("  certification:", 1)[0]
         self.assertIn("python -m scripts.nightly_rules", rules)
-        self.assertNotIn("continue-on-error", rules)
+        non_download_rules = re.sub(
+            r"(?s)- id: native_download\n(?:        .*\n)*",
+            "",
+            rules,
+        )
+        self.assertNotIn("continue-on-error", non_download_rules)
         self.assertIn("actions/upload-artifact@v4", rules)
         self.assertIn("if: always()", rules)
         self.assertIn("rules-analysis]", nightly.split("  certification:", 1)[1])
@@ -1450,7 +1455,7 @@ runpy.run_path(path, run_name='__main__')
         certification = workflow.split("\n  certification:", 1)[1].split(
             "\n  halt_auto_merge:", 1
         )[0]
-        install = "python -m pip install -e . -r requirements-dev.txt"
+        install = 'python scripts/ci_native.py install "$RUNNER_TEMP/plan-native"'
         verify = "python scripts/verify_main_broad_ci.py"
 
         self.assertIn("cache: pip", certification)
@@ -1538,7 +1543,7 @@ runpy.run_path(path, run_name='__main__')
         workflow = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  architecture_and_compact:\n", 1)[1].split("\n  bundle:\n", 1)[0]
         steps = re.split(r"(?m)^      - ", job)[1:]
-        action = "uses: $/.github/actions/restore-generated-owner"
+        action = "uses: ./.github/actions/restore-generated-owner"
         self.assertEqual(2, len(re.findall(rf"(?m)^        {re.escape(action)}$", workflow)))
         restore_indices = [index for index, step in enumerate(steps) if action in step]
         self.assertEqual(2, len(restore_indices))

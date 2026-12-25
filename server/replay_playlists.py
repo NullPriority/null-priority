@@ -11,11 +11,11 @@ from uuid import uuid4
 
 from pydantic import Field, StringConstraints
 
-from .request_auth import StrictModel
+from .request_auth import HexId32, StrictModel
 from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_now
 
 
-GameId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+GameId = HexId32
 ChapterId = Annotated[str, StringConstraints(pattern=r"^(?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32})$")]
 ShareToken = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{32}$")]
 

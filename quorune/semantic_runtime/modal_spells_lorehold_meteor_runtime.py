@@ -24,9 +24,6 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
-from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -101,11 +98,37 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by
 
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2 as _card_type_line
+from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
+
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_with_added_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
+    types_found: set[str] = set()
+    tl = _card_type_line(host_or_query, card)
+    if tl:
+        types, _, _ = type_parts(tl)
+        types_found.update(t.lower() for t in types)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        added = ann.get("added_types")
+        if isinstance(added, (list, tuple, set, frozenset)):
+            types_found.update(str(t).strip().lower() for t in added if str(t).strip())
+    return frozenset(types_found)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
@@ -118,11 +141,11 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
+    log_event_with_defaults(sink, actor, code, summary, details, turn_sequence_fn=_current_turn_sequence, default_phase="main1", default_step="main1")
 
 
 from .semantic_runtime_helpers_02 import shared_draw_one_card_dcb33937 as _draw_one_card
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .event_logging import log_event_with_defaults
 
 
 def _deal_damage_to_permanent(
@@ -131,16 +154,54 @@ def _deal_damage_to_permanent(
     amount: int,
 ) -> dict[str, Any]:
     """Deal ``amount`` damage to a creature, planeswalker, or battle (CR 120.3)."""
-    return shared_deal_damage_to_permanent_record(
-        card,
-        amount,
-        _card_types(host_or_query, card),
-        record_mode="kind",
-    )
+    ref = str(getattr(card, "ref", ""))
+    if amount <= 0:
+        return {"ref": ref, "amount": 0, "kind": "none"}
+    types = _card_types(host_or_query, card)
+    if "planeswalker" in types:
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict) and "loyalty" in counters:
+            before = int(counters.get("loyalty", 0) or 0)
+            after = max(0, before - amount)
+            counters["loyalty"] = after
+            return {
+                "ref": ref,
+                "amount": amount,
+                "kind": "planeswalker_loyalty",
+                "loyalty_before": before,
+                "loyalty_after": after,
+            }
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, dict) and "loyalty" in ann:
+            before = int(ann.get("loyalty", 0) or 0)
+            after = max(0, before - amount)
+            ann["loyalty"] = after
+            return {
+                "ref": ref,
+                "amount": amount,
+                "kind": "planeswalker_loyalty",
+                "loyalty_before": before,
+                "loyalty_after": after,
+            }
+    before_dmg = int(getattr(card, "marked_damage", 0) or 0)
+    card.marked_damage = before_dmg + amount
+    return {
+        "ref": ref,
+        "amount": amount,
+        "kind": "marked_damage",
+        "marked_damage_before": before_dmg,
+        "marked_damage_after": card.marked_damage,
+    }
 
 
 def _next_token_object_id(state: Any, prefix: str = "tok_spirit") -> str:
-    return shared_next_token_object_id(state, prefix)
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 def _controlled_permanents(host_or_query: Any, controller: str) -> list[Any]:

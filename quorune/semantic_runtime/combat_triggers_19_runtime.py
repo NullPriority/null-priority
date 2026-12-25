@@ -24,14 +24,9 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .direct_target_fields import extract_target_ref as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import (
-    shared_is_land_controlled_by,
-    shared_is_zone_card_matching_type,
-    shared_legal_battlefield_creatures_for_relation,
-)
+from .zone_target_queries import legal_battlefield_creatures_for_relation as shared_legal_battlefield_creatures_for_relation
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
-from .semantic_runtime_helpers_11 import shared_spend_generic_mana
+from ..mana import shared_spend_generic_mana
 
 
 # === p2_b6_47_runtime ===
@@ -99,7 +94,13 @@ def _is_battlefield_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
-    return shared_next_token_object_id(state, prefix, start_at_len=True, template="tok-{prefix}-{idx}")
+    cards = getattr(state, "cards", None) or {}
+    idx = len(cards) + 1
+    while True:
+        candidate = f"tok-{prefix}-{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 def _create_token(
@@ -969,7 +970,10 @@ P2_B7_24_OPS: frozenset[str] = frozenset(
 
 def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
     """Return True iff ``card`` is currently a creature on the battlefield."""
-    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "creature" in types
 
 
 def is_creature_attacking(
@@ -1024,7 +1028,14 @@ def is_land_controlled_by(
     controller: str,
 ) -> bool:
     """Return True iff ``card`` is a land on the battlefield controlled by ``controller``."""
-    return shared_is_land_controlled_by(host_or_query, card, controller, card_types_and_subtypes_fn=_card_types_and_subtypes)
+    if card is None or not controller:
+        return False
+    if getattr(card, "zone", None) != "battlefield":
+        return False
+    if str(getattr(card, "controller", "") or "") != controller:
+        return False
+    types, _ = _card_types_and_subtypes(host_or_query, card)
+    return "land" in types
 
 
 def elemental_uprising_active(
@@ -1124,31 +1135,27 @@ def _execute_sweep_away(
                 actual_destination = SWEEP_AWAY_DEST_HAND
 
             if actual_destination == SWEEP_AWAY_DEST_LIBRARY_TOP:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "library", position="top")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("library", []).append(oid)
-                    target_card.zone = "library"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "library", position="top"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_library_top"
             else:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    target_card.zone = "hand"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "hand"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_hand"
 

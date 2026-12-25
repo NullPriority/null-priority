@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
+from fake_runtime_support import FallbackStateEventSink
 import json
 from pathlib import Path
 import unittest
@@ -44,16 +44,10 @@ BURN_THE_ACCURSED_OID = "b5aae42b-3fde-4f10-b85e-882c528badef"
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_02.json"
 
 
-class _FakeSink:
+class _FakeSink(FallbackStateEventSink):
     def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
+        super().__init__(state, card_db)
         self.moved: list[tuple[str, str]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
 
     def move_card(self, object_id: str, zone: str) -> None:
         card = self.state.cards.get(object_id)

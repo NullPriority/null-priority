@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 
 from ..entity_models import CardInstance
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_player_is_targetable_by_shroud_hexproof
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -22,11 +22,18 @@ from .semantic_runtime_helpers_01 import (
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations,
 )
+
+
+def _ensure_card_annotations(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
-from .semantic_runtime_helpers_11 import shared_add_counters
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -163,7 +170,7 @@ def is_noncreature_nonland_card(host_or_query: Any, card: Any) -> bool:
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=is_creature_card)
 
 
 def is_targetable_permanent(
@@ -210,14 +217,41 @@ def legal_target_creature_refs(
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_default as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_game
+def _player_in_game(host_or_query: Any, seat: str) -> bool:
+    state = getattr(host_or_query, "state", host_or_query)
+    if state is None or not seat:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    if not bool(getattr(pstate, "in_game", True)):
+        return False
+    if bool(getattr(pstate, "eliminated", False)):
+        return False
+    active_seats = getattr(host_or_query, "active_seats", None)
+    if active_seats is not None and seat not in {str(s) for s in active_seats}:
+        return False
+    return True
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:
-    return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return False
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return False
+    stats = getattr(pstate, "stats", None) or {}
+    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
+        return False
+    if seat != controller and (
+        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
+    ):
+        return False
+    return True
 
 
-from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats
+from ..target_predicates import legal_opponent_seats as _shared_legal_opponent_seats
 
 
 def legal_opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -268,7 +302,7 @@ def noncreature_nonland_hand_refs_for(
     )
 
 
-from .semantic_runtime_helpers_04 import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
+from .zone_move_intent import shared_move_card_to_graveyard as _shared_move_card_to_graveyard
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -332,13 +366,18 @@ def has_mardu_charm_first_strike(
 
 
 def _add_plus_one_counters(card: Any, amount: int) -> int:
-    return shared_add_counters(
-        card,
-        amount,
-        counter_name=RAKSHASA_VIZIER_COUNTER_NAME,
-        return_current_on_nonpositive=False,
-        copy_mapping=True,
-    )
+    if amount <= 0 or card is None:
+        return 0
+    counters = getattr(card, "counters", None)
+    if isinstance(counters, dict):
+        new_total = int(counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
+        counters[RAKSHASA_VIZIER_COUNTER_NAME] = new_total
+        return new_total
+    new_counters = dict(counters) if isinstance(counters, Mapping) else {}
+    new_total = int(new_counters.get(RAKSHASA_VIZIER_COUNTER_NAME, 0) or 0) + amount
+    new_counters[RAKSHASA_VIZIER_COUNTER_NAME] = new_total
+    card.counters = new_counters
+    return new_total
 
 
 def plus_one_counter_count(card: Any) -> int:

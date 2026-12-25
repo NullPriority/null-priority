@@ -25,9 +25,11 @@ from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_ensure_stats_list
+from .card_type_queries import (
+    card_record_for as shared_card_record_for,
+    card_type_line_ordered as shared_card_type_line_ordered,
+)
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -83,8 +85,10 @@ from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_sour
 
 
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d10 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_04 import shared_legal_opponent_creatures
+from ..target_predicates import (
+    legal_opponent_creatures as _shared_legal_opponent_creatures,
+    legal_own_creature_refs as _shared_legal_own_creature_refs,
+)
 
 
 def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
@@ -96,7 +100,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query, card, card_data_fn=lambda h, c: {"type_line": _card_type_line(h, c)}
     )
 
@@ -153,7 +157,9 @@ def _creature_power(host_or_query: Any, card: Any, turn_sequence: int) -> int:
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    return shared_ensure_stats_list(pstate, key)
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
@@ -213,7 +219,7 @@ def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return _shared_legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,
@@ -221,7 +227,7 @@ def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_opponent_creatures(
+    return _shared_legal_opponent_creatures(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_battlefield_creature,

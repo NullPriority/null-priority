@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .context import shared_resolve_state_cards
@@ -71,14 +72,34 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_01 import shared_card_record_for_232dc343 as _card_record_for
 
 
-from .semantic_runtime_helpers_02 import shared_card_type_line_484f5633 as _card_type_line
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    if card is None:
+        return ""
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -128,7 +149,16 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     )
 
 
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -463,17 +493,21 @@ def execute_p2_b6_57_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_57_effect(
+def _bind_p2_b6_57_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_57_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == VOLTAGE_SURGE_OP:
         paid = resolve_additional_cost_flag(raw_effect, item)
         if paid is not None:
             bound["additional_cost_paid"] = paid
     return bound
+
+
+bind_p2_b6_57_effect = make_op_guarded_host_effect_binder(
+    P2_B6_57_OPS,
+    _bind_p2_b6_57_effect_impl,
+)

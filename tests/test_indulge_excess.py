@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 from typing import Any
 import unittest
+from fake_query_host_support import TupleLogHost
 from stub_state_support import (
     StubFiveZonePlayer as _StubPlayer,
     StubMinimalStackItem as _StubStackItem,
@@ -104,10 +105,9 @@ class _StubDelayedTrigger:
     expires_turn_sequence: int | None
 
 
-class _StubHost:
+class _StubHost(TupleLogHost):
     def __init__(self, state: _StubState, *, with_scheduler: bool = True) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state)
         self.scheduled_triggers: list[_StubDelayedTrigger] = []
         self._with_scheduler = with_scheduler
         if with_scheduler:
@@ -130,9 +130,6 @@ class _StubHost:
         )
         self.scheduled_triggers.append(trigger)
         return trigger
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, details))
 
 
 def _make_host(

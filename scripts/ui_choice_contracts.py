@@ -4,6 +4,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
+
+if __package__:
+    from .tooling_io import read_json
+else:
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from tooling_io import read_json
 
 from quorune.choice_forms import build_action_form
 from quorune.semantic_choices import default_semantic_choice_registry
@@ -46,7 +55,7 @@ def attempt(operation, effect):
 
 def probe(operation, review):
     path = ROOT / "quorune/compiler/p2_wire_specs" / review["wire"]
-    wire = json.loads(path.read_text(encoding="utf-8"))
+    wire = read_json(path)
     entry = review.get("parent", operation)
     effect, = [effect for handler in wire["handlers"] for node in handler["nodes"]
                if node["lowerable"] for effect in node.get("effects", ()) if effect["op"] == entry]

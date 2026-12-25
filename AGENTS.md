@@ -170,6 +170,9 @@ containing local work to make it match a graph or remote.
    head and repeat affected checks.
 3. Only with publication authorization, push the exact reviewed checkout to
    that PR's head through the normal hooks. No force pushes or automatic merge.
+   For asynchronous publication, use a dedicated isolated publisher checkout
+   with a pinned candidate SHA and explicit queue states (max 1 in-flight push
+   per branch; see [coordination](.agents/skills/null-priority-card-family-consolidation/references/coordination.md#nonblocking-asynchronous-publication-lane)).
    Confirm GitHub's head SHA and CI status separately. Release the hold only
    with a clean, confirmed remote match, then refresh the graph. Retain
    unpublished branches for explicit recovery if the PR closes mid-session.

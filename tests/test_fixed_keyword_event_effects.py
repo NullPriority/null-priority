@@ -96,7 +96,8 @@ class ExploitRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'exploit.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/exploit-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Generic Exploit Deck')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Generic Exploit Deck', db=cls.db)
 
     tearDownClass = native_database_teardown()
 

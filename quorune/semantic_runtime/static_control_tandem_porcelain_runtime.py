@@ -21,9 +21,7 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
-from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
+from ..target_predicates import legal_own_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -81,11 +79,15 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe as _car
 from .semantic_runtime_helpers_02 import shared_card_type_line_a6e0f76f as _card_type_line
 
 
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
@@ -218,16 +220,47 @@ def _rider_deltas(
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
     """Compute effective power/toughness including counters and active pump riders."""
-    return shared_effective_int_stat_with_riders(
-        host_or_query, card, stat,
-        record_for_fn=_card_record_for,
-        rider_deltas_fn=_rider_deltas,
-        short_circuit_eff=False,
-    )
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                base = val
+        except Exception:
+            base = None
+    if base is None:
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+                break
+    counters = getattr(card, "counters", None) or {}
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return (base if base is not None else 0) + cnet + _rider_deltas(host_or_query, card, stat)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_40_riders", init_when_none=False)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_40_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_40_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -237,7 +270,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -258,7 +290,7 @@ def _is_legal_bite_target(host_or_query: Any, card: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    return shared_legal_own_creature_refs(
+    return legal_own_creature_refs(
         host_or_query,
         controller,
         is_legal_bf_creature_fn=_is_legal_battlefield_creature,
@@ -325,17 +357,26 @@ def _apply_damage_to_permanent(
     has_deathtouch: bool = False,
 ) -> dict[str, int]:
     """Apply ``amount`` noncombat damage to a creature, planeswalker, or battle."""
-    if amount <= 0:
+    if amount <= 0 or target is None:
         return {}
-    return shared_apply_noncombat_damage_to_permanent(
-        target,
-        amount,
-        _card_types(host_or_query, target),
-        has_deathtouch=has_deathtouch,
-        check_attr=False,
-        create_dict=True,
-        result_mode="removed",
-    )  # type: ignore[return-value]
+    types = _card_types(host_or_query, target)
+    results: dict[str, int] = {}
+    if "creature" in types:
+        target.marked_damage = int(getattr(target, "marked_damage", 0) or 0) + amount
+        if has_deathtouch:
+            target.deathtouch_damage = True
+        results["marked_damage"] = amount
+    for ptype, ckey in (("planeswalker", "loyalty"), ("battle", "defense")):
+        if ptype not in types:
+            continue
+        counters = getattr(target, "counters", None)
+        if not isinstance(counters, dict):
+            counters = {}
+            setattr(target, "counters", counters)
+        before = int(counters.get(ckey, 0) or 0)
+        counters[ckey] = max(0, before - amount)
+        results[f"{ckey}_removed"] = min(before, amount)
+    return results
 
 
 def _execute_tandem_takedown(

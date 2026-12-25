@@ -18,12 +18,8 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-    shared_card_has_type,
-)
-from .semantic_runtime_helpers_10 import shared_numeric_power
+from ..target_predicates import battlefield_creature_refs_from_zone
+from ..object_query import is_battlefield_creature
 
 
 # === p2_b2_04_runtime ===
@@ -831,7 +827,10 @@ P2_B5_35_OPS: frozenset[str] = frozenset(
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(host_or_query, card, card_type, effective_data_fn=_effective_card_data)
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and card_type.lower() in type_parts(tl)[0]
 
 
 def _card_has_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:
@@ -852,11 +851,36 @@ def _card_is_mutant(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:
-    return shared_numeric_power(host_or_query, card, effective_card_data_fn=_effective_card_data)
+    stat_fn = getattr(host_or_query, "_numeric_stat", None)
+    if callable(stat_fn):
+        try:
+            return int(stat_fn(card.object_id, "power"))
+        except Exception:
+            pass
+    data = _effective_card_data(host_or_query, card)
+    raw = data.get("power")
+    base: int | None = None
+    if isinstance(raw, float) and not isinstance(raw, bool):
+        base = int(raw)
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if text.lstrip("-").isdigit():
+            base = int(text)
+    counters = getattr(card, "counters", None) or {}
+    delta = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        delta = (int(plus or 0) if not isinstance(plus, bool) else 0) - (
+            int(minus or 0) if not isinstance(minus, bool) else 0
+        )
+    return (0 if base is None else base) + delta
 
 
 def _is_creature_attacking(host_or_query: Any, card: Any) -> bool:
@@ -901,7 +925,7 @@ def _add_plus_one_counter(card: Any, count: int = 1) -> int:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    return shared_battlefield_creature_refs_from_zone(
+    return battlefield_creature_refs_from_zone(
         host_or_query, is_creature_fn=_card_is_creature,
     )
 

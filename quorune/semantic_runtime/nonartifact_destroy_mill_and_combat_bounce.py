@@ -22,11 +22,83 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_03 import (
-    shared_card_has_indestructible_fad24fe8 as _has_indestructible,
-    shared_destroy_permanent_14fb7c7d as _destroy_permanent,
-    shared_effective_power_raw_723e71c6 as _effective_power_raw,
-)
+from .effective_stats import effective_power_raw as _effective_power_raw
+
+
+def _has_indestructible(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        if annotations.get("indestructible") is True:
+            return True
+        kws = annotations.get("keywords")
+        if isinstance(kws, (list, tuple, set, frozenset)):
+            if any(str(k).lower() == "indestructible" for k in kws):
+                return True
+    rec = shared_lookup_card_record_f7917812(host_or_query, card)
+    if rec is not None:
+        kws = getattr(rec, "keywords", None) or ()
+        if any(str(k).lower() == "indestructible" for k in kws):
+            return True
+    return False
+
+def _destroy_permanent(sink: Any, card: Any) -> bool:
+    """Move ``card`` from battlefield to its owner's graveyard (CR 701.7)."""
+    from .semantic_runtime_helpers_01 import (
+        shared_card_controller_0e92d43a,
+        shared_card_owner_b8fc6491,
+        shared_on_battlefield_b40dc9a3,
+        shared_resolve_state_87928090,
+    )
+    from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+    if not shared_on_battlefield_b40dc9a3(card):
+        return False
+    if _has_indestructible(sink, card):
+        return False
+    state = shared_resolve_state_87928090(sink)
+    object_id = str(getattr(card, "object_id", "") or "")
+    card_owner = shared_card_owner_b8fc6491(card)
+    if not object_id or not card_owner:
+        return False
+
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        owner = ZoneTransitionOwner(sink)
+        owner.move_card(object_id, "graveyard", controller=card_owner)
+        return True
+    except Exception:
+        pass
+
+    old_zone = str(getattr(card, "zone", "") or "").lower()
+    old_ctrl = shared_card_controller_0e92d43a(card)
+    players = getattr(state, "players", None) or {}
+    for seat in dict.fromkeys((old_ctrl, card_owner)):
+        pstate = players.get(seat)
+        if pstate is None:
+            continue
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict):
+            src_list = zones.get(old_zone)
+            if isinstance(src_list, list):
+                src_list[:] = [
+                    x for x in src_list if x != object_id and x != getattr(card, "ref", None)
+                ]
+
+    dst_pstate = players.get(card_owner)
+    if dst_pstate is not None:
+        zones = getattr(dst_pstate, "zones", None)
+        if isinstance(zones, dict):
+            gy_list = zones.setdefault("graveyard", [])
+            if isinstance(gy_list, list) and object_id not in gy_list:
+                gy_list.append(object_id)
+
+    card.zone = "graveyard"
+    card.controller = card_owner
+    card.tapped = False
+    return True
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..characteristic_evaluation import type_parts
 

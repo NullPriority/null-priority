@@ -11,6 +11,15 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -20,7 +29,7 @@ def read(path):
 
 
 def load(path):
-    return json.loads(read(path))
+    return read_json(ROOT / path)
 
 
 def require(condition, label):

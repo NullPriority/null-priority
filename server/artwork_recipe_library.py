@@ -15,7 +15,7 @@ from quorune.card_printing import CardPrinting
 
 from . import artwork_type_policy as typography
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
-from .request_auth import StrictModel, _csrf, private_json
+from .request_auth import HexId32, Sha256Hex, StrictModel, _csrf, private_json
 
 def _public_face(item: str, **fields) -> dict:
     oracle, number = recipe_destination(item)
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS art_recipe_run_printings (
 IngredientCategory = Literal["medium", "composition", "frame", "panel", "lettering", "overlap", "palette", "lighting", "surface"]
 RecipeScope = Literal["all", "creatures", "lands", "spells", "artifacts", "enchantments", "tokens"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Identifier = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
+Identifier = HexId32
 Brief = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
@@ -81,7 +81,7 @@ class SavedRecipeRequest(StrictModel):
 
 
 class RecipeAssignmentRequest(SavedRecipeRequest):
-    deck_revision: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    deck_revision: Sha256Hex
     scope: RecipeScope
     sample: Identifier | None = None
 

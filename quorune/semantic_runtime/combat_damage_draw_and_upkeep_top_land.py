@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import (
@@ -22,11 +23,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_05 import (
-    shared_is_creature_on_battlefield_unphased,
-    shared_iter_card_refs_for_seat_sorted,
-)
-from .semantic_runtime_helpers_10 import shared_zone_list
+from .zone_target_queries import iter_card_refs_for_seat_sorted as shared_iter_card_refs_for_seat_sorted
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -120,7 +117,12 @@ from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as 
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_on_battlefield_unphased(host_or_query, card, card_type_parts_fn=_card_type_parts)
+    if card is None or str(getattr(card, "zone", "") or "") != "battlefield":
+        return False
+    if bool(getattr(card, "phased_out", False)):
+        return False
+    types, _subtypes, _supertypes = _card_type_parts(host_or_query, card)
+    return "creature" in types
 
 
 def is_land_card(host_or_query: Any, card: Any) -> bool:
@@ -134,7 +136,9 @@ from .semantic_runtime_helpers_01 import shared_current_turn_sequence_with_defau
 
 
 def _player_zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, fallback_attr=True)
+    from ..effect_runtime.state_and_permissions import zone_list
+
+    return zone_list(pstate, zone_name, fallback_attr=True)
 
 
 def _has_shroud(card: Any) -> bool:
@@ -605,14 +609,12 @@ def execute_combat_damage_draw_and_upkeep_top_land_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_combat_damage_draw_and_upkeep_top_land_effect(
+def _bind_combat_damage_draw_and_upkeep_top_land_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -642,6 +644,12 @@ def bind_combat_damage_draw_and_upkeep_top_land_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_combat_damage_draw_and_upkeep_top_land_effect = make_op_guarded_host_effect_binder(
+    COMBAT_DAMAGE_DRAW_AND_UPKEEP_TOP_LAND_OPS,
+    _bind_combat_damage_draw_and_upkeep_top_land_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

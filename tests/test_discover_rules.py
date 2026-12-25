@@ -1,4 +1,5 @@
 """Pinned Discover eligibility and resumable procedure contracts."""
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -481,7 +482,8 @@ class DiscoverNativeTests(unittest.TestCase):
             ROOT/'tests/fixtures/state-based-destination-cards.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json',
             ROOT/'tests/fixtures/qualified-spell-ordinal-cards.json'],path)
-        attach_fixture_db_deck(cls, path, 'Discover')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Discover', db=cls.db)
 
     tearDownClass = native_database_teardown()
 
@@ -1307,7 +1309,8 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             "draw-rules-cards.json", "fixed-top-order-cards.json", "paid-sacrifice-creature-stat-cards.json",
             "bargain-cards.json", "external-entry-tapped-cards.json", "revealed-entry-followup-cards.json",
             "counter-doubling-cards.json", "counter-placement-event-cards.json", "fixed-extra-turn-cards.json")], path)
-        attach_fixture_db_deck(cls, path, 'Fixed top exile witness')
+        cls.db = CardDatabase(path)
+        attach_fixture_db_deck(cls, path, 'Fixed top exile witness', db=cls.db)
 
     def options(self, session):
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
@@ -2801,12 +2804,14 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
             paths.append(path)
         database = folder / "etali-typed-witness.sqlite3"
         build_fixture_database(paths, database)
+        cls.db = CardDatabase(database)
         attach_fixture_db_deck(
             cls,
             database,
             'Etali linked resolution',
             commander='Isamaru, Hound of Konda',
             land='Plains',
+            db=cls.db,
         )
 
     def test_etali_binds_all_front_and_back_clauses_and_requires_both_capabilities(self):

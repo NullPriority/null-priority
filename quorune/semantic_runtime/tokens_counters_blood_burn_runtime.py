@@ -24,11 +24,8 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_resolve_state_cards
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from .card_type_queries import card_record_for as shared_card_record_for
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_card_mana_value
-from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -104,14 +101,30 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
-from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+from ..characteristic_evaluation import type_parts
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -146,10 +159,24 @@ def _is_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
-    return shared_card_mana_value(
-        host_or_query, card, sources=("ann_mv", "ann_cmc", "rec_mv", "rec_cmc"),
-        record_for_fn=_card_record_for, return_float=True, missing=None,
-    )
+    if card is None:
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            raw = ann.get(key)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
+    try:
+        rec = _card_record_for(host_or_query, card)
+    except Exception:
+        rec = None
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if raw is not None and not isinstance(raw, bool) and isinstance(raw, (int, float)):
+                return float(raw)
+    return None
 
 
 def _nonneg_int(val: Any) -> int | None:
@@ -435,14 +462,17 @@ def _execute_blood_on_the_snow_return(sink: Any, intent: BloodOnTheSnowReturnInt
 
 
 def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> None:
-    types = ("planeswalker",) if _is_planeswalker(sink, card) else ()
-    shared_apply_noncombat_damage_to_permanent(
-        card,
-        amount,
-        types,
-        result_mode="none",
-        stop_after_planeswalker=True,
-    )
+    if amount <= 0:
+        return
+    if _is_planeswalker(sink, card):
+        counters = getattr(card, "counters", None)
+        if isinstance(counters, dict):
+            before = int(counters.get("loyalty", 0) or 0)
+            counters["loyalty"] = max(0, before - amount)
+            return
+    if hasattr(card, "marked_damage"):
+        cur = getattr(card, "marked_damage", 0)
+        card.marked_damage = (cur if isinstance(cur, int) else 0) + amount
 
 
 def _execute_burn_down_the_house(sink: Any, intent: BurnDownTheHouseIntent) -> tuple[str, dict[str, Any]]:

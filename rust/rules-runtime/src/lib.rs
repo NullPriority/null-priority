@@ -1328,11 +1328,8 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<capability_closure::CapabilityGraph>()?;
     module.add_class::<capability_closure::CapabilitySourceManifest>()?;
     generated_intent_dispatch::install(module)?;
-    module.add("PUBLIC_POWER_TOTALS_ABI", 2)?;
-    module.add_function(wrap_pyfunction!(
-        python_power_aggregate::public_power_totals,
-        module
-    )?)?;
+    module.add("PUBLIC_POWER_TOTALS_ABI", 3)?;
+    module.add_function(wrap_pyfunction!(python::public_power_totals, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_power_aggregate::greatest_power_positions,
         module
@@ -1341,6 +1338,16 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         python_power_aggregate::numeric_creature_positions,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::public_characteristic_reduce,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python::greatest_mana_value_positions,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(python::public_seat_count_compare, module)?)?;
+    module.add_function(wrap_pyfunction!(python::public_seat_counts, module)?)?;
     module.add_function(wrap_pyfunction!(
         python::count_characteristic_matches,
         module
@@ -1591,6 +1598,102 @@ mod python {
                 })
             })
             .count()
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan=None, frozen_map_type=None))]
+    pub fn public_power_totals<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: Option<PyRef<'_, ObjectQueryPlan>>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<(i64, usize)> {
+        crate::python_power_aggregate::public_power_totals_from_rows(
+            rows,
+            row_type,
+            plan.as_ref().map(|p| &p.0),
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, stat, reduction, min_value=None, frozen_map_type=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn public_characteristic_reduce<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        stat: u8,
+        reduction: u8,
+        min_value: Option<i64>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<i64> {
+        crate::python_power_aggregate::public_characteristic_reduce_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            stat,
+            reduction,
+            min_value,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, frozen_map_type=None))]
+    pub fn greatest_mana_value_positions<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        crate::python_power_aggregate::greatest_mana_value_positions_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, controller, active_seats, cmp_mode, frozen_map_type=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn public_seat_count_compare<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        controller: &str,
+        active_seats: &Bound<'py, PyTuple>,
+        cmp_mode: u8,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<usize> {
+        crate::python_power_aggregate::public_seat_count_compare_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            controller,
+            active_seats,
+            cmp_mode,
+            frozen_map_type,
+        )
+    }
+
+    #[pyfunction]
+    #[pyo3(signature = (rows, row_type, plan, seats, frozen_map_type=None))]
+    pub fn public_seat_counts<'py>(
+        rows: &Bound<'py, PyAny>,
+        row_type: &Bound<'py, PyType>,
+        plan: PyRef<'_, ObjectQueryPlan>,
+        seats: &Bound<'py, PyTuple>,
+        frozen_map_type: Option<&Bound<'py, PyType>>,
+    ) -> Option<Vec<usize>> {
+        crate::python_power_aggregate::public_seat_counts_from_rows(
+            rows,
+            row_type,
+            &plan.0,
+            seats,
+            frozen_map_type,
+        )
     }
 
     #[pyfunction]

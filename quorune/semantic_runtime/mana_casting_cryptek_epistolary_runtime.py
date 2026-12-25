@@ -22,13 +22,9 @@ from typing import Any
 from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .event_logging import build_and_append_event
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_is_on_battlefield_in_state,
-)
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -121,7 +117,7 @@ def _find_card_by_object_id(state: Any, object_id: str | None) -> Any | None:
 
 
 def _find_card_by_ref(state: Any, ref: str | None) -> Any | None:
-    return shared_find_card_by_ref(state, ref, direct_lookup=True, verify_direct_ref=True)
+    return lookup_card_by_ref(state, ref, direct_lookup=True, verify_direct_ref=True)
 
 
 def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]]:
@@ -137,15 +133,46 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, match_ref=True)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    bf = player.zones.get("battlefield", ())
+    return getattr(card, "object_id", None) in bf or getattr(card, "ref", None) in bf
 
 
 def card_mana_value(host: Any, card: Any) -> int:
-    return shared_resolve_mana_value(
-        host, card, sources=("ann", "db"), keys=("mana_value",),
-        cost_fallback=lambda mc: int(mana_value_from_cost(mc)),
-        db_attrs=("card_db",), clamp_nonneg=False, allow_str_float=True,
-    )
+    if card is None:
+        return 0
+    def _extract(obj: Any) -> int | None:
+        get = obj.get if isinstance(obj, Mapping) else (lambda k: getattr(obj, k, None))
+        val = get("mana_value")
+        if not isinstance(val, bool) and val is not None:
+            if isinstance(val, (int, float)):
+                return int(val)
+            try:
+                return int(float(val))
+            except (TypeError, ValueError):
+                pass
+        if isinstance((mc := get("mana_cost")), str) and mc.strip():
+            return int(mana_value_from_cost(mc))
+        return None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (res := _extract(ann)) is not None:
+        return res
+    db = getattr(host, "card_db", None)
+    if db is not None:
+        oid = getattr(card, "oracle_id", None)
+        for mname, arg in (("by_oracle_id", oid), ("lookup_oracle_id", oid), ("lookup", getattr(card, "printed_name", None))):
+            if arg and callable(lfn := getattr(db, mname, None)):
+                try:
+                    if (row := lfn(str(arg))) is not None and (res := _extract(row)) is not None:
+                        return res
+                except Exception:
+                    pass
+    return 0
 
 
 # ---------------------------------------------------------------------------

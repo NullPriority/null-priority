@@ -39,7 +39,7 @@ from quorune.semantic_runtime.nonartifact_destroy_mill_and_combat_bounce import 
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-from stub_state_support import StubCard, StubFiveZonePlayer as _FakePlayer
+from stub_state_support import StubCard, StubExtendedState, StubFiveZonePlayer as _FakePlayer
 WIRE_SPEC_PATH = (
     REPO_ROOT
     / "quorune"
@@ -56,7 +56,7 @@ class _FakeCard(StubCard):
     toughness: int = 0
 
 
-class _FakeState:
+class _FakeState(StubExtendedState):
     def __init__(
         self,
         players: dict[str, _FakePlayer],
@@ -64,11 +64,11 @@ class _FakeState:
         *,
         turn_order: tuple[str, ...] = ("p1", "p2"),
     ) -> None:
-        self.players = players
-        self.cards: dict[str, _FakeCard] = {c.object_id: c for c in cards}
-        self.turn_order = turn_order
-        self.graveyard: list[str] = []
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(
+            players=players,
+            cards={c.object_id: c for c in cards},
+            turn_order=turn_order,
+        )
         self.card_db = None
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:

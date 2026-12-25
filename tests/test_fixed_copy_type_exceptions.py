@@ -41,9 +41,13 @@ class FixedCopyTypeExceptionCompilerTests(unittest.TestCase):
             with self.subTest(text=text):self.assertIsNone(_fixed_exception(text))
 
 
-@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedCopyTypeExceptionRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
+    session=actions.BoundEffectProgramRuntimeTests.session
+    add=actions.BoundEffectProgramRuntimeTests.add
+    checkpoint=actions.BoundEffectProgramRuntimeTests.checkpoint
+    resolve=actions.BoundEffectProgramRuntimeTests.resolve
+    replay=actions.BoundEffectProgramRuntimeTests.replay
     prepare=zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast=zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed=zone_actions.SelfPublicZoneRuntimeTests.assert_closed
@@ -151,9 +155,13 @@ class NamedAdditiveArtifactCopyTests(unittest.TestCase):
                 self.assertIsNone(token_copy_recipe_template(variant, source_name="Generic Inventor"))
 
 
-@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
+    session = actions.BoundEffectProgramRuntimeTests.session
+    add = actions.BoundEffectProgramRuntimeTests.add
+    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
+    resolve = actions.BoundEffectProgramRuntimeTests.resolve
+    replay = actions.BoundEffectProgramRuntimeTests.replay
     prepare = zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed

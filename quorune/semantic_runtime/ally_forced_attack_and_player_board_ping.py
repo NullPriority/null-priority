@@ -39,8 +39,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_09 import shared_has_keyword_local
+from .card_type_queries import card_type_parts_resolved as shared_card_type_parts_resolved
 from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
@@ -124,7 +123,12 @@ def _is_tapped(card: Any) -> bool:
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    return shared_has_keyword_local(card, keyword)
+    needle = keyword.casefold()
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(str(k).casefold() == needle for k in s)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and (anns.get(needle) is True or _seq(anns.get("keywords"))):
+        return True
+    return _seq(getattr(card, "keywords", None))
 
 
 def _is_summoning_sick(card: Any) -> bool:

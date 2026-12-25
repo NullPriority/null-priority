@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 
 from common import resolve_pinned_card_db
+from fake_query_host_support import TupleLogHost
 from quorune.carddb import CardDatabase
 from quorune.fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
@@ -113,7 +114,7 @@ class _FakeContinuation:
         self.semantic_frame = _FakeFrame(controller)
 
 
-class _MiniHost:
+class _MiniHost(TupleLogHost):
     def __init__(self, seats: tuple[str, ...] = ("A", "B")) -> None:
         config = GameConfig(starting_life=40)
         players = {
@@ -132,7 +133,7 @@ class _MiniHost:
             )
             for seat in seats
         }
-        self.state = GameState(
+        state = GameState(
             game_id="test-nahiri",
             config=config,
             players=players,
@@ -144,11 +145,11 @@ class _MiniHost:
             last_normal_turn_player=None,
             active_player=seats[0],
         )
-        self.state.turn_sequence = 1
-        self.state.timestamp_sequence = 1
-        self.state.phase = "main"
+        state.turn_sequence = 1
+        state.timestamp_sequence = 1
+        state.phase = "main"
+        super().__init__(state)
         self.card_meta: dict[str, dict[str, object]] = {}
-        self.logs: list[tuple[str, str, str, dict[str, object]]] = []
         self._seq = 0
 
     def add_card(
@@ -197,9 +198,6 @@ class _MiniHost:
         if meta is not None:
             return dict(meta)
         return dict(card.annotations)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, object]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
 
 
 class NahiriTheLithomancerCompilerTests(unittest.TestCase):

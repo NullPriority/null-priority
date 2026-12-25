@@ -20,7 +20,12 @@ from .context import (
     shared_resolve_state_cards,
 )
 from .intents import IntentPlan
-from .semantic_runtime_helpers_02 import shared_find_resolving_stack_item_350a8a8c as _find_resolving_stack_item
+def _find_resolving_stack_item(sink: Any, stack_ref: str) -> Any | None:
+    """Locate the resolving stack item by ref, scanning top-down."""
+    for candidate in reversed(sink.state.stack):
+        if candidate.ref == stack_ref:
+            return candidate
+    return None
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -28,7 +33,8 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_owner
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
-from .semantic_runtime_helpers_02 import shared_in_hand_1a27f09d as _in_hand
+def _in_hand(card: Any) -> bool:
+    return str(getattr(card, "zone", "") or "").lower() == "hand"
 from .semantic_runtime_helpers_02 import shared_in_graveyard_4c762151 as _in_graveyard
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
@@ -38,16 +44,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import (
-    shared_battlefield_creature_refs_query,
-    shared_card_has_keyword,
-)
-from .semantic_runtime_helpers_10 import (
-    shared_add_plus_one_counter,
-    shared_is_permanent_card,
-    shared_legal_hand_cards,
-)
+from .zone_target_queries import zone_seat_matching_refs as shared_zone_seat_matching_refs
 
 
 # === p2_b2_27_runtime ===
@@ -631,17 +628,36 @@ P2_B5_17_OPS: frozenset[str] = frozenset(
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
+    from ..effect_runtime.state_and_permissions import is_permanent_card
+
+    return is_permanent_card(host_or_query, card, _PERMANENT_TYPES, type_line_fn=_card_type_line, check_annotations=True)
 
 
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    return shared_card_has_keyword(
-        host_or_query, card, keyword, sources=("ann", "card", "rec"),
-        record_for_fn=_lookup_card_record, ann_keys=("keywords", "granted_keywords"),
-        check_ann_self_flag=True, check_ann_has_flag=True, flag_strict_true=True,
-    )
+    if card is None:
+        return False
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(target) is True or ann.get(f"has_{target}") is True:
+            return True
+        for key in ("keywords", "granted_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+                return True
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in raw):
+        return True
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
+    return False
 
 
 
@@ -662,7 +678,13 @@ def _player_stats(state: Any, seat: str) -> dict[str, Any] | None:
 
 
 def _add_plus_one_counter(card: Any, amount: int = 1) -> int:
-    return shared_add_plus_one_counter(card, amount, coerce_none=True)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = {}
+        setattr(card, "counters", counters)
+    new_val = int(counters.get("+1/+1", 0) or 0) + amount
+    counters["+1/+1"] = new_val
+    return new_val
 
 
 def _place_in_library_position(sink: Any, card: Any, owner_seat: str, position: str) -> int:
@@ -744,10 +766,21 @@ def legal_flying_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return refs of creatures on the battlefield controlled by an opponent."""
-    return shared_battlefield_creature_refs_query(
-        host_or_query, is_creature_fn=_is_creature_card, controller_seat=controller,
-        controller_mode="opponent", sorted_refs=False, dedup=True,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in cards.values():
+        if getattr(card, "zone", None) != "battlefield":
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        ctrl = str(getattr(card, "controller", None) or getattr(card, "owner", "") or "")
+        if not ref or not ctrl or ctrl == controller or ref in seen:
+            continue
+        if _is_creature_card(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    return tuple(refs)
 
 
 def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
@@ -763,10 +796,18 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_hand_cards(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of cards currently in ``seat``'s hand."""
-    return shared_legal_hand_cards(
-        host_or_query, seat, resolve_state_fn=_resolve_state,
-        source="scan", owner_fn=_card_owner, sort_unique=False,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for card in cards.values():
+        if getattr(card, "zone", None) != "hand":
+            continue
+        if _card_owner(card) != seat:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if ref and ref not in refs:
+            refs.append(ref)
+    return tuple(refs)
 
 
 def owner_of_card_ref(host_or_query: Any, ref: str) -> str:

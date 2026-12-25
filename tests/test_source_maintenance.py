@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.carddb import CardDatabase
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -266,12 +267,14 @@ class SourceMaintenanceActionTests(unittest.TestCase):
             ROOT / 'tests/fixtures/scryfall-exact-lists.json',
             ROOT / 'tests/fixtures/source-maintenance-cards.json',
         ], path)
+        cls.db = CardDatabase(path)
         attach_fixture_db_deck(
             cls,
             path,
             'Maintenance deck',
             commander='Generic Payment Commander',
             land='Generic Payment Plains',
+            db=cls.db,
         )
 
     tearDownClass = native_database_teardown()
@@ -527,12 +530,14 @@ class RequiredCreatureSourceFallbackTests(InheritedNativeFixture, unittest.TestC
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "mandatory-creature-fallback.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/mandatory-creature-source-fallback-cards.json"], path)
+        cls.db = CardDatabase(path)
         attach_fixture_db_deck(
             cls,
             path,
             'Required creature sacrifice',
             commander='Isamaru, Hound of Konda',
             land='Plains',
+            db=cls.db,
         )
 
     def monument(self, game, *, seat="A"):

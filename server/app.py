@@ -115,7 +115,7 @@ from .resident_commands import ResidentCommands
 from .request_body_limit import RequestBodyLimit
 from .request_auth import (
     COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders, StrictModel,
-    TAB_HEADER_NAME,
+    HEX_ID_32_PATTERN, HEX_ID_32_RE, SHA256_HEX_RE, TAB_HEADER_NAME,
     _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error, _websocket_origin_allowed,
 )
 from .spectator_admission_routes import register_spectator_admission_routes
@@ -197,9 +197,9 @@ class ServerSettings:
         token = self.system_refresh_token
         if token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
             raise ValueError("MTG_SYSTEM_REFRESH_TOKEN must be 32 to 128 URL-safe characters")
-        if self.system_account_operator is not None and not re.fullmatch(r"[0-9a-f]{32}", self.system_account_operator):
+        if self.system_account_operator is not None and not HEX_ID_32_RE.fullmatch(self.system_account_operator):
             raise ValueError("MTG_SYSTEM_ACCOUNT_OPERATOR must name the linked manager guest ID")
-        if self.admin_guest_id is not None and not re.fullmatch(r"[0-9a-f]{32}", self.admin_guest_id):
+        if self.admin_guest_id is not None and not HEX_ID_32_RE.fullmatch(self.admin_guest_id):
             raise ValueError("MTG_ADMIN_GUEST_ID must name the linked administrator guest ID")
         if self.artwork_openai is not None and self.artwork_codex is not None:
             raise ValueError("Choose one artwork generation provider.")
@@ -887,7 +887,7 @@ class ServerRuntime:
             existing = self._card_databases.get(expected)
         if existing is not None:
             return existing
-        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        if not SHA256_HEX_RE.fullmatch(expected):
             raise ValueError("Persisted game card-database fingerprint is invalid")
         path = self.settings.card_snapshot_dir / f"{expected}.sqlite3"
         if not path.is_file():
@@ -919,7 +919,7 @@ class ServerRuntime:
             path.stem
             for directory in (root, root / "reviewed")
             for path in directory.glob("*.sqlite3")
-            if re.fullmatch(r"[0-9a-f]{64}", path.stem)
+            if SHA256_HEX_RE.fullmatch(path.stem)
         }
         snapshots = []
         for fingerprint in sorted(fingerprints):
@@ -1545,7 +1545,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         seat: str,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
-        expected_token: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
+        expected_token: str | None = Query(default=None, pattern=HEX_ID_32_PATTERN),
     ) -> dict[str, Any]:
         try:
             room = runtime.store.remove_seat(room_id, guest["guest_id"], seat, expected_token=expected_token)

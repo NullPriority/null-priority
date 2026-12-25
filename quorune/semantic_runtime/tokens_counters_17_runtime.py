@@ -17,11 +17,9 @@ from ..characteristic_evaluation import type_parts
 from ..counter_placement import place_counters_on_refs
 from .context import SemanticNodeError
 from ..entity_models import CardInstance, StackItem
-from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
-from .semantic_runtime_helpers_05 import shared_source_identity_for_item
-from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 from .event_logging import log_sink_state_event
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 
 # === p2_b3_06_runtime ===
@@ -94,11 +92,39 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    return shared_source_identity_for_item(host, item, card_by_ref_fn=_card_by_ref)
+    source_oid = str(item.source_object_id or "")
+    source_logical = str(item.context.get("source_logical_object_id") or "")
+    source_ref = str(item.context.get("source_ref") or "")
+    if source_oid:
+        card = host.state.cards.get(source_oid)
+        if card is not None:
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+            if not source_ref:
+                source_ref = str(card.ref or "")
+    if not source_oid and source_ref:
+        card = _card_by_ref(host, source_ref)
+        if card is not None:
+            source_oid = str(card.object_id or "")
+            if not source_logical:
+                source_logical = str(card.logical_object_id or "")
+    return source_oid, source_logical, source_ref
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:
-    return shared_effective_card_mana_value(host, card, check_hasattr=True, require_integer_float=False)
+    eff = host._effective_card_data(card) if hasattr(host, "_effective_card_data") else {}
+    raw = eff.get("mana_value")
+    if raw is None:
+        raw = eff.get("cmc")
+    if raw is None:
+        rec = host.card_record(card) if callable(getattr(host, "card_record", None)) else None
+        if rec is not None:
+            raw = getattr(rec, "mana_value", None)
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    return None
 
 
 def is_wilfred_eligible_card(type_line: str, mana_value: int | None) -> bool:
@@ -663,7 +689,7 @@ def _find_card_by_object_id(sink: Any, object_id: str | None) -> CardInstance | 
 
 
 def _find_card_by_ref(sink: Any, ref: str | None) -> CardInstance | None:
-    return shared_find_card_by_ref(sink, ref, unwrap_state=True, stringify_ref=True)
+    return lookup_card_by_ref(sink, ref, unwrap_state=True, stringify_ref=True)
 
 
 def _is_creature_p2_b3_44(host: Any, card: CardInstance) -> bool:

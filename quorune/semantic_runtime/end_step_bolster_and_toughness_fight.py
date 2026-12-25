@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
@@ -19,11 +20,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
-from .semantic_runtime_helpers_04 import shared_creature_toughness
-from .semantic_runtime_helpers_11 import (
-    shared_counter_toughness_delta,
-    shared_parse_int,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -105,7 +101,6 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_supertypes_types_subtypes as _card_type_line_and_parts
-from .semantic_runtime_helpers_05 import shared_temporary_toughness_delta
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
@@ -179,27 +174,102 @@ def tapped_controlled_creature_count(host_or_query: Any, controller: str) -> int
 
 
 def _parse_int_or_none(raw: Any) -> int | None:
-    return shared_parse_int(raw, coerce_str=True)
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
 
 
 def _temporary_toughness_delta(card: Any, *, turn_sequence: int | None = None) -> int:
-    return shared_temporary_toughness_delta(card, modifiers_key=TEMPORARY_PT_MODIFIERS_KEY, parse_int_fn=_parse_int_or_none, turn_sequence=turn_sequence)
+    ann = getattr(card, "annotations", None)
+    if not isinstance(ann, Mapping):
+        return 0
+    mods = ann.get(TEMPORARY_PT_MODIFIERS_KEY)
+    if not isinstance(mods, list):
+        return 0
+    total = 0
+    for entry in mods:
+        if not isinstance(entry, Mapping):
+            continue
+        if turn_sequence is not None and entry.get("turn_sequence") != turn_sequence:
+            continue
+        parsed = _parse_int_or_none(entry.get("toughness_delta", 0))
+        if parsed is not None:
+            total += parsed
+    return total
 
 
 def _counter_toughness_delta(card: Any) -> int:
-    return shared_counter_toughness_delta(card)
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, Mapping):
+        return 0
+    plus = _parse_int_or_none(counters.get("+1/+1", 0)) or 0
+    minus = _parse_int_or_none(counters.get("-1/-1", 0)) or 0
+    return plus - minus
 
 
 def creature_toughness(host_or_query: Any, card: Any) -> int:
     """Compute effective toughness for a creature on the battlefield."""
-    return shared_creature_toughness(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        parse_int_fn=_parse_int_or_none,
-        counter_delta_fn=_counter_toughness_delta,
-        temp_delta_fn=_temporary_toughness_delta,
-    )
+    if card is None:
+        return 0
+    on_battlefield = str(getattr(card, "zone", "") or "") == "battlefield"
+
+    if on_battlefield:
+        eff_fn = getattr(host_or_query, "effective_toughness", None)
+        if callable(eff_fn):
+            try:
+                parsed = _parse_int_or_none(eff_fn(card))
+                if parsed is not None:
+                    return parsed
+            except Exception:
+                pass
+        eff_pt_fn = getattr(host_or_query, "effective_pt", None)
+        if callable(eff_pt_fn):
+            try:
+                pt = eff_pt_fn(card)
+                if isinstance(pt, (tuple, list)) and len(pt) == 2:
+                    parsed = _parse_int_or_none(pt[1])
+                    if parsed is not None:
+                        return parsed
+            except Exception:
+                pass
+
+    base: int | None = None
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("effective_toughness", "toughness", "printed_toughness"):
+            if key in ann:
+                parsed = _parse_int_or_none(ann.get(key))
+                if parsed is not None:
+                    base = parsed
+                    break
+
+    if base is None:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            parsed = _parse_int_or_none(getattr(rec, "toughness", None))
+            if parsed is not None:
+                base = parsed
+
+    if base is None:
+        parsed = _parse_int_or_none(getattr(card, "toughness", None))
+        if parsed is not None:
+            base = parsed
+
+    total = base if base is not None else 0
+    if on_battlefield:
+        state = _resolve_state(host_or_query)
+        turn_seq = _parse_int_or_none(getattr(state, "turn_sequence", None)) if state is not None else None
+        total += _counter_toughness_delta(card)
+        total += _temporary_toughness_delta(card, turn_sequence=turn_seq)
+    return total
 
 
 def least_toughness_controlled_creature_refs(
@@ -394,14 +464,12 @@ def execute_end_step_bolster_and_toughness_fight_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_end_step_bolster_and_toughness_fight_effect(
+def _bind_end_step_bolster_and_toughness_fight_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -418,6 +486,12 @@ def bind_end_step_bolster_and_toughness_fight_effect(
         if "chosen_creature_ref" not in bound and "chosen_creature_ref" in item_ctx:
             bound["chosen_creature_ref"] = item_ctx["chosen_creature_ref"]
     return bound
+
+
+bind_end_step_bolster_and_toughness_fight_effect = make_op_guarded_host_effect_binder(
+    END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS,
+    _bind_end_step_bolster_and_toughness_fight_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

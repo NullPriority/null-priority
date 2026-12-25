@@ -78,12 +78,29 @@ BOUNCE_DISCARD_MILL_DRAIN_OPS: frozenset[str] = frozenset(
 # Characteristic helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_04 import shared_card_types_and_subtypes as _shared_card_types_and_subtypes
-
-
 def card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
     """Return lowercased (card_types, subtypes) using CR 205 `type_parts`."""
-    return _shared_card_types_and_subtypes(host_or_query, card, type_line_fn=_card_type_line)
+    types_found: set[str] = set()
+    subtypes_found: set[str] = set()
+    type_line = _card_type_line(host_or_query, card)
+    if type_line:
+        for segment in type_line.split("//"):
+            seg = segment.strip()
+            if not seg:
+                continue
+            types, subtypes, _ = type_parts(seg)
+            types_found.update(t.lower() for t in types)
+            subtypes_found.update(s.lower() for s in subtypes)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key, bucket in (
+            ("added_types", types_found),
+            ("added_subtypes", subtypes_found),
+        ):
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                bucket.update(str(v).strip().lower() for v in raw if str(v).strip())
+    return frozenset(types_found), frozenset(subtypes_found)
 
 
 def is_nonland_permanent(host_or_query: Any, card: Any | None) -> bool:

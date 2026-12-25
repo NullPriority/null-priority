@@ -16,19 +16,40 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_is_battlefield_creature_b2445c55 as _is_battlefield_creature
+
+def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
+    from .semantic_runtime_helpers_03 import shared_card_types_f2200280
+
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and "creature" in shared_card_types_f2200280(host_or_query, card)
+    )
+
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from ..rules.random_selection import flip_fixed_coin
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+
+def _game_seed(host_or_query: Any) -> int:
+    state = shared_resolve_state_87928090(host_or_query)
+    config = getattr(state, "config", None)
+    seed = getattr(config, "seed", 0)
+    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+
+
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
+)
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
-from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
-from .semantic_runtime_helpers_06 import shared_card_power_query
+from ..target_predicates import battlefield_creature_refs_from_cards
+from .card_type_queries import is_creature_card_checked as shared_is_creature_card_checked
 
 
 # === p2_b7_02_runtime ===
@@ -114,7 +135,7 @@ def _grant_deathtouch_eot(card: Any, source_ref: str, turn_seq: int) -> None:
 # ---------------------------------------------------------------------------
 
 def legal_burn_the_accursed_targets(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
+    return battlefield_creature_refs_from_cards(
         host_or_query,
         is_bf_creature_fn=_is_battlefield_creature,
     )
@@ -416,11 +437,30 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    return int(shared_card_power_query(
-        host_or_query, card, host_sources=("numeric_stat",),
-        base_sources=("ann", "rec"), record_for_fn=_card_record_for,
-        clamp_nonneg=True, default=0,
-    ))
+    if card is None:
+        return 0
+    def _parse_int(val: Any) -> int | None:
+        if isinstance(val, bool) or val is None:
+            return None
+        if isinstance(val, int):
+            return val
+        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
+            return int(s)
+        return None
+    oid = getattr(card, "object_id", None)
+    if host_or_query is not None and oid is not None and callable(fn := getattr(host_or_query, "_numeric_stat", None)):
+        try:
+            if (v := _parse_int(fn(oid, "power"))) is not None:
+                return max(0, v)
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
+        return max(0, v)
+    if (rec := _card_record_for(host_or_query, card)) is not None:
+        if (v := _parse_int(getattr(rec, "power", None))) is not None:
+            return max(0, v)
+    return 0
 
 
 
@@ -676,32 +716,18 @@ def _move_graveyard_creature_to_battlefield(
     controller: str,
     card: Any,
 ) -> bool:
-    state = _resolve_state(sink)
     oid = getattr(card, "object_id", None)
-    if oid is None:
+    if not oid:
         return False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=controller)
-        return getattr(card, "zone", None) == "battlefield"
-
-    owner = str(getattr(card, "owner", controller) or controller)
-    owner_state = (getattr(state, "players", None) or {}).get(owner)
-    ctrl_state = (getattr(state, "players", None) or {}).get(controller)
-    if owner_state is not None:
-        gy = owner_state.zones.get("graveyard")
-        if isinstance(gy, list) and oid in gy:
-            gy.remove(oid)
-    if ctrl_state is not None:
-        bf = ctrl_state.zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = False
-    card.marked_damage = 0
-    return True
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            str(oid),
+            "battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 def _execute_back_for_more(
@@ -991,7 +1017,6 @@ def _discard_cards(
     if pstate is None:
         return []
     discarded: list[str] = []
-    use_zto = callable(getattr(sink, "active_seats", None))
     for ref in discard_refs:
         card = _card_by_ref(sink, ref)
         if card is None:
@@ -1001,15 +1026,11 @@ def _discard_cards(
         if str(getattr(card, "owner", "") or "") != seat:
             continue
         oid = str(card.object_id)
-        if use_zto:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(oid, "graveyard")
-        else:
-            _remove_from_all_zones(state, oid)
-            pstate.zones.setdefault("graveyard", []).append(oid)
-            card.zone = "graveyard"
-            card.controller = seat
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(oid, "graveyard"),
+        )
         discarded.append(ref)
     return discarded
 

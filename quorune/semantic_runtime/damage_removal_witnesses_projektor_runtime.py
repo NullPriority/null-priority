@@ -22,14 +22,9 @@ from ..fixed_token_production import CLUE_TOKEN_CHARACTERISTICS
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
-from .semantic_runtime_helpers_04 import shared_card_keywords_lower
-from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
-from .semantic_runtime_helpers_05 import shared_card_record_for
+from ..characteristic_evaluation import type_parts
+from .card_type_queries import card_record_for as shared_card_record_for
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_09 import (
-    shared_legal_zone_card_refs,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -132,16 +127,32 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 def _card_type_parts_lower(
     host_or_query: Any, card: Any
 ) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-    return shared_card_type_parts_lower(
-        host_or_query,
-        card,
-        type_line_fn=_card_type_line,
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return (frozenset(), frozenset(), frozenset())
+    types, subtypes, supertypes = type_parts(tl)
+    return (
+        frozenset(t.lower() for t in types),
+        frozenset(s.lower() for s in subtypes),
+        frozenset(sp.lower() for sp in supertypes),
     )
 
 
@@ -165,12 +176,41 @@ def _is_detective(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_lower(
-        host_or_query,
-        card,
-        record_for_fn=_card_record_for,
-        current_turn_sequence_fn=_current_turn_sequence,
-    )
+    keywords: set[str] = set()
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        keywords.update(str(k).lower() for k in raw)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_kw = ann.get("keywords")
+        if isinstance(ann_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in ann_kw)
+        if ann.get("indestructible"):
+            keywords.add("indestructible")
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_kw = getattr(rec, "keywords", None)
+        if isinstance(rec_kw, (list, tuple, set, frozenset)):
+            keywords.update(str(k).lower() for k in rec_kw)
+        ot = str(getattr(rec, "oracle_text", None) or "").lower()
+        if "indestructible" in ot:
+            keywords.add("indestructible")
+    state = _resolve_state(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = _current_turn_sequence(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        for entry in state_ann:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            granted = entry.get("granted_keywords")
+            if isinstance(granted, (list, tuple, set, frozenset)):
+                keywords.update(str(k).lower() for k in granted)
+    return keywords
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -246,7 +286,44 @@ def peek_projektor_inspector_draw_result(
     return False
 
 
-from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _draw_resolve_state
+
+
+def _draw_one_card(sink: Any, actor: str) -> tuple[bool, str | None]:
+    """Draw a single card for ``actor`` using engine API when available."""
+    state = _draw_resolve_state(sink)
+    players = getattr(state, "players", None) or {}
+    pstate = players.get(actor)
+    if pstate is None:
+        return False, None
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return False, None
+    library = zones.get("library")
+    if not isinstance(library, list) or not library:
+        return False, None
+
+    top_id = str(library[-1])
+    draw_fn = getattr(sink, "draw_cards", None)
+    if callable(draw_fn):
+        try:
+            draw_fn(actor, 1)
+            return True, top_id
+        except Exception:
+            pass
+
+    library.pop()
+    hand = zones.get("hand")
+    if not isinstance(hand, list):
+        hand = []
+        zones["hand"] = hand
+    hand.append(top_id)
+    cards = getattr(state, "cards", None) or {}
+    card = cards.get(top_id)
+    if card is not None:
+        card.zone = "hand"
+        card.controller = actor
+    return True, top_id
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -346,7 +423,21 @@ def players_with_most_creatures(host_or_query: Any) -> tuple[int, tuple[str, ...
 
 def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of cards currently in ``seat``'s hand."""
-    return shared_legal_zone_card_refs(host_or_query, seat, "hand", resolve_state_fn=_resolve_state, dedupe=False)
+    state = _resolve_state(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    if pstate is None:
+        return ()
+    cards = getattr(state, "cards", None) or {}
+    refs: list[str] = []
+    for oid in (getattr(pstate, "zones", None) or {}).get("hand") or ():
+        card = cards.get(oid)
+        if card is None:
+            continue
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref:
+            continue
+        refs.append(ref)
+    return tuple(sorted(refs))
 
 
 def does_projektor_inspector_trigger(
