@@ -43,6 +43,7 @@ from quorune.semantic_runtime.modal_spells_glorfindel_gorbag_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_28.json"
@@ -68,28 +69,12 @@ def _make_player(seat: str) -> PlayerState:
     return p
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=f"ev-{self._event_seq}",
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player="p1",
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _event_id_prefix = "ev-"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_env(turn_sequence: int = 3) -> _FakeSink:

@@ -36,11 +36,7 @@ from quorune.semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_bu
     is_valid_sacrifice_selection,
     sacrifice_plan_for,
 )
-from stub_state_support import (
-    TupleLogHost,
-    StubPlayer as _StubPlayer,
-    StubTurnState as _StubState,
-)
+from stub_state_support import StubPlayer as _StubPlayer, StubStackItem, StubTurnState as _StubState, TupleLogHost
 
 
 @dataclass
@@ -72,18 +68,7 @@ class _StubHost(TupleLogHost):
         return type_parts(card.type_line)
 
 
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+_StubStackItem = StubStackItem
 
 
 def _make_host(

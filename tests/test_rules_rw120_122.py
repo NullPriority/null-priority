@@ -20,6 +20,7 @@ from quorune.semantic_choices.context import (
 )
 from quorune.semantic_choices.library_and_hand import ExploreChoiceHandler
 from quorune.semantic_runtime.explore import ExploreSubject, prepare_batch_explore
+from tests.engine_card_fixture_support import make_object_query_row
 
 
 def _row(
@@ -31,11 +32,9 @@ def _row(
     types: tuple[str, ...] = (),
     phased_out: bool = False,
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
+    return make_object_query_row(
+        ref,
         logical_object_id=logical,
-        ref=ref,
-        printed_name=ref,
         owner=controller,
         controller=controller,
         zone=zone,

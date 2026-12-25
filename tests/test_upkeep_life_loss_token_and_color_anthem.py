@@ -40,34 +40,19 @@ from quorune.semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     player_lost_life_last_turn,
     record_player_life_loss_this_turn,
 )
+from stub_state_support import StubCard, StubFiveZonePlayer
+
+
+_FakePlayer = StubFiveZonePlayer
 
 
 @dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeCard:
-    ref: str
-    object_id: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str
-    zone: str = "battlefield"
+class _FakeCard(StubCard):
     colors: tuple[str, ...] = ()
     power: int = 1
     toughness: int = 1
     power_bonus_eot: int = 0
     toughness_bonus_eot: int = 0
-    phased_out: bool = False
-    is_token: bool = False
-    tapped: bool = False
-    summoning_sick: bool = False
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

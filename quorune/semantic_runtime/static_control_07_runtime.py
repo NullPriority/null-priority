@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
     shared_opponent_seats_query,
 )
+from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
 
 # === p2_b2_36_runtime ===
@@ -84,12 +85,7 @@ P2_B2_36_OPS: frozenset[str] = frozenset({
 
 def is_historic_type_line(type_line: str) -> bool:
     """Return True if type line is historic: Legendary, Artifact, or Saga (CR 700.6)."""
-    types, subtypes, supertypes = type_parts(str(type_line or ""))
-    return (
-        "legendary" in {s.casefold() for s in supertypes}
-        or "artifact" in {t.casefold() for t in types}
-        or "saga" in {s.casefold() for s in subtypes}
-    )
+    return shared_is_historic_type_line(str(type_line or ""), type_parts_fn=type_parts)
 
 
 def is_historic_land_type_line(type_line: str) -> bool:

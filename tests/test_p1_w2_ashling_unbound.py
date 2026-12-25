@@ -46,6 +46,7 @@ from quorune.rules.unbound_flourishing import (
 from quorune.semantic_choices.ashling_the_limitless import AshlingEndStepPaymentChoiceHandler
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.unbound_flourishing import UnboundFlourishingRetargetChoiceHandler
+from tests.engine_card_fixture_support import make_namespace_card
 
 
 def _make_card(
@@ -59,9 +60,8 @@ def _make_card(
     phased_out: bool = False,
     mana_cost: str = "",
 ):
-    return SimpleNamespace(
-        object_id=object_id,
-        ref=f"ref:{object_id}",
+    return make_namespace_card(
+        object_id,
         name=name,
         type_line=type_line,
         zone=zone,

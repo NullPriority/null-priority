@@ -41,6 +41,7 @@ from quorune.token_copy_faces import (
     copied_object_oracle_id,
     spell_copy_characteristics,
 )
+from stub_state_support import StubFiveZonePlayer
 
 
 def _life_gain_replacement(
@@ -74,10 +75,7 @@ class _StubTurnHistory:
     events: list[_StubTurnHistoryEvent] = field(default_factory=list)
 
 
-@dataclass
-class _StubPlayer:
-    life: int = 40
-    in_game: bool = True
+_StubPlayer = StubFiveZonePlayer
 
 
 @dataclass

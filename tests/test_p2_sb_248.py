@@ -32,6 +32,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_08.json"
@@ -42,28 +43,10 @@ FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 BEAR_OID = "f2b5a8a7-0f04-4e85-8f57-1f3b4a0d5c01"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _revision_mode = "state"
+    _active_player_mode = "state_or_actor"
 
 
 def _make_state(seed: int = 248) -> GameState:

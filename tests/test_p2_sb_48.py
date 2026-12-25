@@ -183,32 +183,18 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80) -> None:
-    from quorune.trigger_processing import begin_pending_trigger_batch
+    from runtime_assertion_support import pass_priority_loop
 
-    eng = session.engine
-    for _ in range(max_steps):
-        if eng.state.pending_trigger_batches and (
-            eng.state.pending_decision is None or eng.state.pending_decision.kind == "priority"
-        ):
-            if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
-                eng.permissions.close_decision()
-                eng.state.pending_decision = None
-            begin_pending_trigger_batch(eng)
-            if eng.state.pending_decision is not None and eng.state.pending_decision.kind != "priority":
-                return
-            if eng.state.pending_decision is None:
-                eng._issue_priority(eng.state.active_player)
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            return
-        if not eng.state.stack and not eng.state.pending_trigger_batches:
-            return
-        principals = session.pending_principals()
-        if not principals:
-            return
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            raise AssertionError(f"Failed passing priority: {res.summary}")
+    pass_priority_loop(
+        session,
+        max_steps=max_steps,
+        drain_triggers=True,
+        close_priority_before_batch=True,
+        priority_method="issue",
+        only_issue_if_none=True,
+        check_trigger_batches_on_stop=True,
+        fail_prefix="Failed passing priority",
+    )
 
 
 def _order_triggers_so_top_matches(session: CommanderSession, top_substring: str) -> None:

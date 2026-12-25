@@ -34,6 +34,7 @@ from quorune.semantic_runtime.combat_triggers_tactical_battle_runtime import (
     total_controlled_creature_power,
 )
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
 
 HILL_GIANT_OID = "342199e0-15b6-4824-83da-25caef2592b3"
 GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
@@ -43,27 +44,10 @@ RUNECLAW_BEAR_OID = "ec49dfcf-d16d-4621-af4b-4a6f09043221"
 SILVER_KNIGHT_OID = "aa7cd6e6-35a6-4c18-9d66-dc2a95206401"
 
 
-class _DummySink:
-    def __init__(self, state: SimpleNamespace, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        next_id = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=next_id,
-                revision=next_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="combat",
-                step="declare_blockers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _DummySink(ConfigurableEventSink):
+    _active_player_mode = "actor"
+    _phase = "combat"
+    _step = "declare_blockers"
 
 
 def _make_card(

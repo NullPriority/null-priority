@@ -70,6 +70,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_controlled_creature_rows
 from ..semantic_runtime.static_control_12_runtime import (
     DONNIE_APRIL_CAPABILITY,
     DONNIE_APRIL_HANDLER_ID,
@@ -107,12 +108,10 @@ def _dalek_options(stack_ref: str, opponent: str, controller: str) -> tuple[str,
 
 
 def _controlled_creatures(query: Any, player: str) -> dict[str, str]:
-    rows: dict[str, str] = {}
-    for row in query.objects(zones=("battlefield",), controller=player):
-        types = {str(t).casefold() for t in row.types}
-        if "creature" in types:
-            rows[row.ref] = row.logical_object_id
-    return rows
+    return {
+        row.ref: row.logical_object_id
+        for row in shared_controlled_creature_rows(query, player, case_insensitive=True, sort=False)
+    }
 
 
 @dataclass(frozen=True, slots=True)

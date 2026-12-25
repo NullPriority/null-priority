@@ -35,6 +35,7 @@ from quorune.semantic_runtime.combat_damage_draw_and_upkeep_top_land import (
     top_library_card_for,
     warriors_lesson_grant_count_for_turn,
 )
+from stub_state_support import StubFiveZonePlayer
 
 
 @dataclass
@@ -53,20 +54,9 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
+class _StubPlayer(StubFiveZonePlayer):
     life: int = 20
     lands_played_this_turn: int = 0
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
 
 
 class _StubState:

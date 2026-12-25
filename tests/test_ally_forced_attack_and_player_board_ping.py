@@ -41,28 +41,13 @@ from session_fixture_support import open_recovery_db as _open_recovery_db
 
 
 ROOT = Path(__file__).resolve().parents[1]
-from stub_state_support import (
-    StubAnnotatedPlayer as _StubPlayer,
-    StubState as _StubState,
-)
+from stub_state_support import StubAnnotatedPlayer as _StubPlayer, StubCard, StubState as _StubState
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    name: str
-    type_line: str
-    controller: str
-    owner: str = ""
-    zone: str = "battlefield"
-    tapped: bool = False
-    summoning_sick: bool = False
-    damage: int = 0
+class _StubCard(StubCard):
     damage_marked: int = 0
     loyalty: int | None = None
-    keywords: tuple[str, ...] = ()
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.owner:

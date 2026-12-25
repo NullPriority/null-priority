@@ -16,6 +16,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import copy
 import hashlib
 import json
@@ -121,13 +123,8 @@ def _push_resolving_stack_item(
     ref: str,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {
-        "currently_resolving": True,
-        "source_object_id": source_object_id,
-        "source_logical_object_id": source_logical_object_id,
-        **(context or {}),
-    }
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=ref,
         ref=ref,
         kind=kind,
@@ -135,10 +132,12 @@ def _push_resolving_stack_item(
         label=ref,
         card_object_id=card_object_id,
         source_object_id=source_object_id,
-        context=ctx,
+        context={
+            "source_object_id": source_object_id,
+            "source_logical_object_id": source_logical_object_id,
+        },
+        extra_context=context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 class P2Sb57SpecAndFragmentTests(unittest.TestCase):

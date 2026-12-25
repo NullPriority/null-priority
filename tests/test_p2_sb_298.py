@@ -35,6 +35,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 CASE_OID = "575d067a-83a0-49e7-8a74-e3e46a946c8c"
 DEATHBONNET_OID = "c92d6f26-5856-42dc-9ee5-21292d78a1fb"
@@ -47,28 +48,12 @@ SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=self._next_event_id,
-                revision=self._next_event_id,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-        self._next_event_id += 1
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_card(

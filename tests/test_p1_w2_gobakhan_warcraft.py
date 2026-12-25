@@ -17,13 +17,10 @@ from quorune.rules.opponent_block_control import RULES as OPPONENT_BLOCK_RULES_K
 from quorune.semantic_choices import invasion_of_gobakhan as gobakhan_choices
 from quorune.semantic_choices import master_warcraft as warcraft_choices
 from quorune.turn_history import TurnHistory, TurnHistoryEvent
+from stub_state_support import StubPlayer
 
 
-@dataclass
-class _FakePlayer:
-    seat: str
-    in_game: bool = True
-    stats: dict = field(default_factory=dict)
+_FakePlayer = StubPlayer
 
 
 @dataclass

@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_10 import (
     shared_current_turn_sequence,
     shared_legal_opponent_creature_refs,
 )
+from .semantic_runtime_helpers_11 import shared_ensure_card_annotations
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -165,11 +166,7 @@ def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> i
 
 
 def _ensure_card_annotations(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if not isinstance(ann, dict):
-        ann = {}
-        setattr(card, "annotations", ann)
-    return ann
+    return shared_ensure_card_annotations(card)
 
 
 def _move_to_graveyard(state: Any, card: Any) -> None:

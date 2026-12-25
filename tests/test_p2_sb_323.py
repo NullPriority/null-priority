@@ -26,6 +26,7 @@ from quorune.semantic_runtime.damage_removal_draconic_riddle_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 OID_DRACONIC_ROAR = "843af5d3-447e-40e4-a562-f5a7ed09ca3e"
 OID_RIDDLE = "ea480035-9f1b-40c9-a3a5-ce7cd093dfcf"
@@ -39,26 +40,11 @@ OID_FIREBALL = "aa7714b0-2bfb-458a-8ebf-37ec2c53383e"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_23.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        event = Event(
-            event_id=len(self.state.events) + 1,
-            revision=self.state.revision,
-            turn_sequence=self.state.turn_sequence,
-            active_player="p1",
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=details,
-            visibility=list(self.state.turn_order),
-        )
-        self.state.events.append(event)
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state"
+    _active_player_mode = "p1"
+    _copy_details = False
+    _include_visibility = True
 
 
 def _make_card(

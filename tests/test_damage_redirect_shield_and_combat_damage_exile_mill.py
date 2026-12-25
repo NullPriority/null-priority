@@ -32,11 +32,7 @@ from quorune.semantic_runtime.damage_redirect_shield_and_combat_damage_exile_mil
     bind_damage_redirect_shield_and_combat_damage_exile_mill_effect,
     execute_damage_redirect_shield_and_combat_damage_exile_mill_intent,
 )
-from stub_state_support import (
-    NameTypeLogHost as _StubHost,
-    StubStackItem as _StubStackItem,
-    StubTurnState as _StubState,
-)
+from stub_state_support import NameTypeLogHost as _StubHost, StubPlayer, StubStackItem as _StubStackItem, StubTurnState as _StubState
 
 
 @dataclass
@@ -63,22 +59,10 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    eliminated: bool = False
+class _StubPlayer(StubPlayer):
     has_lost: bool = False
     shroud: bool = False
     hexproof: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
 
 
 def _make_basic_host() -> _StubHost:

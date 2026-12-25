@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import json
 import unittest
 from unittest import mock
@@ -119,17 +121,15 @@ def _move_land_to_exile(engine, seat: str):
 
 
 def _push_resolving_stack_item(engine, seat: str, stack_ref: str = "S-B8W8-1") -> StackItem:
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=stack_ref,
         ref=stack_ref,
         kind="spell",
         controller=seat,
         label="B8w8 Test Exile Play",
         source_object_id="src-b8w8",
-        context={"currently_resolving": True},
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_battlefield_source(engine, seat: str):

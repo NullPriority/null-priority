@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from stack_item_support import make_semantic_choice_continuation
+
 import json
 from pathlib import Path
 import unittest
@@ -120,15 +122,14 @@ def _make_context(query: _FakeSink, controller: str = "p1", stack_ref: str = "st
 
 
 def _make_continuation(handler_id: str, effect: dict, controller: str = "p1") -> SemanticChoiceContinuation:
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler_id,
-        handler_version=1,
         stack_ref="stack:1",
-        effect=FrozenMap(effect),
-        remaining=(),
+        effect=effect,
         destination="graveyard",
         note="escalate test",
         semantic_frame=_make_frame(controller=controller),
+        freeze_effect=True,
     )
 
 

@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_10 import shared_card_power
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b2_24_runtime ===
@@ -92,12 +93,13 @@ P2_B2_24_OPS: frozenset[str] = frozenset({
 
 
 def _find_resolving_item(sink: Any, stack_ref: str, actor: str, *, label: str) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor or item.context.get("currently_resolving") is not True:
-                raise SemanticNodeError(f"{label} requires its current resolving stack item")
-            return item
-    raise SemanticNodeError(f"{label} requires its current resolving stack item")
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message=f"{label} requires its current resolving stack item",
+    )
 
 
 # ---------------------------------------------------------------------------

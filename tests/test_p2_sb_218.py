@@ -51,16 +51,13 @@ from quorune.semantic_runtime.tokens_counters_casey_donatello_runtime import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLoggedSink
 
 
-class _DummySink:
+class _DummySink(FakeLoggedSink):
     def __init__(self, state: GameState, actor: str = "p1") -> None:
-        self.state = state
+        super().__init__(state)
         self.actor = actor
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

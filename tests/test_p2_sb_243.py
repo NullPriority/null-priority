@@ -46,30 +46,14 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import EventLogHost
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_03.json"
 
 
-class _FakeHost:
+class _FakeHost(EventLogHost):
     def __init__(self, card_db: CardDatabase, state: GameState) -> None:
-        self.card_db = card_db
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+        super().__init__(state, card_db, revision_mode="count")
 
 
 def _make_state() -> GameState:

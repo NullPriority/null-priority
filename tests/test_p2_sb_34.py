@@ -20,6 +20,8 @@ Covers:
 
 from __future__ import annotations
 
+from stack_item_support import push_resolving_stack_item
+
 import copy
 import json
 from pathlib import Path
@@ -178,10 +180,8 @@ def _push_resolving_stack_item(
     targets: tuple[str, ...] = (),
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"currently_resolving": True}
-    if extra_context:
-        ctx.update(extra_context)
-    item = StackItem(
+    return push_resolving_stack_item(
+        engine,
         stack_id=f"stack:{ref}",
         ref=ref,
         kind="ability",
@@ -189,10 +189,8 @@ def _push_resolving_stack_item(
         label=source_card.printed_name,
         source_object_id=source_card.object_id,
         targets=list(targets),
-        context=ctx,
+        extra_context=extra_context,
     )
-    engine.state.stack.append(item)
-    return item
 
 
 def _make_handler_context(

@@ -27,6 +27,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -456,14 +457,7 @@ def execute_death_in_heaven_reanimate_cybermen_intent(
 
 def is_historic_type_line(host: Any, type_line: str) -> bool:
     """Return True if ``type_line`` is historic (Artifact, Legendary, or Saga; CR 700.6)."""
-    if not type_line:
-        return False
-    card_types, subtypes, supertypes = host._type_parts(type_line)
-    return (
-        "artifact" in card_types
-        or "legendary" in supertypes
-        or "saga" in subtypes
-    )
+    return shared_is_historic_type_line(type_line, type_parts_fn=host._type_parts, casefold=False)
 
 
 def _source_has_active_displaced_dinosaurs(host: Any, card: Any) -> bool:

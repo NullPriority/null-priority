@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_11 import shared_resolve_target_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -119,37 +120,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_creature_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_creature_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-            if isinstance(first, Mapping):
-                for key in ("ref", "target_ref", "object_id"):
-                    val = first.get(key)
-                    if isinstance(val, str) and val.strip():
-                        return val.strip()
-    return ""
+    return shared_resolve_target_ref(effect, item, keys=("target_ref", "target_creature_ref", "target"))
 
 
 def _resolve_target_player(effect: Mapping[str, Any], item: Any) -> str:

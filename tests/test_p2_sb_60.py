@@ -79,6 +79,7 @@ from quorune.session import CommanderSession
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import build_promoted_uniform_session
 from capability_registry_support import extend_registry_with_templates
+from tests.fake_query_host_support import RowsQueryStub
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_53.json"
@@ -192,22 +193,12 @@ def _push_trigger_stack_item(
     return item
 
 
-class _MockQuery:
+class _MockQuery(RowsQueryStub):
     def __init__(self, active_seats: tuple[str, ...], rows: list[SimpleNamespace]):
-        self.active_seats = active_seats
-        self._rows = rows
-
-    def battlefield_objects(self, controller: str | None = None):
-        return tuple(
-            r for r in self._rows
-            if r.zone == "battlefield" and (controller is None or r.controller == controller)
-        )
+        super().__init__(rows, active_seats=active_seats)
 
     def object(self, ref: str, zones: tuple[str, ...] = ("battlefield",)):
-        for r in self._rows:
-            if r.ref == ref and r.zone in zones:
-                return r
-        return None
+        return super().object(ref, zones=zones)
 
 
 def _row_from_card(card, types: tuple[str, ...]) -> SimpleNamespace:

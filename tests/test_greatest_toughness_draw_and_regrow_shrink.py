@@ -51,6 +51,7 @@ import atexit
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from fake_runtime_support import FakeEventSink
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -139,9 +140,9 @@ class _FakeState:
     events: list[dict[str, Any]] = field(default_factory=list)
 
 
-class _FakeSink:
+class _FakeSink(FakeEventSink):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
+        super().__init__(state)
         self.events: list[dict[str, Any]] = []
 
     def _log(
@@ -151,12 +152,7 @@ class _FakeSink:
         summary: str,
         details: dict[str, Any] | None = None,
     ) -> None:
-        entry = {
-            "actor": actor,
-            "event_type": event_type,
-            "summary": summary,
-            "details": dict(details or {}),
-        }
+        entry = {"actor": actor, "event_type": event_type, "summary": summary, "details": dict(details or {})}
         self.events.append(entry)
         self.state.events.append(entry)
 

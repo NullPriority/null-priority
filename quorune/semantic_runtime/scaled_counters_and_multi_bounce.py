@@ -41,6 +41,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
+from .semantic_runtime_helpers_11 import shared_draw_cards_for_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -211,30 +212,16 @@ def _return_card_to_owner_hand(sink: Any, state: Any, card: Any) -> str:
 
 
 def _draw_cards_for_player(sink: Any, state: Any, seat: str, count: int) -> list[str]:
-    if count <= 0:
-        return []
-    drawer = getattr(sink, "draw_cards", None)
-    if callable(drawer):
-        drawer(seat, count)
-        return []
-    pstate = state.players.get(seat)
-    if pstate is None:
-        return []
-    library = pstate.zones.setdefault("library", [])
-    hand = pstate.zones.setdefault("hand", [])
-    drawn: list[str] = []
-    for _ in range(count):
-        if not library:
-            break
-        oid = library.pop(0)
-        card = state.cards.get(oid)
-        if card is not None:
-            card.zone = "hand"
-            card.controller = seat
-        if oid not in hand:
-            hand.append(oid)
-        drawn.append(str(getattr(card, "ref", oid) if card is not None else oid))
-    return drawn
+    result = shared_draw_cards_for_player(
+        sink,
+        state,
+        seat,
+        count,
+        return_refs=True,
+        set_controller=True,
+        dedup_hand=True,
+    )
+    return list(result) if isinstance(result, list) else []
 
 
 # ---------------------------------------------------------------------------

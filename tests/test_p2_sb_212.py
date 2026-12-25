@@ -39,6 +39,7 @@ from quorune.semantic_runtime.tokens_counters_09_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_history_state as _make_history_state
+from fake_runtime_support import ConfigurableEventSink
 
 
 def _make_state() -> GameState:
@@ -79,27 +80,10 @@ def _add_card(
     )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 0) or 0),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or ""),
-                step=str(self.state.step or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "state_getattr"
+    _turn_seq_mode = "state_getattr_0"
+    _getattr_phase_step = True
 
 
 class TestP2Sb212(unittest.TestCase):

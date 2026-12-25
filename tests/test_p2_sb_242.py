@@ -32,33 +32,22 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import EventLogHost
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_02.json"
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_242.json"
 
 
-class _DummyHost:
+class _DummyHost(EventLogHost):
     def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=0,
-                turn_sequence=self.state.turn_sequence,
-                active_player="p1",
-                phase="main",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
+        super().__init__(
+            state,
+            card_db,
+            revision_mode="zero",
+            active_player_override="p1",
+            phase_override="main",
+            step_override="main",
         )
 
 

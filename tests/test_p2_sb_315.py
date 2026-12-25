@@ -26,6 +26,7 @@ from quorune.semantic_runtime.tokens_counters_18_runtime import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import TupleLogHost
 
 STARNHEIM_OID = "495ebe60-f0e5-4f0f-9d99-b2c64c95dbf4"
 STONEBINDER_OID = "87266dec-ac03-4f21-b235-67c14c3024db"
@@ -38,14 +39,9 @@ SPEC_PATH = (
 )
 
 
-class _DummyHost:
+class _DummyHost(TupleLogHost):
     def __init__(self, state: GameState, active_player: str = "p1") -> None:
-        self.state = state
-        self.active_player = active_player
-        self.logged: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+        super().__init__(state, active_player=active_player)
 
 
 def _make_state(turn_sequence: int = 1, active_player: str = "p1") -> GameState:

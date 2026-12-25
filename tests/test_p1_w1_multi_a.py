@@ -106,16 +106,11 @@ def _cont(handler, eff):
 
 
 def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
-    return SemanticChoiceContext(
-        actor=actor,
-        stack_ref="S:P14",
-        stack_controller=stack_controller,
-        stack_label="P1-4 Test",
-        source_ref="C:src",
-        card_ref=None,
-        semantic_program_id="prog:p14",
-        semantic_program_version=1,
-        query=query,
+    from runtime_assertion_support import make_semantic_choice_context
+
+    return make_semantic_choice_context(
+        actor, query, stack_ref="S:P14", stack_controller=stack_controller,
+        stack_label="P1-4 Test", semantic_program_id="prog:p14",
     )
 
 

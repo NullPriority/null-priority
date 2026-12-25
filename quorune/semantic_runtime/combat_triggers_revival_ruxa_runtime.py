@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_host_card_record
+from .semantic_runtime_helpers_11 import shared_card_data
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -103,15 +104,7 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_data(host_or_query: Any, card: Any) -> Mapping[str, Any]:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                return data
-        except Exception:
-            pass
-    return {}
+    return shared_card_data(host_or_query, card)
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

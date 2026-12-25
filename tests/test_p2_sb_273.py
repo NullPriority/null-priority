@@ -33,6 +33,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item as _build_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 UGLUK_ORACLE_ID = "ebd6a3a0-ae8d-44e6-8d0b-048da6dd1f03"
 YOU_CANNOT_PASS_ORACLE_ID = "8e94ccdb-5978-440b-b7cd-11c7ca6b2c98"
@@ -41,28 +42,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_33.json"
 
 
-class _MockSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _MockSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

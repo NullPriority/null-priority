@@ -32,6 +32,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from tests.fake_query_host_support import TupleLogHost
 
 CLOSING_STATEMENT_OID = "79ac7b6a-1c25-45f6-84b4-5c4a78d6fd6e"
 CONTACT_OTHER_PLANE_OID = "a352cc67-eae8-4fa5-abba-507821c4cf47"
@@ -46,14 +47,7 @@ FOREST_OID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 MOUNTAIN_OID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-class _FakeHost:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeHost = TupleLogHost
 
 
 def _make_state(seed: int = 42, current_turn=None) -> GameState:

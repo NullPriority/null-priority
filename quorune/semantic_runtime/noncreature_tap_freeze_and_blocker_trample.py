@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
+from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -256,33 +257,15 @@ def _spend_generic_mana(state: Any, controller: str, amount: int = 1) -> dict[st
         raise SemanticNodeError(
             f"{QUIET_CONTEMPLATION_NAME}: no mana pool available for {controller!r} to pay {{{amount}}}"
         )
-    remaining = amount
-    spent: dict[str, int] = {}
-    ordered_keys: list[str] = [k for k in _MANA_SPEND_ORDER if k in pool]
-    for k in sorted(pool.keys()):
-        if k not in ordered_keys:
-            ordered_keys.append(k)
-    for sym in ordered_keys:
-        if remaining <= 0:
-            break
-        try:
-            avail = int(pool.get(sym, 0))
-        except (TypeError, ValueError):
-            avail = 0
-        if avail <= 0:
-            continue
-        take = min(avail, remaining)
-        pool[sym] = avail - take
-        spent[sym] = spent.get(sym, 0) + take
-        remaining -= take
-    if remaining > 0:
-        # Roll back partial spend before failing closed.
-        for sym, taken in spent.items():
-            pool[sym] = int(pool.get(sym, 0)) + taken
-        raise SemanticNodeError(
-            f"{QUIET_CONTEMPLATION_NAME}: insufficient mana for {controller!r} to pay {{{amount}}}"
-        )
-    return spent
+    return shared_deduct_generic_mana_pool(
+        pool,
+        amount,
+        payment_order=_MANA_SPEND_ORDER,
+        coerce_int=True,
+        rollback_on_shortfall=True,
+        error_cls=SemanticNodeError,
+        insufficient_message=f"{QUIET_CONTEMPLATION_NAME}: insufficient mana for {controller!r} to pay {{{amount}}}",
+    )
 
 
 # ---------------------------------------------------------------------------

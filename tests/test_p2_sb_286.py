@@ -40,14 +40,18 @@ from quorune.semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_46.json"
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_286.json"
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
     """Minimal GameState + event sink mirroring engine contract."""
+    _counter_attr = "_event_seq"
+    _revision_mode = "self_rev"
+    _step = "main"
 
     def __init__(self, card_db: CardDatabase | None = None) -> None:
         self.card_db = card_db
@@ -73,30 +77,6 @@ class _FakeSink:
         self.state.stack = []
         self._event_seq = 0
         self._revision = 0
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self._event_seq += 1
-        self._revision += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
     def add_card(
         self,

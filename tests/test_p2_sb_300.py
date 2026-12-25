@@ -41,6 +41,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 SCRAP_WELDER_OID = "4ebce651-ef95-4a96-b720-a23757d641c8"
 SOUL_TRANSFER_OID = "1e46c709-5278-44f3-9f0e-f71bd9558339"
@@ -58,28 +59,11 @@ def _load_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_counter = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_counter += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_counter,
-                revision=self._event_counter,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="main1",
-                step="main1",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_counter"
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main1"
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

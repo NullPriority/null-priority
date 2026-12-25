@@ -58,6 +58,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_row_mana_value_with_cmc
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     SARKHANS_UNSEALING_4_6_CAPABILITY,
     SARKHANS_UNSEALING_4_6_HANDLER_ID,
@@ -86,17 +87,7 @@ from .model import require_choice_version
 
 # === p2_b3_08_choices ===
 def _row_mana_value(row: Any) -> int | None:
-    raw = getattr(row, "mana_value", None)
-    if raw is None:
-        raw = getattr(row, "cmc", None)
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw if raw >= 0 else None
-    if isinstance(raw, float) and raw.is_integer():
-        val = int(raw)
-        return val if val >= 0 else None
-    return None
+    return shared_row_mana_value_with_cmc(row, require_int_float=True, require_nonnegative=True)
 
 
 def _legal_opponent_even_mv_rows(query: Any, opponent: str) -> list[Any]:

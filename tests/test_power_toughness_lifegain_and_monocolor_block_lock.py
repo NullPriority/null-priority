@@ -37,38 +37,18 @@ from quorune.semantic_runtime.power_toughness_lifegain_and_monocolor_block_lock 
     is_monocolor_block_lock_active,
     is_monocolored_creature,
 )
+from stub_state_support import StubCard, StubPlayer
 
 
 @dataclass
-class _StubCard:
-    ref: str
-    object_id: str
-    name: str
-    owner: str
-    controller: str
-    zone: str = "battlefield"
+class _StubCard(StubCard):
     type_line: str = "Creature — Beast"
-    power: int | str | None = 2
-    toughness: int | str | None = 2
-    colors: tuple[str, ...] | list[str] = ()
-    counters: dict[str, int] = field(default_factory=dict)
-    annotations: dict[str, Any] = field(default_factory=dict)
-    phased_out: bool = False
+    power: int = 2
+    toughness: int = 2
+    colors: tuple[str, ...] = ()
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
+_StubPlayer = StubPlayer
 
 
 @dataclass

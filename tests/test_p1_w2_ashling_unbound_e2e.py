@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from stack_item_support import make_semantic_choice_continuation
+
 import scenario_protocol_fixture as scenario
 import copy
 import json
@@ -173,21 +175,13 @@ def _all_enqueued_unbound_triggers(engine) -> list[dict]:
 
 
 def _make_continuation(handler, eff):
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler.handler_id,
-        handler_version=1,
         stack_ref="S:P115",
         effect=eff,
-        remaining=(),
-        destination=None,
+        semantic_program_id="prog:p115",
+        controller="A",
         note="P1-15",
-        semantic_frame=SemanticChoiceFrame(
-            semantic_program_id="prog:p115",
-            semantic_program_version=1,
-            stack_object="S:P115",
-            instruction_pointer=0,
-            controller="A",
-        ),
     )
 
 

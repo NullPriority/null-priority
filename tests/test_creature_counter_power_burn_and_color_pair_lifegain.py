@@ -39,6 +39,7 @@ from quorune.semantic_runtime.creature_counter_power_burn_and_color_pair_lifegai
     normalize_chosen_color_pair,
     resolve_creature_spell_power,
 )
+from stub_state_support import StubPlayer, StubStackItem, StubTurnState
 
 
 @dataclass
@@ -68,42 +69,17 @@ class _FakeCardInstance:
 
 
 @dataclass
-class _FakeStackItem:
-    stack_id: str
-    ref: str
-    kind: str = "spell"
+class _FakeStackItem(StubStackItem):
     controller: str = ""
     label: str = ""
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+
+
+_FakePlayerState = StubPlayer
 
 
 @dataclass
-class _FakePlayerState:
-    seat: str
-    life: int = 20
-    in_game: bool = True
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeGameState:
-    players: dict[str, _FakePlayerState]
-    cards: dict[str, _FakeCardInstance] = field(default_factory=dict)
-    stack: list[_FakeStackItem] = field(default_factory=list)
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _FakeGameState(StubTurnState):
+    cards: dict[str, Any] = field(default_factory=dict)
 
 
 class _FakeHost:

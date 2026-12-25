@@ -73,6 +73,8 @@ from quorune.semantic_runtime.bounce_exile_journey_psionic_runtime import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from session_fixture_support import create_uniform_commander_engine
+from types import SimpleNamespace
+from tests.fake_query_host_support import EngineQueryStub
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -175,33 +177,24 @@ def _push_stack_item(
     return item
 
 
-class _StubQuery:
+class _StubQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self._engine = engine
+        super().__init__(engine, row_factory=self._make_row)
+
+    def _make_row(self, card: CardInstance) -> Any:
+        rec = self._engine.card_db.lookup(card.printed_name)
+        return SimpleNamespace(
+            ref=card.ref,
+            object_id=card.object_id,
+            controller=card.controller,
+            zone=card.zone,
+            printed_name=card.printed_name,
+            name=card.printed_name,
+            type_line=rec.type_line if rec else "",
+        )
 
     def objects(self, zones: tuple[str, ...] = (), controller: str | None = None):
-        rows = []
-        for card in self._engine.state.cards.values():
-            if zones and card.zone not in zones:
-                continue
-            if controller is not None and card.controller != controller:
-                continue
-            rec = self._engine.card_db.lookup(card.printed_name)
-            row = type(
-                "Row",
-                (),
-                {
-                    "ref": card.ref,
-                    "object_id": card.object_id,
-                    "controller": card.controller,
-                    "zone": card.zone,
-                    "printed_name": card.printed_name,
-                    "name": card.printed_name,
-                    "type_line": rec.type_line if rec else "",
-                },
-            )()
-            rows.append(row)
-        return rows
+        return super().objects(zones=zones, controller=controller)
 
 
 class _StubContext:

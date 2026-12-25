@@ -8,6 +8,8 @@
 """
 
 from __future__ import annotations
+
+from stack_item_support import make_semantic_choice_continuation
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -161,22 +163,14 @@ def _make_choice_context(engine, *, actor: str, stack_ref: str, stack_controller
 
 
 def _make_continuation(handler_id: str, stack_ref: str, controller: str, effect: dict, note: str = ""):
-    frame = SemanticChoiceFrame(
-        semantic_program_id="test:p1_26w",
-        semantic_program_version=1,
-        stack_object=stack_ref,
-        instruction_pointer=0,
-        controller=controller,
-    )
-    return SemanticChoiceContinuation(
+    return make_semantic_choice_continuation(
         handler_id=handler_id,
-        handler_version=1,
         stack_ref=stack_ref,
-        effect=FrozenMap(effect),
-        remaining=(),
-        destination=None,
+        effect=effect,
+        semantic_program_id="test:p1_26w",
+        controller=controller,
         note=note,
-        semantic_frame=frame,
+        freeze_effect=True,
     )
 
 

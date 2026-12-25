@@ -37,6 +37,7 @@ from quorune.semantic_runtime.attached_continuous import (
     AttachedFixedCharacteristicsHandler,
 )
 from quorune.semantic_runtime.continuous_components import ContinuousEffectSourceContext
+from tests.engine_card_fixture_support import make_damage_replaceable_event
 from quorune.target_numeric import (
     TargetNumericCharacteristic,
     TargetNumericCharacteristicSpec,
@@ -81,11 +82,14 @@ def _damage_event(
     target_kind: str = "player",
     target_controller: str = "B",
 ) -> ReplaceableEvent:
-    return ReplaceableEvent(
+    return make_damage_replaceable_event(
         event_id="dmg-1",
-        kind="damage",
         affected_player=target_controller,
-        payload={
+        target=target_ref,
+        target_kind=target_kind,
+        source_controller=controller,
+        amount=amount,
+        extra_payload={
             "source_identity_key": identity_key,
             "source_object_id": "obj-1",
             "source_colors": list(colors),
@@ -93,14 +97,8 @@ def _damage_event(
             "source_subtypes": list(subtypes),
             "source_supertypes": list(supertypes),
             "source_keywords": list(keywords),
-            "source_controller": controller,
             "source_owner": owner,
-            "amount": amount,
-            "target": target_ref,
-            "target_kind": target_kind,
             "target_controller": target_controller,
-            "combat": False,
-            "unpreventable": False,
         },
     )
 

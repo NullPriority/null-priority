@@ -17,6 +17,8 @@ Covers 2 cards:
 
 from __future__ import annotations
 
+from stack_item_support import push_engine_spell
+
 from tests import p2_session_fixture as p2_session
 
 import copy
@@ -155,22 +157,15 @@ def _push_spell(
     rec = engine.card_db.by_oracle_id(oracle_id)
     card = _attach_card(engine, rec, seat, "stack")
     sem_key = _find_program_key(engine, oracle_id, op)
-    stack_ref = engine._next_ref("S")
-    item = StackItem(
-        stack_id=engine._stable_runtime_id("stack", stack_ref),
-        ref=stack_ref,
-        kind="spell",
+    return push_engine_spell(
+        engine,
         controller=seat,
         label=rec.name,
-        source_object_id=card.object_id,
         card_object_id=card.object_id,
+        source_object_id=card.object_id,
         semantic_key=sem_key,
-        visibility=list(engine.seats),
-        context={},
+        close_decision=True,
     )
-    engine.permissions.close_decision()
-    engine.state.stack.append(item)
-    return item
 
 
 class TestP2SB65StaticContracts(unittest.TestCase):

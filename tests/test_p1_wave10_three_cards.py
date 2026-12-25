@@ -91,16 +91,11 @@ def _obj(ref: str, logical_id: str, controller: str, *, types=("creature",), col
 
 
 def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceContext:
-    return SemanticChoiceContext(
-        actor=actor,
-        stack_ref="S:1",
-        stack_controller=stack_controller,
-        stack_label="Wave 10 Trigger",
-        source_ref="C:src",
-        card_ref=None,
-        semantic_program_id="prog:w10",
-        semantic_program_version=1,
-        query=query,
+    from runtime_assertion_support import make_semantic_choice_context
+
+    return make_semantic_choice_context(
+        actor, query, stack_ref="S:1", stack_controller=stack_controller,
+        stack_label="Wave 10 Trigger", semantic_program_id="prog:w10",
     )
 
 

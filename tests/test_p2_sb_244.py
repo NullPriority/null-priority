@@ -49,33 +49,17 @@ from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_04.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.card_db = None
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase or "main1",
-                step=self.state.step or "main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_event_seq"
+    _active_player_mode = "state_or_actor"
+    _phase_fallback = "main1"
+    _step_fallback = "main"
 
 
 def _make_state() -> GameState:

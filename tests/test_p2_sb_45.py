@@ -181,54 +181,16 @@ def _resolve_stack_with_choices(
     max_steps: int = 80,
 ) -> list[dict]:
     """Drain pending trigger batches, pass priority, and answer semantic choices."""
-    engine = session.engine
-    seen_choices: list[dict] = []
-    for _ in range(max_steps):
-        if engine.state.pending_trigger_batches and (
-            engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
-        ):
-            # These fixtures injected a batch after the engine offered priority.
-            # Retire that offer before stabilization issues trigger placement.
-            if engine.state.pending_decision is not None:
-                engine.permissions.close_decision()
-                engine.state.pending_decision = None
-            engine._grant_priority(engine.state.active_player)
-            continue
-        dec = session.state.pending_decision
-        if dec is None:
-            if not engine.state.stack and not engine.state.pending_trigger_batches:
-                break
-            engine._grant_priority(engine.state.active_player)
-            continue
-        if dec.kind == "priority" and not session.state.stack:
-            if not engine.state.pending_trigger_batches:
-                break
-            continue
-        principals = session.pending_principals()
-        if not principals:
-            engine._grant_priority(engine.state.active_player)
-            principals = session.pending_principals()
-            if not principals:
-                break
-        principal = principals[0]
-        if dec.kind == "priority":
-            res = session.act(principal, {"action_id": "pass"})
-            if not res.ok:
-                raise AssertionError(f"pass failed for {principal}: {res.summary}")
-        else:
-            seat = principal.removeprefix("pilot:")
-            actor_payload = dec.payload_by_actor.get(seat, {})
-            legal_actions = actor_payload.get("legal_actions", [])
-            schema = legal_actions[0].get("choice_schema", {}) if legal_actions else {}
-            prompt = str(actor_payload.get("prompt", ""))
-            seen_choices.append({"principal": principal, "prompt": prompt, "schema": schema})
-            if chooser is None:
-                raise AssertionError(f"Unexpected decision for {principal}: {prompt} / {schema}")
-            action = chooser(dec, principal, schema)
-            res = session.act(principal, action)
-            if not res.ok:
-                raise AssertionError(f"choice {action!r} failed for {principal}: {res.summary}")
-    return seen_choices
+    from runtime_assertion_support import resolve_stack_with_choices
+
+    return resolve_stack_with_choices(
+        session,
+        chooser,
+        max_steps=max_steps,
+        trigger_mode="close_and_grant",
+        schema_mode="legal_actions_only",
+        record_mode="prompt",
+    )
 
 
 def _resolve_test_method(dotted: str):

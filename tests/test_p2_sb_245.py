@@ -35,6 +35,7 @@ from quorune.semantic_runtime.draw_library_play_stolen_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from fake_runtime_support import ConfigurableEventSink
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_05.json"
 
@@ -44,29 +45,11 @@ class _FakeTurn:
         self.active_player = active_player
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        events = self.state.events
-        events.append(
-            Event(
-                event_id=len(events) + 1,
-                revision=0,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.current_turn.active_player if self.state.current_turn else "",
-                phase="main",
-                step="precombat_main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _revision_mode = "zero"
+    _active_player_mode = "current_turn"
+    _phase = "main"
+    _step = "precombat_main"
 
 
 def _make_state(

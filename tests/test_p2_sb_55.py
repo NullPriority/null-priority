@@ -63,6 +63,7 @@ from quorune.semantic_runtime.mana_casting_bygone_adipose_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import attach_engine_record_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -86,23 +87,15 @@ def _attach_card(
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     object_id = ref or f"{seat}-{zone}-{len(engine.state.cards) + 1}"
-    card_ref = ref or object_id
-    is_public = zone in ("battlefield", "graveyard", "exile", "stack", "command")
-    card = CardInstance(
-        initial_identity=IdentitySnapshot.capture(record),
+    return attach_engine_record_card(
+        engine,
+        record,
+        seat,
+        zone,
         object_id=object_id,
-        ref=card_ref,
-        oracle_id=record.oracle_id,
-        printed_name=record.name,
-        owner=seat,
-        controller=seat,
-        zone=zone,
-        is_token=False,
-        known_to=list(engine.seats) if is_public else [seat],
+        ref=ref or object_id,
+        non_bf_entered_seq=None,
     )
-    engine.state.cards[object_id] = card
-    engine.state.players[seat].zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _add_gy_permanents(engine: CommanderEngine, seat: str, count: int, prefix: str = "perm") -> list[str]:

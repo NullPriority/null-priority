@@ -53,27 +53,22 @@ _FakeSink = IndexedStateEventSink
 
 
 def _make_state(card_db: CardDatabase) -> tuple[_FakeSink, GameState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.life = 40
-    p2.life = 40
-    p1.mana_pool = {"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0}
-    p2.mana_pool = {"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0}
-    state = GameState(
-        game_id="test-p2-sb-284",
-        config=GameConfig(seed=284),
-        players={"p1": p1, "p2": p2},
+    from runtime_assertion_support import make_basic_state
+
+    state = make_basic_state(
+        "test-p2-sb-284",
+        seats=("p1", "p2"),
+        seed=284,
+        life=40,
+        mana_pool={"R": 0, "C": 0, "W": 0, "U": 0, "B": 0, "G": 0},
+        active_player="p1",
+        phase="main1",
+        step="main1",
+        turn_sequence=1,
         turn_order=("p1", "p2"),
-        cards={},
         deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+        commander_empty_tuple=True,
     )
-    state.active_player = "p1"
-    state.phase = "main1"
-    state.step = "main1"
-    state.turn_sequence = 1
     return _FakeSink(state, card_db), state
 
 

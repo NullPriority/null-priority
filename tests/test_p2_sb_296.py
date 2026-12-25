@@ -44,33 +44,19 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_56.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> Event:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=self.state.turn_sequence,
-            active_player=actor,
-            phase="main1",
-            step="main",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
-        return ev
+class _FakeSink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _active_player_mode = "actor"
+    _phase = "main1"
+    _step = "main"
+    _return_event = True
 
     def draw_cards(self, seat: str, count: int) -> list[str]:
         player = self.state.players[seat]

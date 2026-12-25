@@ -58,6 +58,7 @@ from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import make_object_query_row
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -112,14 +113,10 @@ def _row(
     counters: dict[str, int] | None = None,
     entered_this_turn: bool = False,
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
-        logical_object_id=f"logical:{ref}",
-        ref=ref,
-        printed_name=ref,
+    return make_object_query_row(
+        ref,
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=types,
         subtypes=subtypes,
         token=token,

@@ -36,6 +36,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import FakeLogsSink
+from tests.engine_card_fixture_support import place_state_card
 
 EMERGENT_SEQUENCE_OID = "dc859ce2-a267-481f-80d5-2cc38935baa0"
 EXPONENTIAL_GROWTH_OID = "18616f70-e30c-4ff7-b62a-55939a96ca1b"
@@ -80,24 +81,22 @@ def _add_card(
     annotations: dict | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    ctrl = owner if controller is None else controller
-    card = CardInstance(
-        object_id=str(object_id),
+    return place_state_card(
+        state,
+        object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=0,
-        annotations=dict(annotations) if annotations is not None else {},
         zone=zone,
         owner=owner,
-        controller=ctrl,
+        controller=owner if controller is None else controller,
         entered_battlefield_turn_sequence=entered_battlefield_turn_sequence,
+        annotations=annotations,
+        counters=counters,
+        copy_counters_direct=True,
+        str_object_id=True,
+        zone_owner_mode="owner" if zone in ("library", "hand", "graveyard") else "controller",
     )
-    if counters is not None:
-        card.counters = dict(counters)
-    state.cards[str(object_id)] = card
-    state.players[owner if zone in ("library", "hand", "graveyard") else ctrl].zones.setdefault(zone, []).append(str(object_id))
-    return card
 
 
 def _make_stack_item(

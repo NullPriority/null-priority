@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
+from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
 
 # === p2_b2_22_runtime ===
@@ -481,14 +482,7 @@ class SusanForemanPlaneswalkNoopHandler:
 
 def is_historic_type_line(type_line: str) -> bool:
     """Return True iff ``type_line`` is historic (Artifact, Legendary, or Saga; CR 700.6)."""
-    if not type_line:
-        return False
-    card_types, subtypes, supertypes = type_parts(type_line)
-    return (
-        "artifact" in card_types
-        or "legendary" in supertypes
-        or "saga" in subtypes
-    )
+    return shared_is_historic_type_line(type_line, type_parts_fn=type_parts, casefold=False)
 
 
 def is_historic_card(host: Any, card: Any) -> bool:

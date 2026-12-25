@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_10 import shared_add_plus_one_counter, shared_ens
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
+from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -95,19 +96,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and "mana_value" in ann:
-        val = ann.get("mana_value")
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        val = getattr(rec, "mana_value", None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return int(val)
-    return 0
+    return int(shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for))
 
 
 def _card_stat(host_or_query: Any, card: Any, field: str) -> Any:

@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
+from .semantic_runtime_helpers_11 import shared_card_mana_value_lookup
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -100,19 +101,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_mana_value(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_mv = ann.get("mana_value")
-        if isinstance(ann_mv, (int, float)) and not isinstance(ann_mv, bool):
-            return int(ann_mv)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_mv = getattr(rec, "mana_value", None)
-        if isinstance(rec_mv, (int, float)) and not isinstance(rec_mv, bool):
-            return int(rec_mv)
-    return 0
+    return int(shared_card_mana_value_lookup(host_or_query, card, record_for_fn=_card_record_for))
 
 
 def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:

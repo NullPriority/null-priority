@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_01 import shared_find_card_by_ref_06f9170c as _fi
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 from .semantic_runtime_helpers_10 import shared_active_seats, shared_is_permanent_card
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_08_runtime ===
@@ -115,15 +116,20 @@ def umbra_mystic_bonus_instances(host: Any, recipient_controller: str) -> int:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _current_resolving_item(sink: Any, stack_ref: str, actor: str, allowed_kinds: frozenset[str]) -> Any:
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if item.controller != actor:
-                raise SemanticNodeError("Stack item controller does not match actor")
-            if item.kind not in allowed_kinds:
-                raise SemanticNodeError(f"Unexpected stack item kind {item.kind!r}")
-            return item
-    raise SemanticNodeError(f"Resolving stack item {stack_ref!r} not found")
+def _current_resolving_item(
+    sink: Any,
+    stack_ref: str,
+    actor: str,
+    allowed_kinds: frozenset[str],
+) -> Any:
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        allowed_kinds=allowed_kinds,
+        per_field_errors=True,
+    )
 
 
 def _card_mana_value(host: Any, card: Any) -> int | None:

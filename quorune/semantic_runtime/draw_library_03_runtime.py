@@ -19,6 +19,7 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .semantic_runtime_helpers_10 import shared_top_library_card
+from .semantic_runtime_helpers_11 import shared_is_historic_type_line
 
 
 # === p2_b2_21_runtime ===
@@ -654,16 +655,7 @@ class NyssaReflexiveResolveHandler:
 
 def is_historic_type_line(type_line: str | None) -> bool:
     """Return True iff ``type_line`` is historic (CR 700.6: artifact, legendary, or Saga)."""
-    if not type_line:
-        return False
-    from ..characteristic_evaluation import type_parts
-
-    card_types, subtypes, supertypes = type_parts(str(type_line))
-    return (
-        "artifact" in {v.casefold() for v in card_types}
-        or "legendary" in {v.casefold() for v in supertypes}
-        or "saga" in {v.casefold() for v in subtypes}
-    )
+    return shared_is_historic_type_line(type_line)
 
 
 def historic_spells_cast_this_turn(state: Any, seat: str) -> int:

@@ -32,26 +32,11 @@ from quorune.semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle
     resolve_red_suns_zenith_death_replacement,
     should_trigger_sphinx_bone_wand,
 )
-from stub_state_support import (
-    StubTurnState,
-    NameTypePartsEventHost as _StubHost,
-    StubCard as _StubCard,
-    StubPlayer as _StubPlayer,
-)
+from stub_state_support import NameTypePartsEventHost as _StubHost, StubCard as _StubCard, StubKindFirstStackItem, StubPlayer as _StubPlayer, StubTurnState
 
 
 @dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    kind: str
-    controller: str
-    label: str
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+class _StubStackItem(StubKindFirstStackItem):
     type_line: str = ""
 
 

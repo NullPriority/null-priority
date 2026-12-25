@@ -33,6 +33,7 @@ from quorune.semantic_runtime.untap_steps import (
 )
 from quorune.untap_step import plan_untap_step
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import make_object_query_row
 
 
 class _NoRulingsDatabase:
@@ -71,14 +72,14 @@ def _row(
     controller: str,
     card_type: str = "creature",
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
+    return make_object_query_row(
+        f"ref:{object_id}",
         object_id=object_id,
-        ref=f"ref:{object_id}",
         printed_name=f"Fixture {object_id}",
         owner=controller,
         controller=controller,
-        zone="battlefield",
         types=(card_type,),
+        include_logical_id=False,
     )
 
 

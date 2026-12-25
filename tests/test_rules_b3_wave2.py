@@ -42,6 +42,7 @@ from quorune.rules.opponents_attacked import opponents_attacked, opponents_being
 from quorune.turn_history import TurnHistory, TurnHistoryEvent
 from quorune.unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
 from tests.engine_card_fixture_support import make_combat_card_ns
+from tests.fake_query_host_support import build_combat_host
 
 
 def _card(
@@ -84,7 +85,6 @@ def _host(
     turn_history: TurnHistory | None = None,
 ):
     live = seats if active_seats is None else active_seats
-    types_by_id = types_by_id or {}
     attack_targets = attack_targets or {
         s: {"target": s, "kind": "player", "defending_player": s} for s in live
     }
@@ -96,16 +96,6 @@ def _host(
     def _next_ref(prefix: str) -> str:
         counter["n"] += 1
         return f"{prefix}:{counter['n']}"
-
-    def _type_parts(card_or_line):
-        if isinstance(card_or_line, str):
-            line = card_or_line.lower()
-            return {t for t in ("creature", "planeswalker", "battle") if t in line}, set(), set()
-        return set(types_by_id.get(card_or_line.object_id, ("creature",))), set(), set()
-
-    def _effective_card_data(card):
-        card_types = types_by_id.get(card.object_id, ("creature",))
-        return {"type_line": " ".join(t.title() for t in card_types), "ability_fragments": ()}
 
     def _dispatch(name, ctx, *, sources=(), trigger_batch=None, **kw):
         events.append((name, dict(ctx)))
@@ -128,65 +118,39 @@ def _host(
             return [ref]
         return []
 
-    state = SimpleNamespace(
-        phase="combat",
+    host = build_combat_host(
+        cards,
+        combat,
         step=step,
         active_player=active_player,
-        turn_sequence=1,
-        priority_epoch=1,
-        turn_order=list(seats),
-        players={
-            seat: SimpleNamespace(
-                in_game=(seat in live),
-                team=None,
-                life=40,
-                zones={
-                    "battlefield": [oid for oid, c in cards.items() if c.zone == "battlefield" and c.controller == seat],
-                    "command": [],
-                    "graveyard": [],
-                },
-            )
-            for seat in seats
-        },
-        cards=cards,
-        combat=combat,
-        teams=None,
-        stack=[],
-        pending_triggers=[],
-        delayed_triggers=(),
-        turn_history=turn_history,
-        config=SimpleNamespace(format_name="commander", giant_teams=None, multiplayer=None),
-        influence_snapshot=None,
-        unblocked_attacker_event_version=CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION,
-        declare_attack_cast_version=None,
-        initiative=None,
-    )
-
-    host = SimpleNamespace(
-        state=state,
-        active_seats=live,
         seats=seats,
-        semantics=SimpleNamespace(programs_for_event=lambda event: programs_by_event.get(event, ())),
-        _type_parts=_type_parts,
-        _effective_type_parts=_type_parts,
-        _effective_card_data=_effective_card_data,
-        _attack_target_details=lambda _actor, ref: attack_targets.get(ref),
-        _defending_player_for_attacker=lambda oid, target: (
-            target if target in live else attack_targets.get(target, {}).get("defending_player")
-        ),
-        _combat_damage_target_exists=lambda target, attacker_id=None: (
-            target in live or any(c.ref == target and c.zone == "battlefield" for c in cards.values())
-        ),
-        _semantic_event_sources=lambda zones=None: tuple(cards.values()),
-        _dispatch_semantic_event=_dispatch,
-        _next_ref=_next_ref,
-        _stable_runtime_id=lambda kind, ref: f"{kind}:{ref}",
-        _numeric_stat=lambda oid, stat: 2,
-        _log=lambda actor, kind, msg, data, **kw: logs.append((kind, data)),
-        _recorded_events=events,
-        _recorded_logs=logs,
-        transaction=lambda: nullcontext(),
+        active_seats=live,
+        types_by_id=types_by_id,
+        known_types=("creature", "planeswalker", "battle"),
+        attack_targets=attack_targets,
+        extra_zones={"graveyard": []},
+        player_extra={"life": 40},
+        state_extra={
+            "stack": [],
+            "pending_triggers": [],
+            "delayed_triggers": (),
+            "turn_history": turn_history,
+            "config": SimpleNamespace(format_name="commander", giant_teams=None, multiplayer=None),
+            "influence_snapshot": None,
+            "unblocked_attacker_event_version": CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION,
+            "declare_attack_cast_version": None,
+            "initiative": None,
+        },
+        event_sources_all_cards=True,
+        copy_event_ctx=True,
+        next_ref_fn=_next_ref,
+        events=events,
+        dispatch_fn=_dispatch,
     )
+    host.semantics = SimpleNamespace(programs_for_event=lambda event: programs_by_event.get(event, ()))
+    host._numeric_stat = lambda oid, stat: 2
+    host._log = lambda actor, kind, msg, data, **kw: logs.append((kind, data))
+    host._recorded_logs = logs
     return host
 
 

@@ -41,6 +41,7 @@ from quorune.semantic_runtime.explore import (
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.model import CardInstance, StackItem
 from tests.common import keep_all, load_assets, make_session, register_current_fixture_programs
+from tests.engine_card_fixture_support import make_object_query_row
 
 
 def _row(
@@ -53,11 +54,9 @@ def _row(
     types: tuple[str, ...] = (),
     phased_out: bool = False,
 ) -> ObjectQueryResult:
-    return ObjectQueryResult(
-        object_id=f"object:{ref}",
+    return make_object_query_row(
+        ref,
         logical_object_id=logical,
-        ref=ref,
-        printed_name=ref,
         owner=owner,
         controller=controller,
         zone=zone,

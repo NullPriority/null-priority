@@ -54,6 +54,7 @@ from quorune.rules.kellan_the_kid import (
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
 from stub_state_support import ZoneTrackingFakeHost as _FakeHost
+from tests.engine_card_fixture_support import make_namespace_card
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -72,8 +73,8 @@ def _make_card(
     zone_timestamp: int = 1,
     phased_out: bool = False,
 ) -> SimpleNamespace:
-    return SimpleNamespace(
-        object_id=object_id,
+    return make_namespace_card(
+        object_id,
         ref=ref,
         name=name,
         type_line=type_line,
@@ -84,7 +85,7 @@ def _make_card(
         logical_object_id=logical_object_id or f"log:{object_id}",
         zone_timestamp=zone_timestamp,
         phased_out=phased_out,
-        annotations={},
+        include_annotations=True,
     )
 
 

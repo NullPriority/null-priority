@@ -40,6 +40,7 @@ from quorune.semantic_runtime.protection_choice_and_phyrexian_cast_burn import (
     should_trigger_rage_extractor,
     spell_mana_value_for_rage_extractor,
 )
+from stub_state_support import StubCardDB, StubPlayer, StubStackItem, StubTurnState
 
 CANDIDATE_DB_PATH = Path(
     r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
@@ -57,12 +58,7 @@ class _FakeCardRecord:
     colors: tuple[str, ...] = ()
 
 
-class _FakeCardDB:
-    def __init__(self, records: dict[str, _FakeCardRecord] | None = None) -> None:
-        self._records = dict(records or {})
-
-    def lookup(self, name: str) -> _FakeCardRecord | None:
-        return self._records.get(name)
+_FakeCardDB = StubCardDB
 
 
 @dataclass
@@ -88,42 +84,13 @@ class _FakeCard:
     entered_battlefield_turn_sequence: int = 1
 
 
-@dataclass
-class _FakePlayerState:
-    seat: str
-    life: int = 20
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
+_FakePlayerState = StubPlayer
 
 
-@dataclass
-class _FakeGameState:
-    players: dict[str, _FakePlayerState]
-    cards: dict[str, _FakeCard]
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+_FakeGameState = StubTurnState
 
 
-@dataclass
-class _FakeStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    kind: str = "spell"
-    targets: tuple[Any, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
+_FakeStackItem = StubStackItem
 
 
 class _FakeHost:

@@ -31,33 +31,21 @@ from quorune.semantic_runtime.combat_triggers_12_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from tests.fake_query_host_support import EventLogHost
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_25.json"
 
 
-class _FakeHost:
+class _FakeHost(EventLogHost):
     def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=actor,
-                phase="combat",
-                step="declare_attackers",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
+        super().__init__(
+            state,
+            card_db,
+            actor_as_active_player=True,
+            phase_override="combat",
+            step_override="declare_attackers",
         )
 
 

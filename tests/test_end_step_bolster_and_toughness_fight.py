@@ -46,6 +46,7 @@ from quorune.semantic_runtime.end_step_bolster_and_toughness_fight import (
     execute_end_step_bolster_and_toughness_fight_intent,
 )
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import FakeDualTupleAndDictEventSink
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _SHARD_00_PATH = (
@@ -97,21 +98,8 @@ class _FakeState:
     events: list[dict[str, Any]] = field(default_factory=list)
 
 
-class _FakeSink:
-    def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
-        self.state.events.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
+class _FakeSink(FakeDualTupleAndDictEventSink):
+    pass
 
 
 @dataclass

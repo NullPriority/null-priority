@@ -39,33 +39,18 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import ConfigurableEventSink
 
 CAPAROCTI_OID = "7f87a770-af47-4345-8dc1-0a1e8bae75c5"
 CASE_OID = "955504bc-050a-42a2-b2e4-ab213183b2be"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_15.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        rev = len(self.state.events) + 1
-        self.state.events.append(
-            Event(
-                event_id=f"ev-{rev}",
-                revision=rev,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.turn_order[0],
-                phase="main1",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+class _FakeSink(ConfigurableEventSink):
+    _event_id_prefix = "ev-"
+    _active_player_mode = "first_seat"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state(seed: int = 17) -> GameState:

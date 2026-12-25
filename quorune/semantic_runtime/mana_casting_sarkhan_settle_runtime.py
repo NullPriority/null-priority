@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fi
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_card_power
 from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
+from .semantic_runtime_helpers_11 import shared_ensure_counters
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -210,11 +211,7 @@ def _legal_controlled_planeswalker_refs(host_or_query: Any, controller: str) -> 
 
 
 def _ensure_counters(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = {}
-        card.counters = counters
-    return counters
+    return shared_ensure_counters(card)
 
 
 def _deal_damage_to_permanent(

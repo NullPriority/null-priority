@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -78,23 +78,14 @@ def _make_card(
 
 
 def _make_sink(state: SimpleNamespace) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=0,
-                turn_sequence=state.turn_sequence,
-                active_player=actor,
-                phase="main",
-                step="main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(state=state, _log=_log, turn_sequence=state.turn_sequence)
+    return make_event_log_host(
+        state,
+        revision_mode="zero",
+        active_player_mode="actor",
+        phase="main",
+        step="main",
+        include_turn_sequence=True,
+    )
 
 
 class TestP2Sb189(unittest.TestCase):

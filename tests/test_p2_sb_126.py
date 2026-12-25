@@ -49,9 +49,13 @@ from quorune.semantic_runtime.tokens_counters_urge_biogenic_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from tests.common import resolve_pinned_card_db
+from fake_runtime_support import ConfigurableEventSink
 
 
-class _FakeSink:
+class _FakeSink(ConfigurableEventSink):
+    _phase = "main"
+    _step = "precombat_main"
+
     def __init__(self, cards: list[CardInstance], *, db: CardDatabase | None = None) -> None:
         self.db = db
         self._ref_seq = 0
@@ -79,22 +83,6 @@ class _FakeSink:
         if isinstance(card.annotations, dict):
             tl = str(card.annotations.get("type_line") or "")
         return {"type_line": tl}
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=len(self.state.events) + 1,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase="main",
-                step="precombat_main",
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_card(

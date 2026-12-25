@@ -3,6 +3,8 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
+from stack_item_support import make_stack_item
+
 import json
 import unittest
 from pathlib import Path
@@ -122,7 +124,7 @@ def _add_card(
 
 
 def _stack_item(ref: str, controller: str, name: str) -> StackItem:
-    return StackItem(
+    return make_stack_item(
         stack_id=f"stack-{ref}",
         ref=ref,
         kind="spell",

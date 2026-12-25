@@ -6,6 +6,7 @@ from typing import Any
 import unittest
 
 from quorune.rules import current_face_keywords as cfk
+from stub_state_support import StubCard
 
 
 @dataclass(frozen=True)
@@ -34,12 +35,9 @@ class _FakeHost:
 
 
 @dataclass
-class _FakeCard:
-    zone: str = "battlefield"
-    is_token: bool = False
+class _FakeCard(StubCard):
     object_kind: str = "card"
-    active_face: str | None = None
-    annotations: dict[str, Any] = field(default_factory=dict)
+    active_face: Any = None
 
 
 @dataclass(frozen=True)

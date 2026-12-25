@@ -30,10 +30,7 @@ from quorune.semantic_runtime.creature_damage_parry_and_combat_manifest import (
     manifested_card_owner_view,
     prevent_damage_dealt_amount,
 )
-from stub_state_support import (
-    StubTurnState,
-    TupleLogHost as _StubSink,
-)
+from stub_state_support import StubPlayer, StubTurnState, TupleLogHost as _StubSink
 
 
 @dataclass
@@ -58,12 +55,7 @@ class _StubCard:
             self.printed_name = self.name
 
 
-@dataclass
-class _StubPlayer:
-    seat: str
-    in_game: bool = True
-    zones: dict[str, list[str]] = field(default_factory=dict)
-    stats: dict[str, Any] = field(default_factory=dict)
+_StubPlayer = StubPlayer
 
 
 @dataclass

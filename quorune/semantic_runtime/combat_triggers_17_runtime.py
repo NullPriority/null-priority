@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_type_line_query,
     shared_card_type_parts_query,
 )
+from .semantic_runtime_helpers_11 import shared_find_resolving_item
 
 
 # === p2_b3_11_runtime ===
@@ -89,15 +90,14 @@ P2_B3_11_ORACLE_IDS: dict[str, str] = {
 
 
 def _current_resolving_item(sink: Any, stack_ref: str, actor: str) -> Any:
-    item = sink.state.stack[-1] if sink.state.stack else None
-    if (
-        item is None
-        or item.ref != stack_ref
-        or item.controller != actor
-        or item.context.get("currently_resolving") is not True
-    ):
-        raise SemanticNodeError("p2-b3-11 requires its current resolving stack trigger")
-    return item
+    return shared_find_resolving_item(
+        sink,
+        stack_ref,
+        actor,
+        error_cls=SemanticNodeError,
+        error_message="p2-b3-11 requires its current resolving stack trigger",
+        top_only=True,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -41,6 +41,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
+from .semantic_runtime_helpers_11 import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Reckless Cohort constants
@@ -119,12 +120,7 @@ def _is_ally_permanent(host: Any, card: Any) -> bool:
 
 
 def _is_tapped(card: Any) -> bool:
-    if card is None:
-        return False
-    if bool(getattr(card, "tapped", False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))
+    return shared_is_tapped(card)
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:

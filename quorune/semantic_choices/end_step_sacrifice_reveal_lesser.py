@@ -13,20 +13,11 @@ from .model import (
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
+from .semantic_choice_helpers_02 import shared_eligible_creature_logical_mv_map
 
 
 def _eligible_creatures(query, player: str, *, exclude_object_id: str | None):
-    rows = {}
-    for row in query.objects(zones=("battlefield",)):
-        if (
-            row.phased_out
-            or row.controller != player
-            or "creature" not in row.types
-            or row.object_id == exclude_object_id
-        ):
-            continue
-        rows[row.ref] = (row.logical_object_id, row.mana_value if type(row.mana_value) is int else 0)
-    return FrozenMap(rows)
+    return shared_eligible_creature_logical_mv_map(query, player, exclude_object_id=exclude_object_id)
 
 
 @dataclass(frozen=True, slots=True)

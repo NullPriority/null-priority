@@ -13,6 +13,7 @@ from .semantic_runtime_helpers_01 import shared_card_type_parts_49d1f2cf as _car
 from .semantic_runtime_helpers_01 import shared_find_card_ac293d47 as _find_card
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_by_ref
+from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item
 
 
 # === p2_b3_29_runtime ===
@@ -271,17 +272,12 @@ P2_B3_29_INTENT_TYPES = (
 
 
 def _extract_target_ref(item: Any) -> str:
-    targets = tuple(getattr(item, "targets", ()) or ())
-    if not targets:
-        raise ValueError(f"{UNLICENSED_DISINTEGRATION_NAME} requires a target creature")
-    raw = targets[0]
-    if isinstance(raw, Mapping):
-        ref = str(raw.get("ref") or raw.get("id") or raw.get("object") or "").strip()
-    else:
-        ref = str(raw).strip()
-    if not ref:
-        raise ValueError(f"{UNLICENSED_DISINTEGRATION_NAME} target reference cannot be empty")
-    return ref
+    return shared_extract_target_ref_from_item(
+        item,
+        mapping_keys=("ref", "id", "object"),
+        missing_message=f"{UNLICENSED_DISINTEGRATION_NAME} requires a target creature",
+        empty_message=f"{UNLICENSED_DISINTEGRATION_NAME} target reference cannot be empty",
+    )
 
 
 def bind_p2_b3_29_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> Any | None:

@@ -49,6 +49,7 @@ from quorune.semantic_runtime.tokens_counters_gylwain_retether_runtime import (
 )
 from session_fixture_support import create_direct_state_engine
 from tests.engine_card_fixture_support import place_state_card
+from tests.fake_query_host_support import EngineQueryStub
 
 CARD_DB_PATH = os.environ.get(
     "MTG_CARD_DB",
@@ -129,18 +130,12 @@ def _push_resolving_item(
     return item
 
 
-class _MockQuery:
+class _MockQuery(EngineQueryStub):
     def __init__(self, engine: CommanderEngine) -> None:
-        self.state = engine.state
-        self.card_db = engine.card_db
-        self.active_seats = tuple(engine.state.turn_order)
+        super().__init__(engine, row_factory=self._make_row)
 
-    def object(self, ref: str, *, zones: tuple[str, ...] = ()) -> CardInstance | None:
-        card = self.state.cards.get(ref)
-        if card is None:
-            return None
-        if zones and card.zone not in zones:
-            return None
+    @staticmethod
+    def _make_row(card: CardInstance) -> SimpleNamespace:
         ann = getattr(card, "annotations", None) or {}
         tl = str(ann.get("type_line") or "")
         return SimpleNamespace(

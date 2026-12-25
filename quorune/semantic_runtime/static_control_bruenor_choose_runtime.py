@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_card_type_parts_resolved,
 )
+from .semantic_runtime_helpers_11 import shared_parse_int
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -115,16 +116,8 @@ from .semantic_runtime_helpers_09 import shared_lookup_card_record
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
-    if isinstance(value, bool):
-        return default
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        try:
-            return int(value.strip())
-        except ValueError:
-            return default
-    return default
+    result = shared_parse_int(value, default=default)
+    return default if result is None else result
 
 
 def _creature_has_flying(host_or_query: Any, card: Any) -> bool:

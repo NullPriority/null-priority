@@ -33,7 +33,7 @@ from quorune.semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_blo
     surgical_extraction_mana_value,
     validate_phyrexian_payment_mode,
 )
-from stub_state_support import NameTypePartsLogHost
+from stub_state_support import NameTypePartsLogHost, StubTurnState
 
 
 @dataclass
@@ -73,10 +73,7 @@ class _StubPlayerState:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayerState]
-    cards: dict[str, _StubCard]
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _StubState(StubTurnState):
     soulbond_pairs: list[Any] = field(default_factory=list)
 
 

@@ -31,6 +31,7 @@ from quorune.semantic_runtime.coin_flip_burn_and_empires_tap_steal import (
     controls_empires_artifacts,
     execute_coin_flip_burn_and_empires_tap_steal_intent,
 )
+from stub_state_support import StubPlayer, StubTurnState
 
 
 @dataclass
@@ -79,26 +80,13 @@ class _FakeCard:
         return _FakeCardRecord(name=self.name, type_line=self.type_line)
 
 
-@dataclass
-class _FakePlayerState:
-    seat: str
-    life: int = 20
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
+_FakePlayerState = StubPlayer
 
 
 @dataclass
-class _FakeState:
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
-    players: dict[str, _FakePlayerState] = field(default_factory=dict)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _FakeState(StubTurnState):
+    players: dict[str, Any] = field(default_factory=dict)
+    cards: dict[str, Any] = field(default_factory=dict)
     eliminated_players: set[str] = field(default_factory=set)
     rng_seed: int = 42
 

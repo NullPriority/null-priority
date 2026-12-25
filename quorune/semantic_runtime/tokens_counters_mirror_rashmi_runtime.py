@@ -35,6 +35,7 @@ from .semantic_runtime_helpers_09 import (
     shared_card_mana_value_query,
 )
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_11 import shared_extract_target_ref_from_item
 
 # ---------------------------------------------------------------------------
 # Card, oracle, template, op, handler, and capability constants
@@ -387,14 +388,12 @@ def is_first_spell_this_turn(state: Any, controller: str) -> bool:
 
 
 def _extract_target_ref(item: Any, *, field_label: str) -> str:
-    targets = tuple(getattr(item, "targets", ()) or ())
-    if not targets:
-        raise ValueError(f"{field_label} requires a target")
-    raw = targets[0]
-    if isinstance(raw, Mapping):
-        val = str(raw.get("id") or raw.get("ref") or raw.get("player") or "").strip()
-    else:
-        val = str(raw).strip()
+    val = shared_extract_target_ref_from_item(
+        item,
+        mapping_keys=("id", "ref", "player"),
+        missing_message=f"{field_label} requires a target",
+        empty_message=f"{field_label} must be a non-empty string",
+    )
     return non_empty_str(val, field=field_label)
 
 

@@ -11,7 +11,7 @@ from common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_event_log_host
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
@@ -81,27 +81,7 @@ def _make_state(seats: tuple[str, ...] = ("A", "B", "C", "D")) -> GameState:
 
 
 def _make_host(state: GameState) -> SimpleNamespace:
-    def _log(actor: str, code: str, summary: str, details: dict) -> None:
-        state.events.append(
-            Event(
-                event_id=len(state.events) + 1,
-                revision=int(getattr(state, "revision", 0) or 0),
-                turn_sequence=int(getattr(state, "turn_sequence", 0) or 0),
-                active_player=str(getattr(state, "active_player", None) or actor),
-                phase=str(getattr(state, "phase", "main1")),
-                step=str(getattr(state, "step", "main1")),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
-
-    return SimpleNamespace(
-        state=state,
-        active_seats=tuple(seat for seat, ps in state.players.items() if ps.in_game),
-        _log=_log,
-    )
+    return make_event_log_host(state, phase=None, step="main1", include_active_seats=True)
 
 
 def _seed_board(
