@@ -17,7 +17,7 @@ Covers:
 
 from __future__ import annotations
 
-
+from dataclasses import replace
 from importlib.machinery import EXTENSION_SUFFIXES
 import json
 from pathlib import Path
