@@ -9,6 +9,7 @@ from ..replacement.immutable import thaw_value
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
 from ..util import stable_json
 from .temporary_self_copy import TEMPORARY_SELF_COPY_OPERATION
+from .rdup_5_common import is_closed_typed_program
 
 
 TEMPORARY_COPY_SUBJECT_OPERATION = "choose_temporary_copy_subject"
@@ -95,11 +96,7 @@ def temporary_copy_subject_runtime_dependencies(program):
 
 
 def is_closed_temporary_copy_subject_program(program):
-    try:
-        required = temporary_copy_subject_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(temporary_copy_subject_runtime_dependencies, program)
 
 
 def copy_subject_object_reference(row):

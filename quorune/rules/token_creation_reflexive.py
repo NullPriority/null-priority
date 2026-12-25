@@ -20,7 +20,7 @@ from ..semantic_runtime.context import semantic_source_context
 from .effect_shape_walkers import contains_nested_key
 from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
-from .rdup_5_common import is_closed_native_program
+from .rdup_5_common import controller_upkeep_condition, is_closed_native_program
 
 
 REFLEXIVE_OTHER_COLOR_FIELD = "reflexive_other_permanent_color"
@@ -36,10 +36,7 @@ def token_reflexive_other_color(effect):
 
 
 UPKEEP_TREASURE_REFLEXIVE_CAPABILITY = "trigger.reflexive.optional_upkeep_treasure"
-_UPKEEP_TREASURE_CONDITION = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]})
+_UPKEEP_TREASURE_CONDITION = FrozenMap(controller_upkeep_condition())
 
 
 def _is_tapped_opponent_treasure(creation, child):

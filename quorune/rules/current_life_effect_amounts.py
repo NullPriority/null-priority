@@ -6,6 +6,7 @@ from ..current_life_effect_amount_model import (CurrentLifeEffectAmountSpec,
 from ..query_effect_amount_model import PublicQueryAmountError
 from .game_numbers import nonnegative_integer
 from .live_modifier_quantities import current_modifier_quantity
+from .rdup_5_common import is_closed_typed_program
 
 
 _LIFE = CharacteristicQuantitySpec(CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL, schema_version=4)
@@ -171,8 +172,4 @@ def current_life_program_dependencies(program):
 
 
 def is_closed_current_life_program(program):
-    try:
-        required = current_life_program_dependencies(program)
-    except (ValueError, TypeError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(current_life_program_dependencies, program)

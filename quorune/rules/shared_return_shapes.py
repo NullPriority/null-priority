@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import thaw_value
 from .event_optional_draw_shapes import controller_end_step_condition
 from .graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "zone.reanimate.shared_type_sacrifice_departure"
@@ -62,11 +63,11 @@ def shared_return_program_dependencies(program):
 
 
 def closed_shared_return(program):
-    try:
-        required = shared_return_program_dependencies(program)
-    except (AttributeError, TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(
+        shared_return_program_dependencies,
+        program,
+        exceptions=(AttributeError, KeyError, TypeError, ValueError),
+    )
 
 
 def shared_return_binding(binding, body):

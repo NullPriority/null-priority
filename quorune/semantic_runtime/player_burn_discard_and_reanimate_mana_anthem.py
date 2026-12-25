@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_01 import (
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -122,10 +123,6 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
-
-
-def _card_ref(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _active_in_game_seats(host_or_query: Any) -> tuple[str, ...]:

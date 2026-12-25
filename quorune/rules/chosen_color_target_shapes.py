@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .rdup_5_common import is_closed_typed_program
+
 """Bind a current entry color to the same-face programs that can consume it."""
 
 from collections.abc import Mapping
@@ -59,11 +61,7 @@ def chosen_color_target_runtime_dependencies(program):
 
 
 def is_closed_chosen_color_target_program(program):
-    try:
-        required = chosen_color_target_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(chosen_color_target_runtime_dependencies, program)
 
 
 def linked_color_protection_runtime_dependencies(program):

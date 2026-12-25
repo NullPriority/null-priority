@@ -2,6 +2,7 @@
 
 from ..life_gain_watcher_model import EVENT, FIELD, LABEL, validate_watcher
 from ..replacement.immutable import FrozenMap
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "trigger.delayed.same_turn_life_gain_opponent_loss"
@@ -46,11 +47,7 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(runtime_dependencies, program)
 
 
 def schedule_life_gain_loss(host, resolved, *, actor):

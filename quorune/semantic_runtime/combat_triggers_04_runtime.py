@@ -698,12 +698,11 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
     return "land" in types
 
 
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+
+
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_sink, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_via_type_line(host_or_sink, card, type_line_fn=_card_type_line)
 
 
 def _row_type_line(row: Any) -> str:

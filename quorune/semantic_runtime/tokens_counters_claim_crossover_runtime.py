@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.activation_costs import FixedTapCostCandidate
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -339,20 +340,13 @@ def validate_and_pay_teamwork(
 
 def legal_controlled_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
     """Return refs of creatures currently on the battlefield controlled by ``actor``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != actor:
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref:
-            continue
-        if _is_creature_card(host_or_query, card):
-            refs.append(ref)
-    return tuple(refs)
+    return shared_controlled_creature_refs_unsorted(
+        host_or_query,
+        actor,
+        on_battlefield_fn=_on_battlefield,
+        controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+    )
 
 
 def is_crossover_collaboration_card_playable(

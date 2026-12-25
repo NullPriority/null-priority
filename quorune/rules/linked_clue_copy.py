@@ -7,6 +7,7 @@ from ..fixed_token_production import clue_token_effect
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
 from .temporary_copy_subject import TEMPORARY_COPY_SUBJECT_OPERATION
+from .rdup_5_common import is_closed_typed_program
 
 
 LINKED_CLUE_COPY_VERSION = "linked_clue_copy_version"
@@ -113,8 +114,4 @@ def linked_clue_copy_runtime_dependencies(program):
 
 
 def is_closed_linked_clue_copy_program(program):
-    try:
-        required = linked_clue_copy_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(linked_clue_copy_runtime_dependencies, program)

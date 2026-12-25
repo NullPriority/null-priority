@@ -8,6 +8,7 @@ from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
+from .rdup_5_common import controller_upkeep_condition
 
 
 CAPABILITY = "zone.exile.voyage_counter_return"
@@ -24,10 +25,7 @@ DEPENDENCIES = (
     "trigger.placement.apnap", "zone.change.destination_replacement",
     "counter.producer.effect_entry", "zone.draw.library_to_hand",
 )
-_CONDITION = {"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]}
+_CONDITION = controller_upkeep_condition()
 
 
 def upkeep_condition():

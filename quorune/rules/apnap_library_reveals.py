@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .public_life_gain_scopes import PUBLIC_LIFE_GAIN_FIELD, validate_public_life_gain
+from .rdup_5_common import is_closed_typed_program
 
 
 FIELD = "apnap_library_reveals"
@@ -60,8 +61,4 @@ def library_reveal_round_program_dependencies(program):
 
 
 def is_closed_library_reveal_round_program(program):
-    try:
-        required = library_reveal_round_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(library_reveal_round_program_dependencies, program)

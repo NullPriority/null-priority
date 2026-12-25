@@ -7,6 +7,7 @@ from ..target_player_query_amount_model import (
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import is_closed_typed_program
 
 
 TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY = "token.creation.target_player_creature_count"
@@ -239,6 +240,4 @@ def target_player_query_program_dependencies(program):
 
 
 def is_closed_target_player_query_program(program):
-    try:required=target_player_query_program_dependencies(program)
-    except (ValueError,TypeError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(target_player_query_program_dependencies, program)

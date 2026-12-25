@@ -5,6 +5,7 @@ from ..turn_history import current_turn_history_events
 from ..turn_life_loss_amount_model import (AllPlayerTurnLifeLossSpec,
     TURN_LIFE_LOSS_TOTAL_KIND as KIND,TURN_LIFE_LOSS_TOTAL_CAPABILITY as CAP)
 from ..query_effect_amount_model import PublicQueryAmountError
+from .rdup_5_common import is_closed_typed_program
 
 
 def _actual_current_turn_life_loss_events(state):
@@ -71,6 +72,4 @@ def turn_life_loss_program_dependencies(program):
 
 
 def is_closed_turn_life_loss_program(program):
-    try:required=turn_life_loss_program_dependencies(program)
-    except (ValueError,TypeError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(turn_life_loss_program_dependencies, program)

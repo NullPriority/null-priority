@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition
 
 
 OPTIONAL_TARGETED_CONTROL_VERSION = 6
@@ -22,10 +23,7 @@ def optional_targeted_control_schema():
 
 
 def optional_targeted_control_condition_matches(value):
-    return thaw_value(value) == {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return thaw_value(value) == controller_upkeep_condition()
 
 
 def optional_targeted_control_effect(*, actor="$controller", target="$target.0", source="$source"):

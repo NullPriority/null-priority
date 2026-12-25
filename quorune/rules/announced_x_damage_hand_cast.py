@@ -7,6 +7,7 @@ from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import FrozenMap
 from .damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 TEMPLATE = "announced-x-damage-then-bounded-hand-cast-v1"
@@ -50,8 +51,4 @@ def announced_x_damage_hand_cast_program_dependencies(program):
 
 
 def is_closed_announced_x_damage_hand_cast_program(program):
-    try:
-        required = announced_x_damage_hand_cast_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(announced_x_damage_hand_cast_program_dependencies, program)

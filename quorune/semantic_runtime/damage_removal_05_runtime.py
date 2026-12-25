@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numer
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 
 
 # === p2_b4_14_runtime ===
@@ -814,15 +815,9 @@ def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures currently on any battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def legal_teamwork_tap_candidates(host_or_query: Any, seat: str, source_ref: str = "") -> tuple[str, ...]:

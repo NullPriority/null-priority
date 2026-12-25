@@ -3,6 +3,7 @@
 from ..native_rules import native
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import FrozenMap
+from .damage_capability_shapes import damageable_target_schema
 from .effect_shape_walkers import nested_effects
 from .source_references import SourceReferenceSpec
 
@@ -19,8 +20,7 @@ def effects():
 
 
 def target_schema():
-    return {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
-            "predicate": "damageable", "count": 1}
+    return damageable_target_schema()
 
 
 def compile_result(text, source_name):

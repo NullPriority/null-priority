@@ -24,6 +24,28 @@ def is_closed_native_program(runtime_dependencies_fn: Callable[[Any], Any], prog
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
+def is_closed_typed_program(
+    runtime_dependencies_fn: Callable[[Any], Any],
+    program: Any,
+    *,
+    exceptions: tuple[type[BaseException], ...] = (TypeError, ValueError),
+) -> bool:
+    try:
+        required = runtime_dependencies_fn(program)
+    except exceptions:
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def controller_upkeep_condition() -> dict[str, Any]:
+    return {
+        "all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "step", "op": "eq", "value": "upkeep"},
+        ]
+    }
+
+
 def single_effect_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],

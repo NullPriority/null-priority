@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .rdup_5_common import is_closed_typed_program
+
 """Own one optional controller draw followed by a private drawn-card settlement."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -107,11 +109,7 @@ def draw_step_settlement_program_dependencies(program):
 
 
 def is_closed_draw_step_settlement_program(program):
-    try:
-        required = draw_step_settlement_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required and set(required) <= set(program.capability_dependencies))
+    return is_closed_typed_program(draw_step_settlement_program_dependencies, program)
 
 
 def draw_step_settlement_supersedes_reviewed(current, reviewed):

@@ -88,12 +88,11 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card
 from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
 
 
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+
+
 def is_creature_card(host: Any, card: Any) -> bool:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:

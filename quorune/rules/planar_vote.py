@@ -1,6 +1,7 @@
 """Controller-first public votes on single-face sorceries without planar decks."""
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 CAP = "choice.public.planar_vote"
 OP = "public_planar_vote"
@@ -92,11 +93,7 @@ def runtime(program):
 
 
 def closed(program):
-    try:
-        deps = runtime(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(deps) and set(deps) <= set(program.capability_dependencies)
+    return is_closed_typed_program(runtime, program)
 
 
 def join_rows(rows, mana):

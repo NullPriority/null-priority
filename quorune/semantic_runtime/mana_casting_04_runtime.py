@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 
 
 # === p2_b2_45_runtime ===
@@ -607,15 +608,9 @@ def record_fantastic_four_mode(
 
 def legal_battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for player in getattr(state, "players", {}).values():
-        for oid in player.zones.get("battlefield", ()):
-            card = cards.get(oid)
-            if card is not None and _card_is_creature(host_or_query, card):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_battlefield_creature_refs_from_zone(
+        host_or_query, is_creature_fn=_card_is_creature,
+    )
 
 
 def _create_wall_token(sink: Any, controller: str) -> str:

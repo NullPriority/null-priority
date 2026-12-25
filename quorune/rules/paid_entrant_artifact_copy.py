@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from ..token_copy_recipes import TokenCopyRecipeSpec
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 CAPABILITY = "token.creation.paid_artifact_entrant_copy_and_animation"
 VARIANT = "paid_other_nontoken_artifact_entry_copy"
@@ -70,8 +71,4 @@ def paid_entrant_artifact_copy_program_dependencies(program):
 
 
 def is_closed_paid_entrant_artifact_copy_program(program):
-    try:
-        required = paid_entrant_artifact_copy_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(paid_entrant_artifact_copy_program_dependencies, program)

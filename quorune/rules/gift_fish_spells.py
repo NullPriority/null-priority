@@ -9,6 +9,7 @@ from ..linked_exile_return_model import (
     LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec,
 )
 from ..replacement.immutable import thaw_value
+from .rdup_5_common import is_closed_typed_program
 
 
 GIFT_FISH_COST_FIELD = "gift_a_tapped_fish"
@@ -104,11 +105,7 @@ def gift_fish_runtime_dependencies(program):
 
 
 def is_closed_gift_fish_spell(program):
-    try:
-        required = gift_fish_runtime_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(gift_fish_runtime_dependencies, program)
 
 
 def bind_gift_fish_stack_schema(program, item, schema):

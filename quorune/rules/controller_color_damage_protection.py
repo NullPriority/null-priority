@@ -3,6 +3,7 @@
 from ..damage_prevention_scope import DamagePreventionScope
 from ..replacement.immutable import FrozenMap
 from .all_player_turn_rules import CONTROLLER_TURN_HEXPROOF_CAPABILITY
+from .rdup_5_common import is_closed_typed_program
 
 
 CAPABILITY = "resolution.protection.controller_hexproof_color_damage"
@@ -50,8 +51,4 @@ def controller_color_damage_protection_program_dependencies(program):
 
 
 def is_closed_controller_color_damage_protection(program):
-    try:
-        required = controller_color_damage_protection_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(controller_color_damage_protection_program_dependencies, program)

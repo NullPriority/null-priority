@@ -11,6 +11,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
 from .linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, LINKED_EXILE_COPY_AUTHORITY
+from .rdup_5_common import is_closed_typed_program
 
 
 MARKER = "distinct_named_card_copy"
@@ -91,11 +92,7 @@ def program_dependencies(program):
 
 
 def is_closed_named_copy_program(program):
-    try:
-        required = program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(program_dependencies, program)
 
 
 def catalog_records(db):

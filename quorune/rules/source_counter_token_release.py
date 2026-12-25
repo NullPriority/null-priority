@@ -6,6 +6,7 @@ from ..fixed_token_production import replicated_ring_token_effect
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import controller_upkeep_condition
 
 
 OPERATION = "remove_source_named_counters_and_create_tokens"
@@ -17,10 +18,7 @@ DEPENDENCIES = (
     "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger", "counter.placement.quantity_replacement",
     "counter.removal.all_named_source_effect", "token.creation.fixed_definition", "mana.activated.fixed_output",
 )
-UPKEEP_CONDITION = FrozenMap({"all": [
-    {"field": "player", "op": "eq", "value": "$source.controller"},
-    {"field": "step", "op": "eq", "value": "upkeep"},
-]})
+UPKEEP_CONDITION = FrozenMap(controller_upkeep_condition())
 
 
 def release_effects():

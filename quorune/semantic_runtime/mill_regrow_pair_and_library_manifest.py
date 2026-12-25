@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_token
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -139,10 +140,6 @@ def _card_by_oid_or_ref(state: Any, token: str) -> Any | None:
 
 def _card_id_token(card: Any) -> str:
     return str(getattr(card, "object_id", "") or getattr(card, "ref", "") or "")
-
-
-def _card_ref_token(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[str]:

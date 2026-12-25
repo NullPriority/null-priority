@@ -9,6 +9,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from .effect_shape_walkers import nested_effects
 from .event_optional_draw_shapes import controller_end_step_condition
+from .rdup_5_common import is_closed_typed_program
 
 
 END_STEP_MILL_MECHANIC = "target-opponent-draw-or-source-counter-mill"
@@ -81,11 +82,7 @@ def source_counter_mill_program_dependencies(program):
 
 
 def is_closed_source_counter_mill_program(program):
-    try:
-        required = source_counter_mill_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(source_counter_mill_program_dependencies, program)
 
 
 def bind_source_counter_mill(host, item, effect):

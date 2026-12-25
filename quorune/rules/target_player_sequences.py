@@ -4,6 +4,7 @@ from ..compiler.target_player_sequences import TARGET_PLAYER_SEQUENCE_CAPABILITY
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 OPPONENT_SACRIFICE_DISCARD_CAPABILITY = "resolution.effect.opponent_sacrifice_discard_life_draw_gain"
@@ -96,8 +97,4 @@ def target_player_sequence_runtime_dependencies(program):
 
 
 def is_closed_target_player_sequence_program(program):
-    try:
-        required = target_player_sequence_runtime_dependencies(program)
-    except (ValueError, TypeError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(target_player_sequence_runtime_dependencies, program)

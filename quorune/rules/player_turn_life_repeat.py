@@ -5,6 +5,7 @@ from _quorune_rules_native import (native_port_c10_life_target,native_port_c10_l
     native_port_c10_life_selection,native_port_c10_life_history_current,native_port_c10_life_resolved,
     native_port_c10_life_template)
 from ..turn_history import current_turn_history_events
+from .rdup_5_common import is_closed_typed_program
 
 CAPABILITY='life.result.target_or_controller_actual_turn_change'
 MECHANIC='target-or-controller-turn-life-repeat'
@@ -33,11 +34,11 @@ def runtime_dependencies(program):
 
 
 def is_closed(program):
-    try:
-        required = runtime_dependencies(program)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(
+        runtime_dependencies,
+        program,
+        exceptions=(AttributeError, KeyError, TypeError, ValueError),
+    )
 
 
 def bind(host,item,raw):

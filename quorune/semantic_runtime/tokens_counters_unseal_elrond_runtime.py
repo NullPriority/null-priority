@@ -100,12 +100,11 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _car
 from .semantic_runtime_helpers_02 import shared_card_type_line_d4ecff37 as _card_type_line
 
 
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+
+
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "creature" in types
+    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_phased_out(card: Any) -> bool:

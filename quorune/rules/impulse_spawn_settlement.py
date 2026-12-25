@@ -8,6 +8,7 @@ from ..impulse_access_model import (
 )
 from ..opponent_library_top_model import OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
 from ..replacement.immutable import FrozenMap, thaw_value
+from .rdup_5_common import controller_upkeep_condition
 
 CAPABILITY = "trigger.delayed.linked_impulse_spawn_settlement"
 DEPENDENCIES = (
@@ -23,10 +24,7 @@ UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY = "zone.impulse_access.upkeep_exile_type_tok
 
 
 def upkeep_exile_type_tokens_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return controller_upkeep_condition()
 
 
 def _fixed_exile_type_token_effects():

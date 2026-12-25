@@ -14,6 +14,7 @@ from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCa
 from ..temporary_cast_rule_model import MECHANIC as CAST_RULE_MECHANIC, opponents_nonhand_until_next_turn_effect
 from ..util import mana_cost_to_vector
 from .effect_shape_walkers import nested_effects
+from .rdup_5_common import is_closed_typed_program
 
 
 FIELD = "airbend_other_creatures"
@@ -323,11 +324,7 @@ def airbend_creature_set_program_dependencies(program):
 
 
 def is_closed_airbend_creature_set_program(program):
-    try:
-        required = airbend_creature_set_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_typed_program(airbend_creature_set_program_dependencies, program)
 
 
 def _excluded_incarnation(host, item, actor):

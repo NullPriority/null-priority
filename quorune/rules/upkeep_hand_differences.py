@@ -8,16 +8,13 @@ from ..upkeep_hand_difference_model import (
     HandDifferenceDirection,
     UpkeepHandDifferenceSpec,
 )
-from .rdup_5_common import is_closed_native_program
+from .rdup_5_common import controller_upkeep_condition, is_closed_native_program
 
 CONTROLLER_HAND_SURPLUS = UpkeepHandDifferenceSpec(HandDifferenceDirection.HAND_MINUS_CONSTANT, 4)
 
 
 def controller_upkeep_hand_surplus_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "upkeep"},
-    ]}
+    return controller_upkeep_condition()
 
 
 def _is_controller_upkeep(condition):

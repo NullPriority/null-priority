@@ -10,6 +10,7 @@ from ..per_player_query_life_model import (
     OPPONENT_ACTUAL_TURN_LOSS_VERSION,OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
 )
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
+from .rdup_5_common import is_closed_typed_program
 
 POISON_THRESHOLD_CAPABILITY = 'life.loss.opponent_poison_counter_threshold'
 OPPONENT_ACTUAL_TURN_LOSS_CAPABILITY = 'life.loss.per_opponent_actual_turn_loss'
@@ -142,6 +143,4 @@ def per_player_query_life_program_dependencies(program):
 
 
 def is_closed_per_player_query_life_program(program):
-    try:required=per_player_query_life_program_dependencies(program)
-    except (TypeError,ValueError):return False
-    return bool(required) and set(required)<=set(program.capability_dependencies)
+    return is_closed_typed_program(per_player_query_life_program_dependencies, program)

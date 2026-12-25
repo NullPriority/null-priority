@@ -35,6 +35,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import Event
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
+from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -137,10 +138,6 @@ def is_land_card(host_or_query: Any, card: Any) -> bool:
         return False
     types, _subtypes, _supertypes = type_parts(tl)
     return "land" in {t.casefold() for t in types}
-
-
-def _card_key(card: Any) -> str:
-    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _zone_list(pstate: Any, zone_name: str, *, create: bool = False) -> list[Any] | None:
