@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -620,8 +621,7 @@ def bind_p2_b3_52_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_52_OPS:
         return None
-    if raw_effect.get("p2_b3_52_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_52_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_52_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)

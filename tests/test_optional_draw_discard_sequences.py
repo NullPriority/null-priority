@@ -23,6 +23,7 @@ import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class OptionalDrawDiscardCompilerTests(unittest.TestCase):
@@ -47,6 +48,7 @@ class OptionalDrawDiscardCompilerTests(unittest.TestCase):
         self.assertFalse(optional_draw_discard_is_closed(({**effects[0],'count':True},effects[1]),player='$controller'))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class OptionalDrawDiscardRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -54,11 +56,6 @@ class OptionalDrawDiscardRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/optional-draw-discard-sequences.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Optional draw discard')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 
     def resolve_to_choice(self,session):

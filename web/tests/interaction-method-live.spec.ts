@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { passActionAndWait, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
-import { projectedPacket } from "./support/playtest";
+import { passRoundAndReloadA, publicEvents, submitOnce, withGame } from "./support/liveInteractions.ts";
+import { projectedPacket } from "./support/playtest.ts";
 
 test.describe("@interaction-live graveyard casting method", () => {
   test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
@@ -53,11 +53,7 @@ test.describe("@interaction-live graveyard casting method", () => {
       expect(pending.players.A.gy).toEqual([]);
       expect(pending.players.A.mana).toEqual({});
       expect(pending.players.A.hand_n).toBe(hand.length);
-      for (const pilot of [A, B, C, D]) {
-        await passActionAndWait(pilot);
-      }
-      await A.reload();
-      await expect(A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+      await passRoundAndReloadA(pages, gameId);
       const owner = await projectedPacket(A);
       const draws = owner.state.players.A.hand.filter((card: { id: string }) => !hand.includes(card.id));
       expect(draws).toHaveLength(1);

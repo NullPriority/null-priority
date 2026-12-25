@@ -3,9 +3,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
-import { disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
+import { clickMove, projectedPacket } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { createRoomAndJoinSeatB, disableAutoPass, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -25,13 +25,7 @@ test("@browser-lifecycle Room rules publish a Commander bracket and house rules 
     for (const context of contexts) await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     const [host, pilot] = await Promise.all(contexts.map((context) => context.newPage()));
     await Promise.all([signIn(host, "Rule Zero host"), signIn(pilot, "Rule Zero pilot")]);
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await pilot.getByTestId("invite-code").fill(invite!);
-    await pilot.getByTestId("seat-select").selectOption("B");
-    await pilot.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, pilot);
     await expect(pilot.getByTestId("seat-B")).toContainText("Rule Zero pilot");
 
     const hostChecklist = host.getByRole("region", { name: "Room rules", exact: true });

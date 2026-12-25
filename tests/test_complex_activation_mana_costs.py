@@ -50,7 +50,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -316,10 +316,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
     def set_priority(engine) -> None:
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine._issue_priority("A")
 

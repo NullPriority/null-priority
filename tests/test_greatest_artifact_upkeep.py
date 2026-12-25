@@ -12,16 +12,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import (
     GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY,
     FixedPublicStateConditionSpec,
     greatest_artifact_mana_value_condition,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.turn_step_owner import TURN_STEPS

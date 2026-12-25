@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR701/121/608: all discard destinations precede following draws."""
 
@@ -68,6 +69,7 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
         commit.assert_not_called()
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class WholeHandDiscardRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -77,12 +79,6 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/batched-support-assurance-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Whole hand witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_myojin_hand_cast_spends_divinity_and_opponents_order_one_simultaneous_discard(self):
         session = self.session(70190401)

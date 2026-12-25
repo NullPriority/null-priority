@@ -23,6 +23,7 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 
 # === p2_b2_30_runtime ===
@@ -745,8 +746,7 @@ def roll_wild_endeavor_two_d4(
 
 def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(controller)
+    state, player = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player is None:
         return ()
     lib_ids = set(player.zones.get("library", ()))

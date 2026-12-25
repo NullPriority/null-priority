@@ -7,7 +7,7 @@ from ..announced_damage import AllocatedDamageRecipient
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
-from ..source_sacrifice_model import SOURCE_SACRIFICE_MECHANIC, fixed_source_sacrifice_effect
+from ..source_sacrifice_model import fixed_source_sacrifice_effect
 from .destruction_regeneration_capability_shapes import mass_destruction_node_capabilities
 from .effect_shape_walkers import contains_nested_key
 from .rdup_5_common import is_closed_native_program

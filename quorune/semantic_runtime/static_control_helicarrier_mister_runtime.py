@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_10 import shared_effective_type_line
+from .semantic_runtime_helpers_10 import shared_resolve_effective_type_line
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -101,7 +101,7 @@ from .semantic_runtime_helpers_08 import shared_draw_one_card_via_draw_cards_or_
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(
+    return shared_resolve_effective_type_line(
         host_or_query, card, sources=("db_lookup", "card", "ann"), catch_all=True,
     )
 

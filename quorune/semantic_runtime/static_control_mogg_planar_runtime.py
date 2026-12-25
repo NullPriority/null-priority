@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -427,8 +428,7 @@ def bind_p2_b3_57_effect(
     raw_effect: Mapping[str, Any],
 ) -> dict[str, Any]:
     op = raw_effect.get("op")
-    if raw_effect.get("p2_b3_57_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_57_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_57_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     bound.setdefault("_actor", getattr(item, "controller", ""))

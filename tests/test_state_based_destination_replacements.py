@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR 704.3, 704.5f-g and 616.1: choose before the complete SBA moves."""
 
 from copy import deepcopy
@@ -18,14 +19,9 @@ from native_database_fixture import native_database_teardown, finish_bound_nativ
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
+@bind_witness_methods(controls.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StateBasedDestinationReplacementTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.BoundEffectProgramRuntimeTests.session
-    add = controls.BoundEffectProgramRuntimeTests.add
-    ready = controls.BoundEffectProgramRuntimeTests.ready
-    checkpoint = controls.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = controls.BoundEffectProgramRuntimeTests.resolve
-    replay = controls.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

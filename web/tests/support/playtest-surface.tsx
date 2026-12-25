@@ -1,19 +1,19 @@
 import { createRoot } from "react-dom/client";
 import { useRef, useState } from "react";
-import { PlayerBoard, attachedBattlefieldCards } from "../../src/PlayerBoard";
-import { CardTile, GameCardImageWarmup } from "../../src/CardSurface";
-import { ContextualDecision } from "../../src/ContextualDecision";
-import { TurnStatus } from "../../src/TurnStatus";
-import { PriorityControls } from "../../src/PriorityControls";
-import { PriorityActionMenu } from "../../src/PriorityActionMenu";
-import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
-import { StackPanel } from "../../src/StackPanel";
-import { MatchArtworkProvider } from "../../src/MatchArtwork";
-import { DEFAULT_TABLE_PREFERENCES } from "../../src/tablePreferences";
-import { useTablePriority } from "../../src/useTablePriority";
-import { ZoneBrowser, ZonePiles } from "../../src/TableZones";
-import type { LegalAction } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { PlayerBoard, attachedBattlefieldCards } from "../../src/PlayerBoard.tsx";
+import { CardTile, GameCardImageWarmup } from "../../src/CardSurface.tsx";
+import { ContextualDecision } from "../../src/ContextualDecision.tsx";
+import { TurnStatus } from "../../src/TurnStatus.tsx";
+import { PriorityControls } from "../../src/PriorityControls.tsx";
+import { PriorityActionMenu } from "../../src/PriorityActionMenu.tsx";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface.tsx";
+import { StackPanel } from "../../src/StackPanel.tsx";
+import { MatchArtworkProvider } from "../../src/MatchArtwork.tsx";
+import { DEFAULT_TABLE_PREFERENCES } from "../../src/tablePreferences.ts";
+import { useTablePriority } from "../../src/useTablePriority.ts";
+import { ZoneBrowser, ZonePiles } from "../../src/TableZones.tsx";
+import type { LegalAction } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 const orderAction: LegalAction = {
   id: "order", action: "order",

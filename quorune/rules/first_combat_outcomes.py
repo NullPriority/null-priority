@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from ..extra_combat_model import (
-    ExtraCombatUntap, extra_combat_effect, EXTRA_COMBAT_FOLLOWUP_FIELD as FIELD,
+    ExtraCombatUntap,
     FIRST_ATTACK_EXTRA_COMBAT_CAPABILITY as ATTACK_CAPABILITY,
     FIRST_ATTACK_EXTRA_COMBAT_DEPENDENCIES as ATTACK_DEPENDENCIES,
     POWER_DAMAGE_EXTRA_COMBAT_CAPABILITY as DAMAGE_CAPABILITY,

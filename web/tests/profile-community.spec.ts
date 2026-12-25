@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { PlayerProfile, ProfileActivity, ProfileSummary, ProfileVisibility } from "../src/api";
+import type { PlayerProfile, ProfileActivity, ProfileSummary, ProfileVisibility } from "../src/api.ts";
 
 test.use({ locale: "en-US" });
 

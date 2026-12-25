@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Literal, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Sequence
 
 from quorune.model import CardInstance, Event, GameConfig, GameState, IdentitySnapshot, PlayerState
 
@@ -1167,3 +1167,14 @@ def drain_stack_until_choice(session: Any, *, max_steps: int = 40) -> None:
         if not session.pending_principals():
             engine._issue_priority(engine.state.priority_player or engine.state.active_player)
         pass_current(session)
+
+
+def bind_witness_methods(witness_cls: type[Any], *names: str) -> Any:
+    """Copy named descriptors from ``witness_cls`` without shadowing class overrides."""
+    def _decorate(cls: type[Any]) -> type[Any]:
+        for name in names:
+            if name not in cls.__dict__:
+                setattr(cls, name, getattr(witness_cls, name))
+        return cls
+
+    return _decorate

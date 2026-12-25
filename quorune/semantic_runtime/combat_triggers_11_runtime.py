@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_06 import shared_card_power_query
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_01_runtime ===
@@ -789,10 +790,8 @@ def legal_creatures_for_thwip(host_or_query: Any) -> tuple[str, ...]:
 
 
 def legal_hand_cards_for_actor(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
+    state, player = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     cards = getattr(state, "cards", None) or {}
-    player = players.get(actor)
     if player is None:
         return ()
     refs: list[str] = []
@@ -804,10 +803,8 @@ def legal_hand_cards_for_actor(host_or_query: Any, actor: str) -> tuple[str, ...
 
 
 def legal_teamwork_creatures(host_or_query: Any, actor: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
+    state, player = shared_resolve_state_player(host_or_query, actor, _resolve_state)
     cards = getattr(state, "cards", None) or {}
-    player = players.get(actor)
     if player is None:
         return ()
     refs: list[str] = []
@@ -871,8 +868,7 @@ def bind_p2_b5_24_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_24_OPS:
         return None
-    if raw_effect.get("p2_b5_24_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_24_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_24_version", op)
 
     bound = dict(raw_effect)
     controller = str(

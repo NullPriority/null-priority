@@ -23,6 +23,7 @@ import test_counter_placement_events as counter_witnesses
 import test_resolution_public_conditions as combat_witnesses
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
@@ -189,6 +190,7 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=load_default_capability_registry()).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
     finish_combat = combat_witnesses.IndependentDualSourceEventRuntimeTests.finish_combat
 
@@ -370,11 +372,6 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
         native_fixture.finish_bound_native_database(cls, path, deck_name='Aggregate zone')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 
@@ -771,13 +768,9 @@ class CombatSourcePowerCompilerTests(unittest.TestCase):
             damage_source_state_from_context({ABOVE_BASE_POWER_FIELD:1})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class CombatSourcePowerNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
     finish_combat = combat_witnesses.IndependentDualSourceEventRuntimeTests.finish_combat
     order_triggers = counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
     from test_self_public_zone_casting import SelfPublicZoneRuntimeTests as _actions

@@ -17,6 +17,11 @@ from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .semantic_runtime_helpers_12 import (
+    shared_player_stats,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_35_runtime ===
@@ -752,12 +757,9 @@ def pyromancers_goggles_mana_riders(
     only_unconsumed: bool = False,
 ) -> tuple[dict[str, Any], ...]:
     """Return recorded Pyromancer's Goggles mana riders for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(PYROMANCERS_GOGGLES_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -1033,8 +1035,7 @@ def bind_p2_b4_21_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_21_OPS:
         return None
-    if raw_effect.get("p2_b4_21_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_21_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_21_version", op)
 
     actor = str(item.controller)
     source_ref = ""

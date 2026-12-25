@@ -13,7 +13,8 @@ from .object_query import (
 )
 from .native_rules import native as _quorune_rules_native
 from .public_characteristic_aggregate_model import (
-    CONTROLLED_CREATURES_POWER_QUERY, PUBLIC_STAT_AGGREGATE_CAPABILITY, PublicCharacteristicAggregateSpec,
+    CONTROLLED_CREATURES_POWER_QUERY,
+    PublicCharacteristicAggregateSpec,
 )
 from .public_quantity_reductions import public_mana_value
 

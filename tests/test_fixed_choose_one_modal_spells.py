@@ -27,7 +27,7 @@ from quorune.rules.capabilities import (
 )
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 REAL_MODAL_CARDS = {
@@ -269,10 +269,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def prepare_main(session, source):
         engine = session.engine
         engine.move_card(source.object_id, "hand", controller="A", log=False)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update({"C": 4, "R": 1})
         engine._grant_priority("A")
         engine.pump()

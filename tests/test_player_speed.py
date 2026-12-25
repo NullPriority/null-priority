@@ -13,6 +13,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PlayerSpeedCompilerTests(unittest.TestCase):
@@ -49,6 +50,7 @@ class PlayerSpeedCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Start your engines!'),keywords=('Start your engines!',)),capability_registry=registry).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class PlayerSpeedRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -56,12 +58,7 @@ class PlayerSpeedRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/player-speed-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Player speed')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_start_once_per_controller_across_duplicate_and_phased_markers(self):
         engine = self.session(704545).engine

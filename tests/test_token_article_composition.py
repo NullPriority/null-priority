@@ -7,10 +7,7 @@ import json,re,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

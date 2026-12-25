@@ -18,6 +18,7 @@ import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 from engine_advance_support import reset_to_combat_step
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class ScopedPreventionCompilerTests(unittest.TestCase):
@@ -90,6 +91,7 @@ class ScopedPreventionCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):operation_from_dict({**old_redirect,**change})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class ScopedPreventionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -97,11 +99,6 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scoped-damage-prevention-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Scoped prevention')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def cast(self,s,card,targets):
@@ -329,6 +326,7 @@ class ScopedPreventionRuntimeTests(unittest.TestCase):
         self.assertEqual(0,e.state.cards[red.object_id].marked_damage);self.assertEqual('graveyard',e.state.cards[attacker.object_id].zone);self.replay(s,load=True)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay", "resolve")
 class PreventionCompositionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -336,11 +334,6 @@ class PreventionCompositionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/prevention-composition-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Prevention composition')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
 
     def ready(self,s,source,mana):
         e=s.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.started=True

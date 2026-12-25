@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { TableFacts } from "../../src/TableFacts";
-import { SessionOutcomes } from "../../src/SessionOutcomes";
-import { usePublicEventHistory } from "../../src/usePublicEventHistory";
-import type { ProjectedView } from "../../src/protocol";
+import { TableFacts } from "../../src/TableFacts.tsx";
+import { SessionOutcomes } from "../../src/SessionOutcomes.tsx";
+import { usePublicEventHistory } from "../../src/usePublicEventHistory.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 function Session() {
   const [expanded, setExpanded] = useState(false);

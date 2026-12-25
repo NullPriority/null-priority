@@ -4,7 +4,7 @@ import test from "node:test";
 import { readOutcomes } from "../src/outcomes.ts";
 import { applyPatch, canFollowProjection, ingestPacket } from "../src/protocol.ts";
 import { restoreProjectionText } from "../src/table/session/projectionText.ts";
-import type { DecisionPacket } from "../src/generated/protocol";
+import type { DecisionPacket } from "../src/generated/protocol.ts";
 
 async function stateHash(state: Record<string, unknown>): Promise<string> {
   const digest = await crypto.subtle.digest(

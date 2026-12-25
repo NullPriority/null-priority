@@ -12,10 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_prevention as controls
 from quorune.rules.evidence_storage import read_evidence_document
@@ -438,7 +435,7 @@ class AbilityLabelCompositionTests(unittest.TestCase):
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)
             self.assertFalse(any('evidence_index:unverified' in b for b in blockers))
-        from quorune.compiler import oracle_source_text,draw_templates
+        from quorune.compiler import draw_templates
         method='test_originals_have_complete_admission_and_original_source_spans'
         with patch('quorune.compiler.closed_static_nodes.without_ability_word_label',side_effect=lambda text:text):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()

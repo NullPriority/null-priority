@@ -599,7 +599,6 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
 class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "sacrifice-alternatives.sqlite3"

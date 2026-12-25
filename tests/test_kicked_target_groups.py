@@ -7,10 +7,7 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,_reviewed_effect_template
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.kicked_target_model import (KICKED_TARGET_CAPABILITY as CAP,bound_kicked_target_schema,
     validate_kicked_target_binding,validate_kicked_target_instruction)
 from quorune.compiler.kicked_targets import kicked_target_template

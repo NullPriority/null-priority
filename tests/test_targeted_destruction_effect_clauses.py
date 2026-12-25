@@ -34,7 +34,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.targets import owned_permanent_target_schema
 from test_controller_creature_keyword_absence import register_card
 from fixture_db_support import build_fixture_card_database
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -402,10 +402,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
     def prepare_main(session, source):
         engine = session.engine
         engine.move_card(source.object_id, "hand", controller="A", log=False)
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update({"C": 3, "R": 1})
         engine._grant_priority("A")
         engine.pump()

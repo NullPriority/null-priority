@@ -331,7 +331,6 @@ class LandManaPotentialTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
 
         from common import ROOT
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()
@@ -705,7 +704,6 @@ class LandManaPotentialTests(unittest.TestCase):
 
     def test_druid_shape_binding_requires_its_exact_source_counter_owner(self):
         from dataclasses import replace
-        import json
 
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program

@@ -9,11 +9,8 @@ from dataclasses import replace
 from unittest.mock import patch
 from pathlib import Path
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

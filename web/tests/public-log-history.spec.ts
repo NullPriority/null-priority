@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { clickMove, driveTo, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest";
-import { driveUntil } from "./support/progress";
-import { openGameMenu } from "./support/startup";
+import { clickMove, driveTo, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest.ts";
+import { driveUntil } from "./support/progress.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 function historyRows(from: number, count: number) {
   return Array.from({ length: count }, (_, index) => ({

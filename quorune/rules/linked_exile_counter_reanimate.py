@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..continuous_effect_state import ResolutionEffectSource
 from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
 from ..linked_ability_exile_state import card_has_current_exile_link, record_linked_ability_exile
 from ..linked_exile_return_model import ExiledObjectIdentity
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..selection.target_query import target_identity_matches_snapshot
 from ..zone_transitions import ZoneTransitionOwner
 from .dependency_validators import require_exact_trigger_effects

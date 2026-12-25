@@ -100,6 +100,7 @@ from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import shared_extract_bool_strict, shared_extract_unique_str_refs
 from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b3_36_choices ===
@@ -989,11 +990,9 @@ class KeralKeepDisciplesChoiceHandler:
         skip_reason = _keral_keep_disciples_skip_reason(
             host_or_query, effect, item, controller
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         if skip_reason is not None:
             cont["skip_reason"] = skip_reason
             return automatic_preparation(
@@ -1068,11 +1067,9 @@ class LilianasScroungerChoiceHandler:
             or getattr(item, "source_object_id", "")
             or ""
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
 
         died = creature_died_this_turn(host_or_query, effect, item)
         cont["creature_died_this_turn"] = died

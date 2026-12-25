@@ -1,7 +1,6 @@
 """Two target families with one pre-attempt controller draw receipt."""
 from collections.abc import Mapping
 from _quorune_rules_native import native_ertai_entry_mode
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap
 

@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import patch
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import bound_native_database_setup
 from quorune.mana_restriction_model import (

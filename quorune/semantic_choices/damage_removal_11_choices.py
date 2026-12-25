@@ -79,6 +79,7 @@ from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
 )
 from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
     shared_choice_source_binding_and_target,
     shared_require_version_actor_source,
     shared_validate_version_and_actor,
@@ -936,11 +937,9 @@ class RakdossReturnChoiceHandler:
         controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         x_value = _resolve_x_value(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["x_value"] = x_value
 
@@ -1086,11 +1085,9 @@ class DovinsDismissalChoiceHandler:
         controller, source_ref, source_object_id, target_ref = shared_choice_source_binding_and_target(effect, item, _resolve_target_ref)
         stage = str(effect.get("stage") or "choose_search_zones")
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["stage"] = stage
 
@@ -1289,11 +1286,9 @@ class DovinsDismissalChoiceHandler:
             )
             return intent_completion(intent=intent)
 
-        next_effect = dict(effect)
-        next_effect["controller"] = controller
-        next_effect["source_ref"] = source_ref
-        if source_object_id:
-            next_effect["source_object_id"] = source_object_id
+        next_effect = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         next_effect["target_ref"] = target_ref
         next_effect["stage"] = "choose_card"
         next_effect["search_library"] = search_library

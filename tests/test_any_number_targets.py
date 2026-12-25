@@ -10,11 +10,8 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_cardinality import (AnnouncedTargetCardinality,ANY_NUMBER_TARGET_CAPABILITY as CAP,
     bind_any_number_target_schema,selected_target_count_descriptor,resolve_selected_target_count)
 from quorune.target_count_cost_model import TARGET_COUNT_COST_CAPABILITY as COST_CAP,FixedManaPerTargetCostSpec

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR605/608: public amounts after costs and source LKI."""
 
@@ -271,6 +272,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):default_fixed_mana_ability_registry().validate({**descriptor,**delta})
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class PublicQuantityManaRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
@@ -286,12 +288,6 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
     prepare = InheritedNativeFixture.prepare
     priority = InheritedNativeFixture.priority
     cast = InheritedNativeFixture.cast

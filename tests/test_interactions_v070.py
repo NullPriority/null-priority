@@ -17,6 +17,7 @@ from quorune.turn_step_owner import TURN_STEPS
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
+    keep_all_and_clear_pending,
     reset_session_checkpoint_and_logs,
 )
 
@@ -53,9 +54,7 @@ class InteractionKernelTests(unittest.TestCase):
             config=config,
             prepared_rules=self._prepared_rules_by_players[2],
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
+        keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         return session
 
     @staticmethod
@@ -514,10 +513,7 @@ class InteractionKernelTests(unittest.TestCase):
                 auto_pass_empty_priority=True,
             ),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         pact = self.card(engine, "Pact of Negation", "A")
         target = self.put_spell_on_stack(
             engine,

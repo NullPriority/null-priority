@@ -41,6 +41,7 @@ from tests.capability_registry_support import load_trusted_registry
 from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -393,10 +394,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         engine = session.engine
         for symbol in ("B", "C", "G", "R", "U", "W"):
             engine.state.players["A"].mana_pool[symbol] = mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_passes = []
         engine.state.pending_decision = None
         engine.state.priority_player = None

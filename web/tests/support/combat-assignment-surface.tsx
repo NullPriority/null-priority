@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
-import { ContextualDecision } from "../../src/ContextualDecision";
-import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
-import type { LegalAction } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { ContextualDecision } from "../../src/ContextualDecision.tsx";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface.tsx";
+import type { LegalAction } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 const creatureFaces = [
   ["09ff28b1", "Gravecrawler", 2, 1], ["0c23fefe", "Bloom Tender", 2, 2],

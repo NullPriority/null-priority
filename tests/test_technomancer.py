@@ -13,7 +13,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.power_sacrifice_model import ENTRY_SACRIFICE_POWER_TREASURE_CAPABILITY, ENTRY_SACRIFICE_POWER_TREASURE_FIELD
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_artifact_sacrifice_return import ARTIFACT_SACRIFICE_X_CAPABILITY
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 
 
 class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):

@@ -519,7 +519,6 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = TemporaryDirectory()

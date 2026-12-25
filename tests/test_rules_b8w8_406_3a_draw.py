@@ -44,7 +44,7 @@ from quorune.zone_object_state import (
 )
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import make_duel_session as _make_duel_session
-from engine_advance_support import enter_main_and_find_simple_creature
+from engine_advance_support import enter_main_and_find_simple_creature, keep_all_and_clear_pending
 
 
 def _make_duel(db, mishra, zimone, seed: int) -> CommanderSession:
@@ -370,10 +370,7 @@ class RulesB8W8Tests(unittest.TestCase):
         session = make_session(
             self.db, self.mishra, self.zimone, players=4, seed=880202, auto_pass_empty=False
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
 
         land = _move_land_to_exile(engine, "A")
         mark_library_card_exiled_face_down(land, viewer="A")

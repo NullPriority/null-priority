@@ -1,5 +1,4 @@
 """Command-zone cast trigger grants haste to the original spell and draws two."""
-from collections.abc import Mapping
 from _quorune_rules_native import native_tyvar_elf_emblem
 from ..replacement.immutable import FrozenMap
 from .rdup_5_common import is_closed_native_program

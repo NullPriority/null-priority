@@ -19,7 +19,6 @@ from quorune.compiler.program_generation import register_generated_programs
 from quorune.compiler.ability_keyword_fragment_model import (
     AbilityKeywordFragmentLowering,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.projection import StateProjector

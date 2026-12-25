@@ -29,6 +29,7 @@ from test_controller_creature_keyword_absence import register_card
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
 import test_state_based_destination_replacements as replacement_controls
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
@@ -97,13 +98,9 @@ class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(bound_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class CommittedDestructionFollowupNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_actions.BoundEffectProgramRuntimeTests.session
-    add = bound_actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_actions.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_actions.BoundEffectProgramRuntimeTests.replay
     priority = composition_controls.CompositionCommanderDepartureTests.priority
     cast = composition_controls.CompositionCommanderDepartureTests.cast
     assert_closed = composition_controls.CompositionCommanderDepartureTests.assert_closed

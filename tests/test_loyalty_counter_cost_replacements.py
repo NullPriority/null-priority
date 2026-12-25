@@ -47,7 +47,11 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import reset_session_checkpoint_and_logs, set_phase_step
+from engine_advance_support import (
+    keep_all_and_clear_pending,
+    reset_session_checkpoint_and_logs,
+    set_phase_step,
+)
 
 
 def descriptor(
@@ -476,10 +480,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"

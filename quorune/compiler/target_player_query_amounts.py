@@ -4,7 +4,7 @@ from . import regex_working_set as re
 from .descriptor_template_common import player_target_schema
 from .fixed_numbers import FIXED_COUNT_PATTERN,fixed_number
 from .query_characteristic_templates import query_characteristic_quantity
-from ..query_effect_amount_model import PublicQueryAmountSpec,PublicQueryAmountError
+from ..query_effect_amount_model import PublicQueryAmountSpec
 from ..target_player_query_amount_model import (
     TARGET_PLAYER_QUERY_AMOUNT_MECHANIC, TargetPlayerQueryAmountSpec, target_player_creature_count_amount,
 )

@@ -11,7 +11,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.controlled_subtype_damage_batch import TRAMPLE_CAPABILITY, TRAMPLE_EVENT
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document

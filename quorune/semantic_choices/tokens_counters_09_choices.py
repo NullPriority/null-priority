@@ -101,6 +101,7 @@ from .semantic_choice_helpers_01 import (
 )
 from .semantic_choice_helpers_02 import reject_auto_continue_response
 from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import shared_unpack_continuation_actor
 
 
 # === p2_b1_15_choices ===
@@ -296,9 +297,7 @@ class DenryKlinEntersWithChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_45_version") != 1
@@ -527,9 +526,7 @@ class ExoticPetsChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         token_refs = effect.get("_token_refs")
         remaining = effect.get("_remaining_counter_kinds")
         raw_assignments = effect.get("_assignments") or ()

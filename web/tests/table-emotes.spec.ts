@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { startRoomGame } from "./support/startup";
-import { enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { createRoomAndJoinSeatB, enter as enterGuest, submitPrivateDeck } from "./support/tableAuth.ts";
 
 async function enter(page: Page, name: string, route = "/") {
   await enterGuest(page, name, { route, exact: true });
@@ -47,14 +47,7 @@ test("@browser-lifecycle table emotes keep mute preferences private and spectato
     for (const context of contexts) await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     const [host, pilot, observer] = await Promise.all(contexts.map((context) => context.newPage()));
     await Promise.all([enter(host, "Emote host"), enter(pilot, "Emote pilot")]);
-    await host.getByTestId("room-size").selectOption("2");
-    await host.getByLabel("Table visibility").selectOption("public");
-    await host.getByTestId("create-room").click();
-    const invite = await host.getByTestId("room-invite").textContent();
-    expect(invite).toBeTruthy();
-    await pilot.getByTestId("invite-code").fill(invite!);
-    await pilot.getByTestId("seat-select").selectOption("B");
-    await pilot.getByTestId("join-room").click();
+    await createRoomAndJoinSeatB(host, pilot, { publicTable: true });
     await Promise.all([deck(host, "Yargle and Multani", "Swamp"), deck(pilot, "Adeline, Resplendent Cathar", "Plains")]);
     await startRoomGame(host);
     await expect(host.getByTestId("connection-label")).toHaveText("Connected");

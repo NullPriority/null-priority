@@ -36,6 +36,7 @@ from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalog
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 ATTACK = "Whenever this creature attacks while saddled, it gets +1/+2 and gains flying until end of turn."
@@ -158,13 +159,9 @@ class SaddleCompilerTests(unittest.TestCase):
                     self.assertNotEqual("exact", self.compile(text).status)
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class SaddleNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound.BoundEffectProgramRuntimeTests.session
-    add = bound.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     prepare = actions.SelfPublicZoneRuntimeTests.prepare
     cast = actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = actions.SelfPublicZoneRuntimeTests.assert_closed

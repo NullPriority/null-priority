@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Guest } from "../src/api";
+import type { Guest } from "../src/api.ts";
 
 test("@browser-lifecycle @T04 normalizes a tabletop invite and restores it after canceled and linked Discord returns", async ({ page }) => {
   const invite = "A".repeat(24);

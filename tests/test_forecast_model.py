@@ -74,7 +74,7 @@ class ForecastModelTests(unittest.TestCase):
         rows = (row('white', ('W',)), row('blue', ('U',)), row('both', ('W', 'U')), row('other', ('G',)),
             row('foreign', ('W',), controller='B', owner='B'), row('tapped', ('U',), tapped=True), row('artifact', ('W',), types=('artifact',)), row('phased', ('U',), phased_out=True))
         self.assertEqual({'white', 'blue', 'both'}, {r.ref for r in query_objects(rows, cost.bound_predicate('A', 'source'))})
-        from quorune.rules.activation_costs import FixedTapActivationCost, FixedTapActivationCostError
+        from quorune.rules.activation_costs import FixedTapActivationCostError
         with self.assertRaises(FixedTapActivationCostError):replace(cost, predicate=replace(cost.predicate, colors_any=(), colors_all=('W','U')))
         mutant = replace(cost.bound_predicate('A', 'source'), colors_any=(), colors_all=('W','U'))
         with self.assertRaises(AssertionError):self.assertEqual({'white', 'blue', 'both'}, {r.ref for r in query_objects(rows, mutant)})

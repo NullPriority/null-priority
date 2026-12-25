@@ -33,7 +33,7 @@ from quorune.semantic_runtime import SurveilLibraryIntent
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from common import assert_saved_fixture_replay
 from card_setup_support import register_fixture_card
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import keep_all_and_clear_pending, reset_session_checkpoint_and_logs
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -225,10 +225,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
             auto_pass_empty=True,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None

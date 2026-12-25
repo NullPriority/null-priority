@@ -6,7 +6,7 @@ from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_fr
 from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from .condition_schema_common import combat_player_damage_condition
 
 

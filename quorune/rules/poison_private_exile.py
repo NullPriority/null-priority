@@ -1,5 +1,4 @@
 """Opponent poison qualification over the canonical private library exile owner."""
-from collections.abc import Mapping
 from _quorune_rules_native import native_poison_private_exile_owners
 from ..continuous_effect_state import ResolutionEffectSource
 from ..controller_creature_keyword_absence import is_controller_end_step_schedule
@@ -8,7 +7,7 @@ from ..opponent_library_exile_model import (
     EACH_OPPONENT_TOP_EXILE_CAPABILITY, EACH_OPPONENT_TOP_EXILE_OPERATION, POISON_PRIVATE_TOP_EXILE_VERSION as VERSION,
     poison_private_top_exile_effect as effect,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from .private_opponent_top_exile import FIELD, PrivateTopExileBatch
 from ..opponent_library_exile_model import PRIVATE_BOTTOM_CAPABILITY, PRIVATE_BOTTOM_VERSION, private_bottom_effect
 

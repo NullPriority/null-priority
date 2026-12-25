@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { CodexSeatConfiguration, Room, Seat } from "../src/api";
+import type { CodexSeatConfiguration, Room, Seat } from "../src/api.ts";
 
 const roomId = "b".repeat(32);
 const owner = "1".repeat(32);

@@ -28,7 +28,7 @@ from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import pass_session_until
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 DRAW_CAPABILITY = "zone.draw.library_to_hand"
@@ -498,10 +498,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
         engine.state.players["A"].turns_begun = 1
         source.acquired_control_turn_count = 0
         engine.state.players["A"].mana_pool["C"] = mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
 

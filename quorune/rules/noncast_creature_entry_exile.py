@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
 from ..replacement.immutable import thaw_value
 from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..replacement.operations import SetField
@@ -13,7 +11,6 @@ from ..replacement.operations import SetField
 
 from ..replacement_shield_model import (
     NONCAST_CREATURE_ENTRY_EXILE_CAPABILITY,
-    NONCAST_CREATURE_ENTRY_EXILE_KIND,
     ResolvedNoncastCreatureEntryExile,
 )
 

@@ -434,7 +434,6 @@ class QualifiedDeathRiderInteractionTests(DeathCastPermissionFixture,unittest.Te
 
     def test_actual_intrinsic_and_gisa_permissions_choose_different_entry_results_and_quota_use(self):
         from quorune.death_cast_permission_model import DEATH_CAST_CHOICE_FIELD
-        from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_FIELD
         for intrinsic in (True,False):
             with self.subTest(intrinsic=intrinsic):
                 s=self.session(400721210+intrinsic);source=self.add(s.engine,'Undead Sprinter',zone='graveyard')

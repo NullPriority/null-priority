@@ -19,6 +19,7 @@ from quorune.trigger_participation import TriggerMultiplierSpec,TriggerMultiplie
 from quorune.rules.trigger_participation_queries import participation_rule_matches
 from quorune.rules.trigger_participation_runtime import typed_trigger_participations
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def card(ref='SOURCE',controller='A',zone='battlefield'):
@@ -408,12 +409,9 @@ class TypedTriggerParticipationOwnerTests(unittest.TestCase):
             self.assertTrue(any(capability in blocker for blocker in binding['blockers']))
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class TypedTriggerParticipationNativeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     order_triggers=counter_witnesses.CounterPlacementEventRuntimeTests.order_triggers
 
     @classmethod

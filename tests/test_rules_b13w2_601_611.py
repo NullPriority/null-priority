@@ -80,7 +80,7 @@ from quorune.semantic_runtime.battlefield_blitz import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from common import assert_saved_fixture_replay
-from engine_advance_support import set_phase_step
+from engine_advance_support import keep_all_and_clear_pending, set_phase_step
 
 
 ALL_IN_GAME_ZONES = (
@@ -144,10 +144,7 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"

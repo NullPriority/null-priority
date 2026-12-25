@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_04 import (
     shared_card_ref as _card_ref,
 )
 from .semantic_runtime_helpers_10 import (
-    shared_effective_type_line,
+    shared_resolve_effective_type_line,
     shared_zone_list,
 )
 
@@ -184,7 +184,7 @@ def _ensure_card_counters(card: Any) -> dict[str, int]:
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_effective_type_line(
+    return shared_resolve_effective_type_line(
         host_or_query, card, sources=("eff_fn", "tl_fn", "card"),
         eff_data_fn=_effective_card_data, type_line_fn=_card_type_line,
     )

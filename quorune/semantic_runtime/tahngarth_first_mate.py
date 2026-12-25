@@ -49,7 +49,7 @@ from .semantic_runtime_helpers_01 import (
 )
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield
-from .semantic_runtime_helpers_10 import shared_active_seats
+from .semantic_runtime_helpers_10 import shared_filtered_active_seats
 
 TAHNGARTH_NAME = "Tahngarth, First Mate"
 TAHNGARTH_TEMPLATE_ID = "tahngarth-first-mate-attack-hand-off-v1"
@@ -95,7 +95,7 @@ TAHNGARTH_FIRST_MATE_INTENT_TYPES = (TahngarthFirstMateIntent,)
 
 
 def _active_seats(host_or_query: Any, state: Any) -> set[str]:
-    return shared_active_seats(host_or_query, state, filter_eliminated=True, filter_in_game=True, stringify=False, return_type=set)
+    return shared_filtered_active_seats(host_or_query, state, filter_eliminated=True, filter_in_game=True, stringify=False, return_type=set)
 
 
 def _resolve_source_card(

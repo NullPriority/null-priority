@@ -55,6 +55,7 @@ from stack_item_support import pass_session_until
 from engine_advance_support import (
     grant_priority_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -636,10 +637,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(target.object_id, source.attached_to)
         engine.state.players["A"].mana_pool.update({"C": 1, "W": 1})
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine._grant_priority("A")
         engine.pump()
         return source, target
@@ -765,10 +763,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             target.logical_object_id,
             snapshot.attached_object.logical_object_id,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
         self.pass_until(session, lambda: not engine.state.stack)

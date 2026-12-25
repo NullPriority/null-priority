@@ -26,6 +26,11 @@ from ..turn_history import current_turn_history_events
 from .semantic_runtime_helpers_09 import (
     shared_legal_battlefield_creatures,
 )
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_player_stats,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b4_15_runtime ===
@@ -150,12 +155,9 @@ def hurl_through_hell_permissions(
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
     """Return all recorded Hurl Through Hell exile-cast permissions for ``actor``."""
-    state = _resolve_state(state_or_host)
-    player_state = state.players.get(actor)
-    if player_state is None:
-        return ()
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, Mapping):
+    state, player_state = shared_resolve_state_player(state_or_host, actor, _resolve_state)
+    stats = shared_player_stats(player_state)
+    if stats is None:
         return ()
     entries = stats.get(HURL_THROUGH_HELL_STATS_KEY, ())
     if not isinstance(entries, (list, tuple)):
@@ -349,10 +351,7 @@ def bind_p2_b4_15_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_15_OPS:
         return None
-    if raw_effect.get("p2_b4_15_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_15_version for {op}")
-
-    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_15_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     return bound
 
 
@@ -823,10 +822,7 @@ def bind_p2_b4_23_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_23_OPS:
         return None
-    if raw_effect.get("p2_b4_23_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_23_version for {op}")
-
-    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_23_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     return bound
 
 

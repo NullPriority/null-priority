@@ -54,7 +54,7 @@ def _reduce_permanent_counter(
     return None
 
 
-def shared_apply_damage_to_permanent(
+def shared_apply_noncombat_damage_to_permanent(
     card: Any,
     amount: int,
     types: Sequence[str] | set[str] | frozenset[str],
@@ -369,7 +369,7 @@ def shared_deterministic_shuffle(
     return out
 
 
-def shared_source_identity_for_item(
+def shared_resolve_item_source_identity(
     host: Any,
     item: Any,
     *,
@@ -414,7 +414,7 @@ def shared_source_identity_for_item(
     return source_oid, source_logical, source_ref
 
 
-def shared_emit_log_event(
+def shared_log_or_append_state_event(
     sink: Any,
     actor: str,
     code: str,
@@ -663,7 +663,7 @@ def shared_player_is_in_game(state: Any, seat: str) -> bool:
     return bool(getattr(pstate, "in_game", True))
 
 
-def shared_legal_opponent_seats(
+def shared_other_seats_in_order(
     active_seat_order: Sequence[str],
     controller: str,
 ) -> tuple[str, ...]:

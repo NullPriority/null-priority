@@ -17,15 +17,12 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
+@bind_witness_methods(controls.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class SourceBlockPairRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.BoundEffectProgramRuntimeTests.session
-    add = controls.BoundEffectProgramRuntimeTests.add
-    checkpoint = controls.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = controls.BoundEffectProgramRuntimeTests.resolve
-    replay = controls.BoundEffectProgramRuntimeTests.replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='block-pair.sqlite3',

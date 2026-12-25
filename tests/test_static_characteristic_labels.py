@@ -15,6 +15,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class StaticCharacteristicLabelCompilerTests(unittest.TestCase):
@@ -87,6 +88,7 @@ class StaticCharacteristicLabelCompilerTests(unittest.TestCase):
                 self.assertIn('trust_basis:unresolved',binding['blockers'])
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class StaticCharacteristicLabelRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -94,12 +96,6 @@ class StaticCharacteristicLabelRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/static-characteristic-labels.json'],path)
         finish_bound_native_database(cls, path, deck_name='Static labels')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_cryptothrall_cast_grants_current_other_artifacts_and_replays(self):
         session=self.session(298001);engine=session.engine

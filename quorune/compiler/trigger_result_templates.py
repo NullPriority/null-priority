@@ -3,8 +3,6 @@ from __future__ import annotations
 from .counter_trigger_results import (
     accepts_counter_bearing_event_result as accepts_counter_bearing_event_result,
     accepts_counter_binding_result as accepts_counter_binding_result,
-    accepts_closed_typed_counter_result as accepts_closed_typed_counter_result,
-    bound_attack_reflexive_result_is_closed as bound_attack_reflexive_result_is_closed,
 )
 from .opponent_event_mana_templates import opponent_event_mana_result
 

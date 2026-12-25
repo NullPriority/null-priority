@@ -122,6 +122,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys
+from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 # === p2_b1_25_choices ===
@@ -415,9 +416,7 @@ class RenegadeSilentEndStepChoiceHandler:
         effect, player, candidates = shared_require_continuation_player_and_candidates(
             continuation, query, error_message="Renegade Silent continuation is invalid",
         )
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose up to one creature you don't control")
+        selected = shared_selected_max_one(response, "Choose up to one creature you don't control")
         reason = str(
             continuation.semantic_frame.label
             if hasattr(continuation.semantic_frame, "label")

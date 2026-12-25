@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.spell_additional_cost_templates import fixed_zone_change_additional_cost_template,fixed_alternative_additional_cost_template
 from scripts.build_test_database import build_fixture_database
 import test_colorless_nonland_targets as controls

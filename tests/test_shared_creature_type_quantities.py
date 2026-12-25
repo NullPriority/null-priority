@@ -362,7 +362,6 @@ class SharedTypeLibraryChoiceTests(unittest.TestCase):
         return SharedTypeLibraryResult(({"op":"life","player":"$controller","delta":4},),("cr-119-life",))
 
     def context(self, *, types=("elf",), empty=False):
-        from types import SimpleNamespace
         from quorune.semantic_choices.context import SnapshotSemanticChoiceQuery,SemanticChoiceContext
         from quorune.replacement.immutable import FrozenMap
         from quorune.object_query import ObjectQueryResult
@@ -424,7 +423,6 @@ class SharedTypeLibraryChoiceTests(unittest.TestCase):
     def test_changed_top_incarnation_and_foreign_actor_or_tampered_stage_fail_closed(self):
         from quorune.semantic_choices.shared_type_library import SharedTypeLibraryHandler
         from quorune.semantic_choices.model import SemanticChoiceError
-        from quorune.replacement.immutable import FrozenMap
         h=SharedTypeLibraryHandler();context,top=self.context()
         first=h.prepare(self.result().effect(player="A"),context)
         looked=h.complete(self.continuation(first.continuation_effect),{"choice":"look"},context.query)
@@ -630,7 +628,7 @@ class SharedTypeLibraryNativeFixture(InheritedNativeFixture):
 
 class SharedTypeLibraryNativeTests(SharedTypeLibraryNativeFixture,unittest.TestCase):
     def test_eleven_originals_bind_whole_normally_and_freeplay_neighbor_stays_residual(self):
-        from quorune.card_programs import compile_card_program,bind_card_program_runtime
+        from quorune.card_programs import bind_card_program_runtime
         names=("Pyroclast Consul","Winnower Patrol","Sensation Gorger","Waterspout Weavers",
                "Ink Dissolver","Mudbutton Clanger","Squeaking Pie Grubfellows","Wolf-Skull Shaman",
                "Wandering Graybeard","Kithkin Zephyrnaut","Nightshade Schemers")

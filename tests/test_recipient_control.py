@@ -238,7 +238,6 @@ class RecipientControlModelTests(unittest.TestCase):
 
     def test_untargeted_choice_is_controller_owned_live_opponent_scoped_and_incarnation_bound(self):
         from quorune.semantic_choices.control_recipient import ControlRecipientChoiceHandler
-        from quorune.replacement.immutable import FrozenMap
         holder={'logical':'gift@1'}
         query=SimpleNamespace(seats=tuple('ABCD'),active_seats=tuple('ACD'),
             object=lambda ref,**kw:SimpleNamespace(logical_object_id=holder['logical']))

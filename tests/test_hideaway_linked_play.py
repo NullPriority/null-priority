@@ -13,12 +13,10 @@ from unittest.mock import patch
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.hideaway_model import HIDEAWAY_PLAY_OPERATION, HIDEAWAY_SELECTION_VERSION, hideaway_selection_effect
 from quorune.library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION, random_revealed_creature_entry_effect
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.land_play_permissions import land_play_permission_options
 from quorune.rules.library_selection_capability_shapes import fixed_library_selection_node_capabilities
 from quorune.zone_object_state import face_down_exile_viewers

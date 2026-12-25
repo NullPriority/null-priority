@@ -1,7 +1,6 @@
 """Closed batch trigger owner for cards exiled from hand or permanents exiled from the battlefield."""
 
 from collections import Counter
-from collections.abc import Mapping
 
 from ..replacement.immutable import FrozenMap
 

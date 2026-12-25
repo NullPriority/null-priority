@@ -8,10 +8,7 @@ from copy import deepcopy
 import json,os,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_token_article_composition as controls
 from quorune.rules.evidence_storage import read_evidence_document

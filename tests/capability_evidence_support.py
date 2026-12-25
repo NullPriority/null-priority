@@ -6,10 +6,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from quorune.rules.capabilities import (
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests
@@ -17,16 +14,6 @@ from scripts.update_capability_evidence import build_index, discover_tests
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_DOCUMENT_RELPATH = Path("quorune/rules/capability-registry.json")
 DECLARATIONS_DOCUMENT_RELPATH = Path("platform/capability-evidence-declarations.json")
-
-
-def load_capability_evidence_context(
-    root: Path = DEFAULT_ROOT,
-) -> tuple[dict[str, Any], Any, set[str]]:
-    """Return ``(registry_document, declarations_document, discovered_test_ids)``."""
-    raw = read_capability_registry_document(root / REGISTRY_DOCUMENT_RELPATH)
-    declarations = read_evidence_document(root / DECLARATIONS_DOCUMENT_RELPATH)
-    discovered_test_ids = set(discover_tests(root).values())
-    return raw, declarations, discovered_test_ids
 
 
 def build_verified_capability_registry(

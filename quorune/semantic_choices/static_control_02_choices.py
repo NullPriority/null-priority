@@ -97,6 +97,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
 )
 from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .semantic_choice_helpers_03 import shared_bind_continuation_source
 
 
 # === p2_b4_53_choices ===
@@ -744,11 +745,9 @@ class FiresOfInventionRestrictionChoiceHandler:
         )
         is_your_turn = _resolve_is_your_turn(host_or_query, controller, effect, item)
         spells_cast = _resolve_spells_cast_this_turn(host_or_query, controller, effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["is_your_turn"] = is_your_turn
         cont["spells_cast_this_turn"] = spells_cast
         return automatic_preparation(
@@ -824,11 +823,9 @@ class FiresOfInventionFreeCastChoiceHandler:
         is_your_turn = _resolve_is_your_turn(host_or_query, controller, effect, item)
         spells_cast = _resolve_spells_cast_this_turn(host_or_query, controller, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["card_ref"] = card_ref
         if mana_value is not None:
             cont["mana_value"] = mana_value
@@ -983,11 +980,9 @@ class LuckyCloverChoiceHandler:
         spell_ref, spell_label, eligible, orig_targets, legal_targets = (
             _resolve_adventure_spell_info(host_or_query, effect, item)
         )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["spell_ref"] = spell_ref
         cont["spell_label"] = spell_label
         cont["is_adventure_eligible"] = eligible

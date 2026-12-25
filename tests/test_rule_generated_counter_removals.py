@@ -23,7 +23,7 @@ from quorune.state_based_execution import (
 from quorune.tap_state import TapStateError, untap_permanent
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
-from engine_advance_support import enter_main_grant_and_reset_checkpoint
+from engine_advance_support import enter_main_grant_and_reset_checkpoint, keep_all_and_clear_pending
 
 
 class CounterRemovalTransactionTests(unittest.TestCase):
@@ -436,10 +436,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
             players=4,
             seed=7045105,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         card = self.counter_token(
             engine,
             "A",

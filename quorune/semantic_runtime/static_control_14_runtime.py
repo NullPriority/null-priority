@@ -24,6 +24,10 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_logical_incarnation_613ac2d5 as _logical_incarnation
 from .semantic_runtime_helpers_05 import shared_roll_fixed_die_result
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b3_15_runtime ===
@@ -642,8 +646,7 @@ def revivify_eligible_creatures(
 ) -> tuple[Any, ...]:
     """Return creature cards in ``controller``'s graveyard that were put there
     from the battlefield this turn, sorted by ``object_id``."""
-    state = _resolve_state(host_or_query)
-    player_state = state.players.get(controller)
+    state, player_state = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player_state is None:
         return ()
     graveyard = tuple(player_state.zones.get("graveyard", ()))
@@ -756,10 +759,7 @@ def bind_p2_b4_16_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_16_OPS:
         return None
-    if raw_effect.get("p2_b4_16_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_16_version for {op}")
-
-    bound = shared_bind_item_card_actor_source_ref(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b4_16_version", op=op, bind_fn=shared_bind_item_card_actor_source_ref)
     return bound
 
 

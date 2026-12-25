@@ -24,6 +24,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_temporary_keyword_removal as turn_controls
 from native_database_fixture import native_database_teardown
+from engine_advance_support import start_precombat_main
 
 
 class AttachmentFollowupCompilerTests(unittest.TestCase):
@@ -193,10 +194,7 @@ class AttachmentFollowupRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()

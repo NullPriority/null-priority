@@ -3,17 +3,15 @@ from __future__ import annotations
 """Compile both source-bound Overload bodies before admitting either one."""
 
 from . import regex_working_set as re
-from dataclasses import asdict
 from ..overload_model import (
-    FixedManaOverloadSpec, OVERLOAD_CAPABILITY, OVERLOAD_FIELD, OVERLOAD_BOUNDARY,
-    OVERLOAD_NORMAL, OVERLOAD_PAID, overload_body_fingerprint,
+    FixedManaOverloadSpec,
+    overload_body_fingerprint,
     overloaded_rules_text,
 )
 from ..util import mana_cost_to_vector
 from .paired_spell_faces import paired_spell_face
 from ..spell_text_variants import SpellTextVariantKind
 from .gated_node import build_residual_keyword_node
-from .ir_model import OracleFaceIR, SourceSpan
 
 
 _COST = re.compile(r'^Overload (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)\.?$', re.I)

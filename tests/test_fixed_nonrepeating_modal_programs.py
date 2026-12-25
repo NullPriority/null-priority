@@ -33,7 +33,7 @@ from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -321,10 +321,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
     @staticmethod
     def prepare_priority(session, *, mana: dict[str, int]):
         engine = session.engine
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")
         engine.pump()
@@ -445,10 +442,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             controller="B",
             log=False,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         self.assertTrue(engine._stabilize())
         self.assertEqual(
             "state.commander_zone",
@@ -591,10 +585,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             controller="B",
             log=False,
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.move_card(
             source.object_id,
             "battlefield",

@@ -17,7 +17,6 @@ from native_database_fixture import native_database_teardown
 import test_life_gain_prohibitions as native
 from quorune import stack_counter as stack_counter_module
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.projection import StateProjector

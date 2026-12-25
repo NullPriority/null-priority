@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 
-from ..continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
 from ..replacement.model import ReplacementClass, ReplacementEffect
 from ..replacement.operations import SetField
 
 
 from ..replacement_shield_model import (
     COSMIC_INTERVENTION_CAPABILITY,
-    COSMIC_INTERVENTION_KIND,
     COSMIC_INTERVENTION_RETURN_FIELD,
     ResolvedTurnControlledGraveyardExileReturn,
 )

@@ -78,7 +78,7 @@ from .game_deck_routes import register_game_deck_routes
 from .game_event_routes import register_game_event_routes
 from .game_recap_routes import register_game_recap_routes
 from .game_recaps import initialize_game_recaps
-from .game_reconnect_presence import BrowserGameReconnect as BrowserGameReconnect, GameReconnectPresence
+from .game_reconnect_presence import GameReconnectPresence
 from .game_performance import GamePerformance
 from .game_performance_routes import register_game_performance_routes
 from .game_response_time_routes import register_game_response_time_routes
@@ -115,8 +115,8 @@ from .resident_commands import ResidentCommands
 from .request_body_limit import RequestBodyLimit
 from .request_auth import (
     COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders, StrictModel,
-    TAB_HEADER_NAME, TAB_ID_RE, TAB_PROTOCOL_PREFIX,
-    _bearer, _csrf, _guest, _request_tab_id, _runtime, _tab_cookie_name, _translate_store_error, _websocket_origin_allowed,
+    TAB_HEADER_NAME,
+    _bearer, _csrf, _guest, _request_tab_id, _runtime, _translate_store_error, _websocket_origin_allowed,
 )
 from .spectator_admission_routes import register_spectator_admission_routes
 from .spectator_delay import SpectatorDelay, may_publish_public_spectator_result

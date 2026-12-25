@@ -4,9 +4,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import unittest
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 import test_ability_source_counter_targets as native
 from native_database_fixture import native_database_teardown
 

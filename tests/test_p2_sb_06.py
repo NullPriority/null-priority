@@ -527,7 +527,6 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
 
     def test_shaun_ltb_exiles_all_controlled_synth_tokens_only(self) -> None:
         from quorune.semantic_runtime.intents import ZoneMoveIntent
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
         session, _ = _build_session(self.db, 2026122063)
         engine = session.engine
@@ -733,14 +732,7 @@ class P2Sb06AdmiralBrassEngineTests(unittest.TestCase):
         cls.db = _open_sb06_db()
 
     def test_admiral_brass_reanimates_pirate_with_finality_base_4_4_and_haste(self) -> None:
-        from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
-        from quorune.continuous_effect_state import (
-            ResolutionContinuousComponent,
-            ResolutionEffectSource,
-            create_resolution_continuous_effect_components,
-        )
         from quorune.destruction import destroy_permanent_refs
-        from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
         session, _ = _build_session(self.db, 2026122067)
         engine = session.engine

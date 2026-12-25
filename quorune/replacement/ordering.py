@@ -14,7 +14,6 @@ from .model import (
     ReplaceableEvent,
     ReplacementBatchChoice,
     ReplacementBatchProgress,
-    ReplacementChoice,
     ReplacementEffect,
     ReplacementEffectError,
     ReplacementEventBatch,

@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_10 import shared_active_seat
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -171,9 +172,7 @@ def _create_beast_tokens(
 ) -> tuple[str, ...]:
     if count <= 0:
         return ()
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player_state = players.get(controller)
+    state, player_state = shared_resolve_state_player(sink, controller, _resolve_state)
     if player_state is None:
         return ()
     bf = (getattr(player_state, "zones", None) or {}).setdefault("battlefield", [])
@@ -289,8 +288,7 @@ def bind_p2_b4_27_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_27_OPS:
         return None
-    if raw_effect.get("p2_b4_27_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_27_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_27_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 

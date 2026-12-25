@@ -843,8 +843,6 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
 class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
-        from quorune.rules.capabilities import load_default_capability_registry
 
         cls.temporary = tempfile.TemporaryDirectory()
         folder = Path(cls.temporary.name)

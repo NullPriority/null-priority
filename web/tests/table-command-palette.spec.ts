@@ -1,5 +1,5 @@
 import { expect, test, type Response } from "@playwright/test";
-import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest";
+import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest.ts";
 
 test("@browser-rules the command palette opens real choices and respects projection scope", async ({ browser }, info) => {
   test.setTimeout(240_000);

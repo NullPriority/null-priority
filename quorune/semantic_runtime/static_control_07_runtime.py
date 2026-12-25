@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
 from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b2_36_runtime ===
@@ -1260,8 +1261,7 @@ def bind_p2_b3_60_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_60_OPS:
         return None
-    if raw_effect.get("p2_b3_60_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_60_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_60_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)

@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import copy
-import os
 from pathlib import Path
 import unittest
 
 from common import load_assets, make_session, register_current_fixture_programs, set_fixture_turn, resolve_pinned_card_db
 from common import minimal_card_record
-from quorune.carddb import CardDatabase, CardRecord
+from quorune.carddb import CardDatabase
 from quorune.combat_evasion import CombatantEvasionCharacteristics, combat_evasion_verdict
 from quorune.commander_cast_counts import command_zone_tax, physical_cast_count, record_commander_cast
 from quorune.errors import GameRuleError

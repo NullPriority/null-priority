@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR400/608/303: exact private candidates and selected incarnation."""
 
@@ -83,6 +84,7 @@ class HandEntryExpansionCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',ir.status,text)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class HandEntryExpansionRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -90,12 +92,6 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/hand-entry-expansion-cards.json',ROOT/'tests/fixtures/riot-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Hand entry witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_gateway_offers_only_historic_permanents_and_enters_selected_artifact(self):
         session=self.session(287001);engine=session.engine
@@ -283,14 +279,9 @@ class HandEntryExpansionRuntimeTests(unittest.TestCase):
         self.replay(resumed,load=True)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class SpelunkingRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    ready = witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

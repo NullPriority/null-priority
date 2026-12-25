@@ -66,11 +66,36 @@ def shared_bind_continuation_source(
     effect: TypingMapping[str, Any],
     controller: Any,
     source_ref: Any,
+    *,
+    source_object_id: Any = None,
 ) -> dict[str, Any]:
     continuation = dict(effect)
     continuation["controller"] = controller
     continuation["source_ref"] = source_ref
+    if source_object_id:
+        continuation["source_object_id"] = source_object_id
     return continuation
+
+
+def shared_unpack_continuation_actor(
+    continuation: Any,
+    query: Any = None,
+) -> tuple[Any, Any]:
+    del query
+    effect = continuation.effect
+    return effect, effect.get("_actor")
+
+
+def shared_selected_max_one(
+    response: TypingMapping[str, Any],
+    error_message: str,
+    *,
+    key: str = "cards",
+) -> Any:
+    selected = response.get(key, ())
+    if not isinstance(selected, (list, tuple)) or len(selected) > 1:
+        raise SemanticChoiceError(error_message)
+    return selected
 
 
 def shared_choice_source_binding_and_target(

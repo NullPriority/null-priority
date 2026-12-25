@@ -48,6 +48,7 @@ from ..continuous_effect_state import (
 from ..rules.p2_common import apnap_order, mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -109,8 +110,7 @@ def is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 def graveyard_creature_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return refs of all creature cards currently in ``seat``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(seat)
+    state, player = shared_resolve_state_player(host_or_query, seat, _resolve_state)
     if player is None:
         return ()
     gy = player.zones.get("graveyard")
@@ -247,8 +247,7 @@ def bind_p2_b4_09_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_09_OPS:
         return None
-    if raw_effect.get("p2_b4_09_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_09_version for op={op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_09_version", op, op_label="op=", repr_op=True)
     controller = getattr(item, "controller", None) or raw_effect.get("_actor")
     if type(controller) is not str or not controller:
         raise SemanticNodeError(f"Missing controller when binding op={op!r}")

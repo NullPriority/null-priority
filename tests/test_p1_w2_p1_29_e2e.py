@@ -48,6 +48,7 @@ from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
 from native_database_fixture import native_database_teardown
 from session_fixture_support import install_pinned_db_lookup as _install_pinned_db_lookup
 from tests.engine_card_fixture_support import place_state_card
+from engine_advance_support import keep_all_and_clear_pending
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -89,10 +90,7 @@ def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
             auto_pass_empty_priority=False,
         ),
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
+    engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
     engine.state.active_player = "A"
     engine.state.priority_player = "A"
     engine.state.phase = "combat"

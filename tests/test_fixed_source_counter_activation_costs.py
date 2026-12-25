@@ -29,6 +29,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session, pass_session_until
+from engine_advance_support import start_precombat_main
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -270,10 +271,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         engine = session.engine
         for symbol in ("B", "C", "G", "R", "U", "W"):
             engine.state.players["A"].mana_pool[symbol] = players_mana
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None

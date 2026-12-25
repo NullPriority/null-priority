@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { GameMenu } from "../../src/GameMenu";
+import { GameMenu } from "../../src/GameMenu.tsx";
 
 export function mountGameMenuSurface() {
   const node = document.createElement("div");

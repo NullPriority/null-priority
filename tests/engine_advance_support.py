@@ -26,6 +26,17 @@ def set_phase_step(
     engine.state.step = step
 
 
+def start_precombat_main(
+    engine: Any,
+    active_player: str = "A",
+) -> None:
+    """Set active player, mark game started, and enter precombat main phase."""
+    engine.state.active_player = active_player
+    engine.state.started = True
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+
+
 def reset_session_checkpoint_and_logs(
     session: Any,
     state: Any,
@@ -37,6 +48,19 @@ def reset_session_checkpoint_and_logs(
     session.decisions.clear()
 
 
+def keep_all_and_clear_pending(
+    session: Any,
+    *,
+    keep_all_fn: Callable[[Any], Any],
+) -> Any:
+    """Keep all mulligans, invalidate current permissions, and clear pending decision."""
+    keep_all_fn(session)
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    return engine
+
+
 def keep_all_and_reset_priority(
     session: Any,
     *,
@@ -44,10 +68,7 @@ def keep_all_and_reset_priority(
     clear_passes: bool = False,
 ) -> Any:
     """Keep all mulligans, invalidate current permissions, and clear priority."""
-    keep_all_fn(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
+    engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all_fn)
     engine.state.priority_player = None
     if clear_passes:
         engine.state.priority_passes = []

@@ -1,8 +1,12 @@
 """Current chosen graveyard permission and canonical entry-counter delegation."""
 from copy import deepcopy
 import hashlib
-from ..death_cast_permission_model import (DEATH_CAST_PERMISSION_HANDLER,DEATH_CAST_CHOICE_FIELD,
-    DeathCastPermissionSpec,death_cast_choice,validate_death_cast_choice)
+from ..death_cast_permission_model import (
+    DEATH_CAST_PERMISSION_HANDLER,
+    DEATH_CAST_CHOICE_FIELD,
+    death_cast_choice,
+    validate_death_cast_choice,
+)
 from ..util import stable_json
 
 

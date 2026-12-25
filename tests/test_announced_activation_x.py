@@ -14,9 +14,7 @@ from common import ROOT
 from quorune.abilities import ActivatedAbility, parse_activated_abilities, reduced_requirements
 from quorune.activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY, chosen_activation_x
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.activation_x_costs import announced_x_activation_cost
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

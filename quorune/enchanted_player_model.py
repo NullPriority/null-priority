@@ -3,7 +3,6 @@ from __future__ import annotations
 """Closed current player-attachment characteristic and combat rule identities."""
 
 from dataclasses import dataclass
-from typing import Mapping
 import _quorune_rules_native as _native_codecs
 
 

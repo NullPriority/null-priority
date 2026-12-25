@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { projectedPacket } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { projectedPacket } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { abortCardImages, abortDeckEditorMedia } from "./support/deckEditorMocks.ts";
+import { openDeckTextImport } from "./support/tableAuth.ts";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -32,10 +33,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -166,10 +164,7 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName);
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + entry + "\nMainboard:\n99 " + otherCard);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -571,13 +566,9 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await page.getByTestId("display-name").fill("Named sample playtester");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   const name = "Zimone and Dina";
   const deckName = "Woodland sample revision";
-  await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
-  await workspace.getByLabel("List in Public decks", { exact: true }).uncheck();
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, deckName, { publicListing: false });
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(`Commander:\n1 ${name}\nMainboard:\n99 Forest`);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -958,10 +949,7 @@ test("revises the same complete-card draft with Codex before allowing approval",
   await page.getByTestId("display-name").fill("Card edit reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Deck name", { exact: true }).fill("Complete-card feedback fixture");
-  await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
-  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const workspace = await openDeckTextImport(page, "Complete-card feedback fixture");
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();

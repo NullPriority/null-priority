@@ -1,6 +1,5 @@
 """Closed branches for an entering controlled creature result and a typed death return."""
 
-from collections.abc import Mapping
 
 from ..event_card_return import event_battlefield_return_effect
 from ..replacement.immutable import FrozenMap

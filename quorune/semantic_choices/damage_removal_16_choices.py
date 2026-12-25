@@ -88,7 +88,10 @@ from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first
 
 
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_03 import shared_choice_source_binding_and_target
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+)
 
 
 
@@ -905,11 +908,9 @@ class BrightflameChoiceHandler:
         target_ref = _resolve_target_ref(effect, item)
         x_value = _resolve_x_value(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["x_value"] = x_value
 
@@ -958,11 +959,9 @@ class CerebralVortexChoiceHandler:
         )
         target_player = _resolve_target_player(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_player"] = target_player
 
         return automatic_preparation(

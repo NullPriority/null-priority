@@ -34,6 +34,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_11 import shared_spend_generic_mana
+from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
 
 
 # === p2_b2_26_runtime ===
@@ -810,10 +811,7 @@ def bind_p2_b5_18_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_18_OPS:
         return None
-    if raw_effect.get("p2_b5_18_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_18_version for {op}")
-
-    bound = shared_bind_actor_source_optional_ids(host, item, raw_effect)
+    bound = shared_bind_versioned_actor_source(host, item, raw_effect, version_key="p2_b5_18_version", op=op, bind_fn=shared_bind_actor_source_optional_ids)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

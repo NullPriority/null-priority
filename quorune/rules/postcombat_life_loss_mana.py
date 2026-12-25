@@ -6,7 +6,7 @@ from ..public_history_query_model import (
     OPPONENT_LIFE_LOSS_HISTORY_CAPABILITY, opponent_life_loss_including_departed_query,
     public_history_query_value,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import thaw_value
 from .dependency_validators import has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 

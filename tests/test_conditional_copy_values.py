@@ -65,7 +65,6 @@ class ConditionalCopyCompilerBoundaryTests(unittest.TestCase):
     def test_generic_copy_recipe_cannot_acquire_embalm_origin_without_its_owner(self):
         from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
         from quorune.semantic_runtime.graveyard_copy_keyword import GRAVEYARD_COPY_KEYWORD_CAPABILITY
-        from quorune.compiler.graveyard_copy_keyword_nodes import graveyard_copy_keyword_node
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import load_default_capability_registry
         from test_qualified_zone_event_queries import query_record
@@ -91,7 +90,6 @@ class ConditionalCopyRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'conditional-copy.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-copy-value-cards.json'],path)
@@ -185,8 +183,6 @@ class ConditionalCopyRuntimeTests(unittest.TestCase):
 
 
     def test_generic_token_status_alone_does_not_enable_conditional_exception(self):
-        from types import SimpleNamespace
-        from quorune.model import CardInstance
         from quorune.semantic_runtime.entry_copy import _copiable_values
         from quorune.conditional_copy_model import EMBALMED_DESIGNATION
         s=self.session(707254);e=s.engine

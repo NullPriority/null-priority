@@ -79,7 +79,10 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 from .semantic_choice_helpers_02 import build_auto_prepare_with_source
-from .semantic_choice_helpers_03 import shared_choice_source_binding_and_target
+from .semantic_choice_helpers_03 import (
+    shared_bind_continuation_source,
+    shared_choice_source_binding_and_target,
+)
 
 
 # === p2_b4_36_choices ===
@@ -700,11 +703,9 @@ class DimirCharmChoiceHandler:
         )
         mode = _resolve_dimir_charm_mode(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["mode"] = mode
 
         if mode == DIMIR_CHARM_MODE_COUNTER:

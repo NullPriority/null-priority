@@ -23,6 +23,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class GraftCompilerTests(unittest.TestCase):
@@ -55,6 +56,7 @@ class GraftCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=blocked).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class GraftRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -65,11 +67,6 @@ class GraftRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    session = witnesses.BoundEffectProgramRuntimeTests.session
-    add = witnesses.BoundEffectProgramRuntimeTests.add
-    ready = witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint = witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay = witnesses.BoundEffectProgramRuntimeTests.replay
     resolve = counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def choose(self, session, choice):

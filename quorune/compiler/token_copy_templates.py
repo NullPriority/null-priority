@@ -40,7 +40,3 @@ def source_death_copy_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
     return _compiler.source_death_copy_node(node_id, line, material_line, span, card_name,
                                             capability_registry, capability_profile, residuals)
-
-
-def _target_player_copy_template(text, *, source_name):
-    return _compiler.target_player(text, source_name)

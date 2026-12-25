@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Mapping
 
-from .query_effect_amount_model import PublicQueryAmountError
 from .public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
 from .multikicker_model import FixedManaMultikickerSpec
 from .public_history_query_model import (
     TOKEN_CREATION_FACT, PublicHistoryQuerySpec,
 )
-from .upkeep_hand_difference_model import UpkeepHandDifferenceSpec,UPKEEP_HAND_DIFFERENCE_CAPABILITY
+from .upkeep_hand_difference_model import UpkeepHandDifferenceSpec
 
 SCALAR_AMOUNT_KIND = "scalar_effect_amount"
 SCALAR_AMOUNT_CAPABILITY = "quantity_expression.scalar_effect_amount"
@@ -69,7 +68,7 @@ class ScalarAmountOrigin(StrEnum):
 
 
 CHARACTERISTICS = frozenset({"power", "toughness", "mana_value"})
-from .other_spell_history_model import OTHER_CAST_MANA_VALUE_CAPABILITY, OTHER_CAST_MANA_VALUE_FACT
+from .other_spell_history_model import OTHER_CAST_MANA_VALUE_FACT
 from .native_rules import native
 
 

@@ -7,11 +7,8 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import FIXED_COUNTER_MOVEMENT_CAPABILITY, FixedCounterMovementSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from test_controller_creature_keyword_absence import register_card
 import test_monarch_movement_replacements as movement_fixture
 

@@ -14,6 +14,7 @@ from quorune.saga_progression import advance_active_player_sagas
 from quorune.trigger_processing import collect_ward_occurrences
 from engine_advance_support import (
     clear_engine_priority,
+    keep_all_and_clear_pending,
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
@@ -1830,10 +1831,7 @@ class ExactMishraClosureTests(unittest.TestCase):
 
     def test_demonic_junker_targets_per_player_and_crews(self):
         session = self.new_session(1123, players=4)
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         junker = self.card(engine, "A", "Demonic Junker")
         creatures = {}
         for seat in engine.seats:
@@ -2126,10 +2124,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         for index, restriction_name in enumerate((None, "Aven Mindcensor", "Mindlock Orb")):
             with self.subTest(restriction=restriction_name):
                 session = self.new_session(11256 + index, players=3)
-                keep_all(session)
-                engine = session.engine
-                engine.permissions.invalidate_current()
-                engine.state.pending_decision = None
+                engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
                 spell = self.card(engine, "A", "Transmute Artifact")
                 sacrifice = self.card(engine, "A", "Arcane Signet")
                 near = self.card(engine, "A", "Mindslaver")

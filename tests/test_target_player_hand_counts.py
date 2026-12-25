@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 402.3/608.2h: hand size belongs to the selected player at resolution."""
 
@@ -68,19 +69,9 @@ class TargetHandCountModelTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record(text),capability_registry=CapabilityRegistry(changed),capability_profile='commander_review').status,cap)
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class TargetHandCountRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     @classmethod
     def setUpClass(cls):

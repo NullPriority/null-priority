@@ -13,8 +13,6 @@ from test_qualified_zone_event_queries import query_record
 import test_enchanted_player_statics as native
 from quorune.ability_fragments import ability_fragment_from_dict,ability_fragment_to_dict
 from quorune.bound_declaration_model import BoundStaticDeclarationRulesSpec,BOUND_DECLARATION_CAPABILITY as CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry

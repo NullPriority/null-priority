@@ -24,7 +24,7 @@ from quorune.qualified_library_search_model import (
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.current_face_keywords import library_card_keyword_abilities
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document

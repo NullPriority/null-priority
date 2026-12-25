@@ -13,6 +13,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from test_granted_skulk import record
 import test_compound_damage_recipients as controls
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PublicNegativeKeywordQueryCompilerTests(unittest.TestCase):
@@ -64,19 +65,9 @@ class PublicNegativeKeywordQueryCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',ir.status,text)
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class PublicNegativeKeywordQueryRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=controls.CompoundDamageRuntimeTests.session
-    add=controls.CompoundDamageRuntimeTests.add
-    prepare=controls.CompoundDamageRuntimeTests.prepare
-    checkpoint=controls.CompoundDamageRuntimeTests.checkpoint
-    cast=controls.CompoundDamageRuntimeTests.cast
-    resolve=controls.CompoundDamageRuntimeTests.resolve
-    replay=controls.CompoundDamageRuntimeTests.replay
-    binding=controls.CompoundDamageRuntimeTests.binding
-    actions=controls.CompoundDamageRuntimeTests.actions
-    action=controls.CompoundDamageRuntimeTests.action
-    private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='negative-keyword.sqlite3',

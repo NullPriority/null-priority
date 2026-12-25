@@ -40,6 +40,7 @@ from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database, attach_fixture_db_deck
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from engine_advance_support import keep_all_and_clear_pending, start_precombat_main
 
 
 class _NoRulingsDatabase:
@@ -378,10 +379,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=False,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None
@@ -586,10 +584,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         engine = session.engine
         self.add_basic_lands(engine, "A", 2)
         land = self.add_land(engine, "Blackcleave Cliffs", "replay-fast-land")
-        engine.state.started = True
-        engine.state.active_player = "A"
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].land_plays_remaining = 1
         engine._grant_priority("A")
         engine._issue_priority("A")
@@ -640,10 +635,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
 
         def play_native(session, land):
             engine = session.engine
-            engine.state.started = True
-            engine.state.active_player = "A"
-            engine.state.phase = "precombat_main"
-            engine.state.step = "main"
+            start_precombat_main(engine)
             engine.state.players["A"].land_plays_remaining = 1
             engine._grant_priority("A")
             engine._issue_priority("A")
@@ -733,10 +725,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                 session = self.session(6141230 + turns_begun)
                 engine = session.engine
                 land = self.add_land(engine, "Starting Town", "starting-town")
-                engine.state.started = True
-                engine.state.active_player = "A"
-                engine.state.phase = "precombat_main"
-                engine.state.step = "main"
+                start_precombat_main(engine)
                 engine.state.players["A"].turns_begun = turns_begun
                 engine.state.players["A"].land_plays_remaining = 1
                 engine.state.players["B"].turns_begun = 6

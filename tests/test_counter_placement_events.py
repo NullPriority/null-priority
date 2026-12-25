@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """Pinned CR122.6/603.2c: committed quantities and counter multiplicity."""
 
 from dataclasses import replace
@@ -74,6 +75,7 @@ class CounterPlacementEventCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', ir.status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class CounterPlacementEventRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -83,11 +85,6 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Counter occurrence witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     prepare = InheritedNativeFixture.prepare
     cast = InheritedNativeFixture.cast
     assert_closed = InheritedNativeFixture.assert_closed

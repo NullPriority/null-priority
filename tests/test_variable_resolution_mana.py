@@ -80,7 +80,6 @@ class VariableResolutionManaModelTests(unittest.TestCase):
     def test_sealed_large_allocation_rejects_wrong_color_total_and_chooser(self):
         from types import SimpleNamespace
         from quorune.semantic_choices.resolution_mana import prepare_resolution_mana,complete_resolution_mana
-        from quorune.replacement.immutable import FrozenMap
         from quorune.semantic_choices.model import SemanticChoiceError
         effect={**self.expression(),'player':'A','source':'source1','amount':27}
         query=SimpleNamespace(active_seats=tuple('ABCD'))

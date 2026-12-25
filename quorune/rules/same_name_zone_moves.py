@@ -2,7 +2,6 @@ from __future__ import annotations
 
 """Current rules-name membership for one targeted public zone move."""
 
-from collections.abc import Mapping
 from enum import Enum
 
 from ..object_predicate import ObjectQuerySpec

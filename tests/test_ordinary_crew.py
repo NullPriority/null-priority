@@ -55,6 +55,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.tap_state import set_permanent_tapped
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 COMBINED_POWER_BONUS = "This creature saddles Mounts and crews Vehicles as though its power were 2 greater."
@@ -371,12 +372,9 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
                 assert_exact()
 
 
+@bind_witness_methods(bound.BoundEffectProgramRuntimeTests, "add", "checkpoint", "resolve", "replay")
 class OrdinaryCrewRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    add = bound.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound.BoundEffectProgramRuntimeTests.resolve
-    replay = bound.BoundEffectProgramRuntimeTests.replay
     prepare_native = public_actions.SelfPublicZoneRuntimeTests.prepare
     cast = public_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = public_actions.SelfPublicZoneRuntimeTests.assert_closed

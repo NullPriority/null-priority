@@ -42,7 +42,6 @@ from .operations import (
     CapResultLifeLoss,
     CreateAffectedObjectCounter,
     CreateCountedEntryCounters,
-    AddAffectedObjectCounter,
     ApplyEntryCounterReplacement,
     GrantAffectedObjectSubtype,
     CreateAdditionalToken,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from .replacement.immutable import FrozenMap
-from .spell_text_variants import SpellTextVariantKind, validated_variant_mana, spell_body_fingerprint
+from .spell_text_variants import SpellTextVariantKind, validated_variant_mana
 
 
 CLEAVE_CAPABILITY = SpellTextVariantKind.CLEAVE.capability

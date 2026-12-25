@@ -1,6 +1,5 @@
 """Grant haste to the original nontoken entry unless its controller cast it from hand."""
 
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousOperation, Layer
 from ..continuous_effect_state import create_resolution_continuous_effect

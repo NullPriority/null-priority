@@ -34,6 +34,22 @@ def shared_resolve_state_player(
     return state, players.get(player_id)
 
 
+def shared_require_version_flag(
+    raw_effect: Mapping[str, Any],
+    version_key: str,
+    op: str,
+    *,
+    prefix: str = "Unsupported",
+    op_label: str = "",
+    repr_op: bool = False,
+    expected_version: Any = 1,
+) -> None:
+    """Validate ``raw_effect.get(version_key) == expected_version``."""
+    if raw_effect.get(version_key) != expected_version:
+        op_text = repr(op) if repr_op else op
+        raise SemanticNodeError(f"{prefix} {version_key} for {op_label}{op_text}")
+
+
 def shared_bind_versioned_actor_source(
     host: Any,
     item: Any,

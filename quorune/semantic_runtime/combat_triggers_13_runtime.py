@@ -36,6 +36,7 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_opponent_seats_query,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 
 # === p2_b1_24_runtime ===
@@ -1081,8 +1082,7 @@ def bind_p2_b4_28_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_28_OPS:
         return None
-    if raw_effect.get("p2_b4_28_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_28_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_28_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 

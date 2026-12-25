@@ -38,6 +38,7 @@ from .semantic_runtime_helpers_11 import (
     shared_find_resolving_item,
     shared_parse_int,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 
 # === p2_b2_47_runtime ===
@@ -733,8 +734,7 @@ def bind_p2_b5_11_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_11_OPS:
         return None
-    if raw_effect.get("p2_b5_11_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_11_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_11_version", op)
     source_oid = str(getattr(item, "source_object_id", "") or "")
     source_card = _card_by_object_id_or_ref(host, source_oid) if source_oid else None
     source_ref = (
@@ -877,9 +877,7 @@ def shadow_of_the_enemy_castable_cards(
     caster: str,
 ) -> tuple[str, ...]:
     """Return refs of exiled cards ``caster`` may currently cast via Shadow of the Enemy."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(caster)
+    state, pstate = shared_resolve_state_player(host_or_query, caster, _resolve_state)
     if pstate is None or not _player_in_game(pstate):
         return ()
     stats = getattr(pstate, "stats", None) or {}

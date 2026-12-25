@@ -47,6 +47,7 @@ from quorune.semantic_runtime.mana_abilities import FixedActivatedManaAbilityHan
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-source-characteristic-effects.json"
@@ -744,12 +745,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
             first_player="A", seed=seed,
             config=GameConfig(seed=seed, auto_pass_empty_priority=False),
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
+        engine = keep_all_and_reset_priority(session, keep_all_fn=keep_all, clear_passes=True)
         register_generated_programs(
             self.db, engine.semantics, tuple(self.db.iter_cards()),
             trust_level="trusted", capability_registry=load_default_capability_registry(),
@@ -776,10 +772,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
         programs = engine.semantics.programs_for_oracle(spell.oracle_id)
         self.assertTrue(programs)
         self.assertTrue(all(engine.semantic_program_is_current_trusted(p) for p in programs))
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.players["A"].mana_pool["U"] = 1
         engine._grant_priority("A")
         engine.pump()
@@ -1343,10 +1336,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = "A"
         engine.state.priority_passes = []
         engine._grant_priority("A")

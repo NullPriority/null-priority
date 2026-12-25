@@ -257,7 +257,6 @@ class CumulativeAlternativeManaNativeTests(InheritedNativeFixture,unittest.TestC
         else:self.assertEqual('semantic.choice',decision.kind)
 
     def test_actual_all_four_cast_originals_declare_and_autopay_a_printed_color(self):
-        import json
         from quorune.cumulative_upkeep_specs import compile_alternative_mana_upkeep
         lands={'W':'Plains','U':'Island','B':'Swamp','R':'Mountain','G':'Forest'}
         for i,name in enumerate(NAMES):

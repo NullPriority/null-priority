@@ -20,6 +20,7 @@ from quorune.combat_damage_values import AsUnblockedDamageSpec,TrampleDamageSpec
 from quorune.compiler.as_unblocked_templates import static_as_unblocked_handler
 from quorune.semantic_runtime.conditional_continuous import ConditionalAsUnblockedAssignmentHandler
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class AsUnblockedAssignmentModelTests(unittest.TestCase):
@@ -137,6 +138,7 @@ class AsUnblockedAssignmentModelTests(unittest.TestCase):
         with self.assertRaises(CombatDamageAssignmentError):proposal.validate([{'source':'attacker','target':'blocker','amount':5}])
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "resolve", "checkpoint", "replay")
 class AsUnblockedAssignmentRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -144,12 +146,6 @@ class AsUnblockedAssignmentRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/as-unblocked-assignment-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='As-unblocked witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def damage(self,session,attacker,blocker,*,recipient='B'):
         engine=session.engine;engine.permissions.invalidate_current();engine.state.pending_decision=None

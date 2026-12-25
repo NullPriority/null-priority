@@ -71,7 +71,10 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
+)
 
 
 # === p2_b3_55_choices ===
@@ -164,9 +167,7 @@ class ImpulsiveManeuversAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         attacker_ref = effect.get("_attacking_creature_ref")
         if (
@@ -276,9 +277,7 @@ class KarplusanMinotaurUpkeepChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         if (
             effect.get("p2_b3_55_version") != 1
@@ -412,9 +411,7 @@ class KarplusanMinotaurWinDamageChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         source_ref = effect.get("_source_ref")
         legal = tuple(effect.get("_legal_targets") or ())
         if (
@@ -548,9 +545,7 @@ class KarplusanMinotaurLoseDamageChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         opponent = effect.get("_opponent_chooser")
         source_ref = effect.get("_source_ref")
         legal = tuple(effect.get("_legal_targets") or ())

@@ -56,6 +56,7 @@ from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
     set_phase_step,
+    start_precombat_main,
 )
 
 
@@ -1337,10 +1338,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         engine.state.players["A"].mana_pool["C"] = 3
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -1400,10 +1398,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         engine.state.players["A"].mana_pool["C"] = 1
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -1446,10 +1441,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_effect_programs=True,
         )
         engine.state.players["B"].mana_pool["C"] = 4
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -2915,10 +2907,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         top_id = engine.state.players["A"].zones["library"][-1]
         top_card = engine.state.cards[top_id]
         life_before = engine.state.players["B"].life
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         engine.state.priority_player = None
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -3369,10 +3358,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             promote_exact_runtime_handlers=True,
         )
         cycle_engine.state.players["A"].mana_pool["C"] = 3
-        cycle_engine.state.active_player = "A"
-        cycle_engine.state.started = True
-        cycle_engine.state.phase = "precombat_main"
-        cycle_engine.state.step = "main"
+        start_precombat_main(cycle_engine)
         cycle_engine.state.priority_player = None
         cycle_engine.state.priority_passes = []
         cycle_engine.state.pending_decision = None

@@ -44,6 +44,7 @@ from common import assert_saved_fixture_replay
 from engine_advance_support import (
     grant_priority_and_reset_checkpoint,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 
@@ -892,10 +893,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
                 context={"targets_chosen_at_creation": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
     @staticmethod

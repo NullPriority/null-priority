@@ -25,6 +25,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .semantic_runtime_helpers_11 import shared_top_library_cards
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -323,9 +324,7 @@ def resolve_soul_counter_count(
 
 def commanders_in_command_zone(host: Any, actor: str) -> tuple[Any, ...]:
     """Return ``actor``'s commander card instances currently in the command zone."""
-    state = _resolve_state(host)
-    players = getattr(state, "players", None) or {}
-    player = players.get(actor)
+    state, player = shared_resolve_state_player(host, actor, _resolve_state)
     if player is None:
         return ()
 
@@ -606,8 +605,7 @@ def bind_p2_b4_29_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_29_OPS:
         return None
-    if raw_effect.get("p2_b4_29_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_29_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_29_version", op)
 
     bound = shared_bind_raw_actor_source_ref(item, raw_effect)
 

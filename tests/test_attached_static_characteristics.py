@@ -3100,7 +3100,6 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         from os import environ
 
         from common import ROOT
-        from quorune.carddb import CardDatabase
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()

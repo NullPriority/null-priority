@@ -184,7 +184,6 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_foretell_terminal_snapshot_ignores_undesignated_exile(self):
         from quorune.cast_lifecycles import FIXED_ZONE_CAST_DESIGNATION_FIELD
-        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
         from quorune.state_based_execution import commit_game_draw
 
         game, spells = self._foretell_pair(70214362)
@@ -197,7 +196,6 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_foretell_terminal_snapshot_rejects_stale_incarnation(self):
         from quorune.cast_lifecycles import FIXED_ZONE_CAST_DESIGNATION_FIELD
-        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
         from quorune.state_based_execution import commit_game_win
 
         game, spells = self._foretell_pair(70214363)

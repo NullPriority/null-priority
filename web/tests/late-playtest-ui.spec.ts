@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 function manaCostLayout(cost: Locator) {
   return cost.evaluate((node) => {

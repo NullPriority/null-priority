@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_12 import shared_resolve_state_player
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -192,8 +193,7 @@ def distinct_powers_controlled(host_or_query: Any, controller: str) -> tuple[int
 
 def legal_basic_land_library_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    player = state.players.get(controller)
+    state, player = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     if player is None:
         return ()
     lib_ids = set(player.zones.get("library", ()))

@@ -2,14 +2,14 @@ import { expect, test, type Browser, type Page, type TestInfo } from "@playwrigh
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { submitSingleCleanupDiscard } from "./support/playtest";
-import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup";
+import { submitSingleCleanupDiscard } from "./support/playtest.ts";
+import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup.ts";
 import {
   annotateJourneyMetrics,
   driveUntil,
   submitAuthorizedPass,
-} from "./support/progress";
-import { actionIsReady, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
+} from "./support/progress.ts";
+import { actionIsReady, createRoomAndJoinSeatB, enter, submitImmediateAction, submitOpenChoice } from "./support/tableAuth.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -124,13 +124,7 @@ async function startDuel(browser: Browser) {
   });
   await enter(host, "Ordered Scry host");
   await enter(opponent, "Ordered Scry opponent");
-  await host.getByTestId("room-size").selectOption("2");
-  await host.getByTestId("create-room").click();
-  const invite = await host.getByTestId("room-invite").textContent();
-  expect(invite).toBeTruthy();
-  await opponent.getByTestId("invite-code").fill(invite!);
-  await opponent.getByTestId("seat-select").selectOption("B");
-  await opponent.getByTestId("join-room").click();
+  await createRoomAndJoinSeatB(host, opponent);
   await submitDeck(host, "Ordered Scry", "Ordered Scry Witness", orderedScryDeck);
   await submitDeck(opponent, "Scry defender", "Yargle and Multani", defenderDeck);
   await startRoomGame(host);

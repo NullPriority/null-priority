@@ -52,6 +52,7 @@ from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -1154,18 +1155,15 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
                 self.assertEqual({}, target.counters)
 
 
+import test_bound_effect_programs as _actions
+@bind_witness_methods(_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "replay")
 class FixedSourceCounterRemovalActionTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    import test_bound_effect_programs as _actions
     import test_self_public_zone_casting as _zone_actions
     import test_counter_placement_events as _counter_actions
     import test_live_battlefield_quantities as _combat_actions
-    session = _actions.BoundEffectProgramRuntimeTests.session
-    add = _actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = _actions.BoundEffectProgramRuntimeTests.checkpoint
     resolve = _counter_actions.CounterPlacementEventRuntimeTests.resolve
     order_triggers = _counter_actions.CounterPlacementEventRuntimeTests.order_triggers
-    replay = _actions.BoundEffectProgramRuntimeTests.replay
     prepare = _zone_actions.SelfPublicZoneRuntimeTests.prepare
     cast = _zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = _zone_actions.SelfPublicZoneRuntimeTests.assert_closed

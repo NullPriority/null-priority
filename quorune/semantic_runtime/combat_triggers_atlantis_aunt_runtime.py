@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -388,8 +388,7 @@ def bind_p2_b5_19_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B5_19_OPS:
         return None
-    if raw_effect.get("p2_b5_19_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b5_19_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b5_19_version", op)
 
     bound = dict(raw_effect)
     controller = str(bound.get("_actor") or getattr(item, "controller", "") or "")

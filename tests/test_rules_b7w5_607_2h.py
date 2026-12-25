@@ -36,6 +36,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from engine_advance_support import keep_all_and_clear_pending
 
 
 class RulesB7w5CR6072hTests(unittest.TestCase):
@@ -75,10 +76,7 @@ class RulesB7w5CR6072hTests(unittest.TestCase):
             players=2,
             seed=seed,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         return session, engine

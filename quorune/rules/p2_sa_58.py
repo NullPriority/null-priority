@@ -43,11 +43,9 @@ from dataclasses import dataclass
 
 from ..errors import GameRuleError
 from .p2_common import (
-    normalize_tokens as _normalize_tokens,
     split_type_line as _split_type_line,
 )
 from .p2_common import (
-    STANDARD_CARD_TYPES as CARD_TYPES,
     extract_standard_card_types as extract_card_types,
     is_permanent_type_line,
 )

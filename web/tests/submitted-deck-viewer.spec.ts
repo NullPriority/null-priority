@@ -1,7 +1,7 @@
 import { expect, test, type Route } from "@playwright/test";
-import { startPlaytestPod } from "./support/playtest";
-import { viewRevision } from "./support/progress";
-import { openGameMenu } from "./support/startup";
+import { startPlaytestPod } from "./support/playtest.ts";
+import { viewRevision } from "./support/progress.ts";
+import { openGameMenu } from "./support/startup.ts";
 import { disableAutoPass } from "./support/tableAuth.ts";
 
 const image = Buffer.from(

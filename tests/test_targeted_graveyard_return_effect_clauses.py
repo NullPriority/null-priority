@@ -26,7 +26,6 @@ from quorune.compiler.return_to_hand_templates import (
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
-    CapabilityRegistry,
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
@@ -902,8 +901,6 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
 
     def test_hana_kami_and_the_unspeakable_arcane_return_and_replay(self):
         from dataclasses import replace
-        from quorune.card_programs.adapters import compile_best_available_card_program
-        from quorune.card_programs.binding import bind_card_program_runtime
 
         cards = [
             {

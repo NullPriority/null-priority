@@ -6,6 +6,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class RetainedOwnerCompositionCompilerTests(unittest.TestCase):
@@ -21,6 +22,8 @@ class RetainedOwnerCompositionCompilerTests(unittest.TestCase):
                 self.assertEqual('exact', ir.status, ir.material_residuals)
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay", "resolve")
 class RetainedOwnerCompositionActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -36,13 +39,6 @@ class RetainedOwnerCompositionActionTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
     register_fixture_cards_on_add = True
 
     def test_original_baldurs_gate_excludes_itself_from_offered_and_paid_mana(self):

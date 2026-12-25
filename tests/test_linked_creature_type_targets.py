@@ -13,14 +13,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler import entry_designation_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.designation_prevention import DESIGNATION_INFORMATION_FIELD, source_entry_designation_value
 from quorune.entry_designations import CHOSEN_CREATURE_TYPE_TARGET_PREDICATE as PREDICATE, EntryDesignationKind
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_type_target_shapes import (
     CHOSEN_CREATURE_TYPE_TARGET_CAPABILITY as CAPABILITY, chosen_creature_type_target_runtime_dependencies,
 )

@@ -2296,7 +2296,6 @@ class CompositionCharacteristicTests(unittest.TestCase):
         from dataclasses import replace
         from types import SimpleNamespace
         from quorune.rules.composition_faces import prepare_composition_face_up
-        from quorune.composition_snapshot import CompositionObjectSnapshot
         from quorune.composition_storage import PermanentCompositionStorage
         from quorune.characteristic_evaluation import type_parts
         from quorune.entry_copy import COPIABLE_ORACLE_FIELD
@@ -2822,7 +2821,6 @@ class CompositionReplacementProjectionTests(unittest.TestCase):
         return PreparedFixture('ROOT','exile',event,(effect,),(child,))
 
     def test_counter_projection_uses_each_new_recipient_and_the_selected_source_actor(self):
-        from dataclasses import replace
         from types import SimpleNamespace
         from quorune.composition_replacements import project_composition_counters,composition_ordering_principal
         prepared=self.prepared()

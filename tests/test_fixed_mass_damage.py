@@ -48,7 +48,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from tests.engine_card_fixture_support import make_object_query_row
 from stack_item_support import make_rules_fixture_session
-from engine_advance_support import grant_priority_and_reset_checkpoint
+from engine_advance_support import grant_priority_and_reset_checkpoint, start_precombat_main
 
 
 class _SnapshotQuery:
@@ -481,10 +481,7 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
                 context={"targets_chosen_at_creation": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
     @staticmethod

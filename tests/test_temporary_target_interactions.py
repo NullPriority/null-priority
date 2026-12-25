@@ -5,6 +5,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
+    start_precombat_main,
 )
 
 """Independent CR 608/611/613/702.16 contracts for temporary target effects.
@@ -438,10 +439,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         if mana:
             engine.state.players["A"].mana_pool.update(mana)
         engine._grant_priority("A")

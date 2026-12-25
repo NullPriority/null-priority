@@ -302,25 +302,6 @@ def _write_and_verify_command(
     return command
 
 
-def _copy_available_outputs(
-    outputs: Iterable[str], stage: Path, *, required: bool = True
-) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for relative in outputs:
-        source = ROOT / relative
-        if not source.is_file():
-            if required:
-                raise CloudGeneratedArtifactError(
-                    f"Generated output is missing: {relative}"
-                )
-            continue
-        destination = stage / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        result[relative] = _sha256(destination)
-    return result
-
-
 def _install_local_frontier(
     transfer: Mapping[str, Any], selected: GeneratorSpec, identity,
     specs: Sequence[GeneratorSpec], database: str | None,

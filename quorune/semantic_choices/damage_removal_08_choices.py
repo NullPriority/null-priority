@@ -99,7 +99,10 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_turn_seq,
+    shared_bind_continuation_source,
+)
 
 
 # === p2_b5_44_choices ===
@@ -1130,9 +1133,7 @@ class FlamesOfTheRazeBoarChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_opponent_creature_refs(host_or_query, controller)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
 
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:
@@ -1214,9 +1215,7 @@ class HomingLightningChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_creature_refs(host_or_query, controller)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
 
         prebound = effect.get("target_ref")
         if isinstance(prebound, str) and prebound and prebound in legal_refs:

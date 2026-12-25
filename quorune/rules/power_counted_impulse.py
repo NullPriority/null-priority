@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from ..damage_source import DamageSourceSnapshot
 from ..impulse_access_model import ImpulseAccessDuration, POWER_COUNTED_IMPULSE_VERSION
 from ..object_query import ObjectQuerySpec, query_objects
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
 from .stack_damage_sources import SOURCE_DAMAGE_CONTEXT, bound_stack_damage_source

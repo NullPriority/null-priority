@@ -68,7 +68,7 @@ from .model import (
     ScalarChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_actor_source_turn_seq
+from .semantic_choice_helpers_03 import shared_actor_source_turn_seq, shared_selected_max_one
 
 
 # === p2_b2_09_choices ===
@@ -327,9 +327,7 @@ class HakbalAttackLandOrDrawChoiceHandler:
         reason = str(effect.get("_stack_label") or "Hakbal of the Surging Soul")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Hakbal attack continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one land card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one land card from your hand")
         if not selected:
             return intent_completion(
                 intent=HakbalDrawFallbackIntent(actor=player, count=1, reason=reason),
@@ -427,9 +425,7 @@ class NicanzilExploreLandChoiceHandler:
         reason = str(effect.get("_stack_label") or "Nicanzil, Current Conductor")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Nicanzil land trigger continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one land card from your hand")
+        selected = shared_selected_max_one(response, "Choose at most one land card from your hand")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -612,9 +608,7 @@ class NarfiChapterOneExileChoiceHandler:
         ):
             raise SemanticChoiceError("King Narfi chapter I exile continuation is invalid")
 
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one creature or planeswalker card from that graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one creature or planeswalker card from that graveyard")
         if selected:
             ref = selected[0]
             if type(ref) is not str or ref not in candidates:

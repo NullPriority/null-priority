@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import FrozenMap
 from ..counter_snapshot import permanent_counter_snapshot
 from .dependency_validators import require_exact_trigger_effects

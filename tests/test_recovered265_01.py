@@ -608,7 +608,6 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
         self.assertEqual(0, game.state.cards[beast.object_id].counters.get("level", 0))
         # Even with enough mana for another activation, a nonempty stack
         # precludes this sorcery-speed ability.
-        from quorune.record import authoritative_state_hash
         assert_rejected_action_preserves_state_hash(self, game, "pilot:A", command)
         f.pass_until(game, lambda: not game.state.stack)
         current = game.state.cards[beast.object_id]
@@ -688,7 +687,6 @@ class KeywordEngineBoundaryTests(unittest.TestCase):
 
     def test_two_annihilator_grants_make_distinct_defender_decisions(self):
         from tests import test_granted_keyword_events as grants
-        from quorune.record import authoritative_state_hash
 
         f = self.runtime_fixture(grants.GrantedKeywordEventNativeTests)
         game = f.session(786031)

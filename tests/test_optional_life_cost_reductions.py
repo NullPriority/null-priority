@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_life_cost_model import (
     OPTIONAL_LIFE_COST_CAPABILITY as CAP,OPTIONAL_LIFE_COST_HANDLER as HANDLER,
     OPTIONAL_LIFE_COST_FIELD as FIELD,OptionalLifeColorReductionSpec,optional_life_cost_amount,

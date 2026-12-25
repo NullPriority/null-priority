@@ -21,6 +21,7 @@ import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class FixedResolutionManaCompilerTests(unittest.TestCase):
@@ -96,6 +97,7 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=registry).status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "replay")
 class FixedResolutionManaRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,11 +105,6 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-resolution-mana-cards.json'],path)
         attach_fixture_db_deck(cls, path, 'Resolution mana')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
 
     def test_original_mana_replacement_carriers_fail_closed_at_whole_runtime_admission(self):

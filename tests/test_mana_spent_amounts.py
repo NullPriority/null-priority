@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
+from tests.engine_card_fixture_support import bind_witness_methods
 """Converge rulings: actual paid colors, with zero for an uncast spell copy."""
 
 from dataclasses import replace
@@ -47,19 +48,9 @@ class ManaSpentAmountValueTests(unittest.TestCase):
                 coverage=('scalar-effect-amount', MANA_COLOR_AMOUNT_MECHANIC)))
 
 
+@bind_witness_methods(controls.CompoundDamageRuntimeTests, "session", "add", "prepare", "checkpoint", "cast", "resolve", "replay", "binding", "actions", "action", "private_replay")
 class ManaSpentAmountRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = controls.CompoundDamageRuntimeTests.session
-    add = controls.CompoundDamageRuntimeTests.add
-    prepare = controls.CompoundDamageRuntimeTests.prepare
-    checkpoint = controls.CompoundDamageRuntimeTests.checkpoint
-    cast = controls.CompoundDamageRuntimeTests.cast
-    resolve = controls.CompoundDamageRuntimeTests.resolve
-    replay = controls.CompoundDamageRuntimeTests.replay
-    binding = controls.CompoundDamageRuntimeTests.binding
-    actions = controls.CompoundDamageRuntimeTests.actions
-    action = controls.CompoundDamageRuntimeTests.action
-    private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='mana-spent.sqlite3',

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import native_database_fixture as native_fixture
+from tests.engine_card_fixture_support import bind_witness_methods
 """CR 208.3a/613.4b-c: noncreature modifiers survive until creature status."""
 
 import json
@@ -50,13 +51,9 @@ class AttachedPermanentModifierCompilerTests(unittest.TestCase):
             self.assertTrue(ir.material_residuals)
 
 
+@bind_witness_methods(actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class AttachedPermanentModifierRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = actions.BoundEffectProgramRuntimeTests.session
-    add = actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = actions.BoundEffectProgramRuntimeTests.resolve
-    replay = actions.BoundEffectProgramRuntimeTests.replay
 
     @classmethod
     def setUpClass(cls):

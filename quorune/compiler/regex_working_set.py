@@ -4,8 +4,11 @@ from contextvars import ContextVar
 from functools import lru_cache
 import re as _stdlib_re
 from re import (
-    I, IGNORECASE, M, Match, Pattern, escape, findall, finditer, match, search,
-    split, sub, subn,
+    IGNORECASE,
+    Pattern,
+    escape,
+    match,
+    search,
 )
 
 import _quorune_rules_native as _native

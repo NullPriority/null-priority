@@ -25,7 +25,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
-from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -330,7 +330,7 @@ def _apply_damage_to_permanent(
     """Apply ``amount`` noncombat damage to a creature, planeswalker, or battle."""
     if amount <= 0:
         return {}
-    return shared_apply_damage_to_permanent(
+    return shared_apply_noncombat_damage_to_permanent(
         target,
         amount,
         _card_types(host_or_query, target),

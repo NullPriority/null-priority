@@ -4,23 +4,11 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..native_rules import native
 from ..object_query import ObjectQuerySpec
-from ..public_zone_moves import (
-    PublicZoneMoveSetSpec, PublicZoneOrigin, PublicZoneDestination,
-    PublicZoneRelationAxis, PublicZoneSeatRelation, snapshot_public_zone_move_set,
-    PublicBattlefieldController, PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSION,
-    PUBLIC_CHOSEN_GRAVEYARD_TAPPED_LAND_VERSION, PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION,
-)
 from .different_name_graveyard_return import (
-    CAPABILITY as DIFFERENT_NAME_RETURN_CAPABILITY, CHOSEN_MOVE_VERSION as DIFFERENT_NAME_MOVE_VERSION,
-    PERMANENT_QUERY, PERMANENT_TYPES, SELECTION_VERSION as DIFFERENT_NAME_SELECTION_VERSION,
+    CAPABILITY as DIFFERENT_NAME_RETURN_CAPABILITY,
+    SELECTION_VERSION as DIFFERENT_NAME_SELECTION_VERSION,
 )
 from .graveyard_card_targets import GraveyardCardTargetKind
-from .committed_sacrifice_permanent_return import (
-    CHOICE_VERSION as GROUPED_RETURN_CHOICE_VERSION, CAPABILITY as GROUPED_SACRIFICE_RETURN_CAPABILITY,
-    RETURN_RECIPE as GROUPED_SACRIFICE_RETURN_RECIPE,
-    GROUPED_RETURN_CHOICE_VERSIONS, HAND_CHOICE_VERSION,
-    HAND_CAPABILITY as GROUPED_SACRIFICE_HAND_CAPABILITY, HAND_RECIPE as GROUPED_SACRIFICE_HAND_RECIPE,
-)
 
 OPERATION = 'choose_own_graveyard_return'
 MECHANIC = 'own-graveyard-return-choice'

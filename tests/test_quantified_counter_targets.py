@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counter_target_set_shapes import QUANTIFIED_COUNTER_CAPABILITY as CAP,validate_quantified_counter_target_effect
 from quorune.compiler.quantified_counter_targets import quantified_counter_target_template
 from scripts.build_test_database import build_fixture_database

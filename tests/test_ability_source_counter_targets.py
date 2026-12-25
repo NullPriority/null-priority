@@ -22,9 +22,6 @@ from quorune.target_source import (
 from quorune.targets import TargetGroup
 from quorune.target_predicates import target_predicate_matches
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
 from native_database_fixture import native_database_teardown, finish_bound_native_database

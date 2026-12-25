@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
-import { ArtworkCardFace, type ArtworkFace } from "../../src/ArtworkCardFace";
-import { CardInspector, CardTile } from "../../src/CardSurface";
-import type { JsonValue } from "../../src/generated/protocol";
-import type { ProjectedView } from "../../src/protocol";
+import { ArtworkCardFace, type ArtworkFace } from "../../src/ArtworkCardFace.tsx";
+import { CardInspector, CardTile } from "../../src/CardSurface.tsx";
+import type { JsonValue } from "../../src/generated/protocol.ts";
+import type { ProjectedView } from "../../src/protocol.ts";
 
 const card: JsonValue = {
   id: "A1", cid: "2d8eba16", n: "Hanweir Militia Captain", face: 0,

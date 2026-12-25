@@ -1132,7 +1132,6 @@ from common import assert_saved_fixture_replay
 class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
 
         cls.temporary = tempfile.TemporaryDirectory()

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest";
-import { startRoomGame } from "./support/startup";
-import { serveOfflinePrints } from "./support/offlinePrints";
+import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest.ts";
+import { startRoomGame } from "./support/startup.ts";
+import { serveOfflinePrints } from "./support/offlinePrints.ts";
 
 const names = ["Meridian host", "Meridian pilot B", "Meridian pilot C", "Classic pilot D"];
 

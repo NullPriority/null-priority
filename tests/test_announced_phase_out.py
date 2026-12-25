@@ -17,7 +17,7 @@ from quorune.compiler.announced_target_sets import announced_target_set_effect_t
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_TARGET_SET_CAPABILITY, announced_phase_out_effect, validate_phase_out_effect
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database

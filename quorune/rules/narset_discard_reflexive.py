@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from _quorune_rules_native import native_narset_minus,native_narset_discard_damage
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
+from ..replacement.immutable import FrozenMap, freeze_value
 from .rdup_5_common import decode_closed_intent
 
 CAPABILITY='trigger.reflexive.optional_nonland_discard_mana_damage'

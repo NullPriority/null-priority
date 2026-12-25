@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { driveTo, startPlaytestPod } from "./support/playtest";
-import { openGameMenu } from "./support/startup";
+import { driveTo, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu } from "./support/startup.ts";
 
 test("@browser-lifecycle private response times remain account-scoped while the profile panel is disabled", async ({ browser }, info) => {
   test.setTimeout(165_000);

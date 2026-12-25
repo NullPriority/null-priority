@@ -48,6 +48,7 @@ from quorune.semantics import SemanticProgram
 from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
+    keep_all_and_clear_pending,
     reset_session_checkpoint_and_logs,
 )
 
@@ -535,10 +536,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             seed=seed,
             auto_pass_empty=True,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
         engine.state.priority_player = None

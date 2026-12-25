@@ -7,7 +7,7 @@ from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.abilities import parse_activated_abilities
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
-from engine_advance_support import clear_engine_priority, set_phase_step
+from engine_advance_support import clear_engine_priority, keep_all_and_clear_pending, set_phase_step
 
 
 class RulesB8Wave1Tests(unittest.TestCase):
@@ -30,10 +30,7 @@ class RulesB8Wave1Tests(unittest.TestCase):
             seed=seed,
             prepared_rules_by_players=self._prepared_rules_by_players,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
+        engine = keep_all_and_clear_pending(session, keep_all_fn=keep_all)
         set_phase_step(engine, 'A')
         engine.state.stack.clear()
         engine.state.priority_player = "A"

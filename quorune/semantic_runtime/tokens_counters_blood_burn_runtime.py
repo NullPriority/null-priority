@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
 from .semantic_runtime_helpers_10 import shared_card_mana_value
-from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_11 import shared_apply_noncombat_damage_to_permanent
 from .semantic_runtime_helpers_12 import shared_resolve_state_cards
 
 # ---------------------------------------------------------------------------
@@ -453,7 +453,7 @@ def _execute_blood_on_the_snow_return(sink: Any, intent: BloodOnTheSnowReturnInt
 
 def _apply_damage_to_permanent(sink: Any, card: Any, amount: int) -> None:
     types = ("planeswalker",) if _is_planeswalker(sink, card) else ()
-    shared_apply_damage_to_permanent(
+    shared_apply_noncombat_damage_to_permanent(
         card,
         amount,
         types,

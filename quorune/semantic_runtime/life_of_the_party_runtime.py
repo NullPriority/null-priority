@@ -26,6 +26,7 @@ from .context import SemanticNodeError
 from .permanent_goad_control import _apply_permanent_goad
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"
@@ -107,8 +108,7 @@ def bind_life_of_the_party_effect(
     op = raw_effect.get("op")
     if op not in LIFE_OF_THE_PARTY_OPS:
         return None
-    if raw_effect.get("version") != 1:
-        raise SemanticNodeError(f"Invalid version for op {op!r}")
+    shared_require_version_flag(raw_effect, "version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)

@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_10 import shared_active_seat
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -502,8 +503,7 @@ def bind_p2_b6_20_effect(
     op = raw_effect.get("op")
     if op not in P2_B6_20_OPS:
         return None
-    if raw_effect.get("p2_b6_20_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b6_20_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b6_20_version", op, repr_op=True)
 
     controller = str(getattr(item, "controller", "") or "")
     source_ref = str(raw_effect.get("source_ref") or "")

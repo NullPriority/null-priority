@@ -43,7 +43,7 @@ from quorune.rules.fixed_effect_clause_shapes import (
     fixed_effect_clause_sequence_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
-from engine_advance_support import grant_priority_and_reset_checkpoint
+from engine_advance_support import grant_priority_and_reset_checkpoint, start_precombat_main
 
 
 def sequence_record(
@@ -560,10 +560,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
                 context={"targets_chosen_at_creation": True},
             )
         )
-        engine.state.active_player = "A"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine)
         grant_priority_and_reset_checkpoint(session, 'A', checkpoint_fn=checkpoint_envelope)
 
     @staticmethod

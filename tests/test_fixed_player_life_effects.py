@@ -33,6 +33,7 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
 from stack_item_support import make_rules_fixture_session, prepare_session_main_priority
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -502,6 +503,8 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         )
 
 
+import test_bound_effect_programs as _bound
+@bind_witness_methods(_bound.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class EachPlayerLifeRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -516,13 +519,6 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
 
     tearDownClass = native_database_teardown()
 
-    import test_bound_effect_programs as _bound
-    session = _bound.BoundEffectProgramRuntimeTests.session
-    add = _bound.BoundEffectProgramRuntimeTests.add
-    ready = _bound.BoundEffectProgramRuntimeTests.ready
-    checkpoint = _bound.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _bound.BoundEffectProgramRuntimeTests.resolve
-    replay = _bound.BoundEffectProgramRuntimeTests.replay
 
     def assert_whole_admission(self, name):
         from quorune.card_programs import bind_card_program_runtime

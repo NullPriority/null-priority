@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR701.10e: place existing counts at this instruction, before replacements."""
 
@@ -87,6 +88,7 @@ class CounterDoublingCompilerTests(unittest.TestCase):
             capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class CounterDoublingActionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -96,12 +98,6 @@ class CounterDoublingActionTests(unittest.TestCase):
         finish_bound_native_database(cls, path, deck_name='Counter doubling witness')
 
     tearDownClass = native_database_teardown()
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
     prepare = InheritedNativeFixture.prepare
     priority = InheritedNativeFixture.priority

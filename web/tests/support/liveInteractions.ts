@@ -1,10 +1,10 @@
 import path from "node:path";
-import { activeFields, record } from "../../src/choices";
+import { activeFields, record } from "../../src/choices.ts";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import type { PublicGameEvent } from "../../src/api";
-import { projectedPacket } from "./playtest";
-import { openGameMenu } from "./startup";
-import type { CommandEnvelope, Decision } from "../../src/generated/protocol";
+import type { PublicGameEvent } from "../../src/api.ts";
+import { projectedPacket } from "./playtest.ts";
+import { openGameMenu } from "./startup.ts";
+import type { CommandEnvelope, Decision } from "../../src/generated/protocol.ts";
 
 type Scene = "overflow" | "overflow-2000" | "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
   | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "siege" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
@@ -163,4 +163,12 @@ export async function passActionAndWait(pilot: Page) {
   await expect(pass).toBeEnabled();
   await submitOnce(pilot, () => pass.press("Enter"));
   await expect(pass).toBeHidden();
+}
+
+export async function passRoundAndReloadA(pages: LiveGame["pages"], gameId: string) {
+  for (const pilot of [pages.A, pages.B, pages.C, pages.D]) {
+    await passActionAndWait(pilot);
+  }
+  await pages.A.reload();
+  await expect(pages.A.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
 }

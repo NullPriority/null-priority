@@ -171,7 +171,6 @@ class TemporaryQuotedGrantCompilerTests(unittest.TestCase):
 class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'temporary-grant.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json'], path)

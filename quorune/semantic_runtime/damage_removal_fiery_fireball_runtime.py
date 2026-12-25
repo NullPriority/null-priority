@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_type_line_query
 from .semantic_runtime_helpers_11 import shared_player_is_in_game
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -338,8 +339,7 @@ def bind_p2_b4_50_effect(
     op = str(raw_effect.get("op") or "")
     if op not in P2_B4_50_OPS:
         return None
-    if raw_effect.get("p2_b4_50_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_50_version for {op}")
+    shared_require_version_flag(raw_effect, "p2_b4_50_version", op)
 
     bound = dict(raw_effect)
     controller = str(

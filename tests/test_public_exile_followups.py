@@ -17,6 +17,7 @@ from test_bound_effect_programs import record
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class PublicExileFollowupCompilerTests(unittest.TestCase):
@@ -89,13 +90,9 @@ class PublicExileFollowupCompilerTests(unittest.TestCase):
                 witness()
 
 
+@bind_witness_methods(bound_actions.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class PublicExileFollowupNativeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
-    session = bound_actions.BoundEffectProgramRuntimeTests.session
-    add = bound_actions.BoundEffectProgramRuntimeTests.add
-    checkpoint = bound_actions.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = bound_actions.BoundEffectProgramRuntimeTests.resolve
-    replay = bound_actions.BoundEffectProgramRuntimeTests.replay
     priority = composition_controls.CompositionCommanderDepartureTests.priority
     cast = composition_controls.CompositionCommanderDepartureTests.cast
     assert_closed = composition_controls.CompositionCommanderDepartureTests.assert_closed

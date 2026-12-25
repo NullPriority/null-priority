@@ -105,7 +105,6 @@ class EntryCopyPredicateCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
 
     def test_arrival_record_provenance_is_explicit_and_mismatches_reject(self):
-        from quorune.record_state_provenance import format_state_versions,validate_state_versions
         # Use the repository's normal state through a runtime fixture in the
         # native class; this pure check protects closed history mode values.
         old=TurnHistory();self.assertNotIn('arrival_history_version',old.to_dict())
@@ -130,7 +129,6 @@ class EntryCopyPredicateRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'copy-predicates.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-predicate-cards.json'],path)

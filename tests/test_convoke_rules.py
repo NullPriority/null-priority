@@ -41,7 +41,7 @@ from quorune.semantic_runtime.cast_costs import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from card_setup_support import find_owned_printed_card
-from engine_advance_support import reset_session_checkpoint_and_logs
+from engine_advance_support import reset_session_checkpoint_and_logs, start_precombat_main
 
 
 class _NoRulingsDatabase:
@@ -510,10 +510,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
             )[0]
             for index in range(creature_count)
         )
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None
@@ -755,10 +752,7 @@ class AffinityRuntimeTests(unittest.TestCase):
             reason="Affinity rules fixture",
         )
         engine.state.players["B"].mana_pool["C"] = 4
-        engine.state.active_player = "B"
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
+        start_precombat_main(engine, "B")
         engine.state.stack.clear()
         engine.state.priority_passes = []
         engine.state.pending_decision = None

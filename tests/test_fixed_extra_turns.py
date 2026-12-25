@@ -16,6 +16,7 @@ from quorune.rules.capabilities import CapabilityRegistry, capability_dependenci
 from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -154,6 +155,8 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
         self.assertTrue(mutant.material_residuals)
 
 
+import test_bound_effect_programs as _witnesses
+@bind_witness_methods(_witnesses.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class FixedExtraTurnRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -169,11 +172,6 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
-    session = _witnesses.BoundEffectProgramRuntimeTests.session
-    add = _witnesses.BoundEffectProgramRuntimeTests.add
-    checkpoint = _witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve = _witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def ready(self, session, source, mana):
         from quorune.turn_step_owner import TURN_STEPS

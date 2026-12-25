@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { CatalogDeckCard, WorkspaceDeck } from "../src/api";
+import type { CatalogDeckCard, WorkspaceDeck } from "../src/api.ts";
 
 test("@browser-lifecycle draft artwork controls require a save and open the exact owned face after reload", async ({ page }) => {
   const deckId = "4".repeat(32);

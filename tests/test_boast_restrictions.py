@@ -1,6 +1,7 @@
 from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """CR 702.142a: Boast retains its source-attack and once-per-turn limits."""
 
@@ -19,13 +20,9 @@ from quorune.rules.evidence_storage import read_evidence_document
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
+@bind_witness_methods(base.BoundEffectProgramRuntimeTests, "session", "add", "checkpoint", "resolve", "replay")
 class BoastRestrictionTests(unittest.TestCase):
     register_fixture_cards_on_add=True
-    session=base.BoundEffectProgramRuntimeTests.session
-    add=base.BoundEffectProgramRuntimeTests.add
-    checkpoint=base.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=base.BoundEffectProgramRuntimeTests.resolve
-    replay=base.BoundEffectProgramRuntimeTests.replay
     prepare=controls.SelfPublicZoneRuntimeTests.prepare
     cast=controls.SelfPublicZoneRuntimeTests.cast
     assert_closed=controls.SelfPublicZoneRuntimeTests.assert_closed

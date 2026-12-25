@@ -2,9 +2,11 @@
 from collections.abc import Mapping
 
 from .shared_type_library_model import (
-    SHARED_TYPE_LIBRARY_OPERATION, SHARED_TYPE_LIBRARY_MECHANIC,
-    SHARED_TYPE_LIBRARY_CAPABILITY, SharedTypeLibraryResult,
-    SHARED_TYPE_REVEAL_CAST_CAPABILITY, uses_mandatory_shared_type_reveal,
+    SHARED_TYPE_LIBRARY_OPERATION,
+    SHARED_TYPE_LIBRARY_MECHANIC,
+    SharedTypeLibraryResult,
+    SHARED_TYPE_REVEAL_CAST_CAPABILITY,
+    uses_mandatory_shared_type_reveal,
 )
 from ..shared_creature_type_model import SharedCreatureTypeObject, canonical_creature_types
 from ..continuous_effect_model import ContinuousObjectIdentity

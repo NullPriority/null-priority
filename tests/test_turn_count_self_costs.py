@@ -13,7 +13,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
@@ -23,10 +22,9 @@ from quorune.self_cast_reductions import (
 )
 from quorune.rules.self_cost_turn_counts import CAPABILITY
 from quorune.semantic_runtime.cast_costs import SelfSpellCostReductionHandler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
 import test_self_cast_restrictions as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -255,3 +255,27 @@ def attach_fixture_db_deck(
         [DeckEntry(commander, 1, "commander"), DeckEntry(land, land_count)],
         [commander],
     )
+
+
+def write_fixture_card_subset(
+    fixtures_dir: str | Path,
+    folder: str | Path,
+    basename: str,
+    names: Collection[str],
+    *,
+    by_sorted_key: bool = False,
+) -> Path:
+    """Filter a JSON fixture's cards and rulings by exact name set and write it."""
+    data = json.loads((Path(fixtures_dir) / basename).read_bytes())
+    wanted = set(names)
+    rows = data["cards"]
+    if isinstance(rows, dict):
+        rows = [rows[name] for name in sorted(wanted)] if by_sorted_key else rows.values()
+    cards = [row for row in rows if row.get("name") in wanted]
+    assert wanted == {row["name"] for row in cards}
+    ids = {row["oracle_id"] for row in cards}
+    data["cards"] = cards
+    data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
+    path = Path(folder) / basename
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path

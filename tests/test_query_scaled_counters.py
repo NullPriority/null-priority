@@ -16,6 +16,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class QueryScaledCounterCompilerTests(unittest.TestCase):
@@ -76,6 +77,7 @@ class QueryScaledCounterCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',ir.status)
 
 
+@bind_witness_methods(witnesses.BoundEffectProgramRuntimeTests, "session", "add", "ready", "checkpoint", "resolve", "replay")
 class QueryScaledCounterRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -83,12 +85,6 @@ class QueryScaledCounterRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/query-scaled-counter-cards.json',ROOT/'tests/fixtures/counter-doubling-cards.json',ROOT/'tests/fixtures/counter-replacement-cards.json'],path)
         finish_bound_native_database(cls, path, deck_name='Query counters witness')
     tearDownClass = native_database_teardown()
-    session=witnesses.BoundEffectProgramRuntimeTests.session
-    add=witnesses.BoundEffectProgramRuntimeTests.add
-    ready=witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_millipede_counts_after_milling_and_replays(self):
         session=self.session(289001);engine=session.engine

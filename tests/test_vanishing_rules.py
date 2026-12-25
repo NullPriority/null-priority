@@ -10,15 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_removal import CounterRemoval, commit_counter_removals, plan_counter_removals, CounterRemovalError
 from quorune.counter_removal_events import capture_counter_removal_events
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantics import SemanticRegistry
 from quorune.record import authoritative_state_hash
 import test_fading_rules as fading_witnesses

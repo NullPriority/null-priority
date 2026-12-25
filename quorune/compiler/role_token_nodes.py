@@ -11,7 +11,6 @@ from ..carddb import CardRecord
 from ..enchant_spec import SimpleEnchantSpec
 from .direct_target import direct_permanent_target_spec
 from .generated_program_identity import generated_ability_id
-from .ir_model import OracleNode
 
 ROLE_TOKEN_CAPABILITY = 'token.creation.predefined_role'
 ROLE_TOKEN_MECHANIC = 'predefined-role-token'

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Closed staged Assist payments, stored without a provisional game snapshot."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 

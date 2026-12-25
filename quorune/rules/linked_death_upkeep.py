@@ -1,5 +1,4 @@
 """Pin controlled nontoken deaths to their source's optional upkeep return."""
-from collections.abc import Mapping
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..entry_counter_model import EffectEntryCounter

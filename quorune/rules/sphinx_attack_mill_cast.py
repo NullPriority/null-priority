@@ -2,7 +2,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..attack_batch_model import ATTACK_BATCH_CONDITION, QualifiedAttackBatchSpec, attack_batch_conditions
+from ..attack_batch_model import ATTACK_BATCH_CONDITION, QualifiedAttackBatchSpec
 from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value

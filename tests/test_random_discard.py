@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from tests.engine_card_fixture_support import bind_witness_methods
 
 """Pinned CR701.9b: random selection replaces the affected player's choice."""
 
@@ -68,13 +69,8 @@ class RandomDiscardCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):RandomDiscardIntent('A',('A',),count,'stack:one','Malformed count')
 
 
+@bind_witness_methods(bound_witnesses.BoundEffectProgramRuntimeTests, "add", "ready", "checkpoint", "resolve", "replay", "session")
 class RandomDiscardActionTests(unittest.TestCase):
-    add=bound_witnesses.BoundEffectProgramRuntimeTests.add
-    ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
-    checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint
-    resolve=bound_witnesses.BoundEffectProgramRuntimeTests.resolve
-    replay=bound_witnesses.BoundEffectProgramRuntimeTests.replay
-    session=bound_witnesses.BoundEffectProgramRuntimeTests.session
     finish_combat=combat_witnesses.IndependentDualSourceEventRuntimeTests.finish_combat
 
     @classmethod

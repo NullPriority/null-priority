@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attachment_references import (
     ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec,
     resolve_source_attachment,
 )
 from ..attachments import attached_object_identity
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from .dependency_validators import validate_effect_field_trigger_program
 from .effect_shape_walkers import nested_effects
 from .rdup_4_common import validate_bound_trigger_program

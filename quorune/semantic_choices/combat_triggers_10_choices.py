@@ -1267,11 +1267,9 @@ class VigorMortisChoiceHandler:
         target_ref = _resolve_target_ref(effect, item)
         green_spent = _was_green_spent(effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
+        cont = shared_bind_continuation_source(
+            effect, controller, source_ref, source_object_id=source_object_id,
+        )
         cont["target_ref"] = target_ref
         cont["green_spent"] = green_spent
 

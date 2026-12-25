@@ -1162,9 +1162,7 @@ class MassManipulationChoiceHandler:
     ) -> SemanticChoicePreparation:
         controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["x_value"] = x_value
 
         if x_value <= 0:
@@ -1279,9 +1277,7 @@ class CavalcadeOfCalamityChoiceHandler:
         if not (defender_kind and defender_id):
             defender_kind, defender_id = _resolve_attacked_defender(host_or_query, effect, item)
 
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
+        cont = shared_bind_continuation_source(effect, controller, source_ref)
         cont["attacker_ref"] = attacker_ref
         cont["defender_kind"] = defender_kind
         cont["defender_id"] = defender_id

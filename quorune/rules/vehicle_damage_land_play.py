@@ -4,7 +4,6 @@ from collections.abc import Mapping
 
 from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
 from .dependency_validators import require_exact_thawed_trigger
 

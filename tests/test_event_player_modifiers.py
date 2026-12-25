@@ -366,7 +366,7 @@ class EventPlayerModifierNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_genuinely_verified_event_set_and_canonical_modifier_withdrawals_block_full_source(self):
         from copy import deepcopy
-        from quorune.oracle_ir import compile_oracle_card,register_generated_programs
+        from quorune.oracle_ir import register_generated_programs
         from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import discover_tests

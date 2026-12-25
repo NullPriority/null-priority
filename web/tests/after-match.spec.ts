@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
-import { openGameMenu, startRoomGame } from "./support/startup";
+import { clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest.ts";
+import { openGameMenu, startRoomGame } from "./support/startup.ts";
 
 test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen printing", async ({ page }) => {
   await page.goto("/");

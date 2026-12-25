@@ -13,8 +13,6 @@ from unittest.mock import patch
 from common import ROOT
 import test_job_select as actions
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
 from quorune.oracle_ir import compile_oracle_card

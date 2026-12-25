@@ -80,6 +80,7 @@ from ..semantic_runtime.tokens_counters_16_runtime import (
     CrypticPursuitExileIntent,
     is_creature_row,
 )
+from .semantic_choice_helpers_03 import shared_selected_max_one
 
 
 # === p2_b1_w05_choices ===
@@ -179,9 +180,7 @@ class ShaunAttackCopyChoiceHandler:
         candidates = effect.get("_candidates")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Shaun attack copy continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one attacking legendary creature")
+        selected = shared_selected_max_one(response, "Choose at most one attacking legendary creature")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]
@@ -598,9 +597,7 @@ class AdmiralBrassReanimateChoiceHandler:
         candidates = effect.get("_candidates")
         if type(player) is not str or player not in query.active_seats or not isinstance(candidates, Mapping):
             raise SemanticChoiceError("Admiral Brass continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) > 1:
-            raise SemanticChoiceError("Choose at most one Pirate creature card from your graveyard")
+        selected = shared_selected_max_one(response, "Choose at most one Pirate creature card from your graveyard")
         if not selected:
             return SemanticChoiceCompletion()
         ref = selected[0]

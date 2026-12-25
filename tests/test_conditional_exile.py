@@ -160,7 +160,6 @@ class ConditionalExileCompilerRecognitionTests(unittest.TestCase):
             self.assertEqual(2,ir.faces[0].nodes[0].effects[0]['spec']['schema_version'])
 
     def test_conditional_exile_dependency_and_producer_mutations_fail_closed(self):
-        from pathlib import Path
         from common import ROOT
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -815,8 +814,6 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
         import tempfile
         from common import ROOT
         from scripts.build_test_database import build_fixture_database
-        from quorune.carddb import CardDatabase
-        from quorune.deck import DeckDefinition,DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY
         if not load_default_capability_registry().closure((CONDITIONAL_EXILE_CAPABILITY,),profile='commander_review').trusted:
