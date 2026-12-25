@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
 
 
 _FIXTURE_CARDS = [
@@ -114,90 +115,32 @@ _FIXTURE_CARDS = [
 class FamilySpellEffectWave2Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        root = Path(cls._tmpdir.name)
-        fixture_path = root / "fam-se-w2-cards.json"
-        fixture_path.write_text(
-            json.dumps({"schema_version": 1, "cards": _FIXTURE_CARDS}),
-            encoding="utf-8",
-        )
-        db_path = root / "fam-se-w2.sqlite3"
-        build_fixture_database([fixture_path], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "fam-se-w2",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 99),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_inline_card_suite_cls(
+            cls,
+            fixture_name="fam-se-w2-cards.json",
+            db_name="fam-se-w2.sqlite3",
+            deck_name="fam-se-w2",
+            cards=_FIXTURE_CARDS,
         )
 
     tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
-        pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
-        if not pinned or not Path(pinned).exists():
-            return
-        with CardDatabase(Path(pinned)) as real_db:
-            real = real_db.lookup(name, fuzzy=False)
-            local = self.db.lookup(name, fuzzy=False)
-            self.assertEqual(real.oracle_id, local.oracle_id)
-            self.assertEqual(real.mana_cost, local.mana_cost)
-            self.assertEqual(real.type_line, local.type_line)
-            self.assertEqual(real.oracle_text, local.oracle_text)
+        assert_matches_pinned_if_available(
+            self,
+            self.db,
+            name,
+            fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
+        )
 
     def _make_game(self, seed: int, *card_names: str):
-        session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
-        keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
-        register_generated_programs(
-            self.db,
-            session.engine.semantics,
-            records,
-            trust_level="trusted",
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-        )
-        engine = session.engine
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.active_player = "A"
-        engine.permissions.invalidate_current()
-        engine._grant_priority("A")
-        return session
+        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        record = self.db.lookup(name, fuzzy=False)
-        engine = session.engine
-        oid = f"famse2-{ref}"
-        card = CardInstance(
-            object_id=oid,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=owner,
-            controller=owner,
-            zone=zone,
-            ref=ref,
-        )
-        engine.state.cards[oid] = card
-        engine.state.players[owner].zones[zone].append(oid)
-        if zone == "battlefield":
-            engine._reset_zone_change(card, "battlefield")
-        return card
+        return put_named_card(self.db, session, "famse2", name, owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
-        engine = session.engine
-        for _ in range(40):
-            if not engine.state.stack:
-                return
-            decision = engine.state.pending_decision
-            if decision is not None and decision.kind != "priority":
-                return
-            if not session.pending_principals():
-                engine._issue_priority(engine.state.priority_player or engine.state.active_player)
-            pass_current(session)
+        drain_stack_until_choice(session)
 
     def _assert_state_roundtrip(self, session) -> None:
         before_hash = authoritative_state_hash(session.engine.state)

@@ -30,6 +30,10 @@ from quorune.semantic_choices.energy_source_maintenance import (
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import (
+    make_extended_session,
+    setup_fixture_db_cls,
+)
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
@@ -57,37 +61,20 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
 class FamP1StaticPrisonTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-static-prison.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-static-prison.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Static Prison fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-static-prison.json'],
+            db_filename='fam-p1-static-prison.sqlite3',
+            deck_name='FAM P1 Static Prison fixture',
+            fillers=(('Plains', 30),),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
-        game = self.session(seed)
-        game.engine.capabilities = self.extended_registry
-        game.state.config.semantic_policy = "trusted_only"
-        rec = self.db.lookup("Static Prison", fuzzy=False)
-        for program in generated_programs(
-            self.db,
-            rec,
-            capability_registry=self.extended_registry,
-            capability_profile="commander_duel",
-            trust_level="trusted",
-        ):
-            game.engine.semantics.put(program)
-        return game
+        return make_extended_session(self.session, self.db, 'Static Prison', seed=seed, extended_registry=self.extended_registry)
 
     def _advance_to_event(self, current_game, stop):
         commands = {

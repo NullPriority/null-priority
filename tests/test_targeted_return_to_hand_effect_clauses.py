@@ -33,6 +33,7 @@ from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_targeted_program_capability_closed
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -562,24 +563,10 @@ class TargetedReturnToHandCompilerTests(unittest.TestCase):
         self.assertTrue(mutated.material_residuals)
 
     def test_generated_return_program_is_capability_closed(self):
-        registry = SemanticRegistry(include_builtin_packs=False)
-        result = register_generated_programs(
-            self.db,
-            registry,
-            (self.db.lookup("Unsummon"),),
-            capability_registry=self.capabilities,
-            capability_profile="commander_review",
-            promote_exact_effect_programs=True,
-        )
-        programs = [program for program in registry.programs() if program.effects]
-        self.assertEqual(1, result["exact_effect_programs_promoted"])
-        self.assertEqual(1, len(programs))
-        self.assertEqual("trusted", programs[0].trust_level)
-        self.assertTrue(
-            {
-                "permanent.return.owner_hand",
-                "target.revalidate_resolution",
-            }.issubset(programs[0].capability_dependencies)
+        assert_targeted_program_capability_closed(
+            self, self.db, self.capabilities, "Unsummon",
+            {"permanent.return.owner_hand", "target.revalidate_resolution"},
+            semantic_registry_cls=SemanticRegistry, register_fn=register_generated_programs,
         )
 
 

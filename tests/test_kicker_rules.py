@@ -9,8 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import ROOT, load_fixture_decks, prepare_fixture_main_phase
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import compiled_fixed_mana_kicker_spec
 from quorune.compiler import kicker_nodes as kicker_nodes_module
@@ -46,6 +45,7 @@ from quorune.semantics import SemanticRegistry
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -247,16 +247,9 @@ class FixedKickerRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, reset_mode="base",
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     def add_card(
         self,

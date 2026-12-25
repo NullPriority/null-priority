@@ -9,6 +9,7 @@ import hashlib
 from typing import Any, Mapping
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_source_ids_from_item_272b61e2 as _source_ids_from_item
@@ -607,17 +608,10 @@ class BlinkShuffleInvestigateIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError("Blink shuffle/investigate intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
+            "Blink shuffle/investigate intent requires nonempty identities",
+        )
 
 
 def execute_blink_shuffle_investigate_intent(
@@ -1066,17 +1060,10 @@ class Vault87Ch2Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError("Vault 87 chapter II intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
+            "Vault 87 chapter II intent requires nonempty identities",
+        )
 
 
 def execute_vault_87_ch2_intent(sink: Any, intent: Vault87Ch2Intent) -> str | None:
@@ -1166,17 +1153,10 @@ class ConcoctReanimateIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.card_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError("Concoct reanimate intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
+            "Concoct reanimate intent requires nonempty identities",
+        )
 
 
 def execute_concoct_reanimate_intent(sink: Any, intent: ConcoctReanimateIntent) -> str | None:

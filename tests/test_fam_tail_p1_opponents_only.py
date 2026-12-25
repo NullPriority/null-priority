@@ -24,21 +24,18 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
 
 
 class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-tail-p1-opponents-only.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-tail-p1-opponents-only.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "fam-tail-p1-opponents-only fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 15), DeckEntry("Swamp", 15)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-tail-p1-opponents-only.json'],
+            db_filename='fam-tail-p1-opponents-only.sqlite3',
+            deck_name='fam-tail-p1-opponents-only fixture',
+            fillers=(('Plains', 15), ('Swamp', 15)),
         )
 
     tearDownClass = native_database_teardown()

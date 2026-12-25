@@ -83,7 +83,10 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
 )
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_for_keys
-from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
+from .semantic_choice_helpers_02 import (
+    shared_extract_optional_str_recursive_tm,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_35_choices ===
@@ -535,15 +538,8 @@ class PyromancersGogglesManaChoiceHandler:
             reason="pyromancers_goggles_mana_auto_add",
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Pyromancer's Goggles mana ability has no interactive choice step"
-        )
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Pyromancer's Goggles mana ability has no interactive choice step")
 
 
 # ---------------------------------------------------------------------------

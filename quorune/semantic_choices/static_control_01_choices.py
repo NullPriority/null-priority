@@ -86,6 +86,7 @@ from ..semantic_runtime.static_control_06_runtime import (
 from .semantic_choice_helpers_02 import (
     shared_extract_optional_str_recursive_tm,
     shared_extract_strict_choice_value,
+    reject_auto_continue_response,
 )
 
 
@@ -434,15 +435,8 @@ class GwafaHazidRestrictionChoiceHandler:
             intent=intent,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Gwafa Hazid restriction handler does not expect a choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Gwafa Hazid restriction handler does not expect a choice response")
 
 
 # ---------------------------------------------------------------------------

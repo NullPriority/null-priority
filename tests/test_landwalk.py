@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune.combat_evasion import (
     CombatantEvasionCharacteristics,
     combat_evasion_verdict,
@@ -25,6 +25,7 @@ from quorune.record import (
 )
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -146,25 +147,10 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True, combat_step="declare_blockers",
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.phase = "combat"
-        engine.state.step = "declare_blockers"
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     @staticmethod
     def permanent(engine, controller: str, name: str, type_line: str, *, keywords=()):

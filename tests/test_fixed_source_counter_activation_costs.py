@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import minimal_card_record
 from quorune.abilities import ActivatedAbility, parse_activated_abilities
 from quorune import abilities as abilities_module
@@ -29,6 +29,7 @@ from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
+from stack_item_support import make_rules_fixture_session, pass_session_until
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -230,22 +231,10 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def add_source(self, session, *, name: str, ref: str) -> CardInstance:
         engine = session.engine
@@ -296,16 +285,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 48) -> None:
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not converge")
+        pass_session_until(session, predicate, limit=limit, timeout_message="Resolution did not converge")
 
     @staticmethod
     def action(session, action_id: str, *, seat: str = "A"):

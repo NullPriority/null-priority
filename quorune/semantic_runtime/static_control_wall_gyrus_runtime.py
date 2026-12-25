@@ -25,6 +25,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import shared_copied_profile
 from .semantic_runtime_helpers_08 import shared_next_token_object_id_from_len
 
 # ---------------------------------------------------------------------------
@@ -339,16 +340,7 @@ def wall_of_stolen_identity_copied_profile(
     wall_ref_or_id: str,
 ) -> dict[str, Any] | None:
     """Return the active copied profile (with Wall + defender) for a Wall of Stolen Identity."""
-    state = _resolve_state(host_or_query)
-    card = _card_by_object_id_or_ref(state, wall_ref_or_id)
-    if card is None or not _on_battlefield(card):
-        return None
-    card_anns = getattr(card, "annotations", None)
-    if isinstance(card_anns, Mapping):
-        copied = card_anns.get("copied_characteristics")
-        if isinstance(copied, Mapping):
-            return dict(copied)
-    return None
+    return shared_copied_profile(host_or_query, wall_ref_or_id, _resolve_state, _card_by_object_id_or_ref, _on_battlefield)
 
 
 def cleanup_wall_of_stolen_identity_locks(host_or_query: Any) -> int:

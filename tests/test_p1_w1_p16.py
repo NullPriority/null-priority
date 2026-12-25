@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import build_combined_fixture_db
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -49,25 +50,7 @@ class P1_6SliceTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
-        self_pinned = self.pinned_db
-
-        class _CombinedDb:
-            def __getattr__(self, name):
-                return getattr(self_pinned, name)
-
-            def lookup(self, name, *args, **kwargs):
-                try:
-                    return self_pinned.lookup(name, *args, **kwargs)
-                except KeyError:
-                    return orig_db.lookup(name, *args, **kwargs)
-
-            def by_oracle_id(self, oracle_id):
-                try:
-                    return self_pinned.by_oracle_id(oracle_id)
-                except KeyError:
-                    return orig_db.by_oracle_id(oracle_id)
-
-        return _CombinedDb()
+        return build_combined_fixture_db(self.pinned_db, orig_db)
 
     def _register(self, engine, card_name: str):
         record = self.pinned_db.lookup(card_name, fuzzy=False)

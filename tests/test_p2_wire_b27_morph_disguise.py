@@ -54,6 +54,7 @@ from quorune.rules.p2_b27_morph_disguise import (
     yedora_face_down_forest_characteristics,
 )
 from common import resolve_pinned_card_db
+from runtime_assertion_support import build_p2_wire_reg_without_cap, setup_p2_wire_temp_registry_class
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -181,30 +182,17 @@ def _build_temp_registry(
 class P2WireB27MorphDisguiseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls._tmp_path = Path(cls._tmp.name)
-        cls.base_data = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-        cls._evidence_fingerprint = load_default_capability_registry()._evidence_fingerprint
-        cls.reg_with_caps = _build_temp_registry(
-            cls.base_data,
-            cls._tmp_path,
-            "reg_with_caps.json",
-            include_ids=ALL_NEW_CAP_IDS,
-            evidence_fingerprint=cls._evidence_fingerprint,
+        setup_p2_wire_temp_registry_class(
+            cls, registry_path=DEFAULT_CAPABILITY_REGISTRY,
+            load_default_fn=load_default_capability_registry,
+            read_doc_fn=read_capability_registry_document,
+            build_temp_registry_fn=_build_temp_registry,
+            card_db_cls=CardDatabase, pinned_db=PINNED_DB, include_ids=ALL_NEW_CAP_IDS,
         )
-        cls.db = CardDatabase(PINNED_DB)
-        cls.addClassCleanup(cls.db.close)
-        cls.addClassCleanup(cls._tmp.cleanup)
 
     def _reg_without_cap(self, cap_id: str) -> CapabilityRegistry:
-        safe = cap_id.replace(".", "_")
-        return _build_temp_registry(
-            self.base_data,
-            self._tmp_path,
-            f"reg_without_{safe}.json",
-            include_ids=ALL_NEW_CAP_IDS,
-            omit_id=cap_id,
-            evidence_fingerprint=self._evidence_fingerprint,
+        return build_p2_wire_reg_without_cap(
+            self, cap_id, build_temp_registry_fn=_build_temp_registry, include_ids=ALL_NEW_CAP_IDS,
         )
 
     def _assert_wired_exact_and_fail_closed(

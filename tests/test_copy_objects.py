@@ -30,6 +30,7 @@ from quorune.targets import TargetGroup
 from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import put_spell_card_on_stack
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -547,30 +548,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         *,
         ref: str,
     ) -> StackItem:
-        card = self.card(engine, owner, name)
-        engine._remove_from_zone(card)
-        engine._reset_zone_change(card, "stack")
-        card.zone = "stack"
-        card.controller = owner
-        card.known_to = list(engine.seats)
-        card.revealed_to = list(engine.seats)
-        item = StackItem(
-            stack_id=engine._stable_runtime_id("stack", ref),
-            ref=ref,
-            kind="spell",
-            controller=owner,
-            label=name,
-            card_object_id=card.object_id,
-            default_destination=(
-                "battlefield"
-                if self.db.lookup(name).is_permanent_spell
-                else "graveyard"
-            ),
-            visibility=list(engine.seats),
-            context={"dynamic_effects": []},
-        )
-        engine.state.stack.append(item)
-        return item
+        return put_spell_card_on_stack(self, engine, owner, name, ref=ref)
 
     def copy_spell(self, engine, original: StackItem) -> StackItem:
         return engine._copy_stack_item(

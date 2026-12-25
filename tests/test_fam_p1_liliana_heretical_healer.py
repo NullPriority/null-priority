@@ -32,6 +32,7 @@ from quorune.rules.liliana_heretical_healer import (
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_fixture_db_cls
 
 
 LILIANA_NAME = "Liliana, Heretical Healer // Liliana, Defiant Necromancer"
@@ -68,19 +69,14 @@ def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -
 class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fam-p1-liliana-heretical-healer.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fam-p1-liliana-heretical-healer.json"], path)
-        cls.db = CardDatabase(path)
-        cls.default_registry = load_default_capability_registry()
-        cls.extended_registry = _extended_registry(cls.default_registry)
-        cls.registry = cls.extended_registry
-        cls.semantics = SemanticRegistry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "FAM P1 Liliana fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 15), DeckEntry("Plains", 15)],
-            [commander],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/fam-p1-liliana-heretical-healer.json'],
+            db_filename='fam-p1-liliana-heretical-healer.sqlite3',
+            deck_name='FAM P1 Liliana fixture',
+            fillers=(('Swamp', 15), ('Plains', 15)),
+            extended_registry_fn=_extended_registry,
+            include_semantics=True,
         )
 
     tearDownClass = native_database_teardown()

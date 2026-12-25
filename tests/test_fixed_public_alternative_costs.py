@@ -57,6 +57,7 @@ from quorune.record import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
+from stack_item_support import prepare_session_main_priority
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -628,18 +629,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat: str = "A") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     @staticmethod
     def cast_action(engine, card: CardInstance, seat: str = "A"):

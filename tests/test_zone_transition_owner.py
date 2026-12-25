@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import load_assets
 from quorune import CommanderEngine
 from quorune.errors import GameRuleError
 from quorune.model import GameState
@@ -11,6 +11,7 @@ from quorune.record import authoritative_state_hash
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class ZoneTransitionOwnerTests(unittest.TestCase):
@@ -21,18 +22,9 @@ class ZoneTransitionOwnerTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int) -> CommanderEngine:
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player=None,
+        ).engine
 
     @staticmethod
     def card(engine: CommanderEngine, owner: str, name: str):

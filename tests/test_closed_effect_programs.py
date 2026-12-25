@@ -10,8 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from common import DB_PATH, ROOT, load_assets
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_card_program
@@ -42,6 +41,7 @@ from quorune.rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 _COMPLETE_CARD_LOWER_BOUND = (
@@ -711,20 +711,10 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
-        deck = copy.deepcopy(self.mishra)
-        next(
-            entry for entry in deck.entries if entry.board == "mainboard"
-        ).name = card_name
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):

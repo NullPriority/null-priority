@@ -53,6 +53,7 @@ from quorune.semantic_runtime.values import resolve_semantic_value
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import pass_session_until
 
 
 REGISTRY_PATH = (
@@ -652,16 +653,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_until(session, predicate, *, limit: int = 24):
-        for _ in range(limit):
-            if predicate():
-                return
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Resolution stopped without a decision")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
-        raise AssertionError("Resolution did not reach the expected state")
+        pass_session_until(session, predicate, limit=limit)
 
     def assert_replays(self, session, *, expected_commands: int | None = None):
         expected_hash = authoritative_state_hash(session.state)

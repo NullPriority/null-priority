@@ -17,6 +17,7 @@ from quorune.targets import TargetGroup
 from quorune.util import stable_json
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from stack_item_support import make_rules_fixture_session
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
@@ -138,18 +139,9 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player=None,
+        ).engine
 
     @staticmethod
     def card(engine, owner: str, name: str):

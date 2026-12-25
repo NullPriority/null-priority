@@ -6,8 +6,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, load_assets
 from damage_replacement_support import DamageReplacementPipelineBase
 from quorune.carddb import CardDatabase
 from quorune.compiler.damage_templates import (
@@ -52,6 +51,7 @@ from quorune.semantic_runtime.fixed_damage_set_handlers import (
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from tests.engine_card_fixture_support import make_object_query_row
+from stack_item_support import make_rules_fixture_session
 
 
 class _SnapshotQuery:
@@ -456,20 +456,10 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name, *, players, seed):
-        deck = copy.deepcopy(self.mishra)
-        next(entry for entry in deck.entries if entry.board == "mainboard").name = (
-            card_name
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):

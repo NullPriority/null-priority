@@ -93,6 +93,7 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
 from .semantic_choice_helpers_02 import (
     shared_extract_optional_single_ref_recursive,
     shared_extract_strict_choice_value,
+    build_auto_prepare_with_source,
 )
 
 
@@ -1100,26 +1101,9 @@ class GrowthCycleChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 608.2", "CR 611.2", "CR 613.4c")
     capability_dependencies: tuple[str, ...] = (GROWTH_CYCLE_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
-        )
-        target_ref = _resolve_target_ref(effect, item)
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        cont["target_ref"] = target_ref
-        return automatic_preparation(
-            reason="resolve_growth_cycle_pump",
-            continuation_effect=FrozenMap(cont),
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(
+            effect, item, reason="resolve_growth_cycle_pump", target_ref=_resolve_target_ref(effect, item),
         )
 
     def complete(

@@ -8,6 +8,7 @@ from quorune.compiler.source_maintenance_nodes import source_maintenance_templat
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from common import resolve_pinned_card_db
+from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit22UnlocksTests(unittest.TestCase):
@@ -17,16 +18,10 @@ class Batch1Commit22UnlocksTests(unittest.TestCase):
         cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
-        with CardDatabase(self.pinned_db) as db:
-            row = db.connection.execute(
-                "SELECT oracle_id FROM cards WHERE name = ? LIMIT 1", (name,)
-            ).fetchone()
-            self.assertIsNotNone(row, name)
-            return compile_oracle_card(
-                db.by_oracle_id(row[0]),
-                capability_registry=self.registry,
-                capability_profile="commander_review",
-            )
+        return compile_pinned_card(
+            self, self.pinned_db, self.registry, name,
+            card_db_cls=CardDatabase, compile_card_fn=compile_oracle_card,
+        )
 
     def test_commit22_attacks_or_blocks_source_maintenance_cluster_exact(self):
         for name in (

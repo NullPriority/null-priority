@@ -39,6 +39,7 @@ from quorune.rules.p2_b33_control_steal import (
 from p2_wire_compiler_assertions import assert_wire_card_complete
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -151,30 +152,11 @@ class P2WireB33ControlStealCompilerTests(unittest.TestCase):
                 self.assertIn(cap_id, node.capability_dependencies)
 
     def test_p2_wire_b33_control_steal_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _ in _WIRED_CAP_SPECS:
-            record = self.db.lookup(card_name)
-            with self.subTest(card=card_name, mode="without_cap"):
-                reg_without = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=reg_without,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir.status, "exact")
-                self.assertTrue(ir.material_residuals)
-                all_blockers = {b for r in ir.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:missing:{cap_id}", all_blockers)
-
-            with self.subTest(card=card_name, mode="none_registry"):
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                self.assertTrue(ir_none.material_residuals)
-                none_blockers = {b for r in ir_none.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:{cap_id}", none_blockers)
+        assert_p2_wire_fail_closed_without_caps(
+            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+            assert_residuals=True, split_mode_subtests=True,
+        )
 
 
 class P2WireB33ControlStealRulingsTests(unittest.TestCase):

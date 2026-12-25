@@ -56,7 +56,10 @@ from .model import (
     ScalarChoice,
 )
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
-from .semantic_choice_helpers_02 import shared_extract_flat_mapping_str
+from .semantic_choice_helpers_02 import (
+    shared_extract_flat_mapping_str,
+    reject_auto_continue_response,
+)
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_CAPABILITY,
     ATLANTIS_ATTACKS_HANDLER_ID,
@@ -171,16 +174,8 @@ class VulpineHarvesterReanimateChoiceHandler:
             reason="Vulpine Harvester returns target artifact if mana value <= attacking Phyrexians' total power.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError(
-            "Vulpine Harvester auto-continues and takes no selection"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Vulpine Harvester auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -884,13 +879,8 @@ class KindredChargeDelayedExileChoiceHandler:
             reason="delayed_exile_auto_resolve",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        context: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Kindred Charge delayed exile trigger takes no choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], context: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Kindred Charge delayed exile trigger takes no choice")
 
 
 P2_B4_38_CHOICE_HANDLERS: tuple[Any, ...] = (

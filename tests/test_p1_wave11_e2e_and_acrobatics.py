@@ -39,6 +39,7 @@ from quorune.rules.spreading_plague import CAPABILITY as SP_CAP, DEPENDENCIES as
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from session_fixture_support import register_exact_card_programs
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -95,19 +96,7 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_p1(self, engine, name: str):
-        record = self.pinned_db.lookup(name, fuzzy=False)
-        register_generated_programs(
-            self.pinned_db,
-            engine.semantics,
-            (record,),
-            capability_registry=self.registry,
-            capability_profile="commander_review",
-            promote_exact_runtime_handlers=True,
-            promote_exact_trigger_programs=True,
-            promote_exact_effect_programs=True,
-            promote_exact_capability_declarations=True,
-        )
-        return record
+        return register_exact_card_programs(self.pinned_db, engine.semantics, name, capability_registry=self.registry)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str = "battlefield", ref: str):
         from quorune.model import CardInstance

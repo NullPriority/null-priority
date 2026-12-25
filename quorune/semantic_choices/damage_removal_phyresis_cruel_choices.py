@@ -26,6 +26,7 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import describe_choice_passthrough
 
 
 def _legal_zombie_refs(context: Any, controller: str) -> tuple[str, ...]:
@@ -66,12 +67,7 @@ class CruelRevivalZombieChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_86",)
 
     def describe(self, effect: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        return {
-            "handler_id": self.handler_id,
-            "operation": self.operation,
-            "schema_version": self.schema_version,
-            "capability_dependencies": list(self.capability_dependencies),
-        }
+        return describe_choice_passthrough(self)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         controller = str(context.stack_controller)

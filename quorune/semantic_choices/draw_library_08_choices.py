@@ -84,7 +84,10 @@ from ..semantic_runtime.draw_library_emergent_exponential_runtime import (
     _legal_creature_battlefield_refs,
 )
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
-from .semantic_choice_helpers_02 import shared_extract_flat_single_ref_or_empty
+from .semantic_choice_helpers_02 import (
+    shared_extract_flat_single_ref_or_empty,
+    build_auto_prepare_with_source,
+)
 from ..semantic_runtime.draw_library_graven_karfell_runtime import (
     GRAVEN_LORE_CAPABILITY,
     GRAVEN_LORE_HANDLER_ID,
@@ -1101,27 +1104,8 @@ class KarfellHarbingerChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 106.6", "CR 602.2", "CR 605.1", "CR 702.143")
     capability_dependencies: tuple[str, ...] = (KARFELL_HARBINGER_CAPABILITY,)
 
-    def prepare(
-        self,
-        host_or_query: Any,
-        item: Any,
-        effect: Mapping[str, Any],
-    ) -> SemanticChoicePreparation:
-        controller, source_ref = choice_source_binding(effect, item)
-        source_object_id = str(
-            effect.get("source_object_id")
-            or getattr(item, "source_object_id", "")
-            or ""
-        )
-        cont = dict(effect)
-        cont["controller"] = controller
-        cont["source_ref"] = source_ref
-        if source_object_id:
-            cont["source_object_id"] = source_object_id
-        return automatic_preparation(
-            reason="mana_ability_auto_resolve",
-            continuation_effect=FrozenMap(cont),
-        )
+    def prepare(self, host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> SemanticChoicePreparation:
+        return build_auto_prepare_with_source(effect, item, reason="mana_ability_auto_resolve")
 
     def complete(
         self,

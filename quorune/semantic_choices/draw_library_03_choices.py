@@ -77,7 +77,10 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
+from .semantic_choice_helpers_02 import (
+    shared_extract_recursive_strict_refs,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b3_05_choices ===
@@ -135,13 +138,8 @@ class TraverseEternityDrawChoiceHandler:
             prepend_effects=prepend,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Traverse Eternity does not accept a player choice response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Traverse Eternity does not accept a player choice response")
 
 
 # ---------------------------------------------------------------------------
@@ -473,15 +471,8 @@ class TruthOrConsequencesRandomDamageChoiceHandler:
             prepend_effects=prepend,
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "Truth or Consequences random damage does not accept a player choice response"
-        )
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Truth or Consequences random damage does not accept a player choice response")
 
 
 P2_B3_05_CHOICE_HANDLERS = (
@@ -548,14 +539,8 @@ class ZurzothDrawDevilChoiceHandler:
             reason=f"{ZURZOTH_NAME}: opponent drew first card off-turn",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Zurzoth draw-devil handler auto-continues and does not expect a response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Zurzoth draw-devil handler auto-continues and does not expect a response")
 
 
 # ---------------------------------------------------------------------------
@@ -612,14 +597,8 @@ class ZurzothDevilAttackChoiceHandler:
             reason=f"{ZURZOTH_NAME}: Devils attack players",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Zurzoth devil-attack handler auto-continues and does not expect a response")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Zurzoth devil-attack handler auto-continues and does not expect a response")
 
 
 # ---------------------------------------------------------------------------

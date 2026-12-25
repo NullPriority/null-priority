@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT, resolve_pinned_card_db
+from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from fixture_db_support import setup_bound_effect_program_cls
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.effect_runtime.life_effects import _apply_life
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paired_kicker import PAIRED_KICKER_PAID_FIELD, PairedKickerPaid, PairedManaKickerSpec
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import revealed_top_hand_life_effect
 from quorune.rules.paired_kicker_entry_life import (
     PAIRED_KICKER_ENTRY_LIFE_CAPABILITIES,
@@ -30,13 +27,11 @@ from quorune.rules.paired_kicker_entry_life import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_event_resolution_results
 from quorune.semantics import SemanticRegistry
 from quorune.zone_object_state import ZoneObjectStateError, mark_paired_kicker_paid, stack_entry_cast_facts
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.zone_trigger_events import (
     ZoneChangeOccurrence,
     ZoneTriggerEventError,
     normalized_zone_trigger_events,
 )
-from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -45,19 +40,7 @@ PINNED_DB = resolve_pinned_card_db()
 class F2Wave4Tests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "f2-wave4.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.pinned_db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound", [
-            DeckEntry("Generic Bound Commander", 1),
-            DeckEntry("Generic Bound Body", 29),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        setup_bound_effect_program_cls(cls, "f2-wave4.sqlite3", PINNED_DB)
 
     tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 

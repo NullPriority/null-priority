@@ -83,6 +83,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
     shared_extract_single_ref_for_keys,
 )
+from .semantic_choice_helpers_02 import reject_auto_continue_response
 
 
 # === p2_b3_20_choices ===
@@ -153,14 +154,8 @@ class BrimazIncubateChoiceHandler:
             reason=f"{BRIMAZ_NAME}: incubate {amount}.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Brimaz incubate auto-continues and takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Brimaz incubate auto-continues and takes no selection")
 
 
 # ---------------------------------------------------------------------------
@@ -433,14 +428,8 @@ class DromokasCommandModeDescriptorChoiceHandler:
             reason=f"{DROMOKAS_COMMAND_NAME}: mode descriptor executed via modal handler.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Dromoka's Command mode descriptor takes no selection")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Dromoka's Command mode descriptor takes no selection")
 
 
 P2_B3_20_CHOICE_HANDLERS: tuple[Any, ...] = (

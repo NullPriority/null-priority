@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import unittest
 
-from common import find_fixture_card, keep_all, load_assets, make_session
+from common import find_fixture_card, load_assets
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import object_matches_query, object_query_result
 from quorune.permissions import PermissionDenied
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class Cr608SubBehaviorTests(unittest.TestCase):
@@ -25,19 +26,10 @@ class Cr608SubBehaviorTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session_and_engine(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
+        session = make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed, priority_player=None,
         )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        return session, engine
+        return session, session.engine
 
     def put_any_creature_on_battlefield(self, engine, owner: str, *, controller: str | None = None) -> CardInstance:
         card = next(

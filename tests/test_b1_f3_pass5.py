@@ -28,6 +28,10 @@ from quorune.rules.owner_cast_exile import (
 )
 from quorune.zone_trigger_events import COUNTER_DESTINATION_CAPABILITY
 from test_controller_creature_keyword_absence import register_card
+from session_fixture_support import (
+    advance_session_to,
+    setup_pinned_db_cls,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -39,17 +43,7 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        cls.db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "F3 Pass 5 Fixture",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+        setup_pinned_db_cls(cls, db_path=PINNED_DB, deck_name='F3 Pass 5 Fixture')
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -65,21 +59,7 @@ class F3Pass5CardsTests(InheritedNativeFixture, unittest.TestCase):
         raise AssertionError("Stack did not empty within 40 passes")
 
     def advance_to(self, game, *, target_player: str, target_step: str) -> None:
-        for _ in range(400):
-            if game.state.active_player == target_player and game.state.step == target_step:
-                return
-            decision = game.state.pending_decision
-            seat = decision.actors[0]
-            if decision.kind == "priority":
-                result = game.act(f"pilot:{seat}", {"action_id": "pass"})
-            elif decision.kind == "combat.attackers":
-                result = game.act(f"pilot:{seat}", {"action_id": "attack", "attacks": {}})
-            elif decision.kind == "combat.blockers":
-                result = game.act(f"pilot:{seat}", {"action_id": "block", "blocks": {}})
-            else:
-                raise AssertionError(f"Unexpected decision: {decision.kind}")
-            self.assertTrue(result.ok, result.summary)
-        raise AssertionError(f"Did not reach {target_player}/{target_step}")
+        advance_session_to(game, target_player=target_player, target_step=target_step)
 
     def test_spelljack_compiles_strict_and_rejects_mutations(self) -> None:
         record = self.db.lookup("Spelljack", fuzzy=False)

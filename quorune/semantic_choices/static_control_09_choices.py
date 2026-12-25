@@ -721,13 +721,8 @@ class RevivifyChoiceHandler:
             reason=reason,
         )
 
-    def complete(
-        self,
-        effect: Mapping[str, Any],
-        context: Any,
-        response: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("Revivify has no interactive choice step")
+    def complete(self, effect: Mapping[str, Any], context: Any, response: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Revivify has no interactive choice step")
 
 
 P2_B4_16_CHOICE_HANDLERS = (
@@ -738,7 +733,10 @@ P2_B4_16_CHOICE_HANDLERS = (
 
 # === p2_b4_59_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
-from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
+from .semantic_choice_helpers_02 import (
+    shared_extract_mapping_str_tuple,
+    reject_auto_continue_response,
+)
 
 
 

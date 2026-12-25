@@ -26,6 +26,7 @@ from quorune.rules.currency_converter_linked import (
     SPEND_TEMPLATE,
 )
 from scripts.build_test_database import build_fixture_database
+from session_fixture_support import setup_fixture_db_cls
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -129,27 +130,16 @@ class CurrencyConverterCompilerTests(unittest.TestCase):
 class CurrencyConverterReplayTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        database = Path(cls.temporary.name) / "p1-res2a-currency-converter.sqlite3"
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/p1-res2a-cards.json",
-            ],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.base_registry = load_default_capability_registry()
-        cls.registry = _extended_registry(cls.base_registry)
-        cls.deck = DeckDefinition(
-            "Currency Converter Replay",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 20),
-            ],
-            ["Generic Bound Commander"],
+        setup_fixture_db_cls(
+            cls,
+            fixture_paths=[ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/p1-res2a-cards.json'],
+            db_filename='p1-res2a-currency-converter.sqlite3',
+            deck_name='Currency Converter Replay',
+            fillers=(('Generic Bound Plains', 20),),
+            commander='Generic Bound Commander',
+            extended_registry_fn=_extended_registry,
+            register_cleanup=True,
+            set_base_registry=True,
         )
 
     def _activate(self, session, converter, *, ability_id: str):

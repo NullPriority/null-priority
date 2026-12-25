@@ -12,6 +12,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
@@ -619,17 +620,10 @@ class TeganBraveHeartIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        if any(
-            type(v) is not str or not v
-            for v in (
-                self.actor,
-                self.stack_ref,
-                self.target_ref,
-                self.expected_logical_object_id,
-                self.reason,
-            )
-        ):
-            raise SemanticNodeError("Tegan Jovanka Brave Heart intent requires nonempty identities")
+        require_non_empty_str_fields(
+            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
+            "Tegan Jovanka Brave Heart intent requires nonempty identities",
+        )
 
 
 def execute_tegan_brave_heart_intent(

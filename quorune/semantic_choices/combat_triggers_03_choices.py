@@ -86,6 +86,7 @@ from .semantic_choice_helpers_02 import (
     shared_extract_mapping_optional_ref,
     shared_extract_optional_str_recursive_tm,
     shared_row_mana_value_with_cmc,
+    reject_auto_continue_response,
 )
 
 
@@ -361,13 +362,8 @@ class TheRaniInvestigateChoiceHandler:
             reason=f"{THE_RANI_NAME} triggers investigate.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("The Rani investigate handler auto-continues and accepts no choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("The Rani investigate handler auto-continues and accepts no choice")
 
 
 # ---------------------------------------------------------------------------

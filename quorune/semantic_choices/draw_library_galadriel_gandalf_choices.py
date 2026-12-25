@@ -36,7 +36,10 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_02 import shared_extract_enum_from_mapping_or_attr
+from .semantic_choice_helpers_02 import (
+    shared_extract_enum_from_mapping_or_attr,
+    describe_choice_passthrough,
+)
 
 
 def _extract_vote_value(response: Any) -> str:
@@ -81,12 +84,7 @@ class GaladrielWillOfTheCouncilChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_74",)
 
     def describe(self, effect: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        return {
-            "handler_id": self.handler_id,
-            "operation": self.operation,
-            "schema_version": self.schema_version,
-            "capability_dependencies": list(self.capability_dependencies),
-        }
+        return describe_choice_passthrough(self)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         controller = str(effect.get("controller") or context.stack_controller)

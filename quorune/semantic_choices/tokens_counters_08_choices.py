@@ -78,7 +78,10 @@ from .semantic_choice_helpers_01 import (
     shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
 from .model import require_choice_version
-from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
+from .semantic_choice_helpers_02 import (
+    shared_extract_optional_single_ref_recursive,
+    reject_auto_continue_response,
+)
 
 
 # === p2_b2_18_choices ===
@@ -553,14 +556,8 @@ class BessEtbCounterChoiceHandler:
             reason=f"{BESS_NAME}: check entering base 1/1 creatures and put a +1/+1 counter on Bess.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Bess ETB trigger does not accept a player choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bess ETB trigger does not accept a player choice")
 
 
 # ---------------------------------------------------------------------------
@@ -609,14 +606,8 @@ class BessAttackPumpChoiceHandler:
             reason=f"{BESS_NAME}: give each other base 1/1 creature you control +X/+X until end of turn.",
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        del continuation, response, query
-        raise SemanticChoiceError("Bess attack trigger does not accept a player choice")
+    def complete(self, continuation: Any, response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("Bess attack trigger does not accept a player choice")
 
 
 # ---------------------------------------------------------------------------

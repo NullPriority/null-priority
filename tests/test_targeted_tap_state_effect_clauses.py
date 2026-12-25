@@ -10,8 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import reset_rules_fixture_session
-from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import ROOT, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune.attachment_references import (
     AttachmentReferenceKind,
@@ -40,6 +39,7 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticRegistry
 from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -530,20 +530,10 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
-        deck = copy.deepcopy(self.mishra)
-        next(entry for entry in deck.entries if entry.board == "mainboard").name = (
-            card_name
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            reset_mode="base", card_override=card_name,
         )
-        session = make_session(
-            self.db,
-            deck,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return reset_rules_fixture_session(session)
 
     @staticmethod
     def pass_stack(session):

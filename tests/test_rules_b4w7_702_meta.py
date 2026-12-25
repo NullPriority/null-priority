@@ -50,6 +50,7 @@ from quorune.rules.transfigure import (
 from quorune.transmute import fixed_transmute_ability
 from quorune.util import normalize_mana_bundle
 from native_database_fixture import native_database_teardown
+from session_fixture_support import make_kept_session_engine
 
 
 class RulesB4w7Cr7021aMetaTests(unittest.TestCase):
@@ -193,16 +194,7 @@ class RulesB4w7Cr7021bAnd1cLiveTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        return session.engine
+        return make_kept_session_engine(make_session, keep_all, self.db, self.mishra, self.zimone, seed=seed)
 
     def test_haunt_granted_keyword_variable_reevaluates_live_and_fails_closed(self):
         engine = self._make_engine(7020103)

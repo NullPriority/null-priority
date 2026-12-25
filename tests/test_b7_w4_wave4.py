@@ -35,7 +35,13 @@ from quorune.rules.source_protection_choice_shapes import (
 )
 from quorune.semantics import SemanticRegistry
 from native_database_fixture import native_database_teardown
-from capability_registry_support import registry_downgrading
+from capability_registry_support import (
+    registry_downgrading,
+    add_fixture_card,
+    assert_fail_closed_and_altered_non_exact,
+    setup_pinned_commander_fixture,
+    strict_bind_status,
+)
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -44,17 +50,10 @@ PINNED_DB = resolve_pinned_card_db()
 class Batch7Wave4Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(PINNED_DB)
-        cls.deck = DeckDefinition(
-            "Batch 7 Wave 4 Deck",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 39),
-            ],
-            ["Isamaru, Hound of Konda"],
+        setup_pinned_commander_fixture(
+            cls, PINNED_DB, "Batch 7 Wave 4 Deck",
+            card_db_cls=CardDatabase, deck_cls=DeckDefinition, entry_cls=DeckEntry,
         )
-        cls.caps = load_default_capability_registry()
-        cls.prepared = {}
 
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
@@ -69,28 +68,11 @@ class Batch7Wave4Tests(unittest.TestCase):
         )
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
-        engine = session.engine
-        record = self.db.lookup(name)
-        register_current_fixture_programs(
-            self.db, engine.semantics, (record,),
-            capability_registry=self.caps,
-            profile=engine.state.config.review_profile,
+        return add_fixture_card(
+            self.db, session, self.caps, name,
+            seat=seat, zone=zone, ref=ref,
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone=zone,
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
 
     def _ready_mana(self, session, seat: str, mana: dict[str, int]) -> None:
         pool = session.engine.state.players[seat].mana_pool
@@ -128,16 +110,11 @@ class Batch7Wave4Tests(unittest.TestCase):
         self.fail(f"Did not reach {(target_phase, target_step)}")
 
     def _strict_bind_ok(self, name: str, registry: CapabilityRegistry | None = None) -> tuple[bool, tuple[str, ...]]:
-        caps = registry if registry is not None else self.caps
-        record = self.db.lookup(name)
-        program = compile_best_available_card_program(
-            self.db, record,
-            semantic_registry=SemanticRegistry(),
-            capability_registry=caps,
-            capability_profile="commander_review",
+        return strict_bind_status(
+            self.db, registry if registry is not None else self.caps, name,
+            compile_program_fn=compile_best_available_card_program,
+            semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,
         )
-        bound = bind_card_program_runtime(program, capability_registry=caps, profile="commander_review")
-        return bool(bound["strict_capability_ready"]), tuple(bound.get("blockers") or ())
 
     # ------------------------------------------------------------------
     # 1. Akroma's Blessing
@@ -253,21 +230,13 @@ class Batch7Wave4Tests(unittest.TestCase):
         assert_fixture_replays(self, session_yes, self.db, "sanguine_indulgence_reduced")
 
     def test_b7w4_sanguine_indulgence_fail_closed_capability_and_altered_text(self) -> None:
-        ok, blockers = self._strict_bind_ok("Sanguine Indulgence")
-        self.assertTrue(ok, blockers)
-        ok_missing, _ = self._strict_bind_ok(
-            "Sanguine Indulgence", registry_downgrading("continuous.characteristics.fixed_public_state"),
-        )
-        self.assertFalse(ok_missing)
-
-        altered = replace(
-            self.db.lookup("Sanguine Indulgence"),
+        assert_fail_closed_and_altered_non_exact(
+            self, "Sanguine Indulgence", "continuous.characteristics.fixed_public_state",
+            replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70402",
             name="Altered Indulgence",
             oracle_text="This spell costs {3} less to cast if you've gained 3 or more life last turn.\nReturn up to two target creature cards from your graveyard to your hand.",
         )
-        ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
-        self.assertNotEqual("exact", ir.status)
 
     # ------------------------------------------------------------------
     # 3. Oran-Rief Ooze
@@ -303,21 +272,13 @@ class Batch7Wave4Tests(unittest.TestCase):
         assert_fixture_replays(self, session, self.db, "oran_rief_ooze_attack")
 
     def test_b7w4_oran_rief_ooze_fail_closed_capability_and_altered_text(self) -> None:
-        ok, blockers = self._strict_bind_ok("Oran-Rief Ooze")
-        self.assertTrue(ok, blockers)
-        ok_missing, _ = self._strict_bind_ok(
-            "Oran-Rief Ooze", registry_downgrading("counter.producer.fixed_effect"),
-        )
-        self.assertFalse(ok_missing)
-
-        altered = replace(
-            self.db.lookup("Oran-Rief Ooze"),
+        assert_fail_closed_and_altered_non_exact(
+            self, "Oran-Rief Ooze", "counter.producer.fixed_effect",
+            replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70403",
             name="Altered Ooze",
             oracle_text="Whenever this creature attacks, put a +1/+1 counter on each blocking creature with a +1/+1 counter on it.",
         )
-        ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
-        self.assertNotEqual("exact", ir.status)
 
 
 if __name__ == "__main__":

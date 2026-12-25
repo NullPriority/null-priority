@@ -38,6 +38,7 @@ from quorune.rules.p2_sa_22 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_all_cards_exact_with_caps, assert_p2_wire_fail_closed_without_caps
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -120,52 +121,16 @@ class P2WireSa22CompilerTests(unittest.TestCase):
         self.assertEqual(claimed, set(RESIDUAL_CARDS))
 
     def test_p2_wire_sa_22_all_cards_exact_with_caps(self) -> None:
-        for card_name in FAMILY_CARDS:
-            with self.subTest(card=card_name):
-                record = self.db.lookup(card_name)
-                ir = compile_oracle_card(
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertEqual(ir.status, "exact")
-                self.assertEqual(ir.material_residuals, ())
-                programs = generated_programs(
-                    self.db,
-                    record,
-                    capability_registry=self.reg_with_caps,
-                    capability_profile="commander_review",
-                )
-                self.assertIsInstance(programs, list)
-                for prog in programs:
-                    self.assertTrue(prog.key)
+        assert_p2_wire_all_cards_exact_with_caps(
+            self, self.db, FAMILY_CARDS, self.reg_with_caps,
+            compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
+        )
 
     def test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry(self) -> None:
-        for card_name, cap_id, _deps, _rules in _WIRED_CAP_SPECS:
-            with self.subTest(card=card_name, cap=cap_id):
-                record = self.db.lookup(card_name)
-                reg_missing = registry_without_cap(_DEFAULT_REGISTRY_PATH, cap_id)
-                ir_missing = compile_oracle_card(
-                    record,
-                    capability_registry=reg_missing,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_missing.status, "exact")
-                blockers_missing = {
-                    b for r in ir_missing.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
-
-                ir_none = compile_oracle_card(
-                    record,
-                    capability_registry=None,
-                    capability_profile="commander_review",
-                )
-                self.assertNotEqual(ir_none.status, "exact")
-                blockers_none = {
-                    b for r in ir_none.material_residuals for b in r.blockers
-                }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+        assert_p2_wire_fail_closed_without_caps(
+            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
+        )
 
     def test_p2_wire_sa_22_preserves_already_exact_nodes(self) -> None:
         hawkeye = self.db.lookup("Hawkeye, Avenging Archer")

@@ -37,7 +37,7 @@ from quorune.semantic_runtime.counter_replacements import (
     CounterQuantityReplacementV2Handler,
 )
 from tests.test_a290_2_test_transmute import build_fixture_database
-from capability_registry_support import registry_downgrading
+from capability_registry_support import registry_downgrading, add_fixture_card, assert_fail_closed_and_altered_non_exact
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -85,28 +85,11 @@ class Batch7Wave1Tests(unittest.TestCase):
         )
 
     def _add_card(self, session, name: str, *, seat: str, zone: str, ref: str) -> CardInstance:
-        engine = session.engine
-        record = self.db.lookup(name)
-        register_current_fixture_programs(
-            self.db, engine.semantics, (record,),
-            capability_registry=self.caps,
-            profile=engine.state.config.review_profile,
+        return add_fixture_card(
+            self.db, session, self.caps, name,
+            seat=seat, zone=zone, ref=ref,
+            register_programs=register_current_fixture_programs, card_cls=CardInstance,
         )
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone=zone,
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones[zone].append(card.object_id)
-        return card
 
     def _ready_mana(self, session, seat: str, mana: dict[str, int]) -> None:
         pool = session.engine.state.players[seat].mana_pool
@@ -391,21 +374,13 @@ class Batch7Wave1Tests(unittest.TestCase):
         assert_fixture_replays(self, session_yes, self.db, "sabertooth_mauler")
 
     def test_sabertooth_mauler_fail_closed_missing_untap_cap_and_altered_text(self) -> None:
-        ok, blockers = self._strict_bind_ok("Sabertooth Mauler")
-        self.assertTrue(ok, blockers)
-        ok_missing, _ = self._strict_bind_ok(
-            "Sabertooth Mauler", registry_downgrading("permanent.untap.effect"),
-        )
-        self.assertFalse(ok_missing)
-
-        altered = replace(
-            self.db.lookup("Sabertooth Mauler"),
+        assert_fail_closed_and_altered_non_exact(
+            self, "Sabertooth Mauler", "permanent.untap.effect",
+            replace_fn=replace, compile_card_fn=compile_oracle_card,
             oracle_id="00000000-0000-4000-8000-000000b70105",
             name="Altered Mauler",
             oracle_text="At the beginning of your end step, if a creature died this turn, put two +1/+1 counters on this creature and untap it.",
         )
-        ir = compile_oracle_card(altered, capability_registry=self.caps, capability_profile="commander_review")
-        self.assertNotEqual("exact", ir.status)
 
 
 if __name__ == "__main__":

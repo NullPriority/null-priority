@@ -1,4 +1,5 @@
 from __future__ import annotations
+from stack_item_support import make_rules_fixture_session, prepare_session_main_priority
 
 """B7-w10 live conformance tests for CR 702.184 (Station) and CR 702.40 (Storm)."""
 
@@ -140,22 +141,10 @@ class B7w10StationRulesTests(unittest.TestCase):
     tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=players, seed=seed,
+            priority_player=None, clear_passes=True, clear_logs=True,
         )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = None
-        session.engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
 
     def _add_card(
         self,
@@ -230,18 +219,7 @@ class B7w10StationRulesTests(unittest.TestCase):
 
     @staticmethod
     def _prepare_priority(session, seat: str = "A") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_session_main_priority(session, seat)
 
     def _prepare(self, session, *, power: int, toughness: int):
         source = self._add_card(

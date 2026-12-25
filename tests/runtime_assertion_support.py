@@ -482,3 +482,288 @@ def resolve_stack_with_choices(
             if not res.ok:
                 raise AssertionError(f"choice {action!r} failed for {principal}: {res.summary}")
     return seen_choices
+
+
+def _check_missing_and_none_cap_blockers(
+    test_case: Any,
+    record: Any,
+    cap_id: str,
+    registry_path: Any,
+    *,
+    compile_fn: Any,
+    registry_without_cap_fn: Any,
+    capability_profile: str,
+    assert_residuals: bool,
+) -> tuple[Any, Any]:
+    reg_missing = registry_without_cap_fn(registry_path, cap_id)
+    ir_missing = compile_fn(
+        record,
+        capability_registry=reg_missing,
+        capability_profile=capability_profile,
+    )
+    test_case.assertNotEqual(ir_missing.status, "exact")
+    if assert_residuals:
+        test_case.assertTrue(ir_missing.material_residuals)
+    blockers_missing = {b for r in ir_missing.material_residuals for b in r.blockers}
+    test_case.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+    return ir_missing, blockers_missing
+
+
+def assert_p2_wire_fail_closed_without_caps(
+    test_case: Any,
+    db: Any,
+    cap_specs: Any,
+    registry_path: Any,
+    *,
+    compile_fn: Any,
+    registry_without_cap_fn: Any,
+    capability_profile: str = "commander_review",
+    assert_residuals: bool = False,
+    split_mode_subtests: bool = False,
+) -> None:
+    """Assert each wired card fails closed when its cap is omitted or registry is None."""
+    for spec in cap_specs:
+        card_name, cap_id = spec[0], spec[1]
+        record = db.lookup(card_name)
+        if split_mode_subtests:
+            with test_case.subTest(card=card_name, mode="without_cap"):
+                _check_missing_and_none_cap_blockers(
+                    test_case,
+                    record,
+                    cap_id,
+                    registry_path,
+                    compile_fn=compile_fn,
+                    registry_without_cap_fn=registry_without_cap_fn,
+                    capability_profile=capability_profile,
+                    assert_residuals=assert_residuals,
+                )
+            with test_case.subTest(card=card_name, mode="none_registry"):
+                ir_none = compile_fn(
+                    record,
+                    capability_registry=None,
+                    capability_profile=capability_profile,
+                )
+                test_case.assertNotEqual(ir_none.status, "exact")
+                if assert_residuals:
+                    test_case.assertTrue(ir_none.material_residuals)
+                blockers_none = {b for r in ir_none.material_residuals for b in r.blockers}
+                test_case.assertIn(f"capability:{cap_id}", blockers_none)
+        else:
+            with test_case.subTest(card=card_name, cap=cap_id):
+                _check_missing_and_none_cap_blockers(
+                    test_case,
+                    record,
+                    cap_id,
+                    registry_path,
+                    compile_fn=compile_fn,
+                    registry_without_cap_fn=registry_without_cap_fn,
+                    capability_profile=capability_profile,
+                    assert_residuals=assert_residuals,
+                )
+                ir_none = compile_fn(
+                    record,
+                    capability_registry=None,
+                    capability_profile=capability_profile,
+                )
+                test_case.assertNotEqual(ir_none.status, "exact")
+                if assert_residuals:
+                    test_case.assertTrue(ir_none.material_residuals)
+                blockers_none = {b for r in ir_none.material_residuals for b in r.blockers}
+                test_case.assertIn(f"capability:{cap_id}", blockers_none)
+
+
+def assert_p2_wire_all_cards_exact_with_caps(
+    test_case: Any,
+    db: Any,
+    family_cards: Any,
+    capability_registry: Any,
+    *,
+    compile_fn: Any,
+    generated_programs_fn: Any,
+    capability_profile: str = "commander_review",
+) -> None:
+    """Assert every card in a P2 wire family compiles exact and emits keyed programs."""
+    for card_name in family_cards:
+        with test_case.subTest(card=card_name):
+            record = db.lookup(card_name)
+            ir = compile_fn(
+                record,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            test_case.assertEqual(ir.status, "exact")
+            test_case.assertEqual(ir.material_residuals, ())
+            programs = generated_programs_fn(
+                db,
+                record,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            test_case.assertIsInstance(programs, list)
+            for prog in programs:
+                test_case.assertTrue(prog.key)
+
+
+def setup_p2_wire_temp_registry_class(
+    cls: type,
+    *,
+    registry_path: Any,
+    load_default_fn: Any,
+    read_doc_fn: Any,
+    build_temp_registry_fn: Any,
+    card_db_cls: Any,
+    pinned_db: Any,
+    include_ids: Any,
+) -> None:
+    """Populate temp capability registry and pinned CardDatabase on a P2 wire test class."""
+    import tempfile
+    from pathlib import Path
+
+    cls._tmp = tempfile.TemporaryDirectory()
+    cls._tmp_path = Path(cls._tmp.name)
+    cls.base_data = read_doc_fn(Path(registry_path))
+    cls._evidence_fingerprint = load_default_fn()._evidence_fingerprint
+    cls.reg_with_caps = build_temp_registry_fn(
+        cls.base_data,
+        cls._tmp_path,
+        "reg_with_caps.json",
+        include_ids=include_ids,
+        evidence_fingerprint=cls._evidence_fingerprint,
+    )
+    cls.db = card_db_cls(pinned_db)
+    cls.addClassCleanup(cls.db.close)
+    cls.addClassCleanup(cls._tmp.cleanup)
+
+
+def build_p2_wire_reg_without_cap(
+    test_case: Any,
+    cap_id: str,
+    *,
+    build_temp_registry_fn: Any,
+    include_ids: Any,
+) -> Any:
+    """Build a temp capability registry omitting a single capability id."""
+    safe = cap_id.replace(".", "_")
+    return build_temp_registry_fn(
+        test_case.base_data,
+        test_case._tmp_path,
+        f"reg_without_{safe}.json",
+        include_ids=include_ids,
+        omit_id=cap_id,
+        evidence_fingerprint=test_case._evidence_fingerprint,
+    )
+
+
+def assert_p2_wire_exact_and_fail_closed(
+    test_case: Any,
+    card_name: str,
+    cap_ids: tuple[str, ...],
+    *,
+    expected_node_count: int,
+    preserved_templates: dict[int, str] | None = None,
+    compile_fn: Any,
+    generated_programs_fn: Any,
+    registry_without_fn: Any,
+    all_blockers_fn: Any,
+    capability_profile: str,
+) -> None:
+    """Assert a card compiles exact with caps and fails closed without each cap or with None."""
+    card = test_case.db.lookup(card_name)
+    ir = compile_fn(card, capability_registry=test_case.reg_with_caps, capability_profile=capability_profile)
+    test_case.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status} ({ir.material_residuals})")
+    test_case.assertEqual(len(ir.material_residuals), 0)
+    face = ir.faces[0]
+    test_case.assertTrue(face.exact)
+    test_case.assertEqual(len(face.nodes), expected_node_count)
+    if preserved_templates:
+        for idx, tpl in preserved_templates.items():
+            test_case.assertEqual(face.nodes[idx].template_id, tpl)
+            test_case.assertTrue(face.nodes[idx].exact)
+            test_case.assertTrue(face.nodes[idx].lowerable)
+    progs = generated_programs_fn(
+        test_case.db,
+        card,
+        capability_registry=test_case.reg_with_caps,
+        capability_profile=capability_profile,
+    )
+    test_case.assertIsInstance(progs, list)
+    for cap_id in cap_ids:
+        stripped = registry_without_fn(test_case.reg_with_caps, cap_id)
+        bad_ir = compile_fn(card, capability_registry=stripped, capability_profile=capability_profile)
+        test_case.assertNotEqual(bad_ir.status, "exact")
+        test_case.assertIn(f"capability:missing:{cap_id}", all_blockers_fn(bad_ir))
+    none_ir = compile_fn(card, capability_registry=None, capability_profile=capability_profile)
+    test_case.assertNotEqual(none_ir.status, "exact")
+    none_blockers = all_blockers_fn(none_ir)
+    for cap_id in cap_ids:
+        test_case.assertIn(f"capability:{cap_id}", none_blockers)
+
+
+def assert_p2_wire_handlers_discovered(
+    test_case: Any,
+    source: str,
+    family_cards: Any,
+    already_exact_cards: Any,
+    *,
+    discover_fn: Any,
+) -> None:
+    """Assert P2 face handlers discovered for source match family_cards exclusively."""
+    handlers = discover_fn(refresh=True)
+    claimed = {
+        name
+        for handler in handlers
+        if handler.source == source
+        for name in handler.face_names
+    }
+    test_case.assertEqual(claimed, set(family_cards))
+    for card_name in already_exact_cards:
+        test_case.assertNotIn(card_name, claimed)
+
+
+def assert_p2_wire_fragment_manifest_well_formed(
+    test_case: Any,
+    fragment_path: Any,
+    wave: str,
+    wired_cap_specs: Any,
+) -> None:
+    """Assert a P2 wire fragment manifest JSON matches wave and cap specs."""
+    import json
+
+    fragment = json.loads(fragment_path.read_text(encoding="utf-8"))
+    test_case.assertEqual(fragment["wave"], wave)
+    test_case.assertEqual(fragment["status"], "ready-to-wire")
+    cap_ids = {cap["id"] for cap in fragment["capabilities"]}
+    expected_ids = {spec[1] for spec in wired_cap_specs}
+    test_case.assertEqual(cap_ids, expected_ids)
+    for cap in fragment["capabilities"]:
+        test_case.assertEqual(cap["status"], "ready-to-wire")
+        test_case.assertEqual(cap["blockers"], [])
+        test_case.assertTrue(cap["tests"])
+
+
+def assert_targeted_program_capability_closed(
+    test_case: Any,
+    db: Any,
+    capabilities: Any,
+    card_name: str,
+    expected_capabilities: set[str],
+    *,
+    semantic_registry_cls: Any,
+    register_fn: Any,
+    capability_profile: str = "commander_review",
+) -> None:
+    """Assert a generated targeted-effect program promotes as trusted and capability-closed."""
+    registry = semantic_registry_cls(include_builtin_packs=False)
+    result = register_fn(
+        db,
+        registry,
+        (db.lookup(card_name),),
+        capability_registry=capabilities,
+        capability_profile=capability_profile,
+        promote_exact_effect_programs=True,
+    )
+    programs = [program for program in registry.programs() if program.effects]
+    test_case.assertEqual(1, result["exact_effect_programs_promoted"])
+    test_case.assertEqual(1, len(programs))
+    test_case.assertEqual("trusted", programs[0].trust_level)
+    test_case.assertTrue(expected_capabilities.issubset(programs[0].capability_dependencies))

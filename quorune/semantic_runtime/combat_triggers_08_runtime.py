@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_crea
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_04 import shared_has_subtype_annotation_fallback
 from .semantic_runtime_helpers_05 import shared_cleanup_stats_riders_and_annotations
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 
@@ -765,42 +766,15 @@ P2_B5_53_OPS: frozenset[str] = frozenset(
 
 
 def _is_bison(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "bison" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "bison" for st in subtypes):
-                return True
-    return False
+    return shared_has_subtype_annotation_fallback(host_or_query, card, "bison", type_line_fn=_card_type_line)
 
 
 def _is_saga(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "saga" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "saga" for st in subtypes):
-                return True
-    return False
+    return shared_has_subtype_annotation_fallback(host_or_query, card, "saga", type_line_fn=_card_type_line)
 
 
 def _is_bard(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "bard" in type_parts(tl)[1]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        subtypes = annotations.get("subtypes")
-        if isinstance(subtypes, (list, tuple, set, frozenset)):
-            if any(str(st).lower() == "bard" for st in subtypes):
-                return True
-    return False
+    return shared_has_subtype_annotation_fallback(host_or_query, card, "bard", type_line_fn=_card_type_line)
 
 
 

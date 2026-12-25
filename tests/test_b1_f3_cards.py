@@ -32,6 +32,7 @@ from quorune.triggered_mana_model import (
 )
 from test_controller_creature_keyword_absence import register_card
 from native_database_fixture import native_database_teardown
+from session_fixture_support import setup_pinned_db_cls
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -43,17 +44,7 @@ class F3Batch1CardsTests(InheritedNativeFixture, unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.temporary = TemporaryDirectory()
-        cls.db = CardDatabase(PINNED_DB)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "F3 Batch 1 Fixture",
-            [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Plains", 30),
-            ],
-            ["Isamaru, Hound of Konda"],
-        )
+        setup_pinned_db_cls(cls, db_path=PINNED_DB, deck_name='F3 Batch 1 Fixture')
 
     tearDownClass = native_database_teardown()
 

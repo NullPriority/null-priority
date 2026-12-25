@@ -65,6 +65,7 @@ from p2_wire_compiler_assertions import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_p2_wire_fragment_manifest_well_formed
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -219,16 +220,7 @@ class P2WireSA30CompilerTests(unittest.TestCase):
                 )
 
     def test_p2_wire_sa_30_fragment_manifest_well_formed(self) -> None:
-        fragment = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(fragment["wave"], "sa-30")
-        self.assertEqual(fragment["status"], "ready-to-wire")
-        cap_ids = {cap["id"] for cap in fragment["capabilities"]}
-        expected_ids = {spec[1] for spec in _WIRED_CAP_SPECS}
-        self.assertEqual(cap_ids, expected_ids)
-        for cap in fragment["capabilities"]:
-            self.assertEqual(cap["status"], "ready-to-wire")
-            self.assertEqual(cap["blockers"], [])
-            self.assertTrue(cap["tests"])
+        assert_p2_wire_fragment_manifest_well_formed(self, _FRAGMENT_PATH, "sa-30", _WIRED_CAP_SPECS)
 
 
 class P2WireSA30RulesTests(unittest.TestCase):

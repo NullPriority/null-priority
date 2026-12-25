@@ -535,13 +535,8 @@ class HauntedOneTapChoiceHandler:
             ),
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError("HauntedOneTapChoiceHandler auto-continues and accepts no choice")
+    def complete(self, continuation: Mapping[str, Any], response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("HauntedOneTapChoiceHandler auto-continues and accepts no choice")
 
 
 # ---------------------------------------------------------------------------
@@ -589,15 +584,8 @@ class HauntedOneUndyingChoiceHandler:
             reason="Undying: return creature with a +1/+1 counter if it had none on death.",
         )
 
-    def complete(
-        self,
-        continuation: Mapping[str, Any],
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        raise SemanticChoiceError(
-            "HauntedOneUndyingChoiceHandler auto-continues and accepts no choice"
-        )
+    def complete(self, continuation: Mapping[str, Any], response: Mapping[str, Any], query: Any) -> SemanticChoiceCompletion:
+        reject_auto_continue_response("HauntedOneUndyingChoiceHandler auto-continues and accepts no choice")
 
 
 P2_B3_40_CHOICE_HANDLERS = (
@@ -1049,7 +1037,10 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 # === p2_b7_17_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
-from .semantic_choice_helpers_02 import shared_extract_str_pair_for_keys
+from .semantic_choice_helpers_02 import (
+    shared_extract_str_pair_for_keys,
+    reject_auto_continue_response,
+)
 from .model import capability_choice_context, legal_refs_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version

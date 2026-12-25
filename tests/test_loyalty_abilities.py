@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from common import keep_all, load_assets, make_session, find_fixture_card
+from common import load_assets, find_fixture_card
 from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardRecord
@@ -16,6 +16,7 @@ from quorune.semantic_runtime.casting_activation_metadata import (
     LOYALTY_COST_MODIFIER_EVENT,
 )
 from native_database_fixture import native_database_teardown
+from stack_item_support import make_rules_fixture_session
 
 
 class _NoRulingsDatabase:
@@ -33,18 +34,9 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
     tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
-            seed=seed,
-        )
-        keep_all(session)
-        session.engine.permissions.invalidate_current()
-        session.engine.state.pending_decision = None
-        session.engine.state.priority_player = "A"
-        return session.engine
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, players=2, seed=seed, priority_player="A",
+        ).engine
 
     @staticmethod
     def card(engine, owner: str, name: str):
