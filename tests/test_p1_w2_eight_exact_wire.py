@@ -1,6 +1,7 @@
 """Exact Oracle-IR wiring and fail-closed tests for 8 P1-W2 cards."""
 
 from __future__ import annotations
+from capability_registry_support import registry_without_caps
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -38,24 +39,7 @@ PROFILE = "commander_review"
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        for cap_id in removed:
-            caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [entry for entry in caps if entry.get("id") not in removed]
-        entries = raw["capabilities"]
-    # Keep the registry graph valid while testing direct node gating on removed IDs.
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return registry_without_caps(base, *cap_ids)
 
 
 class EightExactWireTests(unittest.TestCase):

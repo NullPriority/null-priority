@@ -64,6 +64,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
     dont_blink_active_for_turn,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from session_fixture_support import create_direct_state_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b2_37.json"
@@ -126,29 +127,18 @@ def _make_record(
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C")) -> CommanderEngine:
-    config = GameConfig(seed=52)
-    players = {seat: PlayerState(seat=seat, name=f"Player {seat}") for seat in seats}
-    state = GameState(
+    return create_direct_state_engine(
+        _StubCardDB(),
         game_id="p2-sb-52-test",
-        config=config,
-        players=players,
-        cards={},
-        deck_names={seat: f"Deck {seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        turn_order=list(seats),
-        current_turn=TurnEntry(turn_id="turn-1", player=seats[0], extra=False),
-        last_normal_turn_player=seats[0],
-        control_history_version=CONTROL_HISTORY_VERSION,
-        active_player=seats[0],
-        priority_player=seats[0],
-        turn_sequence=1,
+        seed=52,
+        seats=seats,
+        player_name_fn=lambda seat: f"Player {seat}",
+        deck_name_fn=lambda seat: f"Deck {seat}",
         phase="combat",
         step="declare_attackers",
         started=True,
+        control_history_version=CONTROL_HISTORY_VERSION,
     )
-    db = _StubCardDB()
-    engine = CommanderEngine(db, state)
-    return engine
 
 
 def _add_card(

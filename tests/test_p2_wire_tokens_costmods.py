@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_tokens_costmods.py``."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -115,43 +116,23 @@ _CAP_DEPS: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str, dependencies: list[str] | None = None) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["111.1", "118.7a", "118.9", "601.2f", "603.1", "613.1d", "701.38"],
-        "dependencies": list(dependencies or []),
-        "implementation_components": [
-            "quorune.rules.p2_tokens_costmods",
-            "quorune.compiler.p2_wire_tokens_costmods",
-        ],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_tokens_costmods_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_tokens_costmods_kitt_kanto_goad_until_controller"],
-        "privacy_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "replay_tests": ["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["111.1", "118.7a", "118.9", "601.2f", "603.1", "613.1d", "701.38"],
+        dependencies=list(dependencies or []),
+        implementation_components=[ "quorune.rules.p2_tokens_costmods", "quorune.compiler.p2_wire_tokens_costmods", ],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_tokens_costmods_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_tokens_costmods_kitt_kanto_goad_until_controller"],
+        privacy_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        replay_tests=["test_p2_wire_tokens_costmods_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:

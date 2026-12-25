@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_02 import shared_get_player_stats_5cb5fe5f as _ge
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b3_05_runtime ===
@@ -378,50 +379,15 @@ def _is_ally_creature(host_or_query: Any, card: Any) -> bool:
 
 
 
-def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
-    """Move ``card`` from library or graveyard to ``owner_seat``'s hand."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    card_ref = str(getattr(card, "ref", "") or "")
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    if not object_id or not owner_seat:
-        return False
-
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "hand", controller=owner_seat)
-        return True
-    except Exception:
-        pass
-
-    players = getattr(state, "players", None) or {}
-    for seat in dict.fromkeys((old_owner, _card_controller(card), owner_seat)):
-        pstate = players.get(seat)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone:
-            src_list = zones.get(old_zone)
-            if isinstance(src_list, list):
-                src_list[:] = [
-                    x for x in src_list if x != object_id and x != card_ref
-                ]
-
-    dst_pstate = players.get(owner_seat)
-    if dst_pstate is not None:
-        zones = getattr(dst_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.setdefault("hand", [])
-            if isinstance(hand_list, list) and object_id not in hand_list:
-                hand_list.append(object_id)
-
-    card.zone = "hand"
-    card.controller = owner_seat
-    card.tapped = False
-    return True
+def _move_card_to_hand(sink: Any, card: Any) -> bool:
+    """Move ``card`` to its owner's hand using ``ZoneTransitionOwner`` when available."""
+    owner_seat = _card_owner(card)
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="zto_only", zto_guard="always",
+        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
+        reset_tapped=True, require_oid=True, return_bool=True,
+    ))
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:

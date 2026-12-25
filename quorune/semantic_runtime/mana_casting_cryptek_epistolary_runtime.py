@@ -23,6 +23,7 @@ from ..characteristic_evaluation import type_parts
 from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -172,38 +173,11 @@ def _is_on_battlefield(state: Any, card: Any) -> bool:
 
 
 def card_mana_value(host: Any, card: Any) -> int:
-    annotations = getattr(card, "annotations", None) or {}
-    if "mana_value" in annotations and annotations["mana_value"] is not None:
-        try:
-            return int(annotations["mana_value"])
-        except (TypeError, ValueError):
-            pass
-    mana_cost = str(annotations.get("mana_cost") or "")
-    if mana_cost:
-        return int(mana_value_from_cost(mana_cost))
-    if hasattr(host, "card_db") and host.card_db is not None:
-        record = None
-        if hasattr(host.card_db, "lookup_oracle_id") and getattr(card, "oracle_id", None):
-            try:
-                record = host.card_db.lookup_oracle_id(card.oracle_id)
-            except Exception:
-                record = None
-        if record is None and hasattr(host.card_db, "lookup") and getattr(card, "printed_name", None):
-            try:
-                record = host.card_db.lookup(card.printed_name)
-            except Exception:
-                record = None
-        if record is not None:
-            mv = getattr(record, "mana_value", None)
-            if mv is not None:
-                try:
-                    return int(mv)
-                except (TypeError, ValueError):
-                    pass
-            mc = str(getattr(record, "mana_cost", "") or "")
-            if mc:
-                return int(mana_value_from_cost(mc))
-    return 0
+    return shared_resolve_mana_value(
+        host, card, sources=("ann", "db"), keys=("mana_value",),
+        cost_fallback=lambda mc: int(mana_value_from_cost(mc)),
+        db_attrs=("card_db",), clamp_nonneg=False, allow_str_float=True,
+    )
 
 
 # ---------------------------------------------------------------------------

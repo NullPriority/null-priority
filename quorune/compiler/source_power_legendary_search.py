@@ -7,7 +7,7 @@ from ..rules.source_power_legendary_search import (
     CAPABILITY, DEPENDENCIES, MECHANIC, is_source_power_search_shape, source_power_search_template,
 )
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
-from .dependency_gate import DependencyGate, explicit_capabilities_gate
+from .capability_gate_helpers import gate_if_closed
 
 
 def source_power_legendary_search(ability, text, *, source_name):
@@ -22,7 +22,10 @@ def source_power_legendary_search(ability, text, *, source_name):
 def source_power_legendary_search_gate(**scope):
     if MECHANIC not in scope["mechanics"]:
         return None
-    if not is_source_power_search_shape(scope["effects"], scope["target_schema"], scope["active_zone"]):
-        return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
-    return explicit_capabilities_gate(DEPENDENCIES, capability_registry=scope["capability_registry"],
-                                     capability_profile=scope["capability_profile"])
+    return gate_if_closed(
+        DEPENDENCIES,
+        fallback_blocker=f"capability:{CAPABILITY}",
+        capability_registry=scope["capability_registry"],
+        capability_profile=scope["capability_profile"],
+        allowed=is_source_power_search_shape(scope["effects"], scope["target_schema"], scope["active_zone"]),
+    )

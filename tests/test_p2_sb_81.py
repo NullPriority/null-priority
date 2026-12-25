@@ -43,6 +43,7 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
     bind_p2_b3_21_effect,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 PINNED_DB = Path(
     os.environ.get(
@@ -132,15 +133,9 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     source_object_id: str | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=engine._stable_runtime_id("stack", ref),
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        visibility=list(engine.seats),
-        targets=list(targets),
-        source_object_id=source_object_id,
+    return _build_engine_stack_item(
+        engine, controller=controller, ref=ref, label=label, kind=kind,
+        targets=list(targets), source_object_id=source_object_id,
     )
 
 

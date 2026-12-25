@@ -63,6 +63,7 @@ from quorune.semantic_runtime.combat_triggers_09_runtime import (
     mesmerist_legal_target_refs,
     mesmerist_skulk_damage_matches,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CAP_FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_34.json"
@@ -98,14 +99,7 @@ def _dummy_card_record(
 
 def _make_engine(db: CardDatabase, *, seat_count: int = 4) -> CommanderEngine:
     seats = ["A", "B", "C", "D"][:seat_count]
-    deck = DeckDefinition(
-        "P2 SB34 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ["Isamaru, Hound of Konda"],
-    )
-    decks = {seat: deck for seat in seats}
-    config = GameConfig(seed=34019)
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config)
+    engine = create_uniform_commander_engine(db, deck_name="P2 SB34 Test", seats=seats, seed=34019)
     engine._p2_sb34_synth = {}  # type: ignore[attr-defined]
     orig_card_record = engine.card_record
 

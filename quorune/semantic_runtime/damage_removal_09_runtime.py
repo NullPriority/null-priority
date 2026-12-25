@@ -21,6 +21,7 @@ from ..rules.die_roll_occurrence import plan_fixed_die_roll, publish_roll_event
 from ..rules.random_selection import log_numeric_result
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_apply_damage_to_permanent
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b6_59_runtime ===
@@ -541,39 +542,12 @@ def _card_has_indestructible(host_or_query: Any, card: Any) -> bool:
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, fallback_owner: str) -> None:
-    oid = str(getattr(card, "object_id", ""))
     owner_seat = str(getattr(card, "owner", fallback_owner) or fallback_owner)
-    used_owner = False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        try:
-            ZoneTransitionOwner(sink).move_card(oid, "graveyard")
-            used_owner = True
-        except Exception:
-            used_owner = False
-    if not used_owner:
-        state = _resolve_state(sink)
-        players = getattr(state, "players", None) or {}
-        old_zone = getattr(card, "zone", None)
-        old_controller = getattr(card, "controller", owner_seat)
-        if old_zone and old_controller in players:
-            old_list = players[old_controller].zones.get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-        if old_zone and owner_seat in players and owner_seat != old_controller:
-            old_list = players[owner_seat].zones.get(old_zone)
-            if isinstance(old_list, list) and oid in old_list:
-                old_list.remove(oid)
-        if owner_seat in players:
-            gy = players[owner_seat].zones.get("graveyard")
-            if not isinstance(gy, list):
-                gy = []
-                players[owner_seat].zones["graveyard"] = gy
-            if oid not in gy:
-                gy.append(oid)
-        card.zone = "graveyard"
-        card.controller = owner_seat
+    shared_move_card_zone_dispatch(
+        sink, card, "graveyard", owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
+        remove_mode="old_ctrl_and_owner",
+    )
 
 
 def _add_plus_one_counter(card: Any, count: int = 1) -> int:

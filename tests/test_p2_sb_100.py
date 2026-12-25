@@ -68,6 +68,7 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     spend_blue_as_any_color,
 )
 from quorune.semantics import SemanticRegistry
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,22 +105,15 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B", "C", "D"),
     seed: int = 10001,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB100 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)),
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
+        deck_name="P2 SB100 Test",
+        seats=seats,
+        seed=seed,
+        capability_registry=_cloned_registry_with_sb100_trusted(),
+        attach_capabilities=True,
+        ensure_semantics=True,
     )
-    engine.capabilities = _cloned_registry_with_sb100_trusted()
-    if engine.semantics is None:
-        engine.semantics = SemanticRegistry()
-    return engine
 
 
 def _put_on_battlefield(

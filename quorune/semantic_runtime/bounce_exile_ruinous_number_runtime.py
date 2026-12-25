@@ -38,6 +38,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -142,40 +143,10 @@ def _mana_value_from_cost(mana_cost: str | None) -> int:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        data = eff(card)
-        if isinstance(data, Mapping):
-            mv = data.get("mana_value")
-            if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                return max(0, int(mv))
-            cmc = data.get("cmc")
-            if isinstance(cmc, (int, float)) and not isinstance(cmc, bool):
-                return max(0, int(cmc))
-            cost = data.get("mana_cost")
-            if isinstance(cost, str) and cost:
-                return _mana_value_from_cost(cost)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        mv = ann.get("mana_value")
-        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-            return max(0, int(mv))
-        cost = ann.get("mana_cost")
-        if isinstance(cost, str) and cost:
-            return _mana_value_from_cost(cost)
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "printed_name", None):
-        lookup_fn = getattr(db, "lookup", None)
-        if callable(lookup_fn):
-            rec = lookup_fn(card.printed_name)
-            if rec is not None:
-                mv = getattr(rec, "mana_value", None)
-                if isinstance(mv, (int, float)) and not isinstance(mv, bool):
-                    return max(0, int(mv))
-                cost = getattr(rec, "mana_cost", None)
-                if isinstance(cost, str) and cost:
-                    return _mana_value_from_cost(cost)
-    return 0
+    return shared_resolve_mana_value(
+        host, card, sources=("eff", "ann", "db"), cost_fallback=_mana_value_from_cost,
+        db_attrs=("db",), clamp_nonneg=True,
+    )
 
 
 def is_artifact_card(host: Any, card: Any) -> bool:

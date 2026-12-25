@@ -36,6 +36,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
     shared_optional_int,
 )
+from .semantic_choice_helpers_02 import shared_extract_bool_tokens
 from .model import choice_source_binding
 
 
@@ -44,14 +45,10 @@ def _extract_turn_seq(mapping: Mapping[str, Any]) -> int | None:
 
 
 def _extract_scry_choice(response: Any) -> bool:
-    if isinstance(response, Mapping) and isinstance(response.get("scry_put_bottom"), bool):
-        return response["scry_put_bottom"]
-    raw = _extract_str(response, "scry_put_bottom").lower()
-    if raw not in {"top", "bottom"}:
-        raise SemanticChoiceError(
-            f"{RAGE_OF_PURPHOROS_NAME}: expected 'top' or 'bottom' for scry_put_bottom, got {raw!r}"
-        )
-    return raw == "bottom"
+    return shared_extract_bool_tokens(
+        response, "scry_put_bottom", _extract_str, true_tokens=("bottom",), false_tokens=("top",),
+        raw_fallback_error=f"{RAGE_OF_PURPHOROS_NAME}: expected 'top' or 'bottom' for scry_put_bottom, got {{raw!r}}",
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -738,6 +738,7 @@ P2_B4_16_CHOICE_HANDLERS = (
 
 # === p2_b4_59_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
 
 
 
@@ -751,10 +752,7 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 
 
 def _extract_attacker_refs(effect: Mapping[str, Any]) -> tuple[str, ...]:
-    raw = effect.get("attacker_refs")
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        return tuple(str(r) for r in raw if r)
-    return ()
+    return shared_extract_mapping_str_tuple(effect, "attacker_refs", allow_sets=True)
 
 
 # ---------------------------------------------------------------------------

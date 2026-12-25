@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Nyxborn Hydra (variable-mana Bestow {X}{G}{G})."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -31,23 +32,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    tpl = next(c for c in raw["capabilities"] if c["id"] == "casting.bestow.fixed_mana")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
-    raw["capabilities"].append({
-        **tpl,
-        "id": VARIABLE_BESTOW_CAPABILITY_ID,
-        "status": status,
-        "applicability": {
-            "summary": "Compile one ordinary variable-mana Bestow ({X} plus ordinary mana) ability into a creature-targeted Aura spell alternative priced at X times x_symbols plus its non-X mana vector.",
-            "inputs": ["normal-layout creature card", "one source-spanned Bestow line containing {X} and ordinary mana", "announced X integer"],
-            "outputs": ["typed Bestow cost option with x_symbols", "Aura spell resolution attaching to target creature or reverting unattached", "exact replay"],
-            "exclusions": ["hybrid, Phyrexian, snow, or nonmana Bestow costs", "multiface cards and tokens"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                VARIABLE_BESTOW_CAPABILITY_ID,
+                "casting.bestow.fixed_mana",
+                {
+                    "status": status,
+                    "applicability": {
+                        "summary": "Compile one ordinary variable-mana Bestow ({X} plus ordinary mana) ability into a creature-targeted Aura spell alternative priced at X times x_symbols plus its non-X mana vector.",
+                        "inputs": ["normal-layout creature card", "one source-spanned Bestow line containing {X} and ordinary mana", "announced X integer"],
+                        "outputs": ["typed Bestow cost option with x_symbols", "Aura spell resolution attaching to target creature or reverting unattached", "exact replay"],
+                        "exclusions": ["hybrid, Phyrexian, snow, or nonmana Bestow costs", "multiface cards and tokens"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):

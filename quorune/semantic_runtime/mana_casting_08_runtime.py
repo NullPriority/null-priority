@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 
 # === p2_b3_17_runtime ===
@@ -180,26 +181,10 @@ def _card_is_instant_or_sorcery(host: Any, card: Any) -> bool:
 
 def _card_mana_value(host: Any, card: Any) -> int:
     """Return integer mana value for a card/permanent (CR 202.3)."""
-    public_query = getattr(host, "_public_object_query_result", None)
-    if callable(public_query) and getattr(card, "zone", None) == "battlefield":
-        try:
-            result = public_query(card)
-            mv = getattr(result, "mana_value", None)
-            if mv is not None and not isinstance(mv, bool):
-                return int(mv)
-        except Exception:
-            pass
-    chars = getattr(card, "characteristics", None)
-    if isinstance(chars, Mapping) and chars.get("mana_value") is not None:
-        mv = chars["mana_value"]
-        if not isinstance(mv, bool):
-            return int(mv)
-    rec = _lookup_card_record(host, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if mv is not None and not isinstance(mv, bool):
-            return int(mv)
-    return 0
+    return shared_resolve_mana_value(
+        host, card, sources=("public_query", "chars", "rec"), keys=("mana_value",),
+        record_for_fn=_lookup_card_record, clamp_nonneg=False,
+    )
 
 
 def _extract_x_value(item: Any, raw_effect: Mapping[str, Any]) -> int:

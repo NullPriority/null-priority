@@ -114,6 +114,7 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
 from .semantic_runtime_helpers_06 import shared_shuffle_library
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_basic_land(host_or_query: Any, card: Any) -> bool:
@@ -312,33 +313,14 @@ P2_B6_39_INTENT_TYPES = (
 # ---------------------------------------------------------------------------
 
 def _move_card(sink: Any, card: Any, dest_zone: str, *, controller: str, tapped: bool = False) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or getattr(card, "owner", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=controller, tapped=tapped)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone:
-        for p in players.values():
-            zone_list = (getattr(p, "zones", None) or {}).get(old_zone, [])
-            if oid in zone_list:
-                zone_list.remove(oid)
-                break
-    dest_owner = str(getattr(card, "owner", None) or controller) if dest_zone == "graveyard" else controller
-    dest_player = players.get(dest_owner)
-    if dest_player is not None:
-        dest_list = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = dest_zone
-    card.controller = dest_owner
-    card.tapped = tapped
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, controller=controller, tapped=tapped,
+        dispatch_order="zto_only", zto_guard="sink_move_card",
+        zto_include_tapped=(dest_zone == "battlefield"),
+        remove_mode="old_ctrl_else_scan",
+        set_tapped_value=(tapped if dest_zone == "battlefield" else False),
+        catch_dispatch=False,
+    )
 
 
 def _shuffle_library(sink: Any, seat: str) -> bool:

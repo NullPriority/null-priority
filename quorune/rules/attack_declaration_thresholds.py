@@ -3,6 +3,7 @@
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..replacement.immutable import thaw_value
 from .attack_declaration_mana import EVENT
+from .dependency_validators import is_plain_battlefield_trigger
 
 
 CAPABILITY = "trigger.event.player_attack_declared_count"
@@ -32,9 +33,8 @@ def threshold_effects(minimum):
 
 def program_dependencies(program):
     condition = thaw_value(program.event_condition)
-    if (program.event != EVENT or program.active_zone != "battlefield"
-            or program.target_schema is not None or program.cost_schema is not None
-            or program.handlers or program.trigger_limit is not None or not isinstance(condition, dict)
+    if (not is_plain_battlefield_trigger(program, EVENT)
+            or program.target_schema is not None or not isinstance(condition, dict)
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise ValueError("Attack thresholds require an untargeted current source declaration trigger")
     minimum = condition.get("value")

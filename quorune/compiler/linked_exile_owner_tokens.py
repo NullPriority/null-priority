@@ -1,15 +1,14 @@
 """Pair the complete optional exile with its separate owner-token trigger."""
 
-from dataclasses import replace
 from hashlib import sha256
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import (
     LINKED_ABILITY_BINDING_PREFIX, LINKED_ABILITY_TIMING, LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION,
     LinkedExileReturnSpec,
 )
 from ..rules.linked_exile_owner_tokens import REQUIREMENTS, TEMPLATE, source_linked_token_effect
 from ..rules.linked_exile_return_shapes import linked_ability_exile_node_capabilities
+from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
 from .linked_exile_play_templates import _normalize as _normalized
 
@@ -25,11 +24,7 @@ _TARGET = {
 
 
 def _with_gate(node, gate, **changes):
-    return replace(
-        node, lowerable=True, exact=True, residual_ids=(),
-        **gate.node_capabilities(closure_is_not_none=True),
-        runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))), **changes,
-    )
+    return replace_with_trusted_gate(node, gate, **changes)
 
 
 def paired_linked_exile_owner_tokens(nodes, residuals, *, oracle_id, face_id, registry, profile):

@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A wave sa-52."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -58,52 +59,11 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in caps if c.get("status") == "trusted")
-    existing_ids = {entry["id"] for entry in caps}
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if promoted["id"] in existing_ids:
-            caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-        else:
-            caps.append(promoted)
-            existing_ids.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    raw = _load_raw_registry()
-    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry.get("id") not in removed]
-    for entry in raw["capabilities"]:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep not in removed]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return registry_without_caps(base, *cap_ids)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

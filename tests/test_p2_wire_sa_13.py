@@ -1,6 +1,7 @@
 """Tests for ``sa-13`` Commander precon batch wiring and rulings."""
 
 from __future__ import annotations
+from capability_registry_support import registry_without_caps
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -62,21 +63,7 @@ def _registry_raw(base: CapabilityRegistry) -> dict[str, object]:
 
 
 def _registry_without(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
-    raw = _registry_raw(base)
-    caps = raw["capabilities"]
-    if isinstance(caps, dict):
-        caps.pop(cap_id, None)
-        entries = caps.values()
-    else:
-        raw["capabilities"] = [c for c in caps if c.get("id") != cap_id]
-        entries = raw["capabilities"]
-    for entry in entries:
-        deps = entry.get("dependencies")
-        if deps:
-            entry["dependencies"] = [dep for dep in deps if dep != cap_id]
-    stripped = CapabilityRegistry(raw)
-    stripped.mark_evidence_verified(base.evidence_fingerprint)
-    return stripped
+    return registry_without_caps(base, cap_id)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

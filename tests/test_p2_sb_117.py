@@ -61,6 +61,7 @@ from quorune.semantic_runtime.static_control_mogg_planar_runtime import (
     execute_p2_b3_57_intent,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -97,18 +98,7 @@ def _build_engine(
     seats: tuple[str, ...] = ("A", "B"),
     seed: int = 11701,
 ) -> CommanderEngine:
-    deck = DeckDefinition(
-        "P2 SB117 Test",
-        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
-        ("Isamaru, Hound of Konda",),
-    )
-    decks = {seat: deck for seat in seats}
-    return CommanderEngine.create(
-        db,
-        decks,
-        first_player=seats[0],
-        config=GameConfig(seed=seed),
-    )
+    return create_uniform_commander_engine(db, deck_name="P2 SB117 Test", seats=seats, seed=seed)
 
 
 def _add_card(

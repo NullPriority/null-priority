@@ -45,27 +45,17 @@ from quorune.semantic_runtime.draw_library_blatant_firemind_runtime import (
     legal_blatant_thievery_targets_by_opponent,
     legal_fireminds_foresight_targets_by_mv,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 
 def _make_engine(seed: int = 165) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 99, "mainboard"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        {
-            "p1": deck,
-            "p2": deck,
-            "p3": deck,
-        },
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=[("Plains", 99)],
+        seats=("p1", "p2", "p3"),
+        seed=seed,
     )
 
 

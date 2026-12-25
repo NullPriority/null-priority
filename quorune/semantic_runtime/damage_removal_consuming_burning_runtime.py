@@ -74,39 +74,10 @@ from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_typ
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase color symbols (e.g. 'G', 'R', 'U') for ``card``."""
-    colors: set[str] = set()
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("colors", "added_colors"):
-            val = ann.get(key)
-            if isinstance(val, (list, tuple, set, frozenset)):
-                colors.update(str(c).strip().upper() for c in val if str(c).strip())
-        if isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
-            # Explicit colors annotation overrides printed colors (CR 105.3).
-            if isinstance(ann.get("added_colors"), (list, tuple, set, frozenset)):
-                colors.update(
-                    str(c).strip().upper() for c in ann["added_colors"] if str(c).strip()
-                )
-            return frozenset(colors)
-    raw_colors = getattr(card, "colors", None)
-    if isinstance(raw_colors, (list, tuple, set, frozenset)):
-        colors.update(str(c).strip().upper() for c in raw_colors if str(c).strip())
-        return frozenset(colors)
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_colors = getattr(rec, "colors", None)
-        if isinstance(rec_colors, (list, tuple, set, frozenset)):
-            colors.update(str(c).strip().upper() for c in rec_colors if str(c).strip())
-        else:
-            rec_json = getattr(rec, "colors_json", None)
-            if isinstance(rec_json, str) and rec_json:
-                try:
-                    parsed = json.loads(rec_json)
-                    if isinstance(parsed, list):
-                        colors.update(str(c).strip().upper() for c in parsed if str(c).strip())
-                except Exception:
-                    pass
-    return frozenset(colors)
+    return shared_card_colors_query(
+        host_or_query, card, sources=("ann", "card", "rec"), mode="first",
+        record_for_fn=_card_record_for, check_added_colors=True, check_colors_json=True,
+    )
 
 
 def _is_green(host_or_query: Any, card: Any) -> bool:
@@ -142,7 +113,7 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_06 import shared_draw_cards_list
+from .semantic_runtime_helpers_06 import shared_card_colors_query, shared_draw_cards_list
 
 
 def _bounce_permanents_to_owners_hands(

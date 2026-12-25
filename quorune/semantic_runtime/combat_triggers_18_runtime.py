@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b7_01_runtime ===
@@ -121,27 +122,12 @@ def _move_card_zone(
     *,
     owner_seat: str,
 ) -> None:
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(str(card.object_id), destination)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
     old_owner = str(getattr(card, "owner", owner_seat) or owner_seat)
-    old_pstate = players.get(old_owner)
-    oid = str(card.object_id)
-    if old_pstate is not None and old_zone:
-        src_list = getattr(old_pstate, "zones", {}).get(old_zone)
-        if isinstance(src_list, list) and oid in src_list:
-            src_list.remove(oid)
-    dst_pstate = players.get(old_owner)
-    if dst_pstate is not None:
-        dst_list = dst_pstate.zones.setdefault(destination, [])
-        if oid not in dst_list:
-            dst_list.append(oid)
-    card.zone = destination
+    shared_move_card_zone_dispatch(
+        sink, card, destination, owner_seat=old_owner, controller=old_owner,
+        dispatch_order="zto_only", zto_guard="active_seats", zto_controller_mode="omit",
+        remove_mode="owner_only", set_controller=False, catch_dispatch=False,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -186,40 +186,16 @@ def _numeric_power(host_or_query: Any, card: Any, fallback: int = 0) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` from its current zone to its owner's graveyard (lazily using ``ZoneTransitionOwner``)."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    owner_seat = _card_owner(card)
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "graveyard", controller=owner_seat)
-        return True
-    except Exception:
-        pass
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        try:
-            mover(object_id, "graveyard", controller=owner_seat)
-            return True
-        except Exception:
-            pass
-    for player in getattr(state, "players", {}).values():
-        for zone_cards in player.zones.values():
-            if object_id in zone_cards:
-                zone_cards.remove(object_id)
-    dest_player = getattr(state, "players", {}).get(owner_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault("graveyard", []).append(object_id)
-    card.zone = "graveyard"
-    card.controller = owner_seat
-    return True
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "graveyard", owner_seat=_card_owner(card), controller=_card_owner(card),
+        dispatch_order="zto_then_sink", zto_guard="always", remove_mode="all_players_all_zones",
+        dedup_append=False, require_oid=True, return_bool=True,
+    ))
 
 
 def _destroy_permanent(sink: Any, card: Any) -> bool:

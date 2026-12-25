@@ -127,6 +127,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card_to_zone(
@@ -135,38 +136,13 @@ def _move_card_to_zone(
     destination_zone: str,
     controller: str,
 ) -> None:
-    """Move ``card`` to ``destination_zone`` using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or getattr(card, "owner", None) or controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, destination_zone, controller=controller)
-        return
-
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        dest_list = dest_player.zones.setdefault(destination_zone, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = destination_zone
-    card.controller = controller
-    if destination_zone == "hand":
-        card.marked_damage = 0
+    owner = str(getattr(card, "owner", None) or controller)
+    dest_seat = controller if destination_zone != "hand" else owner
+    shared_move_card_zone_dispatch(
+        sink, card, destination_zone, owner_seat=owner, controller=dest_seat,
+        dispatch_order="zto_only", zto_guard="sink_move_card",
+        remove_mode="old_ctrl_else_scan", catch_dispatch=False,
+    )
 
 
 def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> None:

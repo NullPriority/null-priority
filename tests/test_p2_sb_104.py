@@ -40,6 +40,7 @@ from quorune.semantic_runtime.tokens_counters_17_runtime import (
     missing_crystalline_giant_counters,
     queue_crystalline_giant_combat_trigger,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_44.json"
@@ -63,19 +64,16 @@ def _make_engine(
     seed: int = 10401,
 ) -> CommanderEngine:
     db = CardDatabase(_db_path())
-    deck = DeckDefinition(
-        "P2 SB104 Test",
-        (DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)),
-        ("Isamaru, Hound of Konda",),
+    return create_uniform_commander_engine(
+        db,
+        deck_name="P2 SB104 Test",
+        fillers=[("Swamp", 40)],
+        seats=seats,
+        seed=seed,
+        game_id=game_id,
+        starting_life=40,
+        clear_hands=True,
     )
-    decks = {seat: deck for seat in seats}
-    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
-    engine.state.game_id = game_id
-    for seat in seats:
-        player = engine.state.players[seat]
-        player.life = 40
-        player.zones["hand"].clear()
-    return engine
 
 
 def _put_permanent(

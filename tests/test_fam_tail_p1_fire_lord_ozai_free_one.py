@@ -1,5 +1,6 @@
 """P1 Fire Lord Ozai {6}: exile top of each opponent's library; play one free until end of turn."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -31,38 +32,24 @@ from native_database_fixture import native_database_teardown
 def _extended_registry(default_registry):
     raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
-    raw["capabilities"].append({
-        "id": FREE_ONE_TURN_PLAY_CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "dependencies": [
-            "library.exile.each_opponent_top",
-            "permission.exile.opponent_library_incarnation",
-            "mana.spending.as_though",
-            "zone.change.destination_replacement",
-        ],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "official_rules": ["118.9", "406.3", "602.2", "611.2b"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "positive_tests": ["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
-        "negative_tests": ["test_fam_tail_p1_ozai_free_one_land_two_batches_and_expiry"],
-        "interaction_tests": ["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
-        "multiplayer_tests": ["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
-        "privacy_tests": ["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
-        "replay_tests": ["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
-        "implementation_components": ["quorune.opponent_library_exile.current_free_one_batch_permission"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Default registry omits capability and fails closed.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Playing one revokes all batch siblings.",
-        "blockers": [],
-        "applicability": {
-            "summary": "Exile top of each opponent's library; play one free until end of turn.",
-            "inputs": ["exiled batch", "actor"],
-            "outputs": ["group-consumed free play permission"],
-            "exclusions": ["playing more than one card from the batch"],
-        },
-    })
+    raw["capabilities"].append(build_cap_entry(
+        cap_id=FREE_ONE_TURN_PLAY_CAPABILITY,
+        official_rules=["118.9", "406.3", "602.2", "611.2b"],
+        dependencies=[ "library.exile.each_opponent_top", "permission.exile.opponent_library_incarnation", "mana.spending.as_though", "zone.change.destination_replacement", ],
+        implementation_components=["quorune.opponent_library_exile.current_free_one_batch_permission"],
+        summary="Exile top of each opponent's library; play one free until end of turn.",
+        inputs=["exiled batch", "actor"],
+        outputs=["group-consumed free play permission"],
+        exclusions=["playing more than one card from the batch"],
+        positive_tests=["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
+        negative_tests=["test_fam_tail_p1_ozai_free_one_land_two_batches_and_expiry"],
+        interaction_tests=["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
+        multiplayer_tests=["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
+        privacy_tests=["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
+        replay_tests=["test_fam_tail_p1_ozai_free_one_cast_revokes_siblings_and_replays"],
+        dependency_fail_closed_rationale="Default registry omits capability and fails closed.",
+        implementation_mutation_rationale="Playing one revokes all batch siblings.",
+    ))
     extended = CapabilityRegistry(raw)
     extended.mark_evidence_verified(default_registry.evidence_fingerprint)
     return extended

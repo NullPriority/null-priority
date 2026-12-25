@@ -39,6 +39,7 @@ from quorune.semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     count_controlled_artifacts,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 TENACIOUS_UNDERDOG_ORACLE_ID = "598e3ed2-659f-4400-b41d-3aee8068fba6"
 BRAZEN_BLADEMASTER_ORACLE_ID = "43c92618-0aae-41f8-aa39-393e5d6b5ff7"
@@ -125,14 +126,9 @@ def _make_stack_item(
     *,
     kind: str = "ability",
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_oid,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_oid, effect=effect,
     )
 
 

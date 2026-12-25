@@ -37,6 +37,7 @@ from quorune.semantic_runtime.tokens_counters_unseal_elrond_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 UNSEAL_ORACLE_ID = "b3ea71d2-6298-452a-9c54-7c880b7e9cc0"
 ELROND_ORACLE_ID = "28aefa3a-16d3-4207-bb8c-588b722a4041"
@@ -123,14 +124,9 @@ def _make_stack_item(
     *,
     kind: str = "spell",
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": effects},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, effects=effects,
     )
 
 

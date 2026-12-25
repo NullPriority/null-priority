@@ -104,6 +104,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card_zone(
@@ -114,23 +115,12 @@ def _move_card_zone(
     owner_seat: str,
     from_zone: str,
 ) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if hasattr(sink, "move_card"):
-        sink.move_card(oid, destination, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(owner_seat)
-    if player is not None:
-        zones = getattr(player, "zones", None)
-        if isinstance(zones, dict):
-            src_list = zones.get(from_zone)
-            if isinstance(src_list, list) and oid in src_list:
-                src_list.remove(oid)
-            dst_list = zones.setdefault(destination, [])
-            if isinstance(dst_list, list) and oid not in dst_list:
-                dst_list.append(oid)
-    card.zone = destination
+    del from_zone
+    shared_move_card_zone_dispatch(
+        sink, card, destination, owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="sink_only", remove_mode="owner_only",
+        set_controller=False, catch_dispatch=False,
+    )
 
 
 # ---------------------------------------------------------------------------

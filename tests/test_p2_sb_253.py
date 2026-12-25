@@ -35,6 +35,7 @@ from quorune.semantic_runtime.tokens_counters_blood_burn_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_13.json"
@@ -142,17 +143,10 @@ def _make_stack_item(
     op: str,
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": [{"op": op, "p2_b6_13_version": 1, "player": "$controller"}]}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=f"stk:{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stk:{stack_id}", stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b6_13_version": 1, "player": "$controller"}, extra_context=context_extra,
     )
 
 

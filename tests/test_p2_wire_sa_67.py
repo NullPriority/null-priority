@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-67``."""
 
 from __future__ import annotations
+from capability_registry_support import promote_new_fragment_capabilities
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -77,42 +78,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
-    )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in frag["capabilities"]:
-        if entry["id"] in existing_ids:
-            continue
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            caps.append(promoted)
-        else:
-            caps[entry["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return promote_new_fragment_capabilities(base, _load_raw_registry(), FRAGMENT_PATH)
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:

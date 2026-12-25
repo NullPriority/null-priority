@@ -47,27 +47,17 @@ from quorune.semantic_runtime.static_control_04_runtime import (
     handle_ray_of_command_control_loss,
     legal_ray_of_command_targets,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 
 def _make_engine(seed: int = 180) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    deck = DeckDefinition(
-        name="Test Deck",
-        entries=(
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 99, "mainboard"),
-        ),
-        commanders=("Isamaru, Hound of Konda",),
-    )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        {
-            "p1": deck,
-            "p2": deck,
-            "p3": deck,
-        },
-        first_player="p1",
-        config=GameConfig(seed=seed),
+        deck_name="Test Deck",
+        fillers=[("Plains", 99)],
+        seats=("p1", "p2", "p3"),
+        seed=seed,
     )
 
 

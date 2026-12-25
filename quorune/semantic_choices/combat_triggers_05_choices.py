@@ -56,6 +56,7 @@ from .model import (
     ScalarChoice,
 )
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
+from .semantic_choice_helpers_02 import shared_extract_flat_mapping_str
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     ATLANTIS_ATTACKS_CAPABILITY,
     ATLANTIS_ATTACKS_HANDLER_ID,
@@ -539,20 +540,10 @@ def _extract_selected_ref(response: Any, legal_refs: tuple[str, ...]) -> str:
 
 
 def _extract_creature_type(response: Any) -> str:
-    if isinstance(response, Mapping):
-        raw = (
-            response.get("creature_type")
-            or response.get("value")
-            or ""
-        )
-        value = str(raw).strip()
-    elif isinstance(response, str):
-        value = response.strip()
-    else:
-        raise SemanticChoiceError("Creature type choice must be a non-empty string")
-    if not value:
-        raise SemanticChoiceError("Creature type choice must be a non-empty string")
-    return value
+    return shared_extract_flat_mapping_str(
+        response, "creature_type", ("value",), strip=True, falsy_fallback=True, coerce_str=True,
+        empty_error="Creature type choice must be a non-empty string",
+    )
 
 
 # ---------------------------------------------------------------------------

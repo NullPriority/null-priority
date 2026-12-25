@@ -32,6 +32,7 @@ from quorune.semantic_runtime.combat_triggers_10_runtime import (
     legal_goma_fada_vanguard_targets,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 GOBLIN_PIKER_OID = "50608184-90d3-43d2-a221-deb186c78323"
 HILL_GIANT_OID = "342199e0-15b6-4824-83da-25caef2592b3"
@@ -154,15 +155,10 @@ def _make_stack_item(
     source_object_id: str | None,
     effect: dict[str, Any],
 ) -> StackItem:
-    return StackItem(
-        ref=f"stack_{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=f"stack_{stack_id}", stack_id=stack_id, label=label, kind=kind,
+        controller=controller, source_object_id=source_object_id,
+        non_card_kind="trigger", effect=effect,
     )
 
 

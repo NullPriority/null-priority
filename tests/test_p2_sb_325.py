@@ -23,6 +23,7 @@ from quorune.semantic_runtime.damage_removal_flames_homing_runtime import (
     HOMING_LIGHTNING_STATS_KEY,
     bind_p2_b7_25_effect,
 )
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 FLAMES_OID = "da8dd2ee-0ce3-4ce6-abb9-7444cefcbe83"
 HOMING_OID = "6e7f8e25-49a9-49a0-9bf4-129439344550"
@@ -106,17 +107,10 @@ def _make_stack_item(
     op: str,
     extra: dict | None = None,
 ) -> StackItem:
-    effect = {"op": op, "p2_b7_25_version": 1, "player": "$controller"}
-    if extra:
-        effect.update(extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context={"effects": [effect]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b7_25_version": 1, "player": "$controller"}, extra_effect=extra,
     )
 
 

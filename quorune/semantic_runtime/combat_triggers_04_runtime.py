@@ -669,6 +669,7 @@ def _is_land_card(host_or_sink: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_creature_card(host_or_sink: Any, card: Any) -> bool:
@@ -783,39 +784,11 @@ def _is_attacking_card(state: Any, card: Any) -> bool:
 
 
 def _move_card(sink: Any, card: Any, to_zone: str, *, controller: str | None = None) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(card.object_id, to_zone, controller=controller)
-            return
-        except TypeError:
-            try:
-                move_fn(card.object_id, to_zone)
-                if controller is not None:
-                    card.controller = controller
-                return
-            except Exception:
-                pass
-    # Fallback zone bookkeeping for bare/minimal sink harnesses
-    state = sink.state
-    oid = card.object_id
-    for player in state.players.values():
-        for zone_list in player.zones.values():
-            if isinstance(zone_list, list) and oid in zone_list:
-                zone_list.remove(oid)
-            elif isinstance(zone_list, set) and oid in zone_list:
-                zone_list.discard(oid)
-    target_player_id = controller if controller is not None else getattr(card, "owner", None) or getattr(card, "controller", None)
-    if target_player_id and target_player_id in state.players:
-        dest = state.players[target_player_id].zones.setdefault(to_zone, [])
-        if isinstance(dest, list):
-            if oid not in dest:
-                dest.append(oid)
-        elif isinstance(dest, set):
-            dest.add(oid)
-    card.zone = to_zone
-    if controller is not None:
-        card.controller = controller
+    shared_move_card_zone_dispatch(
+        sink, card, to_zone, controller=controller, dispatch_order="sink_only",
+        sink_controller_mode="if_not_none", catch_type_error_only=True,
+        remove_mode="old_ctrl_else_scan",
+    )
 
 
 def _draw_one_card(sink: Any, actor: str, reason: str) -> str | None:

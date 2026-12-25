@@ -27,6 +27,7 @@ from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -98,45 +99,9 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_mana_value(host: Any, card: Any) -> int:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                for key in ("mana_value", "cmc"):
-                    raw = data.get(key)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            raw = ann.get(key)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return int(raw)
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None:
-                for attr in ("mana_value", "cmc"):
-                    raw = getattr(rec, attr, None)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
-        except Exception:
-            pass
-    if db is not None and getattr(card, "printed_name", None):
-        try:
-            rec = db.lookup(card.printed_name)
-            if rec is not None:
-                for attr in ("mana_value", "cmc"):
-                    raw = getattr(rec, attr, None)
-                    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                        return int(raw)
-        except Exception:
-            pass
-    return 0
+    return shared_resolve_mana_value(
+        host, card, sources=("eff", "ann", "db"), db_attrs=("db",), clamp_nonneg=False,
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:

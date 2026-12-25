@@ -1,5 +1,6 @@
 """P1 Wizard's Rockets: {X}, {T}, Sacrifice self for X mana in any combination of colors."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -35,37 +36,24 @@ from native_database_fixture import native_database_teardown
 def _extended_registry(default_registry):
     raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
-    raw["capabilities"].append({
-        "id": CAPABILITY,
-        "version": 1,
-        "status": "trusted",
-        "dependencies": [
-            "mana.activated.storage_split",
-            "activation.mana_cost.announced_x",
-            "activation.mana_cost.announced_x_source_sacrifice",
-        ],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "official_rules": ["107.3a", "602.2b", "605.1a", "605.3b"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "positive_tests": ["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
-        "negative_tests": ["test_fam_tail_p1_wizards_rockets_negative_guards_and_rollback"],
-        "interaction_tests": ["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
-        "multiplayer_tests": ["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
-        "privacy_tests": ["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
-        "replay_tests": ["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
-        "implementation_components": ["quorune.rules.paid_x_combination_mana.compile_node"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Default registry omits capability and fails closed.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Invalid splits and self-funding are rejected.",
-        "blockers": [],
-        "applicability": {
-            "summary": "Pay {X}, {T}, Sacrifice self for X mana in any combination of colors.",
-            "inputs": ["announced X", "mana output split"],
-            "outputs": ["unrestricted colored mana"],
-            "exclusions": ["spend restrictions", "other costs"],
-        },
-    })
+    raw["capabilities"].append(build_cap_entry(
+        cap_id=CAPABILITY,
+        official_rules=["107.3a", "602.2b", "605.1a", "605.3b"],
+        dependencies=[ "mana.activated.storage_split", "activation.mana_cost.announced_x", "activation.mana_cost.announced_x_source_sacrifice", ],
+        implementation_components=["quorune.rules.paid_x_combination_mana.compile_node"],
+        summary="Pay {X}, {T}, Sacrifice self for X mana in any combination of colors.",
+        inputs=["announced X", "mana output split"],
+        outputs=["unrestricted colored mana"],
+        exclusions=["spend restrictions", "other costs"],
+        positive_tests=["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
+        negative_tests=["test_fam_tail_p1_wizards_rockets_negative_guards_and_rollback"],
+        interaction_tests=["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
+        multiplayer_tests=["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
+        privacy_tests=["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
+        replay_tests=["test_fam_tail_p1_wizards_rockets_extended_live_x3_x0_and_replay"],
+        dependency_fail_closed_rationale="Default registry omits capability and fails closed.",
+        implementation_mutation_rationale="Invalid splits and self-funding are rejected.",
+    ))
     extended = CapabilityRegistry(raw)
     extended.mark_evidence_verified(default_registry.evidence_fingerprint)
     return extended

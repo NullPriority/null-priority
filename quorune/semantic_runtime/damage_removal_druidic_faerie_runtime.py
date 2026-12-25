@@ -120,6 +120,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
@@ -147,39 +148,13 @@ def _is_graveyard_card_of_type(
 
 
 def _move_card_zone(sink: Any, card: Any, dest_zone: str, actor: str) -> None:
-    """Move ``card`` to ``dest_zone`` under its owner using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_list = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = dest_zone
-    card.controller = owner
-    if dest_zone != "battlefield":
-        card.tapped = False
+    dest_seat = actor if dest_zone == "battlefield" else owner
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, owner_seat=owner, controller=dest_seat,
+        dispatch_order="zto_only", zto_guard="sink_move_card",
+        remove_mode="old_ctrl_else_scan", reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def extract_x_value(item: Any, effect: Mapping[str, Any]) -> int:

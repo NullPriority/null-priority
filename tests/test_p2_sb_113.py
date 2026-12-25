@@ -59,6 +59,7 @@ from quorune.semantic_runtime.static_control_fiery_frenetic_runtime import (
     is_frenetic_sliver_ability_available,
     resolve_frenetic_sliver_end_step_returns,
 )
+from session_fixture_support import create_uniform_commander_engine
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_53.json"
@@ -67,21 +68,14 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_53.j
 def _build_engine(db: CardDatabase, *, seed: int = 113) -> CommanderEngine:
     commander_card = db.lookup("Denry Klin, Editor in Chief")
     filler_card = db.lookup("Mountain")
-    decks = {}
-    for seat in ("A", "B", "C"):
-        decks[seat] = DeckDefinition(
-            name=f"p2-sb-113-{seat}",
-            commanders=(commander_card.name,),
-            entries=(
-                DeckEntry(commander_card.name, 1, "commander"),
-                DeckEntry(filler_card.name, 99, "mainboard"),
-            ),
-        )
-    return CommanderEngine.create(
+    return create_uniform_commander_engine(
         db,
-        decks,
-        first_player="A",
-        config=GameConfig(seed=seed),
+        deck_name="p2-sb-113",
+        commander=commander_card.name,
+        fillers=[(filler_card.name, 99)],
+        seats=("A", "B", "C"),
+        seed=seed,
+        per_seat_deck_name=True,
     )
 
 

@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_line_ordered,
     shared_card_type_parts_resolved,
 )
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b2_24_runtime ===
@@ -729,33 +730,12 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    owner_seat = str(getattr(card, "owner", exiling_controller) or exiling_controller)
-    used_owner = False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        try:
-            owner = ZoneTransitionOwner(sink)
-            owner.move_card(oid, "exile", exiling_controller=exiling_controller)
-            used_owner = True
-        except Exception:
-            used_owner = False
-    if not used_owner:
-        state = _resolve_state(sink)
-        players = getattr(state, "players", None) or {}
-        src_zone = str(getattr(card, "zone", "") or "")
-        owner_state = players.get(owner_seat)
-        if owner_state is not None and isinstance(getattr(owner_state, "zones", None), dict):
-            if src_zone and src_zone in owner_state.zones:
-                src_list = owner_state.zones[src_zone]
-                if oid in src_list:
-                    src_list.remove(oid)
-            exile_list = owner_state.zones.setdefault("exile", [])
-            if oid not in exile_list:
-                exile_list.append(oid)
-        card.zone = "exile"
-        card.controller = owner_seat
+    shared_move_card_zone_dispatch(
+        sink, card, "exile", owner_seat=str(getattr(card, "owner", None) or exiling_controller),
+        exiling_controller=exiling_controller, dispatch_order="zto_only",
+        zto_guard="active_seats", zto_controller_mode="omit",
+        remove_mode="old_ctrl_and_owner", set_controller=False,
+    )
 
 
 def _apply_damage_to_permanent(host_or_query: Any, card: Any, amount: int) -> None:

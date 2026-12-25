@@ -515,26 +515,16 @@ class DayOfTheDoctorCh4ChoiceHandler:
 
 # === p2_b4_57_choices ===
 from .semantic_choice_helpers_01 import shared_resolve_choice_source_ids as _resolve_source_ids
+from .semantic_choice_helpers_02 import shared_extract_int_answer
 
 
 
 
 def _extract_nonneg_int(response: Any, field_name: str = "amount") -> int:
-    if response is None:
-        return 0
-    if isinstance(response, bool):
-        raise SemanticChoiceError(f"Boolean is not a valid {field_name}")
-    if isinstance(response, int):
-        if response < 0:
-            raise SemanticChoiceError(f"{field_name} must be non-negative")
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "mana", "paid"):
-            if key in response:
-                return _extract_nonneg_int(response[key], field_name)
-        return 0
-    raise SemanticChoiceError(
-        f"Unsupported {field_name} response: {type(response).__name__}"
+    return shared_extract_int_answer(
+        response, field_name, ("value", "mana", "paid"), default_on_none=0, min_value=0, recursive=True,
+        bool_error="Boolean is not a valid {field}",
+        type_error="Unsupported {field} response: {type}",
     )
 
 

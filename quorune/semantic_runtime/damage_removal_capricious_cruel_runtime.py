@@ -22,6 +22,7 @@ from typing import Any, Iterable, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
+from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -124,30 +125,10 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    kws: set[str] = set()
-    raw = getattr(card, "keywords", None)
-    if raw is not None:
-        for k in raw:
-            if k:
-                kws.add(str(k).strip().lower())
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_kws = annotations.get("keywords")
-        if isinstance(ann_kws, Iterable) and not isinstance(ann_kws, (str, bytes)):
-            for k in ann_kws:
-                if k:
-                    kws.add(str(k).strip().lower())
-        for flag in ("shroud", "hexproof", "indestructible"):
-            if annotations.get(flag) is True:
-                kws.add(flag)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None:
-        rec_kws = getattr(rec, "keywords", None)
-        if rec_kws is not None:
-            for k in rec_kws:
-                if k:
-                    kws.add(str(k).strip().lower())
-    return frozenset(kws)
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
+        flag_keys=("shroud", "hexproof", "indestructible"), flag_strict_true=True,
+    )
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:

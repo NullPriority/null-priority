@@ -78,7 +78,12 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
-from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
+from .semantic_runtime_helpers_06 import (
+    shared_card_colors_query,
+    shared_card_keywords_query,
+    shared_card_power_query,
+    shared_log_event_with_defaults,
+)
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -113,28 +118,10 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def _card_power(host_or_query: Any, card: Any) -> int:
     """Return effective power (Layer 7c) with graceful fallback."""
-    query_fn = getattr(host_or_query, "_public_object_query_result", None)
-    if callable(query_fn):
-        try:
-            row = query_fn(card, _maximum_layer=None)
-            eff_p = getattr(row, "effective_power", None)
-            if eff_p is not None:
-                return int(eff_p)
-        except Exception:
-            pass
-    # Fallback when _public_object_query_result is unavailable or synthetic.
-    raw = getattr(card, "power", None)
-    if raw is None:
-        rec = _card_record(host_or_query, card)
-        raw = getattr(rec, "power", None) if rec is not None else None
-    try:
-        base = int(raw) if raw not in (None, "", "*") else 0
-    except (TypeError, ValueError):
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return int(shared_card_power_query(
+        host_or_query, card, host_sources=("public_query",), base_sources=("card", "rec"),
+        record_for_fn=_card_record, add_counters=True, default=0,
+    ))
 
 
 def _card_toughness(host_or_query: Any, card: Any) -> int:
@@ -163,33 +150,17 @@ def _card_toughness(host_or_query: Any, card: Any) -> int:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    found: set[str] = set()
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        for kw in getattr(rec, "keywords", None) or ():
-            if kw:
-                found.add(str(kw).strip().lower())
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for kw in ann.get("granted_keywords") or ():
-            if kw:
-                found.add(str(kw).strip().lower())
-        for kw in ann.get("keywords") or ():
-            if kw:
-                found.add(str(kw).strip().lower())
-    return frozenset(found)
+    return shared_card_keywords_query(
+        host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record,
+        ann_keys=("granted_keywords", "keywords"),
+    )
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    colors: set[str] = set()
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        for c in getattr(rec, "colors", None) or ():
-            if c:
-                colors.add(str(c).strip().upper())
+    colors = shared_card_colors_query(host_or_query, card, sources=("rec",), record_for_fn=_card_record)
     if not colors and card_has_semantic_capability(card, BATTLE_SCARRED_GOBLIN_CAPABILITY):
-        colors.add("R")
-    return frozenset(colors)
+        return frozenset({"R"})
+    return colors
 
 
 def _color_label_to_code(label: str) -> str:

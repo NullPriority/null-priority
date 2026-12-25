@@ -29,6 +29,7 @@ from quorune.semantic_runtime.damage_removal_voltage_banishing_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 VOLTAGE_SURGE_OID = "1779af8e-38fc-4043-b5fa-ee16a7ea840c"
 BANISHING_SLASH_OID = "2800830c-73c6-4097-be7b-d698c6813c38"
@@ -124,20 +125,11 @@ def _make_stack_item(
     op: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    effect = {"op": op, "controller": controller}
-    if extra_context:
-        effect.update(extra_context)
-    ctx = {"effects": [effect]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=f"stack:{stack_id}",
-        stack_id=str(stack_id),
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=f"src_{stack_id}",
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stack:{stack_id}", stack_id=str(stack_id), label=label, controller=controller,
+        source_object_id=f"src_{stack_id}", op=op,
+        effect_fields={"controller": controller}, extra_context=extra_context,
+        merge_extra_into_effect=True,
     )
 
 

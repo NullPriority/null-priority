@@ -56,6 +56,7 @@ from quorune.semantic_runtime.damage_removal_powerful_rhino_runtime import (
     legal_noncreature_artifacts_mv_le_3,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_31.json"
@@ -119,15 +120,10 @@ def _make_stack_item(
     op: str,
     kind: str = "spell",
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=ref,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context={"effects": [{"op": op, "controller": controller, "source_ref": ref}]},
+    return _build_effect_stack_item(
+        ref=ref, stack_id=ref, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger",
+        op=op, effect_fields={"controller": controller, "source_ref": ref},
     )
 
 

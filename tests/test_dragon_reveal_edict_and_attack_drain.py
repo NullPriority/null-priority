@@ -34,6 +34,7 @@ from quorune.semantic_runtime.dragon_reveal_edict_and_attack_drain import (
     execute_dragon_reveal_edict_and_attack_drain_intent,
 )
 from quorune.model import StackItem
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 @dataclass
@@ -85,17 +86,11 @@ def _make_stack_item(
     targets: tuple[str, ...] = (),
     context: dict[str, Any] | None = None,
 ) -> StackItem:
-    return StackItem(
-        stack_id=stack_id,
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        card_object_id=ref,
-        source_object_id=ref,
+    return _build_stack_item(
+        stack_id=stack_id, ref=ref, kind=kind, controller=controller, label=label,
+        card_object_id=ref, source_object_id=ref,
         semantic_key=label.lower().replace(" ", "_"),
-        targets=targets,
-        context=context or {},
+        targets=targets, context=context or {},
     )
 
 

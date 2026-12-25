@@ -54,6 +54,7 @@ from quorune.semantic_runtime.static_control_elrond_fear_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 ELROND_OID = "099ae8f2-5c84-43ab-aaa1-ea69f2bba784"
 FEAR_FIRE_FOES_OID = "35a0e085-df04-454d-b4d3-42db387bbad0"
@@ -148,18 +149,10 @@ def _make_stack_item(
     effects: list[dict[str, Any]],
     context_extra: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": effects}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=f"stack:{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stack:{stack_id}", stack_id=stack_id, label=label, kind=kind,
+        controller=controller, source_object_id=source_object_id,
+        card_object_id=None, effects=effects, extra_context=context_extra,
     )
 
 

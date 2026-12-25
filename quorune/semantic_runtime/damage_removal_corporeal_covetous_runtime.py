@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -146,43 +147,18 @@ from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``controller``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        if getattr(card, "controller", None) != controller:
-            continue
-        if _card_is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_card_is_creature,
+        controller_seat=controller, controller_mode="match", sorted_refs=True,
+    )
 
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by in-game opponents."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        seat = str(getattr(card, "controller", "") or "")
-        if not seat or seat == controller:
-            continue
-        pstate = players.get(seat)
-        if pstate is None or not bool(getattr(pstate, "in_game", True)):
-            continue
-        if _card_is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_card_is_creature, controller_seat=controller,
+        controller_mode="opponent", require_in_game_opponent=True, sorted_refs=True,
+    )
 
 
 def myriad_grant_count(

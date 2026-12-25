@@ -20,6 +20,7 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_card_rec
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_is_creature_card_checked
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b2_07_runtime ===
@@ -779,39 +780,14 @@ def _move_card_to_zone(
     owner_seat: str | None = None,
     exiling_controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", "") or "")
     target_seat = owner_seat or str(getattr(card, "owner", "") or getattr(card, "controller", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-
-    if dest_zone == "exile" and exiling_controller:
-        try:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            zt_owner = ZoneTransitionOwner(sink)
-            zt_owner.move_card(oid, "exile", exiling_controller=exiling_controller)
-            return
-        except Exception:
-            pass
-
-    if callable(move_fn):
-        try:
-            move_fn(oid, dest_zone)
-            return
-        except Exception:
-            pass
-
-    old_zone = str(getattr(card, "zone", "") or "")
-    players = getattr(state, "players", None) or {}
-    if old_zone and target_seat in players:
-        old_list = players[target_seat].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    if target_seat in players:
-        dest_list = players[target_seat].zones.setdefault(dest_zone, [])
-        if isinstance(dest_list, list) and oid not in dest_list:
-            dest_list.append(oid)
-    card.zone = dest_zone
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, owner_seat=target_seat, controller=target_seat,
+        exiling_controller=exiling_controller,
+        dispatch_order=("zto_then_sink" if (dest_zone == "exile" and exiling_controller) else "sink_only"),
+        zto_guard="always", zto_controller_mode="omit", sink_controller_mode="omit",
+        remove_mode="owner_only", set_controller=False,
+    )
 
 
 def _create_saproling_token(sink: Any, controller: str, source_ref: str) -> Any:

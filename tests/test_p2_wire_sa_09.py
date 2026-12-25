@@ -13,7 +13,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import build_registry_with_caps
+from capability_registry_support import build_registry_with_caps, build_cap_entry
 from session_fixture_support import all_face_blockers as _all_blockers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BEST_CH1_TEMPLATE_ID = 'best-of-both-worlds-chapter-1-assimilate-v1'
@@ -66,40 +66,23 @@ _ALL_CAPS = tuple(sorted(set(P2_SA_09_CAPABILITIES.values())))
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": ["603.2", "603.7", "714.3"],
-        "dependencies": [],
-        "implementation_components": ["quorune.rules.p2_sa_09"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_sa_09_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "multiplayer_tests": ["test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3"],
-        "privacy_tests": ["test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"],
-        "replay_tests": ["test_p2_wire_sa_09_all_cards_compile_exact"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=["603.2", "603.7", "714.3"],
+        dependencies=[],
+        implementation_components=["quorune.rules.p2_sa_09"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_sa_09_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        multiplayer_tests=["test_p2_wire_sa_09_sins_of_the_father_chapters_2_and_3"],
+        privacy_tests=["test_p2_wire_sa_09_borg_queen_exile_and_dryad_arbor_ruling"],
+        replay_tests=["test_p2_wire_sa_09_all_cards_compile_exact"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 # ---------------------------------------------------------------------------

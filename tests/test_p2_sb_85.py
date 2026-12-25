@@ -53,6 +53,7 @@ from quorune.semantic_runtime.combat_triggers_07_runtime import (
     execute_p2_b3_25_intent,
 )
 from session_fixture_support import make_filler_deck as _make_deck
+from stack_item_support import make_engine_stack_item as _build_engine_stack_item
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_25.json"
@@ -109,16 +110,9 @@ def _make_stack_item(
     source: CardInstance | None = None,
     context: dict | None = None,
 ) -> StackItem:
-    ref = engine._next_ref("S")
-    return StackItem(
-        ref=ref,
-        stack_id=engine._stable_runtime_id("stack", ref),
-        kind=kind,
-        controller=controller,
-        label=label,
-        visibility=list(engine.seats),
-        source_object_id=source.object_id if source is not None else None,
-        context=dict(context or {}),
+    return _build_engine_stack_item(
+        engine, controller=controller, label=label, kind=kind,
+        source=source, context=dict(context or {}),
     )
 
 

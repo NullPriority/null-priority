@@ -628,3 +628,174 @@ def shared_extract_str_pair_for_keys(
         raise SemanticChoiceError(unsupported_error.format(type=type(value).__name__, response=value))
 
     return _walk(response)
+
+
+def shared_extract_mapping_optional_ref(
+    response: TypingMapping[str, Any], field_name: str, *, require_nonempty_list_elem: bool = False,
+) -> str | None:
+    value = response.get(field_name)
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], str):
+        return value[0] if (not require_nonempty_list_elem or value[0]) else None
+    return None
+
+
+def shared_extract_mapping_str_tuple(
+    response: Any, key: str, *, fallback: tuple[str, ...] = (), allow_sets: bool = False,
+    require_all_str: bool = False, truthy_raw: bool = False,
+) -> tuple[str, ...]:
+    if isinstance(response, TypingMapping):
+        raw = response.get(key) or () if truthy_raw else response.get(key)
+        seq_types: tuple[type, ...] = (list, tuple, set, frozenset) if allow_sets else (list, tuple)
+        if isinstance(raw, seq_types):
+            if require_all_str:
+                if all(isinstance(r, str) for r in raw):
+                    return tuple(raw)
+            else:
+                return tuple(str(x) for x in raw if x)
+    return fallback
+
+
+def shared_extract_mapping_scalar(
+    response: Any, field_name: str, *, fallback_keys: tuple[str, ...] = (),
+    allow_non_mapping: bool = False, coerce_str: bool = False, falsy_as_empty: bool = False,
+    missing_value: Any = None, raise_on_missing: bool = False,
+    error_template: str = "Missing scalar choice response for {field!r}",
+) -> Any:
+    if isinstance(response, TypingMapping):
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                val = response[key]
+                return str(val or "") if (coerce_str and falsy_as_empty) else (str(val) if coerce_str else val)
+        if raise_on_missing:
+            raise SemanticChoiceError(error_template.format(field=field_name, mapping=dict(response)))
+        return missing_value
+    if allow_non_mapping:
+        return str(response or "") if (coerce_str and falsy_as_empty) else (str(response) if coerce_str else response)
+    raise SemanticChoiceError(error_template.format(field=field_name, mapping=response))
+
+
+def shared_extract_flat_mapping_str(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...] = (), *,
+    strip: bool = False, allow_none_empty: bool = False, allow_non_mapping: bool = False,
+    falsy_fallback: bool = False, coerce_str: bool = False,
+    type_error: str | None = None,
+    empty_error: str = "Expected non-empty string for {field!r}, got {raw!r}",
+) -> str:
+    if allow_none_empty and response is None:
+        return ""
+    if isinstance(response, TypingMapping):
+        if falsy_fallback:
+            raw: Any = None
+            for key in (field_name, *fallback_keys):
+                raw = response.get(key)
+                if raw:
+                    break
+            else:
+                raw = ""
+        else:
+            raw = response.get(field_name)
+            if raw is None and fallback_keys:
+                for key in fallback_keys:
+                    if key in response:
+                        raw = response[key]
+                        break
+    elif allow_non_mapping:
+        raw = response
+    elif isinstance(response, str):
+        raw = response
+    else:
+        raise SemanticChoiceError((type_error or empty_error).format(field=field_name, raw=response))
+    if allow_none_empty and raw is None:
+        return ""
+    if coerce_str:
+        text = str(raw).strip() if strip else str(raw)
+    else:
+        if not isinstance(raw, str):
+            raise SemanticChoiceError((type_error or empty_error).format(field=field_name, raw=raw))
+        text = raw.strip() if strip else raw
+    if not text:
+        raise SemanticChoiceError(empty_error.format(field=field_name, raw=raw))
+    return text
+
+
+def shared_extract_int_answer(
+    response: Any, field_name: str, fallback_keys: tuple[str, ...] = (), *,
+    allow_attr: bool = False, default_on_none: int | None = None, allow_digit_str: bool = False,
+    min_value: int | None = None, recursive: bool = False, value_fallback_if_none: bool = False,
+    missing_error: str | None = None, bool_error: str | None = None,
+    type_error: str = "Expected integer for {field!r}, got {raw!r}",
+    range_error: str = "{field} must be non-negative",
+) -> int:
+    def _validate(raw: Any) -> int:
+        if default_on_none is not None and raw is None:
+            return default_on_none
+        if isinstance(raw, bool):
+            raise SemanticChoiceError((bool_error or type_error).format(field=field_name, raw=raw, type=type(raw).__name__))
+        if isinstance(raw, int):
+            if min_value is not None and raw < min_value:
+                raise SemanticChoiceError(range_error.format(field=field_name, raw=raw, min_value=min_value))
+            return raw
+        if allow_digit_str and isinstance(raw, str) and raw.strip().isdigit():
+            val = int(raw.strip())
+            if min_value is not None and val < min_value:
+                raise SemanticChoiceError(range_error.format(field=field_name, raw=val, min_value=min_value))
+            return val
+        raise SemanticChoiceError(type_error.format(field=field_name, raw=raw, type=type(raw).__name__))
+
+    if recursive:
+        def _walk(val: Any) -> int:
+            if default_on_none is not None and val is None:
+                return default_on_none
+            if isinstance(val, TypingMapping):
+                for key in (field_name, *fallback_keys):
+                    if key in val:
+                        return _walk(val[key])
+                return default_on_none if default_on_none is not None else _validate(None)
+            return _validate(val)
+        return _walk(response)
+
+    if isinstance(response, TypingMapping):
+        if value_fallback_if_none:
+            raw = response.get(field_name)
+            if raw is None and "value" in response:
+                raw = response["value"]
+            return _validate(raw)
+        if allow_attr:
+            return _validate(response.get(field_name, default_on_none))
+        for key in (field_name, *fallback_keys):
+            if key in response:
+                return _validate(response[key])
+        if missing_error is not None:
+            raise SemanticChoiceError(missing_error.format(field=field_name, mapping=dict(response)))
+        return _validate(None)
+    if allow_attr:
+        return _validate(getattr(response, field_name, default_on_none))
+    return _validate(response)
+
+
+def shared_extract_bool_tokens(
+    response: Any, field_name: str, fallback_str_fn: Callable[[Any, str], str], *,
+    true_tokens: tuple[str, ...] = ("true", "yes", "1"),
+    false_tokens: tuple[str, ...] = ("false", "no", "0"),
+    raw_fallback_error: str | None = None,
+    error_template: str = "Expected boolean/yes-no choice for {field!r}, got {response!r}",
+) -> bool:
+    if isinstance(response, TypingMapping) and field_name in response:
+        raw = response[field_name]
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            val = raw.strip().lower()
+            if val in true_tokens:
+                return True
+            if val in false_tokens:
+                return False
+    text = fallback_str_fn(response, field_name).strip().lower()
+    if text in true_tokens:
+        return True
+    if text in false_tokens:
+        return False
+    tmpl = raw_fallback_error if raw_fallback_error is not None else error_template
+    raise SemanticChoiceError(tmpl.format(field=field_name, response=response, raw=text))

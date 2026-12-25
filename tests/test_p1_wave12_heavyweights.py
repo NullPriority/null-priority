@@ -1,6 +1,7 @@
 """Wave 12 P1 heavyweights: Slaughter the Strong, Command the Dreadhorde, Hostile Negotiations."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -62,33 +63,24 @@ def _extended_registry() -> CapabilityRegistry:
     ):
         if cap_id in existing:
             continue
-        raw["capabilities"].append({
-            "id": cap_id,
-            "version": 1,
-            "status": "trusted",
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "dependencies": [d for d in deps if d != cap_id],
-            "official_rules": rules,
-            "blockers": [],
-            "applicability": {
-                "summary": f"Isolated Wave 12 verification capability for {cap_id}.",
-                "inputs": ["compiled spell resolution"],
-                "outputs": ["closed effect execution"],
-                "exclusions": ["uncompiled variants"],
-            },
-            "implementation_components": [mod],
-            "dependency_fail_closed_status": "passed",
-            "dependency_fail_closed_rationale": "Fails closed when absent from active registry.",
-            "implementation_mutation_status": "killed",
-            "implementation_mutation_rationale": "Removing validation alters observed outcomes.",
-            "positive_tests": ["test_p1_wave12_heavyweights"],
-            "negative_tests": ["test_p1_wave12_heavyweights"],
-            "interaction_tests": ["test_p1_wave12_heavyweights"],
-            "multiplayer_tests": ["test_p1_wave12_heavyweights"],
-            "privacy_tests": ["test_p1_wave12_heavyweights"],
-            "replay_tests": ["test_p1_wave12_heavyweights"],
-        })
+        raw["capabilities"].append(build_cap_entry(
+            cap_id=cap_id,
+            official_rules=rules,
+            dependencies=[d for d in deps if d != cap_id],
+            implementation_components=[mod],
+            summary=f"Isolated Wave 12 verification capability for {cap_id}.",
+            inputs=["compiled spell resolution"],
+            outputs=["closed effect execution"],
+            exclusions=["uncompiled variants"],
+            positive_tests=["test_p1_wave12_heavyweights"],
+            negative_tests=["test_p1_wave12_heavyweights"],
+            interaction_tests=["test_p1_wave12_heavyweights"],
+            multiplayer_tests=["test_p1_wave12_heavyweights"],
+            privacy_tests=["test_p1_wave12_heavyweights"],
+            replay_tests=["test_p1_wave12_heavyweights"],
+            dependency_fail_closed_rationale="Fails closed when absent from active registry.",
+            implementation_mutation_rationale="Removing validation alters observed outcomes.",
+        ))
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified("0" * 64)
     return reg

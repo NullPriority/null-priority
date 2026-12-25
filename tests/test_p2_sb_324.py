@@ -34,6 +34,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 SWEEP_AWAY_OID = "c6901a89-ac7d-4797-a027-97bb1cf42e60"
 ELEMENTAL_UPRISING_OID = "d9d3f6fc-5087-451a-94b1-ffe1a5d30f5e"
@@ -77,18 +78,10 @@ def _make_stack_item(
     op: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": [{"op": op, "player": "$controller"}]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, card_object_id=source_object_id,
+        op=op, effect_fields={"player": "$controller"}, extra_context=extra_context,
     )
 
 

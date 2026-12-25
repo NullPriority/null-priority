@@ -167,46 +167,15 @@ def _iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_05 import shared_iter_player_riders
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _move_card_to_exile(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's exile zone using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "exile",
-            controller=owner,
-            exiling_controller=actor,
-        )
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for pstate in players.values():
-            src_zone = pstate.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("exile", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "exile", owner_fallback=actor, exiling_controller=actor,
+        reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def _card_has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:

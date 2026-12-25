@@ -87,6 +87,7 @@ from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _e
 from .model import choice_source_binding
 from .model import require_choice_version
 from .semantic_choice_helpers_02 import (
+    shared_extract_mapping_optional_ref,
     shared_extract_optional_single_ref_from_field,
     shared_extract_validated_ref_list,
 )
@@ -94,12 +95,7 @@ from .semantic_choice_helpers_02 import (
 
 # === p2_b4_14_choices ===
 def _extract_selected_ref(response: Mapping[str, Any], field_name: str) -> str | None:
-    value = response.get(field_name)
-    if isinstance(value, str) and value:
-        return value
-    if isinstance(value, (list, tuple)) and len(value) == 1 and isinstance(value[0], str) and value[0]:
-        return value[0]
-    return None
+    return shared_extract_mapping_optional_ref(response, field_name, require_nonempty_list_elem=True)
 
 
 def _graveyard_creatures(query: Any, actor: str) -> dict[str, str]:

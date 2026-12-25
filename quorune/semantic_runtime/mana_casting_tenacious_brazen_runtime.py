@@ -103,37 +103,16 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _move_card_zone(sink: Any, card: Any, destination: str, *, controller: str | None = None) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    old_zone = getattr(card, "zone", None)
-    old_controller = getattr(card, "controller", None)
-    owner = getattr(card, "owner", None) or old_controller
-    dest_owner = owner if destination in ("graveyard", "hand", "library", "exile") else (controller or old_controller)
-
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        kwargs: dict[str, Any] = {}
-        if destination == "battlefield" and dest_owner is not None:
-            kwargs["controller"] = dest_owner
-        move_fn(oid, destination, **kwargs)
-        return
-
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    if old_zone and old_controller in players:
-        old_list = players[old_controller].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    elif old_zone and owner in players:
-        old_list = players[owner].zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    card.zone = destination
-    if destination == "battlefield" and dest_owner is not None:
-        card.controller = dest_owner
-    if dest_owner in players:
-        dest_list = players[dest_owner].zones.setdefault(destination, [])
-        if oid not in dest_list:
-            dest_list.append(oid)
+    old_ctrl = getattr(card, "controller", None)
+    owner = getattr(card, "owner", None) or old_ctrl
+    dest_owner = owner if destination in ("graveyard", "hand", "library", "exile") else (controller or old_ctrl)
+    shared_move_card_zone_dispatch(
+        sink, card, destination, owner_seat=str(owner or ""),
+        controller=str(dest_owner) if dest_owner is not None else None,
+        dispatch_order="sink_only", sink_controller_mode="battlefield_only",
+        catch_dispatch=False, remove_mode="old_ctrl_else_owner",
+        only_set_controller_on_battlefield=True,
+    )
 
 
 def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
@@ -142,6 +121,7 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
 
 from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
 from .semantic_runtime_helpers_06 import shared_draw_one_card_direct
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # ---------------------------------------------------------------------------

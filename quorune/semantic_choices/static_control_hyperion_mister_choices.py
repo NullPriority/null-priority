@@ -52,16 +52,14 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_refs_target_object_selected as _extract_refs,
 )
+from .semantic_choice_helpers_02 import shared_extract_mapping_str_tuple
 
 
 def _extract_scry_choices(response: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    if not isinstance(response, Mapping):
-        return (), ()
-    top_raw = response.get("scry_top_order") or ()
-    bottom_raw = response.get("scry_bottom_refs") or ()
-    top = tuple(str(x) for x in top_raw if x) if isinstance(top_raw, (list, tuple)) else ()
-    bottom = tuple(str(x) for x in bottom_raw if x) if isinstance(bottom_raw, (list, tuple)) else ()
-    return top, bottom
+    return (
+        shared_extract_mapping_str_tuple(response, "scry_top_order", truthy_raw=True),
+        shared_extract_mapping_str_tuple(response, "scry_bottom_refs", truthy_raw=True),
+    )
 
 
 # ---------------------------------------------------------------------------

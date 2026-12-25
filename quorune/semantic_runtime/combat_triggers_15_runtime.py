@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436 as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ensure_counters
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 
 # === p2_b3_38_runtime ===
@@ -659,46 +660,26 @@ def _log_event(
 
 def legal_controlled_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _is_legal_battlefield_creature(host_or_query, card):
-            continue
-        if _card_controller(card) == seat:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
+        controller_seat=seat, controller_mode="match", sorted_refs=True, dedup=True,
+    )
 
 
 def legal_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by an opponent of ``seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _is_legal_battlefield_creature(host_or_query, card):
-            continue
-        ctrl = _card_controller(card)
-        if ctrl and ctrl != seat:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
+        controller_seat=seat, controller_mode="opponent", sorted_refs=True, dedup=True,
+    )
 
 
 def legal_creatures_on_battlefield(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if _is_legal_battlefield_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_query(
+        host_or_query, is_creature_fn=_is_legal_battlefield_creature,
+        sorted_refs=True, dedup=True,
+    )
 
 
 def legal_teamwork_tap_candidates(

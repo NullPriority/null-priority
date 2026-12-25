@@ -41,6 +41,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
 from .semantic_choice_helpers_02 import (
+    shared_extract_int_answer,
     shared_extract_normalized_scalar_from_mapping_or_attr,
     shared_extract_validated_ref_list,
 )
@@ -92,17 +93,11 @@ def _parse_bool_choice(response: Any, field_name: str, label: str) -> bool:
 
 
 def _extract_int_field(source: Any, key: str, default: int = 0) -> int:
-    if isinstance(source, Mapping):
-        raw = source.get(key, default)
-    else:
-        raw = getattr(source, key, default)
-    if isinstance(raw, bool):
-        raise SemanticChoiceError(f"Expected integer for {key!r}, got bool")
-    if raw is None:
-        return default
-    if not isinstance(raw, int):
-        raise SemanticChoiceError(f"Expected integer for {key!r}, got {type(raw).__name__}")
-    return raw
+    return shared_extract_int_answer(
+        source, key, allow_attr=True, default_on_none=default,
+        bool_error="Expected integer for {field!r}, got bool",
+        type_error="Expected integer for {field!r}, got {type}",
+    )
 
 
 def _extract_str_tuple(source: Any, key: str) -> tuple[str, ...]:

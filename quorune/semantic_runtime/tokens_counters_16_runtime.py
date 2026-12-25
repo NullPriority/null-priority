@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_644054e1 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_card_record_for, shared_card_type_line_ordered
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 # === p2_b3_43_runtime ===
@@ -629,36 +630,11 @@ def _move_card_zone(
     dest_controller: str,
 ) -> None:
     """Move ``card`` to ``dest_zone`` under ``dest_controller``."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or dest_controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=dest_controller)
-        return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src = players[old_controller].zones.get(old_zone, [])
-        if oid in src:
-            src.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src = p.zones.get(old_zone, [])
-            if oid in src:
-                src.remove(oid)
-                break
-    dest_player = players.get(dest_controller)
-    if dest_player is not None:
-        bucket = dest_player.zones.setdefault(dest_zone, [])
-        if oid not in bucket:
-            bucket.append(oid)
-    card.zone = dest_zone
-    card.controller = dest_controller
-    card.tapped = False
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, controller=dest_controller,
+        dispatch_order="zto_only", zto_guard="sink_move_card",
+        remove_mode="old_ctrl_else_scan", reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def _deterministic_shuffle(state: Any, library: list[str], actor: str) -> None:

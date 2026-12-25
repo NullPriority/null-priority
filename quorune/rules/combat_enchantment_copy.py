@@ -2,6 +2,7 @@
 from collections.abc import Mapping
 from _quorune_rules_native import native_combat_enchantment_copy_matches, native_combat_enchantment_copy_model
 from ..replacement.immutable import FrozenMap, thaw_value
+from .dependency_validators import require_exact_trigger_effects
 from .trigger_limits import COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION as LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND
 
 CAPABILITY='trigger.combat.source_or_enchanted_controlled_copy'
@@ -28,14 +29,14 @@ def runtime_dependencies(program):
             or getattr(program,'provenance',{}).get('template_id')==TEMPLATE
             or isinstance(program.event_condition,Mapping) and program.event_condition.get('field')==CONDITION)
     if not marked:return ()
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    if ((program.event,program.active_zone)!=(EVENT,'battlefield') or not program.ability_id.startswith('trigger:')
-            or FrozenMap(program.event_condition or {})!=FrozenMap(condition())
-            or len(program.effects)!=1 or FrozenMap(program.effects[0])!=FrozenMap(effect())
-            or thaw_value(program.trigger_limit)!={"schema_version": LIMIT_VERSION, "kind": OPTIONAL_RESULT_LIMIT_KIND}
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Combat copy requires the exact original untargeted and optional triggered result')
+    require_exact_trigger_effects(
+        program,
+        EVENT,
+        condition(),
+        (effect(),),
+        'Combat copy requires the exact original untargeted and optional triggered result',
+        trigger_limit={"schema_version": LIMIT_VERSION, "kind": OPTIONAL_RESULT_LIMIT_KIND},
+    )
     return DEPENDENCIES
 
 

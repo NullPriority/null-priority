@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_b37.py``."""
 
 from __future__ import annotations
+from capability_registry_support import build_cap_entry
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -70,40 +71,23 @@ _CAP_RULES: dict[str, list[str]] = {
 
 
 def _cap_entry(cap_id: str) -> dict[str, Any]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "supported_profiles": list(_PROFILES),
-        "official_rules": list(_CAP_RULES.get(cap_id, [])),
-        "dependencies": [],
-        "implementation_components": ["quorune.rules.p2_b37"],
-        "applicability": {
-            "summary": f"Bounded contract for {cap_id}.",
-            "inputs": ["card state"],
-            "outputs": ["updated state"],
-            "exclusions": ["unsupported variants"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_b37_all_cards_compile_exact"],
-        "negative_tests": ["test_p2_wire_b37_fail_closed_missing_capability"],
-        "interaction_tests": ["test_p2_wire_b37_preserved_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_b37_manifold_insights_and_dragon_rulings"],
-        "privacy_tests": ["test_p2_wire_b37_melek_rulings"],
-        "replay_tests": ["test_p2_wire_b37_marvo_and_manaform_rulings"],
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Fail-closed capability gate verified by negative tests.",
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Missing capabilities emit capability:missing blockers.",
-        "blockers": [],
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=list(_CAP_RULES.get(cap_id, [])),
+        dependencies=[],
+        implementation_components=["quorune.rules.p2_b37"],
+        summary=f"Bounded contract for {cap_id}.",
+        inputs=["card state"],
+        positive_tests=["test_p2_wire_b37_all_cards_compile_exact"],
+        negative_tests=["test_p2_wire_b37_fail_closed_missing_capability"],
+        interaction_tests=["test_p2_wire_b37_preserved_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_b37_manifold_insights_and_dragon_rulings"],
+        privacy_tests=["test_p2_wire_b37_melek_rulings"],
+        replay_tests=["test_p2_wire_b37_marvo_and_manaform_rulings"],
+        dependency_fail_closed_rationale="Missing capabilities emit capability:missing blockers.",
+        supported_profiles=list(_PROFILES),
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:

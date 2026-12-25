@@ -22,6 +22,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
+from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,21 +132,13 @@ def legal_battlefield_creatures(
     controller: str | None = None,
 ) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents (optionally filtered by controller)."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        if controller is not None and getattr(card, "controller", None) != controller:
-            continue
-        types, _, _ = _card_type_parts_lower(host_or_query, card)
-        if "creature" in types:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_battlefield_creature_refs_query(
+        host_or_query,
+        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
+        controller_seat=controller,
+        controller_mode="match" if controller is not None else "all",
+        sorted_refs=True,
+    )
 
 
 def controller_library_top_ref(host_or_query: Any, controller: str) -> str:

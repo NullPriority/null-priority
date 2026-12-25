@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Poison the Cup (foretold cast-fact condition)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -34,23 +35,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "resolution.effect.fixed_cast_fact")
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FORETOLD_CAST_CAPABILITY]
-    raw["capabilities"].append({
-        **template,
-        "id": FORETOLD_CAST_CAPABILITY,
-        "status": "trusted",
-        "applicability": {
-            "summary": "Select one fixed additional result from the stack object's sealed was_foretold cast fact after its independently closed mandatory prefix.",
-            "inputs": ["resolving ordinary spell with sealed was_foretold boolean", "closed mandatory prefix", "closed nontargeted fixed conditional result"],
-            "outputs": ["optional conditional continuation gated strictly on was_foretold(item)", "exact replay"],
-            "exclusions": ["instead replacement clauses", "targeted conditional results", "nested conditional programs"],
-        },
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                FORETOLD_CAST_CAPABILITY,
+                "resolution.effect.fixed_cast_fact",
+                {
+                    "status": "trusted",
+                    "applicability": {
+                        "summary": "Select one fixed additional result from the stack object's sealed was_foretold cast fact after its independently closed mandatory prefix.",
+                        "inputs": ["resolving ordinary spell with sealed was_foretold boolean", "closed mandatory prefix", "closed nontargeted fixed conditional result"],
+                        "outputs": ["optional conditional continuation gated strictly on was_foretold(item)", "exact replay"],
+                        "exclusions": ["instead replacement clauses", "targeted conditional results", "nested conditional programs"],
+                    },
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+    )
 
 
 class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):

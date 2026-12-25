@@ -1,0 +1,552 @@
+"""Shared zone-move dispatch helpers for semantic_runtime.
+
+Consolidates repeated ``sink.move_card`` / ``ZoneTransitionOwner`` dispatch
+and lightweight ``state.players[*].zones`` fallback mutations.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, Literal
+
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+DispatchOrder = Literal["sink_only", "zto_only", "sink_then_zto", "zto_then_sink"]
+ZtoGuard = Literal["always", "sink_move_card", "active_seats", "sink_move_and_active_seats", "isinstance"]
+ControllerKwargMode = Literal["always", "battlefield_only", "omit", "if_not_none"]
+RemoveMode = Literal[
+    "old_ctrl_and_owner",
+    "old_ctrl_else_scan",
+    "old_ctrl_else_owner",
+    "owner_only",
+    "old_zone_all_players",
+    "all_players_all_zones",
+]
+
+
+def _remove_ident_from_list(zone_list: Any, oid: str, ref: str | None = None) -> bool:
+    if not isinstance(zone_list, list):
+        return False
+    removed = False
+    if oid and oid in zone_list:
+        zone_list.remove(oid)
+        removed = True
+    if ref and ref in zone_list:
+        zone_list.remove(ref)
+        removed = True
+    return removed
+
+
+def _remove_from_players_zones(
+    players: dict[str, Any],
+    oid: str,
+    *,
+    old_zone: str,
+    old_controller: str | None,
+    owner: str | None,
+    ref: str | None = None,
+    remove_mode: RemoveMode = "old_ctrl_else_scan",
+) -> None:
+    if not players or not oid:
+        return
+
+    if remove_mode == "all_players_all_zones":
+        for pstate in players.values():
+            zones = getattr(pstate, "zones", None)
+            if not isinstance(zones, dict):
+                continue
+            for zlist in zones.values():
+                _remove_ident_from_list(zlist, oid, ref)
+        return
+
+    if not old_zone:
+        return
+
+    if remove_mode == "old_zone_all_players":
+        for pstate in players.values():
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        return
+
+    if remove_mode == "owner_only":
+        if owner and owner in players:
+            zones = getattr(players[owner], "zones", None)
+            if isinstance(zones, dict):
+                _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        return
+
+    if remove_mode == "old_ctrl_and_owner":
+        seen: set[str] = set()
+        for seat in (old_controller, owner):
+            if not seat or seat in seen:
+                continue
+            seen.add(seat)
+            pstate = players.get(seat)
+            if pstate is None:
+                continue
+            zones = getattr(pstate, "zones", None)
+            if isinstance(zones, dict):
+                _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        return
+
+    if remove_mode == "old_ctrl_else_owner":
+        if old_controller and old_controller in players:
+            zones = getattr(players[old_controller], "zones", None)
+            if isinstance(zones, dict):
+                _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        elif owner and owner in players:
+            zones = getattr(players[owner], "zones", None)
+            if isinstance(zones, dict):
+                _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        return
+
+    # Default: old_ctrl_else_scan
+    if old_controller and old_controller in players:
+        zones = getattr(players[old_controller], "zones", None)
+        if isinstance(zones, dict):
+            _remove_ident_from_list(zones.get(old_zone), oid, ref)
+        return
+    for pstate in players.values():
+        zones = getattr(pstate, "zones", None)
+        if isinstance(zones, dict) and _remove_ident_from_list(zones.get(old_zone), oid, ref):
+            break
+
+
+def _append_to_player_zone(
+    players: dict[str, Any],
+    seat: str | None,
+    zone: str,
+    oid: str,
+    *,
+    dedup: bool = True,
+) -> None:
+    if not seat or not oid:
+        return
+    pstate = players.get(seat)
+    if pstate is None:
+        return
+    zones = getattr(pstate, "zones", None)
+    if not isinstance(zones, dict):
+        return
+    zlist = zones.get(zone)
+    if not isinstance(zlist, list):
+        zlist = []
+        zones[zone] = zlist
+    if dedup:
+        if oid not in zlist:
+            zlist.append(oid)
+    else:
+        zlist.append(oid)
+
+
+def _zto_guard_passes(sink: Any, guard: ZtoGuard) -> bool:
+    if guard == "always":
+        return True
+    if guard == "sink_move_card":
+        return callable(getattr(sink, "move_card", None))
+    if guard == "active_seats":
+        return callable(getattr(sink, "active_seats", None))
+    if guard == "sink_move_and_active_seats":
+        return callable(getattr(sink, "move_card", None)) and callable(
+            getattr(sink, "active_seats", None)
+        )
+    if guard == "isinstance":
+        return True
+    return False
+
+
+def _build_move_kwargs(
+    destination: str,
+    *,
+    controller: str | None,
+    controller_mode: ControllerKwargMode,
+    exiling_controller: str | None,
+    include_exiling: bool,
+    reason: str | None,
+    tapped: bool | None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if controller_mode == "always" and controller is not None:
+        kwargs["controller"] = controller
+    elif controller_mode == "battlefield_only" and destination == "battlefield" and controller is not None:
+        kwargs["controller"] = controller
+    elif controller_mode == "if_not_none" and controller is not None:
+        kwargs["controller"] = controller
+    if include_exiling and destination == "exile" and exiling_controller is not None:
+        kwargs["exiling_controller"] = exiling_controller
+    if reason is not None:
+        kwargs["reason"] = reason
+    if tapped is not None:
+        kwargs["tapped"] = tapped
+    return kwargs
+
+
+def _try_zto_move(
+    sink: Any,
+    oid: str,
+    destination: str,
+    *,
+    guard: ZtoGuard,
+    controller: str | None,
+    controller_mode: ControllerKwargMode,
+    exiling_controller: str | None,
+    include_exiling: bool,
+    reason: str | None,
+    tapped: bool | None,
+    catch_errors: bool,
+) -> bool:
+    if not _zto_guard_passes(sink, guard):
+        return False
+    try:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        if guard == "isinstance":
+            if not isinstance(sink, ZoneTransitionOwner):
+                return False
+            zto = sink
+        else:
+            zto = ZoneTransitionOwner(sink)
+        kwargs = _build_move_kwargs(
+            destination,
+            controller=controller,
+            controller_mode=controller_mode,
+            exiling_controller=exiling_controller,
+            include_exiling=include_exiling,
+            reason=reason,
+            tapped=tapped,
+        )
+        zto.move_card(oid, destination, **kwargs)
+        return True
+    except Exception:
+        if catch_errors:
+            return False
+        raise
+
+
+def _try_sink_move(
+    sink: Any,
+    oid: str,
+    destination: str,
+    *,
+    controller: str | None,
+    controller_mode: ControllerKwargMode,
+    exiling_controller: str | None,
+    include_exiling: bool,
+    reason: str | None,
+    tapped: bool | None,
+    catch_errors: bool,
+    catch_type_error_only: bool,
+) -> bool:
+    move_fn = getattr(sink, "move_card", None)
+    if not callable(move_fn):
+        return False
+    kwargs = _build_move_kwargs(
+        destination,
+        controller=controller,
+        controller_mode=controller_mode,
+        exiling_controller=exiling_controller,
+        include_exiling=include_exiling,
+        reason=reason,
+        tapped=tapped,
+    )
+    try:
+        move_fn(oid, destination, **kwargs)
+        return True
+    except TypeError:
+        if catch_type_error_only or catch_errors:
+            return False
+        raise
+    except Exception:
+        if catch_errors:
+            return False
+        raise
+
+
+def _dispatch_zone_move(
+    sink: Any,
+    oid: str,
+    destination: str,
+    *,
+    dispatch_order: DispatchOrder,
+    zto_guard: ZtoGuard,
+    zto_ctrl: str | None,
+    sink_ctrl: str | None,
+    zto_controller_mode: ControllerKwargMode,
+    sink_controller_mode: ControllerKwargMode,
+    exiling_controller: str | None,
+    zto_include_exiling: bool,
+    sink_include_exiling: bool,
+    reason: str | None,
+    sink_include_reason: bool,
+    tapped: bool | None,
+    sink_include_tapped: bool,
+    zto_include_tapped: bool,
+    catch_dispatch: bool,
+    catch_type_error_only: bool,
+) -> bool:
+    def _do_sink() -> bool:
+        return _try_sink_move(
+            sink,
+            oid,
+            destination,
+            controller=sink_ctrl,
+            controller_mode=sink_controller_mode,
+            exiling_controller=exiling_controller,
+            include_exiling=sink_include_exiling,
+            reason=reason if sink_include_reason else None,
+            tapped=tapped if sink_include_tapped else None,
+            catch_errors=catch_dispatch,
+            catch_type_error_only=catch_type_error_only,
+        )
+
+    def _do_zto() -> bool:
+        return _try_zto_move(
+            sink,
+            oid,
+            destination,
+            guard=zto_guard,
+            controller=zto_ctrl,
+            controller_mode=zto_controller_mode,
+            exiling_controller=exiling_controller,
+            include_exiling=zto_include_exiling,
+            reason=None,
+            tapped=tapped if zto_include_tapped else None,
+            catch_errors=catch_dispatch,
+        )
+
+    if dispatch_order == "sink_only":
+        return _do_sink()
+    if dispatch_order == "zto_only":
+        return _do_zto()
+    if dispatch_order == "sink_then_zto":
+        return _do_sink() or _do_zto()
+    if dispatch_order == "zto_then_sink":
+        return _do_zto() or _do_sink()
+    return False
+
+
+def shared_move_card_zone_dispatch(
+    sink: Any,
+    card: Any,
+    destination: str,
+    *,
+    owner_seat: str | None = None,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str | None = None,
+    tapped: bool | None = None,
+    dispatch_order: DispatchOrder = "zto_only",
+    zto_guard: ZtoGuard = "always",
+    zto_controller_mode: ControllerKwargMode = "always",
+    sink_controller_mode: ControllerKwargMode = "always",
+    zto_include_exiling: bool = True,
+    sink_include_exiling: bool = False,
+    sink_include_reason: bool = False,
+    sink_include_tapped: bool = False,
+    zto_include_tapped: bool = False,
+    catch_dispatch: bool = True,
+    catch_type_error_only: bool = False,
+    remove_mode: RemoveMode = "old_ctrl_else_scan",
+    include_ref_on_remove: bool = False,
+    remove_from_all_fn: Callable[..., None] | None = None,
+    dedup_append: bool = True,
+    set_controller: bool = True,
+    only_set_controller_on_battlefield: bool = False,
+    reset_tapped: bool = False,
+    set_tapped_value: bool | None = None,
+    require_oid: bool = False,
+    check_old_zone_diff: bool = False,
+    verify_zone_on_return: bool = False,
+    return_bool: bool = False,
+    fallback_owner_attr: bool = True,
+) -> bool | None:
+    """Move ``card`` to ``destination`` via ``sink.move_card`` / ``ZoneTransitionOwner`` with state fallback."""
+    if card is None:
+        return False if return_bool else None
+    oid = str(getattr(card, "object_id", "") or "")
+    if require_oid and not oid:
+        return False if return_bool else None
+
+    old_zone = str(getattr(card, "zone", "") or "")
+    raw_owner = getattr(card, "owner", None)
+    raw_ctrl = getattr(card, "controller", None)
+    resolved_owner = str(owner_seat or raw_owner or raw_ctrl or controller or exiling_controller or "")
+    old_controller = str(raw_ctrl or resolved_owner or "")
+    dest_seat = str(controller if controller is not None else resolved_owner)
+    ctrl_fallback = controller if controller is not None else (resolved_owner if fallback_owner_attr else None)
+
+    dispatched = _dispatch_zone_move(
+        sink,
+        oid,
+        destination,
+        dispatch_order=dispatch_order,
+        zto_guard=zto_guard,
+        zto_ctrl=ctrl_fallback,
+        sink_ctrl=ctrl_fallback,
+        zto_controller_mode=zto_controller_mode,
+        sink_controller_mode=sink_controller_mode,
+        exiling_controller=exiling_controller,
+        zto_include_exiling=zto_include_exiling,
+        sink_include_exiling=sink_include_exiling,
+        reason=reason,
+        sink_include_reason=sink_include_reason,
+        tapped=tapped,
+        sink_include_tapped=sink_include_tapped,
+        zto_include_tapped=zto_include_tapped,
+        catch_dispatch=catch_dispatch,
+        catch_type_error_only=catch_type_error_only,
+    )
+
+    if dispatched:
+        if return_bool:
+            if verify_zone_on_return:
+                return str(getattr(card, "zone", "") or "").lower() == destination.lower()
+            return True
+        return None
+
+    if check_old_zone_diff and old_zone.lower() == destination.lower():
+        return False if return_bool else None
+
+    state = shared_resolve_state_87928090(sink)
+    players = getattr(state, "players", None) or {}
+    if remove_from_all_fn is not None:
+        remove_from_all_fn(state, oid)
+    else:
+        ref = str(getattr(card, "ref", "") or "") if include_ref_on_remove else None
+        _remove_from_players_zones(
+            players,
+            oid,
+            old_zone=old_zone,
+            old_controller=old_controller,
+            owner=resolved_owner,
+            ref=ref or None,
+            remove_mode=remove_mode,
+        )
+
+    _append_to_player_zone(players, dest_seat, destination, oid, dedup=dedup_append)
+    card.zone = destination
+    if set_controller and dest_seat:
+        if not only_set_controller_on_battlefield or destination == "battlefield":
+            card.controller = dest_seat
+    if set_tapped_value is not None:
+        card.tapped = set_tapped_value
+    elif reset_tapped:
+        card.tapped = False
+    return True if return_bool else None
+
+
+def shared_move_card_by_oid_sink_or_engine(
+    sink: Any,
+    object_id: str,
+    dest: str,
+    *,
+    controller: str | None = None,
+    exiling_controller: str | None = None,
+    reason: str = "",
+    use_zto_for_exile: bool = False,
+    check_old_zone_diff: bool = False,
+    set_controller_if_none: bool = False,
+) -> bool:
+    """Move card identified by ``object_id`` via ``sink.move_card``, ``sink.engine.move_card``, or direct attr update."""
+    state = shared_resolve_state_87928090(sink)
+    card = (getattr(state, "cards", None) or {}).get(object_id)
+    if card is None:
+        return False
+    prev_zone = str(getattr(card, "zone", "") or "").lower()
+    dest_lower = dest.lower()
+
+    if use_zto_for_exile and dest_lower == "exile" and exiling_controller is not None:
+        owner = getattr(sink, "zone_transition_owner", None)
+        if owner is None:
+            try:
+                from ..zone_transitions import ZoneTransitionOwner
+
+                engine = getattr(sink, "engine", None)
+                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
+                    try:
+                        owner = ZoneTransitionOwner(engine)
+                    except Exception:
+                        owner = None
+            except Exception:
+                owner = None
+        if owner is not None and callable(getattr(owner, "move_card", None)):
+            try:
+                owner.move_card(object_id, dest, exiling_controller=exiling_controller)
+                return str(getattr(card, "zone", "") or "").lower() == dest_lower
+            except Exception:
+                pass
+
+    move_fn = getattr(sink, "move_card", None)
+    if callable(move_fn):
+        try:
+            if controller is not None:
+                move_fn(object_id, dest, controller=controller, reason=reason)
+            else:
+                move_fn(object_id, dest, reason=reason)
+            return str(getattr(card, "zone", "") or "").lower() == dest_lower
+        except TypeError:
+            try:
+                if controller is not None:
+                    move_fn(object_id, dest, controller=controller)
+                else:
+                    move_fn(object_id, dest)
+                return str(getattr(card, "zone", "") or "").lower() == dest_lower
+            except Exception:
+                pass
+
+    engine = getattr(sink, "engine", None)
+    if engine is not None:
+        eng_move = getattr(engine, "move_card", None)
+        if callable(eng_move):
+            try:
+                if controller is not None or set_controller_if_none:
+                    eng_move(object_id, dest, controller=controller)
+                else:
+                    eng_move(object_id, dest)
+                return str(getattr(card, "zone", "") or "").lower() == dest_lower
+            except Exception:
+                pass
+
+    if check_old_zone_diff and prev_zone == dest_lower:
+        return False
+    setattr(card, "zone", dest_lower)
+    if controller is not None:
+        setattr(card, "controller", controller)
+    return True
+
+
+def shared_move_card_to_owner_zone_simple(
+    sink: Any,
+    card: Any,
+    zone: str,
+    *,
+    owner_fallback: str = "",
+    exiling_controller: str | None = None,
+    dispatch_order: DispatchOrder = "zto_only",
+    zto_guard: ZtoGuard = "sink_move_card",
+    remove_mode: RemoveMode = "old_ctrl_else_scan",
+    reset_tapped: bool = False,
+    return_bool: bool = False,
+    require_oid: bool = False,
+    catch_dispatch: bool = True,
+) -> bool | None:
+    """Move ``card`` to its owner's ``zone`` (graveyard, hand, or exile) with lightweight fallback."""
+    owner_seat = str(getattr(card, "owner", None) or owner_fallback or "") if card is not None else ""
+    return shared_move_card_zone_dispatch(
+        sink,
+        card,
+        zone,
+        owner_seat=owner_seat,
+        controller=owner_seat,
+        exiling_controller=exiling_controller,
+        dispatch_order=dispatch_order,
+        zto_guard=zto_guard,
+        zto_controller_mode="always",
+        sink_controller_mode="always",
+        zto_include_exiling=(zone == "exile" and exiling_controller is not None),
+        catch_dispatch=catch_dispatch,
+        remove_mode=remove_mode,
+        reset_tapped=reset_tapped,
+        return_bool=return_bool,
+        require_oid=require_oid,
+    )

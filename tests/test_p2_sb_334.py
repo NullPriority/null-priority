@@ -36,6 +36,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 INVERT_INVENT_OID = "9a378964-2c04-4d60-a905-c819d37ed4c3"
 RAKDOS_ROUSTABOUT_OID = "c696d82e-6dee-4766-bc08-33af00f61717"
@@ -86,18 +87,10 @@ def _make_stack_item(
     op: str,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "p2_b7_34_version": 1, "player": "$controller"}]}
-    if context:
-        ctx.update(context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None if kind == "trigger" else source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
+        source_object_id=source_object_id, non_card_kind="trigger", op=op,
+        effect_fields={"p2_b7_34_version": 1, "player": "$controller"}, extra_context=context,
     )
 
 

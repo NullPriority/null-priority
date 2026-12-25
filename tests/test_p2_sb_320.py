@@ -35,6 +35,7 @@ from quorune.semantic_runtime.bounce_exile_01_runtime import (
     serpent_of_yawning_depths_applies,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 SERPENT_OID = "d31c6043-e005-4efe-9aa7-d82cb122eebe"
 REMORSE_OID = "1267dfda-eb1a-4963-9fe3-fa619d924d7a"
@@ -115,17 +116,9 @@ def _make_stack_item(
     label: str,
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op}]}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id="1",
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id="1", label=label, controller=controller,
+        source_object_id=None, op=op, extra_context=context_extra,
     )
 
 

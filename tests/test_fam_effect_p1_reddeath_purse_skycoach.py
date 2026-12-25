@@ -4,6 +4,7 @@
 - Skycoach Waypoint (#159)
 """
 from __future__ import annotations
+from capability_registry_support import extend_registry_with_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -51,76 +52,46 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
-    new_entries = [
-        {
-            "id": GOAD_DRAW_ADD_RED_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
+    _common = {
+        "version": 1,
+        "status": "trusted",
+        "blockers": [],
+        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+    }
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (GOAD_DRAW_ADD_RED_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
                 "combat.goad.fixed_instruction",
                 "mana.activated.fixed_output",
                 "target.revalidate_resolution",
                 "zone.draw.library_to_hand",
-            ],
-            "official_rules": ["106.1", "121.1", "605.1a", "608.2b", "701.38"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
+            ], 'official_rules': ["106.1", "121.1", "605.1a", "608.2b", "701.38"], 'implementation_components': [
                 "quorune.semantic_runtime.goad_draw_mana.GoadDrawAddRedHandler",
                 "quorune.semantic_runtime.goad_draw_mana.execute_goad_draw_add_red",
                 "quorune.semantic_runtime.goad_draw_mana.goad_draw_add_red_template",
-            ],
-        },
-        {
-            "id": ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
+            ]}),
+            (ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
                 "continuous.control.fixed_resolution",
                 "token.creation.fixed_definition",
-            ],
-            "official_rules": ["111.10a", "608.2b", "613.1b", "706.2", "800.4a"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
+            ], 'official_rules': ["111.10a", "608.2b", "613.1b", "706.2", "800.4a"], 'implementation_components': [
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.RollD4TreasuresPassRightHandler",
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.execute_roll_d4_treasures_pass_right",
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.player_to_right",
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.roll_d4_treasures_pass_right_template",
-            ],
-        },
-        {
-            "id": TARGET_BECOME_PREPARED_CAPABILITY,
-            "version": 1,
-            "status": "trusted",
-            "blockers": [],
-            "dependencies": [
+            ]}),
+            (TARGET_BECOME_PREPARED_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
                 "card.preparation.source_result",
                 "target.revalidate_resolution",
-            ],
-            "official_rules": ["608.2b", "723.2a", "723.2b"],
-            "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-            "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-            "implementation_components": [
+            ], 'official_rules': ["608.2b", "723.2a", "723.2b"], 'implementation_components': [
                 "quorune.semantic_runtime.target_become_prepared.TargetBecomePreparedHandler",
                 "quorune.semantic_runtime.target_become_prepared.execute_target_become_prepared",
                 "quorune.semantic_runtime.target_become_prepared.target_become_prepared_template",
-            ],
-        },
-    ]
-    for entry in new_entries:
-        for key, value in template.items():
-            entry.setdefault(key, value)
-    new_ids = {entry["id"] for entry in new_entries}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in new_ids]
-    raw["capabilities"].extend(new_entries)
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)
-    return reg
+            ]}),
+        ],
+        evidence_fingerprint=DEFAULT_REGISTRY.evidence_fingerprint,
+    )
 
 
 def _load_card_fixture(name: str) -> dict:

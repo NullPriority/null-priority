@@ -258,40 +258,14 @@ def peek_projektor_inspector_draw_result(
 
 
 from .semantic_runtime_helpers_02 import shared_draw_one_card_7018ca30 as _draw_one_card
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> bool:
-    oid = str(getattr(card, "object_id", "") or "")
-    owner = str(getattr(card, "owner", "") or actor)
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn) and oid:
-        try:
-            move_fn(oid, "graveyard", controller=owner)
-            return True
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    for pstate in players.values():
-        zones = getattr(pstate, "zones", None)
-        if not isinstance(zones, dict):
-            continue
-        for zlist in zones.values():
-            if isinstance(zlist, list) and oid in zlist:
-                zlist.remove(oid)
-    owner_state = players.get(owner)
-    if owner_state is not None:
-        zones = getattr(owner_state, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.get("graveyard")
-            if not isinstance(gy, list):
-                gy = []
-                zones["graveyard"] = gy
-            if oid and oid not in gy:
-                gy.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    return True
+    return bool(shared_move_card_to_owner_zone_simple(
+        sink, card, "graveyard", owner_fallback=actor, dispatch_order="sink_only",
+        remove_mode="all_players_all_zones", return_bool=True,
+    ))
 
 
 def _destroy_cards_simultaneously(

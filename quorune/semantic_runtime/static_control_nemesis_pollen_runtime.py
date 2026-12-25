@@ -122,67 +122,11 @@ def _move_card(
     exiling_controller: str | None = None,
     reason: str = "",
 ) -> bool:
-    state = _resolve_state(sink)
-    card = (getattr(state, "cards", None) or {}).get(object_id)
-    if card is None:
-        return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    if dest.lower() == "exile" and exiling_controller is not None:
-        owner = getattr(sink, "zone_transition_owner", None)
-        if owner is None:
-            try:
-                from ..zone_transitions import ZoneTransitionOwner
-
-                engine = getattr(sink, "engine", None)
-                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(engine)
-                    except Exception:
-                        owner = None
-            except Exception:
-                owner = None
-        if owner is not None and callable(getattr(owner, "move_card", None)):
-            try:
-                owner.move_card(
-                    object_id,
-                    dest,
-                    exiling_controller=exiling_controller,
-                )
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller, reason=reason)
-            else:
-                move_fn(object_id, dest, reason=reason)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except TypeError:
-            try:
-                if controller is not None:
-                    move_fn(object_id, dest, controller=controller)
-                else:
-                    move_fn(object_id, dest)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    engine = getattr(sink, "engine", None)
-    if engine is not None:
-        eng_move = getattr(engine, "move_card", None)
-        if callable(eng_move):
-            try:
-                eng_move(object_id, dest, controller=controller)
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    if prev_zone == dest.lower():
-        return False
-    setattr(card, "zone", dest.lower())
-    if controller is not None:
-        setattr(card, "controller", controller)
-    return True
+    return shared_move_card_by_oid_sink_or_engine(
+        sink, object_id, dest, controller=controller,
+        exiling_controller=exiling_controller, reason=reason,
+        use_zto_for_exile=True, check_old_zone_diff=True, set_controller_if_none=True,
+    )
 
 
 def _next_token_id(state: Any) -> int:
@@ -194,6 +138,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 
 from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
 from .semantic_runtime_helpers_06 import shared_emit_typed_event
+from .semantic_runtime_helpers_07 import shared_move_card_by_oid_sink_or_engine
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:

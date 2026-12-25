@@ -25,6 +25,10 @@ from .semantic_runtime_helpers_04 import (
 )
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_06 import (
+    shared_card_has_keyword,
+    shared_card_power_query,
+)
 
 
 # === p2_b2_19_runtime ===
@@ -83,31 +87,16 @@ def _is_creature(engine: Any, card: Any) -> bool:
 
 
 def _effective_power(engine: Any, card: Any) -> int | None:
-    try:
-        raw = engine._numeric_stat(card.object_id, "power")
-    except Exception:
-        return None
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    return None
+    return shared_card_power_query(
+        engine, card, host_sources=("numeric_stat",), base_sources=(), default=None,
+    )
 
 
 def _has_keyword(engine: Any, card: Any, keyword: str) -> bool:
-    wanted = keyword.casefold()
-    for kw in getattr(card, "temporary_keywords", ()) or ():
-        if str(kw).casefold() == wanted:
-            return True
-    try:
-        effective = engine._effective_card_data(card)
-        kws = effective.get("keywords") or ()
-    except Exception:
-        kws = ()
-    for kw in kws:
-        if str(kw).casefold() == wanted:
-            return True
-    return False
+    return shared_card_has_keyword(
+        engine, card, keyword, sources=("card", "eff"),
+        card_attrs=("temporary_keywords",), case="casefold",
+    )
 
 
 def mesmerist_source_power(engine: Any, source_object_id: str, item: Any = None) -> int | None:

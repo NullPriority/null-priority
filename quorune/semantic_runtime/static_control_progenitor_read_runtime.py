@@ -214,6 +214,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -302,46 +303,12 @@ def _next_token_object_id(state: Any, prefix: str = "mimic_tok") -> str:
 
 def _move_card_to_graveyard(sink: Any, card: Any) -> bool:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    object_id = str(getattr(card, "object_id", "") or "")
-    if not object_id:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(object_id, "graveyard")
-        return True
-    except Exception:
-        pass
-    # Fallback for minimal mock/test hosts without full ZoneTransitionOwner wiring.
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    card_owner = _card_owner(card)
-    card_ctrl = _card_controller(card)
-    players = getattr(state, "players", None) or {}
-    for pid in {card_owner, card_ctrl}:
-        pstate = players.get(pid)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict):
-            src_zone = zones.get(old_zone)
-            if isinstance(src_zone, list):
-                src_zone[:] = [
-                    x
-                    for x in src_zone
-                    if x != object_id and x != getattr(card, "ref", None)
-                ]
-    owner_pstate = players.get(card_owner)
-    if owner_pstate is not None:
-        zones = getattr(owner_pstate, "zones", None)
-        if isinstance(zones, dict):
-            gy = zones.get("graveyard")
-            if isinstance(gy, list) and object_id not in gy:
-                gy.append(object_id)
-    card.zone = "graveyard"
-    card.tapped = False
-    return True
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "graveyard", owner_seat=_card_owner(card), controller=_card_owner(card),
+        dispatch_order="zto_only", zto_guard="always", zto_controller_mode="omit",
+        remove_mode="old_ctrl_and_owner", include_ref_on_remove=True,
+        set_controller=False, reset_tapped=True, require_oid=True, return_bool=True,
+    ))
 
 
 def _draw_cards_from_library(

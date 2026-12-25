@@ -30,6 +30,7 @@ from quorune.semantic_runtime.static_control_05_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_stack_item as _build_stack_item
 
 UGLUK_ORACLE_ID = "ebd6a3a0-ae8d-44e6-8d0b-048da6dd1f03"
 YOU_CANNOT_PASS_ORACLE_ID = "8e94ccdb-5978-440b-b7cd-11c7ca6b2c98"
@@ -125,15 +126,10 @@ def _make_stack_item(
     source_object_id: str,
     context: dict,
 ) -> StackItem:
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind=kind,
-        controller=controller,
+    return _build_stack_item(
+        ref=ref, stack_id=stack_id, label=label, kind=kind, controller=controller,
         source_object_id=source_object_id,
-        card_object_id=None if kind == "triggered_ability" else source_object_id,
-        context=context,
+        card_object_id=None if kind == "triggered_ability" else source_object_id, context=context,
     )
 
 

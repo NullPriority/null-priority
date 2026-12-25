@@ -32,6 +32,7 @@ from quorune.semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     pyreling_eot_state,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 HEXGOLD_SLASH_ORACLE_ID = "573a3afb-3a2a-41b7-ac1a-9685b90bffa3"
 CHANDRAS_PYRELING_ORACLE_ID = "5291deb9-0b89-42c2-bde6-26f88931c3f4"
@@ -115,18 +116,10 @@ def _make_stack_item(
     *,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "player": controller}]}
-    if context:
-        ctx.update(context)
-    return StackItem(
-        ref=ref,
-        stack_id=f"stack_{ref}",
-        label=op,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        card_object_id=None,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=f"stack_{ref}", label=op, controller=controller,
+        source_object_id=source_object_id, card_object_id=None,
+        op=op, effect_fields={"player": controller}, extra_context=context,
     )
 
 

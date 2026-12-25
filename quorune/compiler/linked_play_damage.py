@@ -1,12 +1,11 @@
 """Pair an untargeted graveyard exile with its intervening play trigger."""
-from dataclasses import replace
 from hashlib import sha256
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
 from ..rules import linked_play_damage as rules
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
+from .capability_gate_helpers import replace_with_trusted_gate
 from .dependency_gate import explicit_capabilities_gate
 
 
@@ -34,11 +33,10 @@ def pair_play_damage(nodes, residuals, *, source_name, oracle_id, face_id, capab
                                           capability_profile=capability_profile)
         if gate.blockers or not gate.closure:
             return nodes
-        lowered[node.node_id] = replace(
-            node, kind="triggered_ability", active_zone="battlefield", event=event, event_condition=condition,
-            effects=(effect,), template_id=template, exact=True, lowerable=True, residual_ids=(),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, *coverage),
-            **gate.node_capabilities(closure_is_not_none=True),
+        lowered[node.node_id] = replace_with_trusted_gate(
+            node, gate, merge_runtime_coverage=False, extra_coverage=coverage,
+            kind="triggered_ability", active_zone="battlefield", event=event, event_condition=condition,
+            effects=(effect,), template_id=template,
         )
     retired = set(entry.residual_ids).union(reader.residual_ids)
     residuals[:] = [row for row in residuals if row.residual_id not in retired]

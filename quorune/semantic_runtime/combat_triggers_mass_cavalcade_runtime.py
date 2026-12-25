@@ -19,6 +19,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_06 import shared_card_has_keyword
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -85,14 +86,9 @@ def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:
 
 
 def _has_keyword(card: Any, keyword: str) -> bool:
-    annotations = getattr(card, "annotations", None) or {}
-    if not isinstance(annotations, Mapping):
-        return False
-    target = keyword.lower()
-    if annotations.get(f"has_{target}") is True:
-        return True
-    keywords = annotations.get("keywords") or ()
-    return any(str(kw).lower() == target for kw in keywords)
+    return shared_card_has_keyword(
+        None, card, keyword, sources=("ann",), check_ann_has_flag=True, flag_strict_true=True,
+    )
 
 
 def _is_targetable_by(card: Any, controller: str) -> bool:

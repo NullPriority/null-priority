@@ -10,6 +10,7 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_46 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
+from capability_registry_support import build_cap_entry
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 ADAPTIVE_TRAINING_POST_CAPS: tuple[str, ...] = tuple(_SA_SPEC_HANDLERS["sa-46-adaptive-training-post"]["nodes"][0]["capability_deps"])
@@ -102,43 +103,25 @@ _NEW_CAPS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] = (
 def _cap_entry(
     card_name: str, cap_id: str, deps: tuple[str, ...], rules: tuple[str, ...]
 ) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "official_rules": list(rules),
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "dependencies": list(deps),
-        "implementation_components": [
-            "quorune.compiler.p2_wire_sa_46",
-            "quorune.rules.p2_sa_46",
-        ],
-        "applicability": {
-            "summary": f"Dedicated p2-sa-46 lowering for {card_name}.",
-            "inputs": ["oracle text matching canonical p2-sa-46 clause"],
-            "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-            "exclusions": ["non-matching oracle text or untrusted capability"],
-        },
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "positive_tests": ["test_p2_wire_sa_46_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_sa_46_fail_closed_without_caps_or_none"],
-        "interaction_tests": ["test_p2_wire_sa_46_preserves_already_exact_nodes"],
-        "multiplayer_tests": ["test_p2_wire_sa_46_rulings_afterlife_and_baldin"],
-        "privacy_tests": ["test_p2_wire_sa_46_rulings_baral_and_kari_zev"],
-        "replay_tests": ["test_p2_wire_sa_46_generated_programs_contract"],
-        "blockers": [],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_46.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-    }
+    return build_cap_entry(
+        cap_id=cap_id,
+        official_rules=list(rules),
+        dependencies=list(deps),
+        implementation_components=[ "quorune.compiler.p2_wire_sa_46", "quorune.rules.p2_sa_46", ],
+        summary=f"Dedicated p2-sa-46 lowering for {card_name}.",
+        inputs=["oracle text matching canonical p2-sa-46 clause"],
+        outputs=["exact non-lowerable OracleNode gated on capability closure"],
+        exclusions=["non-matching oracle text or untrusted capability"],
+        positive_tests=["test_p2_wire_sa_46_all_cards_exact_with_caps"],
+        negative_tests=["test_p2_wire_sa_46_fail_closed_without_caps_or_none"],
+        interaction_tests=["test_p2_wire_sa_46_preserves_already_exact_nodes"],
+        multiplayer_tests=["test_p2_wire_sa_46_rulings_afterlife_and_baldin"],
+        privacy_tests=["test_p2_wire_sa_46_rulings_baral_and_kari_zev"],
+        replay_tests=["test_p2_wire_sa_46_generated_programs_contract"],
+        dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_sa_46.",
+        implementation_mutation_rationale="Verified by fail-closed tests without capability.",
+        required_evidence=[ "positive", "negative", "interaction", "multiplayer", "privacy", "replay", ],
+    )
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:

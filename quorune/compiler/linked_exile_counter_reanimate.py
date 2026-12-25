@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 import re
 
-from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.linked_exile_counter_reanimate import (
     EXILE_CONDITION,
     EXILE_DEPENDENCIES,
@@ -19,6 +18,7 @@ from ..rules.linked_exile_counter_reanimate import (
     exile_instruction,
     reanimate_instruction,
 )
+from .capability_gate_helpers import replace_with_gate
 from .dependency_gate import explicit_capabilities_gate
 
 
@@ -76,36 +76,31 @@ def compile_linked_exile_counter_reanimate_faces(
         residuals = list(face.residuals)
         exile_node = face.nodes[exile_idx]
         reanimate_node = face.nodes[reanimate_idx]
-        exile_blocked = exile_gate.blocked_residuals(
-            residuals, text=exile_node.text, span=exile_node.span,
-            reason="Linked combat graveyard exile requires exile, link recording, and target revalidation ownership",
-        )
-        reanimate_blocked = reanimate_gate.blocked_residuals(
-            residuals, text=reanimate_node.text, span=reanimate_node.span,
-            reason="Linked counter-put reanimation requires linked exile, finality counter, haste, and delayed sacrifice ownership",
-        )
-
         nodes = list(face.nodes)
-        nodes[exile_idx] = replace(
+        nodes[exile_idx] = replace_with_gate(
             exile_node,
+            exile_gate,
+            residuals,
+            reason="Linked combat graveyard exile requires exile, link recording, and target revalidation ownership",
+            drop_existing_residuals=False,
+            clear_closure_on_block=False,
+            merge_runtime_coverage=False,
             effects=(exile_instruction(),),
             target_schema=EXILE_TARGET_SCHEMA,
-            lowerable=True,
-            exact=not exile_blocked,
             template_id=EXILE_TEMPLATE,
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=("cr-603-handling-triggered-abilities", "cr-607-linked-abilities", "cr-115-targets"),
-            residual_ids=exile_blocked,
-            **exile_gate.node_capabilities(),
         )
-        nodes[reanimate_idx] = replace(
+        nodes[reanimate_idx] = replace_with_gate(
             reanimate_node,
+            reanimate_gate,
+            residuals,
+            reason="Linked counter-put reanimation requires linked exile, finality counter, haste, and delayed sacrifice ownership",
+            drop_existing_residuals=False,
+            clear_closure_on_block=False,
+            merge_runtime_coverage=False,
             effects=(reanimate_instruction(),),
             target_schema=None,
-            lowerable=True,
-            exact=not reanimate_blocked,
             template_id=REANIMATE_TEMPLATE,
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=(
                 "cr-603-handling-triggered-abilities",
                 "cr-607-linked-abilities",
@@ -113,11 +108,9 @@ def compile_linked_exile_counter_reanimate_faces(
                 "cr-702-10-haste",
                 "cr-701-17-sacrifice",
             ),
-            residual_ids=reanimate_blocked,
-            **reanimate_gate.node_capabilities(),
         )
         # Drop the old residual replaced by the newly exact reanimate node (if any).
-        dropped_ids = set(reanimate_node.residual_ids) if not reanimate_blocked else set()
+        dropped_ids = set(reanimate_node.residual_ids) if nodes[reanimate_idx].exact else set()
         if dropped_ids:
             residuals = [r for r in residuals if r.residual_id not in dropped_ids]
         updated_faces.append(replace(face, nodes=tuple(nodes), residuals=tuple(residuals)))

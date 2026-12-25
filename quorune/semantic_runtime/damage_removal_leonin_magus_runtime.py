@@ -176,6 +176,7 @@ def _card_keywords(card: Any) -> set[str]:
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _log_event(
@@ -497,35 +498,13 @@ def legal_magus_upkeep_targets(
 
 
 def _move_to_graveyard(sink: Any, state: Any, card: Any) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            move_fn(oid, "graveyard")
-            return
-        except TypeError:
-            pass
+    del state
     owner = str(getattr(card, "owner", "") or _card_controller(card))
-    old_controller = _card_controller(card)
-    old_zone = str(getattr(card, "zone", "") or "battlefield")
-    players = getattr(state, "players", None) or {}
-    old_p = players.get(old_controller)
-    if old_p is not None:
-        old_zones = getattr(old_p, "zones", None)
-        if isinstance(old_zones, dict):
-            zlist = old_zones.get(old_zone)
-            if isinstance(zlist, list) and oid in zlist:
-                zlist.remove(oid)
-    new_p = players.get(owner)
-    if new_p is not None:
-        new_zones = getattr(new_p, "zones", None)
-        if isinstance(new_zones, dict):
-            gy = new_zones.setdefault("graveyard", [])
-            if oid not in gy:
-                gy.append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_zone_dispatch(
+        sink, card, "graveyard", owner_seat=owner, controller=owner,
+        dispatch_order="sink_only", sink_controller_mode="omit",
+        catch_type_error_only=True, remove_mode="old_ctrl_else_owner", reset_tapped=True,
+    )
 
 
 def _execute_magus_of_the_abyss_upkeep(

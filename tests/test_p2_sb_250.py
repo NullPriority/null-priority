@@ -35,6 +35,7 @@ from quorune.semantic_runtime.damage_removal_insatiable_killing_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 INSATIABLE_APPETITE_ORACLE_ID = "53570a4e-a750-4776-bc52-0025cd510a35"
 KILLING_GLARE_ORACLE_ID = "7b47891f-130a-4d76-b262-53f5e3bb6b95"
@@ -120,17 +121,10 @@ def _make_stack_item(
     *,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": [{"op": op, "controller": controller, "source_ref": ref}]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=stack_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=stack_id, op=op,
+        effect_fields={"controller": controller, "source_ref": ref}, extra_context=extra_context,
     )
 
 

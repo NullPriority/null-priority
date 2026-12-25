@@ -35,6 +35,7 @@ from quorune.semantic_runtime.tokens_counters_04_runtime import (
     controller_has_ferocious,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 WIRE_SPEC_PATH = (
     Path(__file__).resolve().parent.parent
@@ -135,17 +136,10 @@ def _make_stack_item(
     op: str,
     extra_context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [{"op": op, "p2_b6_51_version": 1, "player": "$controller"}]}
-    if extra_context:
-        ctx.update(extra_context)
-    return StackItem(
-        ref=ref,
-        stack_id=ref,
-        label=label,
-        kind="triggered_ability",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=ref, label=label, kind="triggered_ability", controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"p2_b6_51_version": 1, "player": "$controller"}, extra_context=extra_context,
     )
 
 

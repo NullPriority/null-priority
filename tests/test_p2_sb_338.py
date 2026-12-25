@@ -31,6 +31,7 @@ from quorune.semantic_runtime.damage_removal_rakdos_dovin_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 RAKDOSS_RETURN_OID = "52d1d575-3e7f-4df1-8c89-aee0cac03aca"
 DOVINS_DISMISSAL_OID = "6db5f1a7-4cd8-42e2-a5d8-1603206ad0cc"
@@ -121,17 +122,9 @@ def _make_stack_item(
     effect: dict,
     context: dict | None = None,
 ) -> StackItem:
-    ctx = {"effects": [dict(effect)]}
-    if context:
-        ctx.update(context)
-    return StackItem(
-        ref=f"stack:{stack_id}",
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=f"stack:{stack_id}", stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, effect=effect, copy_effect=True, extra_context=context,
     )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Sunderflock (p1_res2 row 2)."""
 
@@ -31,23 +32,21 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    template_cap = next(
-        row for row in raw["capabilities"] if row["id"] == PUBLIC_STAT_AGGREGATE_CAPABILITY
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY,
+                PUBLIC_STAT_AGGREGATE_CAPABILITY,
+                {
+                    "dependencies": [PUBLIC_STAT_AGGREGATE_CAPABILITY],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
     )
-    raw["capabilities"] = [
-        row for row in raw["capabilities"] if row["id"] != CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY
-    ]
-    raw["capabilities"].append({
-        **template_cap,
-        "id": CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY,
-        "dependencies": [PUBLIC_STAT_AGGREGATE_CAPABILITY],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
 
 
 class SunderflockCompilerTests(unittest.TestCase):

@@ -44,6 +44,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
 from tests.common import resolve_pinned_card_db
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 PESTILENT_HAZE_OID = "b24d1540-ed8b-4df3-abfe-1b8492a58388"
 REDCAP_MELEE_OID = "1b78aa71-b554-45dc-a737-52cd74c3e7f1"
@@ -150,17 +151,10 @@ def _make_stack_item(
     op: str,
     extra_ctx: dict[str, Any] | None = None,
 ) -> StackItem:
-    ctx: dict[str, Any] = {"effects": [{"op": op, "player": "$controller"}]}
-    if extra_ctx:
-        ctx.update(extra_ctx)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op,
+        effect_fields={"player": "$controller"}, extra_context=extra_ctx,
     )
 
 

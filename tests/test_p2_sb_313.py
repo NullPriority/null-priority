@@ -38,6 +38,7 @@ from quorune.semantic_runtime.modal_spells_lorehold_meteor_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 
 LOREHOLD_COMMAND_OID = "107becb1-f8a3-4777-b39f-a0456c2d580e"
 METEOR_SWARM_OID = "3e7bd846-7295-4590-a419-c97cd2526bc1"
@@ -123,17 +124,9 @@ def _make_stack_item(
     op: str,
     context_extra: dict | None = None,
 ) -> StackItem:
-    ctx: dict = {"effects": [{"op": op}]}
-    if context_extra:
-        ctx.update(context_extra)
-    return StackItem(
-        ref=ref,
-        stack_id=stack_id,
-        label=label,
-        kind="spell",
-        controller=controller,
-        source_object_id=source_object_id,
-        context=ctx,
+    return _build_effect_stack_item(
+        ref=ref, stack_id=stack_id, label=label, controller=controller,
+        source_object_id=source_object_id, op=op, extra_context=context_extra,
     )
 
 

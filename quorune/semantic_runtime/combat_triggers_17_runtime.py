@@ -18,6 +18,7 @@ from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_02 import shared_card_by_ref_5158c88d as _card_by_ref
+from .semantic_runtime_helpers_06 import shared_card_has_keyword
 
 
 # === p2_b3_11_runtime ===
@@ -639,30 +640,12 @@ def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:
 
 
 def _is_indestructible(card: Any, host: Any | None = None) -> bool:
-    if host is not None:
-        chars = getattr(host, "characteristics_of", None)
-        if callable(chars):
-            try:
-                view = chars(card)
-                kws = getattr(view, "keywords", ()) or ()
-                if any(str(kw).casefold() == "indestructible" for kw in kws):
-                    return True
-            except Exception:
-                pass
-    for attr in ("keywords", "temporary_keywords"):
-        kws = getattr(card, attr, None) or ()
-        if any(str(kw).casefold() == "indestructible" for kw in kws):
-            return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("indestructible"):
-            return True
-        for key in ("keywords", "granted_keywords", "temporary_keywords"):
-            vals = ann.get(key)
-            if isinstance(vals, (list, tuple, set, frozenset)):
-                if any(str(v).casefold() == "indestructible" for v in vals):
-                    return True
-    return False
+    return shared_card_has_keyword(
+        host, card, "indestructible", sources=("chars_of", "card", "ann"),
+        card_attrs=("keywords", "temporary_keywords"),
+        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
+        check_ann_self_flag=True, flag_strict_true=False, case="casefold",
+    )
 
 
 def _has_changeling(card: Any, host: Any | None = None) -> bool:

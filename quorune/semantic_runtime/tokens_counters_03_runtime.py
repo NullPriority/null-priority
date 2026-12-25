@@ -574,6 +574,7 @@ def _mana_value_from_cost(mana_cost: str) -> int:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -621,33 +622,11 @@ def _move_card_to_zone(
     *,
     controller: str | None = None,
 ) -> None:
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        if controller is not None:
-            move_fn(card.object_id, destination, controller=controller)
-        else:
-            move_fn(card.object_id, destination)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = getattr(card, "zone", None)
-    old_ctrl = _card_controller(card)
-    if old_zone and old_ctrl in players:
-        src_list = (getattr(players[old_ctrl], "zones", None) or {}).get(old_zone)
-        if isinstance(src_list, list) and card.object_id in src_list:
-            src_list.remove(card.object_id)
-    target_ctrl = controller if controller is not None else str(getattr(card, "owner", None) or old_ctrl)
-    if target_ctrl in players:
-        dst_zones = getattr(players[target_ctrl], "zones", None)
-        if isinstance(dst_zones, dict):
-            dst_list = dst_zones.setdefault(destination, [])
-            if card.object_id not in dst_list:
-                dst_list.append(card.object_id)
-    card.zone = destination
-    if destination == "battlefield" and controller is not None:
-        card.controller = controller
-    else:
-        card.controller = getattr(card, "owner", target_ctrl)
+    shared_move_card_zone_dispatch(
+        sink, card, destination, controller=controller,
+        dispatch_order="sink_only", catch_dispatch=False,
+        remove_mode="old_ctrl_and_owner",
+    )
 
 
 # ---------------------------------------------------------------------------

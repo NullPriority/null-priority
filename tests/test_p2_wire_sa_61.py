@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A sa-61."""
 
 from __future__ import annotations
+from capability_registry_support import registry_with_fragment_caps_from_path
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -71,21 +72,7 @@ def _promote_entry(template: dict, entry: dict) -> dict:
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(c for c in caps if c.get("status") == "trusted")
-    existing = {c["id"] for c in caps}
-    for cap in frag["capabilities"]:
-        promoted = _promote_entry(template, cap)
-        if promoted["id"] in existing:
-            caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-        else:
-            caps.append(promoted)
-            existing.add(promoted["id"])
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
+    return registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
 
 
 def _registry_without_cap(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:

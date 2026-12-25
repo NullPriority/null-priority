@@ -682,6 +682,7 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
@@ -802,40 +803,12 @@ def _move_card_to_zone(
     owner_seat: str,
     exiling_controller: str | None = None,
 ) -> None:
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(getattr(sink, "active_seats", None)) and callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if dest_zone == "exile" and exiling_controller is not None:
-            ZoneTransitionOwner(sink).move_card(
-                oid,
-                dest_zone,
-                controller=owner_seat,
-                exiling_controller=exiling_controller,
-            )
-        else:
-            ZoneTransitionOwner(sink).move_card(oid, dest_zone, controller=owner_seat)
-        return
-    if callable(getattr(sink, "move_card", None)):
-        sink.move_card(oid, dest_zone, controller=owner_seat)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner = str(getattr(card, "owner", "") or owner_seat)
-    old_pstate = players.get(old_owner)
-    if old_pstate is not None and old_zone:
-        old_list = (getattr(old_pstate, "zones", None) or {}).get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_pstate = players.get(owner_seat)
-    if dest_pstate is not None:
-        dest_zones = getattr(dest_pstate, "zones", None)
-        if isinstance(dest_zones, dict):
-            dest_list = dest_zones.setdefault(dest_zone, [])
-            if oid not in dest_list:
-                dest_list.append(oid)
-    card.zone = dest_zone
+    shared_move_card_zone_dispatch(
+        sink, card, dest_zone, owner_seat=owner_seat, controller=owner_seat,
+        exiling_controller=exiling_controller, dispatch_order="zto_only",
+        zto_guard="sink_move_and_active_seats", remove_mode="owner_only",
+        catch_dispatch=False,
+    )
 
 
 def _shuffle_library(sink: Any, library: list[str], *, seed_tag: str) -> None:

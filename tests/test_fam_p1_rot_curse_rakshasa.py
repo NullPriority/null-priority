@@ -1,5 +1,6 @@
 """P1 unlock owner tests for Rot-Curse Rakshasa (Renew graveyard {X}{B}{B} exile -> decayed counters)."""
 import scenario_protocol_fixture as scenario
+from capability_registry_support import extend_registry_with_templates
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -31,42 +32,25 @@ from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    if demote is not None:
-        for entry in raw["capabilities"]:
-            if entry["id"] == demote:
-                entry["status"] = "implemented"
-    tpl_x = next(c for c in raw["capabilities"] if c["id"] == "activation.mana_cost.announced_x")
-    tpl_c = next(c for c in raw["capabilities"] if c["id"] == "counter.producer.quantified_target_set")
-    rak_ids = {ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, ANNOUNCED_X_DECAYED_CAPABILITY}
-    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in rak_ids]
-    raw["capabilities"].extend([
-        {
-            **tpl_x,
-            "id": ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY,
-            "status": "implemented" if demote == ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY else "trusted",
-            "applicability": {
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, "activation.mana_cost.announced_x", {'applicability': {
                 "summary": "Pay announced X mana plus exiling the original source card from battlefield or graveyard.",
                 "inputs": ["announced X activation cost", "source exile obligation"],
                 "outputs": ["exact X mana payment", "source exile cost commit", "exact replay"],
                 "exclusions": ["conflicting sacrifice/discard source costs", "mana abilities"],
-            },
-        },
-        {
-            **tpl_c,
-            "id": ANNOUNCED_X_DECAYED_CAPABILITY,
-            "status": "implemented" if demote == ANNOUNCED_X_DECAYED_CAPABILITY else "trusted",
-            "applicability": {
+            }}),
+            (ANNOUNCED_X_DECAYED_CAPABILITY, "counter.producer.quantified_target_set", {'applicability': {
                 "summary": "Place one decayed counter on each of X target creatures via graveyard sorcery Renew activation.",
                 "inputs": ["announced X exact creature targets", "decayed counter placement"],
                 "outputs": ["decayed counter on each targeted creature", "exact replay"],
                 "exclusions": ["non-decayed counters", "instant-speed activation", "non-creature targets"],
-            },
-        },
-    ])
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
+            }}),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
+        demote=demote,
+    )
 
 
 class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):

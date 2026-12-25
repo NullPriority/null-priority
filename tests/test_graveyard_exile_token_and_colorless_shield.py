@@ -50,6 +50,7 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
 )
 from session_fixture_support import open_recovery_db as _open_recovery_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from stack_item_support import make_stack_item as _build_stack_item
 
 
 FRAGMENT_PATH = (
@@ -122,14 +123,9 @@ def _make_stack_item(
     context: dict | None = None,
     kind: str = "spell",
 ) -> StackItem:
-    return StackItem(
-        stack_id=stack_id,
-        ref=ref,
-        kind=kind,
-        controller=controller,
-        label=label,
-        targets=targets,
-        context=context or {},
+    return _build_stack_item(
+        stack_id=stack_id, ref=ref, kind=kind, controller=controller,
+        label=label, targets=targets, context=context or {},
     )
 
 

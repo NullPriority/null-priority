@@ -31,6 +31,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
+from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -157,25 +158,10 @@ def _mana_value_from_cost(mana_cost: str | None) -> int:
 
 def card_mana_value(host: Any, card: Any) -> int:
     """Return the non-negative integer mana value (CR 202.3) of ``card``."""
-    chars = getattr(card, "characteristics", None) or {}
-    if isinstance(chars, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = chars.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return max(0, int(val))
-        mc = chars.get("mana_cost")
-        if isinstance(mc, str) and mc:
-            return _mana_value_from_cost(mc)
-    rec = _lookup_record(host, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return max(0, int(val))
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str) and mc:
-            return _mana_value_from_cost(mc)
-    return 0
+    return shared_resolve_mana_value(
+        host, card, sources=("chars", "rec"), cost_fallback=_mana_value_from_cost,
+        record_for_fn=_lookup_record, clamp_nonneg=True,
+    )
 
 
 def greatest_artifact_mana_value(host: Any, controller: str) -> int:

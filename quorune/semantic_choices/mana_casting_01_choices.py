@@ -88,6 +88,8 @@ from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 # === p2_b5_54_choices ===
 def _extract_refs(response: Any, *field_names: str) -> tuple[str, ...]:
     if not field_names:
+        if isinstance(response, Mapping):
+            return ()
         return shared_extract_validated_ref_list(response, "", source_mode="mapping_keys", allow_scalar_fallback=True)
     return shared_extract_validated_ref_list(
         response, field_names[0], fallback_keys=field_names[1:], source_mode="mapping_keys", allow_scalar_fallback=True

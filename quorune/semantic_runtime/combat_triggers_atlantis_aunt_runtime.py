@@ -128,44 +128,17 @@ from .semantic_runtime_helpers_03 import shared_log_event_cf5fe302 as _log_event
 
 
 from .semantic_runtime_helpers_02 import shared_remove_from_zone_list_70e942e6 as _remove_from_zone_list
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
-def _move_card_to_hand(sink: Any, card: Any) -> bool:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", "") or "")
-    if not oid:
-        return False
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(oid, "hand")
-        return True
-    except Exception:
-        pass
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "").lower()
-    old_owner = _card_owner(card)
-    old_ctrl = _card_controller(card)
-    for seat_key in (old_owner, old_ctrl):
-        pstate = players.get(seat_key)
-        if pstate is None:
-            continue
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, dict) and old_zone in zones and isinstance(zones[old_zone], list):
-            _remove_from_zone_list(zones[old_zone], card)
-    owner_pstate = players.get(old_owner)
-    if owner_pstate is not None:
-        zones = getattr(owner_pstate, "zones", None)
-        if isinstance(zones, dict):
-            hand_list = zones.get("hand")
-            if isinstance(hand_list, list):
-                _remove_from_zone_list(hand_list, card)
-                hand_list.append(oid)
-    card.zone = "hand"
-    card.controller = old_owner
-    card.tapped = False
-    return True
+def _move_card_to_hand(sink: Any, card: Any, *, owner_seat: str) -> bool:
+    """Move ``card`` to ``owner_seat``'s hand using ``ZoneTransitionOwner``."""
+    return bool(shared_move_card_zone_dispatch(
+        sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
+        dispatch_order="zto_only", zto_guard="always", remove_mode="old_ctrl_and_owner",
+        include_ref_on_remove=True, dedup_append=True, reset_tapped=True,
+        require_oid=True, return_bool=True,
+    ))
 
 
 def _next_token_ids(state: Any) -> tuple[str, str]:

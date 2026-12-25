@@ -165,27 +165,15 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 
 
 def _move_card_to_zone(sink: Any, card: Any, zone: str, controller: str) -> None:
-    mover = getattr(sink, "move_card", None)
-    if callable(mover):
-        mover(card.object_id, zone, controller=controller)
-        return
-    state = _resolve_state(sink)
-    players = getattr(state, "players", {}) or {}
-    old_zone = getattr(card, "zone", None)
-    old_owner = getattr(card, "owner", None)
-    if old_zone and old_owner in players:
-        old_list = players[old_owner].zones.get(old_zone)
-        if isinstance(old_list, list) and card.object_id in old_list:
-            old_list.remove(card.object_id)
-    if controller in players:
-        dst_list = players[controller].zones.setdefault(zone, [])
-        if card.object_id not in dst_list:
-            dst_list.append(card.object_id)
-    card.zone = zone
-    card.controller = controller
+    shared_move_card_zone_dispatch(
+        sink, card, zone, owner_seat=str(getattr(card, "owner", None) or controller),
+        controller=controller, dispatch_order="sink_only",
+        remove_mode="owner_only", catch_dispatch=False,
+    )
 
 
 def _remove_card_from_combat(sink: Any, card: Any, reason: str) -> bool:

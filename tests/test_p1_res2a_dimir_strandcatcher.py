@@ -1,5 +1,6 @@
 from __future__ import annotations
 from quorune.rules.capabilities import read_capability_registry_document
+from capability_registry_support import extend_registry_with_templates
 
 """Focused unit, fail-closed, and replay tests for Dimir Strandcatcher (p1_res2 row 6)."""
 
@@ -40,21 +41,21 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
-    tmpl = next(
-        row for row in raw["capabilities"] if row["id"] == "quantity_expression.opponents_attacked_this_turn"
+    return extend_registry_with_templates(
+        ROOT / "quorune/rules/capability-registry.json",
+        [
+            (
+                BEING_ATTACKED_CAPABILITY,
+                "quantity_expression.opponents_attacked_this_turn",
+                {
+                    "dependencies": [PUBLIC_QUERY_AMOUNT_CAPABILITY],
+                    "status": "trusted",
+                    "blockers": [],
+                },
+            ),
+        ],
+        evidence_fingerprint=base.evidence_fingerprint,
     )
-    raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
-    raw["capabilities"].append({
-        **tmpl,
-        "id": BEING_ATTACKED_CAPABILITY,
-        "dependencies": [PUBLIC_QUERY_AMOUNT_CAPABILITY],
-        "status": "trusted",
-        "blockers": [],
-    })
-    extended = CapabilityRegistry(raw)
-    extended.mark_evidence_verified(base.evidence_fingerprint)
-    return extended
 
 
 class DimirStrandcatcherCompilerTests(unittest.TestCase):

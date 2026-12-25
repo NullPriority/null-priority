@@ -324,6 +324,7 @@ def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
 
 
 from .semantic_runtime_helpers_04 import shared_linked_exiled_cards as _steamboat_linked_exiled_cards
+from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
 def bind_steamboat_etb_exile(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -969,27 +970,10 @@ def should_exile_instead_of_dying(host_or_query: Any, card: Any) -> dict[str, An
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or controller)
-    old_zone = str(getattr(card, "zone", "") or "")
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "hand", controller=owner)
-        return
-    players = getattr(state, "players", {}) or {}
-    owner_player = players.get(owner)
-    if old_zone and owner_player is not None:
-        src_zone = owner_player.zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    if owner_player is not None:
-        hand = owner_player.zones.setdefault("hand", [])
-        if oid not in hand:
-            hand.append(oid)
-    card.zone = "hand"
-    card.controller = owner
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "hand", owner_fallback=controller,
+        remove_mode="owner_only", catch_dispatch=False,
+    )
 
 
 def _move_card_to_exile(
@@ -997,40 +981,10 @@ def _move_card_to_exile(
     card: Any,
     exiling_controller: str,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or exiling_controller)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid,
-            "exile",
-            controller=owner,
-            exiling_controller=exiling_controller,
-        )
-        return
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone)
-        if isinstance(src_zone, list) and oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone)
-            if isinstance(src_zone, list) and oid in src_zone:
-                src_zone.remove(oid)
-                break
-    owner_player = players.get(owner)
-    if owner_player is not None:
-        exile = owner_player.zones.setdefault("exile", [])
-        if oid not in exile:
-            exile.append(oid)
-    card.zone = "exile"
-    card.controller = owner
-    card.tapped = False
+    shared_move_card_to_owner_zone_simple(
+        sink, card, "exile", owner_fallback=exiling_controller,
+        exiling_controller=exiling_controller, reset_tapped=True, catch_dispatch=False,
+    )
 
 
 def apply_bleed_dry_death_replacement(
