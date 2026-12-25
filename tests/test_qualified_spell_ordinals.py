@@ -116,10 +116,7 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
             with patch.object(owner,'qualified_spell_cast_number',return_value=wrong),self.assertRaises(AssertionError):witness()
 
     def test_qualified_grammar_composes_with_results_and_verifies_withdrawal(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         registry=load_default_capability_registry()
         for subject in ('you cast your first enchantment spell','an opponent casts their first noncreature spell',
                 'a player casts their second artifact spell','you cast your first instant or sorcery spell from your graveyard'):
@@ -127,8 +124,7 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
             ir=compile_oracle_card(query_record(text),capability_registry=registry)
             self.assertEqual('exact',ir.status,ir.material_residuals);self.assertIn(CAPABILITY,ir.faces[0].nodes[0].capability_dependencies)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['matching ordinal owner withdrawn'])
-        changed=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        changed.mark_evidence_verified(validate_capability_evidence_index(index,registry=changed))
+        changed = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever you cast your first enchantment spell each turn, draw a card.'),capability_registry=changed).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Whenever you cast your first spell each turn, draw a card.'),capability_registry=changed).status)
 

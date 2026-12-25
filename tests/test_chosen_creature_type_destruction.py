@@ -290,10 +290,9 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
                 self.assertFalse(report["strict_capability_ready"], report)
 
     def test_genuine_chosen_destruction_authority_withdrawal_denies_both_originals(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -301,9 +300,7 @@ class ChosenCreatureTypeDestructionTests(InheritedNativeFixture, unittest.TestCa
         document = deepcopy(raw)
         next(row for row in document["capabilities"] if row["id"] == CREATURE_TYPE_DESTRUCTION_CAPABILITY).update(
             status="blocked", blockers=["Scoped chosen creature-type destruction withdrawal"])
-        registry = CapabilityRegistry(document)
-        index = build_index(registry_value=document, declaration_source=declarations, discovered_test_ids=known)
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(document, declaration_source=declarations, discovered_test_ids=known)
         closure = registry.closure((CREATURE_TYPE_DESTRUCTION_CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CREATURE_TYPE_DESTRUCTION_CAPABILITY + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

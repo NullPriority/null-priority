@@ -69,18 +69,12 @@ class ReanimationFollowupCompilerTests(unittest.TestCase):
                 validate_reanimation_followup({**effect, **change})
 
     def test_withdrawing_delayed_action_authority_leaves_the_linked_body_unclosed(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == "trigger.delayed.fixed_object_action")
         row.update(status="blocked", blockers=["withdrawn for the dependency witness"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(record(TEXT, "Instant"), capability_registry=registry).status)
         self.assertEqual("exact", compile_oracle_card(record(TEXT.split(". ")[0] + ".", "Instant"),
             capability_registry=registry).status)

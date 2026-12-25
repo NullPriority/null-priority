@@ -50,10 +50,8 @@ class AnotherSacrificePaymentOwnerTests(unittest.TestCase):
 
     def test_verified_another_sacrifice_withdrawal_keeps_legacy_sacrifice(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
         text='Whenever this creature attacks, you may sacrifice another creature. If you do, draw a card.'
         current=load_default_capability_registry()
@@ -62,9 +60,7 @@ class AnotherSacrificePaymentOwnerTests(unittest.TestCase):
         self.assertIn('cost.sacrifice.another_fixed_resolution',positive.faces[0].nodes[0].capability_dependencies)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw=deepcopy(raw);next(cap for cap in raw['capabilities'] if cap['id']=='cost.sacrifice.another_fixed_resolution').update(status='blocked',blockers=['source exclusion withdrawn'])
-        registry=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record(text,'Creature — Ogre'),capability_registry=registry,capability_profile='commander_review').status)
         legacy=compile_oracle_card(record(text.replace('another','a'),'Creature — Ogre'),capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',legacy.status,legacy.material_residuals)

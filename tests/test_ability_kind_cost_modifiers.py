@@ -190,15 +190,11 @@ class AbilityKindCostModifierTests(unittest.TestCase):
     def test_canonically_verified_cost_owner_withdrawal_blocks_all_three_originals(self):
         import json
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw);cap='activation.mana_cost.static_generic'
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn ability-kind cost authority'])
-        registry=CapabilityRegistry(changed);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Fluctuator','Bureau Headmaster','Auriok Steelshaper'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);blockers=[b for r in ir.material_residuals for b in r.blockers]

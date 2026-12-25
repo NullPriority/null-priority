@@ -318,9 +318,7 @@ class BattlefieldTargetReductionRuntimeTests(unittest.TestCase):
 
     def test_verified_withdrawal_and_closed_runtime_activity_keep_the_new_owner_required(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -329,10 +327,7 @@ class BattlefieldTargetReductionRuntimeTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         value = deepcopy(raw); next(c for c in value['capabilities'] if c['id'] == cap).update(status='blocked', blockers=['withdrawn battlefield target reduction'])
-        registry = CapabilityRegistry(value)
-        index = build_index(registry_value=value, declaration_source=declarations,
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(value, declaration_source=declarations)
         for name in ('Spellwild Ouphe', 'Killian, Ink Duelist', 'Elderwood Scion'):
             card = self.db.lookup(name)
             ir = compile_oracle_card(card, capability_registry=registry, capability_profile='commander_review')

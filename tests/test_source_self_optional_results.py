@@ -207,10 +207,7 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
     def test_block_counterpart_grant_shape_and_authority_withdrawal_fail_closed(self):
         from quorune.compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
         from quorune.rules.node_capability_shapes import fixed_source_characteristics_node_capabilities
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         template = FixedSourceCharacteristicsTemplate(source_kind='block-counterpart', keywords=('Wither',))
         effect = {**template.effects[0], 'card': '$event.block_counterpart'}
         self.assertIn('trigger.event.block_pair_counterpart', fixed_source_characteristics_node_capabilities(
@@ -225,11 +222,7 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.block_pair_counterpart').update(
             status='blocked', blockers=['Counterpart authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = ('Whenever this creature blocks or becomes blocked by a creature, '
                 'that creature gains wither until end of turn.')
         ir = compile_oracle_card(record(text, 'Creature — Wurm'), capability_registry=registry,

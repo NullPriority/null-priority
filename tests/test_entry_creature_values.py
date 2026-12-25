@@ -147,21 +147,14 @@ class EntryCreatureValueTests(InheritedNativeFixture, unittest.TestCase):
         import json
 
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ENTRY_CREATURE_VALUE_CAPABILITY).update(
             status="blocked", blockers=["The current public pre-entry creature read was withdrawn"],
             dependency_fail_closed_status="not_run",
         )
-        without = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-                            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        without.mark_evidence_verified(validate_capability_evidence_index(index, registry=without))
+        without = build_verified_capability_registry(raw)
         for name in ORIGINALS:
             with self.subTest(card=name):
                 result = compile_oracle_card(self.db.lookup(name), capability_registry=without,

@@ -69,10 +69,9 @@ class DelayedCounterOwnerTests(unittest.TestCase):
 
     def test_counter_primitive_withdrawal_blocks_delays_without_removing_movement_delays(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from test_granted_skulk import record
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
@@ -80,8 +79,7 @@ class DelayedCounterOwnerTests(unittest.TestCase):
                 ('counter.producer.fixed_effect','put a -1/-1 counter on it at end of combat.'),
                 ('counter.characteristic.keyword','put a flying counter on this creature at end of combat.')):
             raw=deepcopy(original);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['primitive withdrawn'])
-            registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact',compile_oracle_card(record('Whenever this creature attacks or blocks, '+body,'Creature — Construct'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(record('Whenever this creature attacks or blocks, sacrifice it at end of combat.','Creature — Construct'),capability_registry=registry).status)
 

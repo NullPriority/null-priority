@@ -397,9 +397,8 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         self.replay(session, load=True)
 
     def test_verified_fixed_copy_withdrawal_preserves_other_kicked_target_results(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
         capability = "token.creation.fixed_copy"
@@ -408,10 +407,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped fixed copy withdrawal"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw, declaration_source=declarations)
         closure = registry.closure((capability,), profile="commander_review")
         self.assertIn("status:" + capability + ":blocked", closure.blockers)
         self.assertFalse(any("unverified" in blocker for blocker in closure.blockers))

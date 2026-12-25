@@ -228,16 +228,11 @@ class TargetLandTypeCompilerTests(unittest.TestCase):
             with self.subTest(text=text):self.assertNotEqual('exact',compile_oracle_card(replace(card,oracle_text=text),capability_registry=self.registry,capability_profile='commander_review').status)
 
     def test_verified_setting_dependency_withdrawal_blocks_new_choice_without_unverifying_the_registry(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         base='continuous.basic_land_type.fixed_setting'
         next(r for r in raw['capabilities'] if r['id']==base).update(status='blocked',blockers=['Withheld type-setting kernel'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir=compile_oracle_card(self.db.lookup('Shimmering Mirage'),capability_registry=registry,capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status)
 
@@ -1177,10 +1172,10 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
 
         from quorune.basic_type_setting_model import BASIC_TYPE_SETTING_CAPABILITY
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from test_granted_skulk import record
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -1198,9 +1193,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
                 next(row for row in blocked["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Test withdrawal of the actual type owner"],
                 )
-                registry = CapabilityRegistry(blocked)
-                index = build_index(registry_value=blocked, declaration_source=declarations, discovered_test_ids=discovered)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(blocked, declaration_source=declarations, discovered_test_ids=discovered)
                 self.assertNotEqual("exact", compile_oracle_card(land, capability_registry=registry,
                                     capability_profile=profile).status)
                 self.assertEqual("exact", compile_oracle_card(color, capability_registry=registry,
@@ -1260,10 +1253,8 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
 
     def test_limited_choice_withdrawal_keeps_the_existing_all_type_admission(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
 
         profile = "commander_review"
@@ -1276,13 +1267,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == LIMITED_TARGET_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the exact pair owner"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(pair, capability_registry=registry,
                               capability_profile=profile).status)
         self.assertEqual("exact", compile_oracle_card(all_types, capability_registry=registry,
@@ -1415,10 +1400,8 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
 
     def test_source_presence_withdrawal_preserves_the_fixed_end_of_turn_result(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
 
         statement = "When this creature enters, target land becomes an Island {}."
@@ -1431,13 +1414,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == SOURCE_PRESENT_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the actual source duration owner"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(presence, capability_registry=registry,
                               capability_profile=profile).status)
         self.assertEqual("exact", compile_oracle_card(finite, capability_registry=registry,
@@ -1549,10 +1526,8 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
     def test_withdrawing_the_compound_death_owner_preserves_ordinary_death_returns(self):
         from quorune.event_card_return import DEATH_LAND_EXILE_CAPABILITY
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from test_granted_skulk import record
 
         profile = "commander_review"
@@ -1565,11 +1540,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         next(row for row in raw["capabilities"] if row["id"] == DEATH_LAND_EXILE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the complete death result"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(sequence, capability_registry=registry,
                               capability_profile=profile).status)
         self.assertEqual("exact", compile_oracle_card(ordinary, capability_registry=registry,

@@ -210,15 +210,11 @@ class HandSizeAdjustmentTests(unittest.TestCase):
         self.assertEqual([7,6,6,6],[effective_maximum_hand_size(session.engine,seat) for seat in 'ABCD']);self.private_replay(session,private)
 
     def test_canonically_verified_adjustment_owner_withdrawal_keeps_all_originals_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
         cap='hand.cleanup.fixed_adjustment';raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn current hand-size adjustment owner'])
-        registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(changed)
         for name in ('Thought Nibbler','Thought Eater','Thought Devourer','Gnat Miser','Locust Miser','Minamo Scrollkeeper'):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);blockers=[b for r in ir.material_residuals for b in r.blockers]

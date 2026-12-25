@@ -65,18 +65,12 @@ class CommittedDestructionFollowupCompilerTests(unittest.TestCase):
                 DestructionFollowup.from_dict({**descriptor, key: value})
 
     def test_destruction_followup_withdrawn_capability_keeps_ordinary_destroy(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == DESTRUCTION_RESULT_CAPABILITY)
         capability.update(status="blocked", blockers=["Committed destruction result withdrawn"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        evidence = build_index(registry_value=raw, declaration_source=declarations,
-                               discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         text = "Destroy all creatures. Draw a card for each creature destroyed this way."
         ir = compile_oracle_card(record(text, "Sorcery"), capability_registry=registry)
         self.assertNotEqual("exact", ir.status)

@@ -65,20 +65,12 @@ class RevealedLibraryTopCompilerTests(unittest.TestCase):
                 RevealedLibraryTopSpec.from_effect(malformed)
 
     def test_public_top_reveal_withdrawal_retains_ordinary_draw(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == REVEAL_TOP_CAPABILITY)
         capability.update(status="blocked", blockers=["Public top-card results withdrawn"])
-        registry = CapabilityRegistry(raw)
-        evidence = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        registry = build_verified_capability_registry(raw)
         ir = compile_oracle_card(record(_TEXT, "Sorcery"), capability_registry=registry)
         self.assertNotEqual("exact", ir.status)
         self.assertTrue(any(REVEAL_TOP_CAPABILITY in blocker

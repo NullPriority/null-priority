@@ -73,10 +73,10 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
         from common import ROOT
         from test_public_query_effect_amounts import query_amount_record,_NoRulingsDatabase
         from quorune.card_programs import compile_card_program,bind_card_program_runtime
-        from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         texts=(('All creatures get -1/-1 until end of turn for each Swamp you control.',
             'quantity_expression.public_query_effect_amount'),
             ('All creatures get -1/-1 until end of turn for each Swamp you control.',
@@ -93,9 +93,7 @@ class PublicSetQuantityCompilerTests(unittest.TestCase):
                     capability_profile='commander_review',trust_level='trusted')
                 self.assertTrue(bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')['strict_capability_ready'])
                 changed=copy.deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['owner withdrawn'])
-                blocked=CapabilityRegistry(changed)
-                evidence=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known)
-                blocked.mark_evidence_verified(validate_capability_evidence_index(evidence,registry=blocked))
+                blocked = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=known)
                 provisional=compile_card_program(_NoRulingsDatabase(),record,capability_registry=blocked,
                     capability_profile='commander_review',trust_level='provisional')
                 self.assertFalse(bind_card_program_runtime(provisional,capability_registry=blocked,profile='commander_review')['strict_capability_ready'])

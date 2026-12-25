@@ -241,9 +241,9 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(any("runtime_paid_color_entry:invalid" in blocker for blocker in verdict["blockers"]))
 
     def test_verified_registry_withdrawals_reject_complete_original_admission(self):
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
 
         value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
@@ -256,9 +256,7 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
                 next(row for row in raw["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["pair effect authority withdrawn"],
                 )
-                registry = CapabilityRegistry(raw)
-                index = build_index(registry_value=raw, declaration_source=declarations, discovered_test_ids=known)
-                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
                 options = {"capability_registry": registry, "capability_profile": "commander_review"}
                 self.assertNotEqual("exact", compile_oracle_card(original, **options).status)
                 self.assertEqual("exact", compile_oracle_card(retained, **options).status)

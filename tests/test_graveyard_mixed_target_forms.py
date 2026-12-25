@@ -21,15 +21,10 @@ class GraveyardMixedFormModelTests(unittest.TestCase):
     def test_verified_mixed_owner_withdrawal_keeps_ordinary_return_and_draw(self):
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence_storage import read_evidence_document
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='target.card.own_graveyard_mixed_forms').update(status='blocked',blockers=['mixed target owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for text,expected in (('Return target Spirit, instant, or sorcery card from your graveyard to your hand.',False),
                 ('Return target instant or sorcery card from your graveyard to your hand.',True),('Draw a card.',True)):
             self.assertEqual(expected,compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status=='exact')

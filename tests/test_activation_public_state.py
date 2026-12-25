@@ -81,22 +81,13 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", refused.status)
 
     def test_withdrawing_two_per_turn_authority_keeps_a_trusted_once_per_turn_activation(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ACTIVATION_TWICE_PER_TURN_CAPABILITY).update(
             status="blocked", blockers=["Two-use activation authority withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         body = "{B}: This creature gets +1/+0 until end of turn. "
         twice = compile_oracle_card(query_record(body + "Activate no more than twice each turn."),
                                   capability_registry=registry, capability_profile="commander_review")
@@ -207,15 +198,11 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         with patch.object(owner,'activation_public_state_status',return_value=('payable',None)),self.assertRaises(AssertionError):witness()
 
     def test_verified_shared_activation_withdrawal_keeps_existing_basic_mana(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         record=query_record("{T}: Target creature gets +4/+4 until end of turn. Activate only if this creature's power is 4 or greater.")
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(replace(record,oracle_text='{T}: Add {G}.'),capability_registry=registry).status)
 
@@ -312,23 +299,14 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.replay(game, load=True)
 
     def test_withdrawing_shared_land_name_authority_retains_sceptres_simple_mana(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         capability = SHARED_LAND_NAME_ACTIVATION_CAPABILITY
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Shared land name applicability withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(ROOT).values()),
-        )
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in ("Sceptre of Eternal Glory", "Endless Atlas"):
             with self.subTest(name=name):
                 original = self.db.lookup(name, fuzzy=False)

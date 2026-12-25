@@ -660,10 +660,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
     def test_combat_land_definition_withdrawal_leaves_the_legacy_additive_owner_available(self):
         from quorune.characteristic_fragments import COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         from quorune.rules.capabilities import read_capability_registry_document
         root = Path(__file__).parents[1]
@@ -678,13 +675,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             source, capability_registry=self.registry, capability_profile=profile,
         ).status)
-        changed = CapabilityRegistry(raw)
-        index = build_index(
-            registry_value=raw,
-            declaration_source=read_evidence_document(root / "platform/capability-evidence-declarations.json"),
-            discovered_test_ids=set(discover_tests(root).values()),
-        )
-        changed.mark_evidence_verified(validate_capability_evidence_index(index, registry=changed))
+        changed = build_verified_capability_registry(raw, root=root)
         blocked = compile_oracle_card(source, capability_registry=changed, capability_profile=profile)
         self.assertNotEqual("exact", blocked.status)
         self.assertTrue(any(COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY in value

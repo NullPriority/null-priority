@@ -313,15 +313,10 @@ class FixedProwessTokenTests(unittest.TestCase):
         self.assertTrue(any(b.startswith('runtime_token_prowess:invalid:') for b in bound['blockers']), bound['blockers'])
 
     def test_canonically_verified_definition_owner_withdrawal_keeps_complete_creators_residual(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn token Prowess definition authority'])
-        registry = CapabilityRegistry(raw)
-        decl = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index = build_index(registry_value=raw, declaration_source=decl, discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in NAMES:
             ir = compile_oracle_card(self.db.lookup(name), capability_registry=registry, capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)

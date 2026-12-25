@@ -377,16 +377,14 @@ class CostDefinedXTests(unittest.TestCase):
 
     def test_canonically_verified_price_amount_and_target_owner_withdrawals_reject(self):
         import json
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.oracle_ir import compile_oracle_card
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known);return registry
         for name in ('Turbulent Dreams','Sickening Dreams','Harvest Pyre','Haunting Misery','Restless Dreams','Vengeful Dreams'):
             self.assertEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=verified(raw),capability_profile='commander_review').status)
         for name,dependency in (('Sickening Dreams','quantity_expression.declared_effect_amount'),

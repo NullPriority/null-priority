@@ -70,10 +70,9 @@ class VariableIndependentLifeCompilerTests(unittest.TestCase):
     def test_verified_quantity_withdrawals_preserve_fixed_independent_drain(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
@@ -81,9 +80,7 @@ class VariableIndependentLifeCompilerTests(unittest.TestCase):
             raw = json.loads(json.dumps(original))
             next(c for c in raw['capabilities'] if c['id'] == owner).update(
                 status='blocked', blockers=['Independent result quantity owner withdrawn'])
-            registry = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw, declaration_source=declarations, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=known)
             variable = generic_spell('Each opponent loses X life and you gain X life, where X is the number of artifacts you control.', mana_cost='{2}{B}')
             self.assertNotEqual('exact', compile_oracle_card(variable, capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(generic_spell('Each opponent loses 2 life and you gain 2 life.'),

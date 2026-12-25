@@ -132,9 +132,8 @@ class AttachedProtectionExceptionTests(unittest.TestCase):
     def test_verified_exception_and_owner_withdrawals_and_runtime_stripping_reject(self):
         import json
         from dataclasses import replace
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.oracle_ir import compile_oracle_card
         cap='protection.attachment.source_aura_exception'
@@ -142,9 +141,7 @@ class AttachedProtectionExceptionTests(unittest.TestCase):
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('White Ward'),capability_registry=verified(raw),capability_profile='commander_review').status)
         for withdrawn in (cap,'protection.typed.debt','continuous.attached.fixed_characteristics'):
             changed=json.loads(json.dumps(raw));next(r for r in changed['capabilities'] if r['id']==withdrawn).update(status='blocked',blockers=['withdrawn attached protection owner'])

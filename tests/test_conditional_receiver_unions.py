@@ -257,10 +257,9 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         self.private_replay(s,private)
 
     def test_conditional_receiver_union_authorities_fail_closed_with_verified_indices(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
@@ -268,9 +267,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',
                 blockers=['withdrawn conditional receiver-union authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=source,discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=source, discovered_test_ids=tests)
             ir=compile_oracle_card(self.db.lookup('The Swarmweaver'),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)

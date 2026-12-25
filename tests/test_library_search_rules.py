@@ -487,9 +487,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
 
     def test_independent_runtime_owners_and_verified_withdrawal_fail_closed(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         for name,cap in (('Mindlock Orb',STATIC_CAP),('Shadow of Doubt',TEMP_CAP)):
             session=self.session(761050);source=self.add(session.engine,name,zone='hand')
             programs=[p for p in session.engine.semantics.programs_for_oracle(source.oracle_id) if cap in p.capability_dependencies]
@@ -500,9 +498,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
             self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+cap,bound['blockers'])
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==STATIC_CAP).update(status='blocked',blockers=['withdrawn library search permission owner'])
-        registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
-        index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         for name in NAMES:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status)

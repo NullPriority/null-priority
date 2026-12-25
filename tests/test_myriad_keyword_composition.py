@@ -48,10 +48,7 @@ class MyriadKeywordCompositionCompilerTests(unittest.TestCase):
     def test_unknown_siblings_parameters_and_owner_withdrawal_do_not_admit_myriad(self):
         import json
         from common import ROOT
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         registry=load_default_capability_registry()
         for text in ('Flying, myriad 2','Myriad, draw a card','Myriad, whenever this creature attacks, draw a card'):
             with self.subTest(text=text):
@@ -60,10 +57,7 @@ class MyriadKeywordCompositionCompilerTests(unittest.TestCase):
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='combat.entry.lifecycle.fixed_public').update(
             status='blocked',blockers=['Myriad lifecycle owner withdrawn'])
-        blocked=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+        blocked = build_verified_capability_registry(raw)
         for text,expected in (('Flying',True),('Flying, myriad',False),('Myriad, myriad',False)):
             record=replace(query_record(text),type_line='Creature — Squirrel',keywords=('Flying','Myriad'))
             self.assertEqual(expected,compile_oracle_card(record,capability_registry=blocked).status=='exact')

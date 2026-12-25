@@ -92,17 +92,15 @@ class EnchantedPlayerStaticCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):ActivationProhibitionSpec.from_dict(value)
 
     def test_verified_scope_and_modifier_withdrawals_fail_closed_with_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CHARACTERISTICS,SPLENDOR),('continuous.characteristics.fixed_public_setting',SPLENDOR),
                 (ATTACK,HUNT),('combat.declaration.typed_components',HUNT),(ATTACHED_ACTIVATION,ARREST),('variant.monarch.designate',SPLENDOR)):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['player scope owner withdrawn'])
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             ir=compile_oracle_card(query_record(text),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(owner=='variant.monarch.designate',ir.status=='exact',owner)
 

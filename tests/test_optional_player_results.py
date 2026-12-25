@@ -38,15 +38,13 @@ class OptionalPlayerResultCompilerTests(unittest.TestCase):
             parser.fullmatch.return_value=None
             with self.assertRaises(AssertionError):witness()
         from copy import deepcopy
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            result=CapabilityRegistry(value)
-            index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            result.mark_evidence_verified(validate_capability_evidence_index(index,registry=result))
+            result = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             return result
         original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         self.assertEqual('exact',compile_oracle_card(optional_record(text,type_line='Creature'),capability_registry=verified(original)).status)

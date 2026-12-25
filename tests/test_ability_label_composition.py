@@ -429,14 +429,11 @@ class AbilityLabelCompositionTests(unittest.TestCase):
 
     def test_verified_withdrawal_and_fresh_label_omission_mutants_fail_closed(self):
         import re
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in (('combat.declaration.typed_components',NAMES[0]),('trigger.event.normalized_self_attack',NAMES[1]),('continuous.characteristics.query_count_modifier',NAMES[2]),('continuous.characteristics.fixed_public_state',NAMES[2])):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn labeled-body owner'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations)
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
             blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers)

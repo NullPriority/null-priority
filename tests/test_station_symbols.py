@@ -113,14 +113,9 @@ class StationSymbolCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(source_record(text), capability_registry=registry).status, text)
 
     def test_station_symbols_verified_owner_withdrawal_blocks_whole_source(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == STATION_SYMBOL_CAPABILITY).update(status='blocked', blockers=['Station symbol authority withdrawn'])
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact', compile_oracle_card(source_record(), capability_registry=registry).status)
         self.assertEqual('exact', compile_oracle_card(replace(query_record('Draw a card.'), type_line='Sorcery'), capability_registry=registry).status)

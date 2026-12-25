@@ -150,19 +150,16 @@ class TargetedActivationCostCompilerTests(unittest.TestCase):
             self.assertIsNone(targeted_activation_cost_template(text, source_name='Generic Champion'))
 
     def test_target_modifier_dependencies_fail_closed_with_verified_unrelated_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for omitted in (TARGETED_ACTIVATION_COST_CAPABILITY, 'activation.mana_cost.static_generic', 'variant.monarch.designate'):
             value = deepcopy(raw)
             next(row for row in value['capabilities'] if row['id'] == omitted).update(status='blocked', blockers=['target-price owner omitted'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertEqual(omitted == 'variant.monarch.designate',
                 compile_oracle_card(query_record(EQUIP), capability_registry=registry).status == 'exact', omitted)
 

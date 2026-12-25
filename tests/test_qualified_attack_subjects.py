@@ -78,15 +78,10 @@ class QualifiedAttackCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):qualified_attack_runtime_dependencies(SimpleNamespace(event=event,event_condition=changed))
 
     def test_verified_attack_owner_withdrawal_blocks_qualified_sources_and_preserves_plain_flying(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['qualified attack owner withdrawn'])
-        registry=CapabilityRegistry(value);index=build_index(registry_value=value,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(value)
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever a Dragon you control attacks, draw a card.'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record('Flying'),capability_registry=registry).status)
 
@@ -121,16 +116,11 @@ class QualifiedAttackCompilerTests(unittest.TestCase):
         self.assertEqual('exact',ir.status,ir.material_residuals);self.assertEqual('$event.counter_object',ir.faces[0].nodes[0].effects[0]['card'])
 
     def test_attack_result_owner_withdrawal_keeps_unrelated_qualified_token_result(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY
         value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']==ATTACK_CHARACTERISTIC_RESULT_CAPABILITY).update(status='blocked',blockers=['attack occurrence result withdrawn'])
-        registry=CapabilityRegistry(value);index=build_index(registry_value=value,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(value)
         text='Whenever a Samurai or Warrior you control attacks alone, it gets +1/+0 until end of turn for each Samurai or Warrior you control.'
         record=replace(query_record(text),type_line='Creature — Human Samurai')
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)

@@ -156,21 +156,14 @@ class TemporaryLifeTotalAndPermanentProtectionTests(InheritedNativeFixture, unit
         self.replay(game, load=True)
 
     def test_complete_temporary_duration_fails_closed_when_authority_or_scope_changes(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         card = self.db.lookup(ORIGINAL)
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == TEMPORARY_LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The exact compound temporary life authority was withdrawn"],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw,
-                            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry,
                                                        capability_profile="commander_review").status)
         for text in (card.oracle_text.replace("end of turn", "your next turn"),

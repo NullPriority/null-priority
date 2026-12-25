@@ -75,19 +75,16 @@ class SubtypeCompositeGrantCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=registry).status, text)
 
     def test_verified_composite_and_child_withdrawal_fail_closed_with_flying_control(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner in (CAPABILITY, 'continuous.ability.fixed_composite_grant', 'continuous.ability.fixed_query_grant'):
             value = deepcopy(raw)
             next(r for r in value['capabilities'] if r['id'] == owner).update(status='blocked', blockers=['subtype grant owner withdrawn'])
-            registry = CapabilityRegistry(value)
-            index = build_index(registry_value=value, declaration_source=declarations, discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known)
             self.assertNotEqual('exact', compile_oracle_card(query_record(PEACOCK), capability_registry=registry).status)
             self.assertEqual('exact', compile_oracle_card(query_record('Flying'), capability_registry=registry).status)
 

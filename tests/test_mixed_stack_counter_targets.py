@@ -360,10 +360,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
 
     def test_counter_followup_withdrawal_and_omitted_compiler_rule_are_detected(self):
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         record = self.db.lookup('Psychic Strike')
 
@@ -379,11 +376,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         next(row for row in value['capabilities'] if row['id'] == dependency).update(
             status='blocked', blockers=['withdrawn counter authority'], dependency_fail_closed_status='not_run',
         )
-        registry = CapabilityRegistry(value)
-        index = build_index(registry_value=value,
-            declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(value)
         ir = compile_oracle_card(record, capability_registry=registry)
         self.assertNotEqual('exact', ir.status)
         self.assertTrue(any(dependency in blocker for residual in ir.material_residuals for blocker in residual.blockers))
@@ -721,11 +714,10 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 self.private_replay(s,private)
 
     def test_mixed_stack_counter_authority_withdrawals_are_specific_rules_blocks(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.oracle_ir import compile_oracle_card
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
@@ -734,9 +726,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',
                 blockers=['withdrawn mixed-stack target authority'],dependency_fail_closed_status='not_run')
-            registry=CapabilityRegistry(changed)
-            index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=tests)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=declarations, discovered_test_ids=tests)
             for name in names:
                 ir=compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review')
                 blockers=[blocker for residual in ir.material_residuals for blocker in residual.blockers]

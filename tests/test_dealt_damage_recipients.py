@@ -131,15 +131,10 @@ class DealtDamageRecipientTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError):damage_permanent_runtime_dependencies(SimpleNamespace(**{**vars(program),**change}))
 
     def test_verified_recipient_capability_withdrawal_keeps_existing_player_damage(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.event.damage_permanent_recipient').update(status='blocked',blockers=['recipient authority withdrawn'])
-        registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
-            declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(record('Whenever this creature deals combat damage to a creature, destroy that creature at end of combat.','Creature — Snake'),capability_registry=registry).status)
         old=compile_oracle_card(record('Whenever this creature deals combat damage to a player, draw a card.','Creature — Snake'),capability_registry=registry)
         self.assertEqual('exact',old.status,old.material_residuals)
@@ -201,11 +196,8 @@ class DamagedCreatureExileCompilerTests(unittest.TestCase):
 
     def test_damaged_creature_exile_capability_withdrawal_and_omitted_combat_mutation(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.damage_permanent_recipients import DAMAGED_CREATURE_EXILE_CAPABILITY
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
 
         text = 'Whenever this creature deals combat damage to a creature, exile that creature.'
         original = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
@@ -213,10 +205,7 @@ class DamagedCreatureExileCompilerTests(unittest.TestCase):
         next(row for row in raw['capabilities'] if row['id'] == DAMAGED_CREATURE_EXILE_CAPABILITY).update(
             status='blocked', blockers=['damaged creature exile authority withdrawn'],
         )
-        registry = CapabilityRegistry(raw)
-        index = build_index(registry_value=raw, declaration_source=read_evidence_document(
-            ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Snake'), capability_registry=registry).status)
         omitted_combat = 'quorune.rules.damage_permanent_recipients.is_source_combat_damage_to_creature'
         with patch(omitted_combat, return_value=True), self.assertRaises(AssertionError):

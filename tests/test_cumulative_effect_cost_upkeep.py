@@ -291,12 +291,9 @@ class CumulativeEffectCostCompilerTests(unittest.TestCase):
         import json
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_effect_costs').update(status='blocked',blockers=['effect cost owner withdrawn'])
-        reg=CapabilityRegistry(raw);idx=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(idx,registry=reg))
+        reg = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Braid of Fire'),capability_registry=reg,capability_profile='commander_review').status)
         for name in ('Memnite','Phyrexian Soulgorger','Aboroth','Earthen Goo'):
             self.assertEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=reg,capability_profile='commander_review').status)

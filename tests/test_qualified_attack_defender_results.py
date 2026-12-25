@@ -378,10 +378,9 @@ class QualifiedAttackDefenderNativeTests(InheritedNativeFixture,unittest.TestCas
 
     def test_genuinely_verified_attack_result_and_sacrifice_owner_withdrawals_block_whole_originals(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         from quorune.semantics import SemanticRegistry
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -391,8 +390,7 @@ class QualifiedAttackDefenderNativeTests(InheritedNativeFixture,unittest.TestCas
         sacrifice='trigger.event.normalized_zone_change'
         for missing in ('trigger.event.qualified_attack_singular','resolution.event_player.fixed_result',sacrifice):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Qualified defender owner withdrawn'])
-            registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=doc,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(changed, declaration_source=doc, discovered_test_ids=known)
             for name,expected in (('Leeching Sliver',missing==sacrifice),('Fumulus, the Infestation',False),('Grizzly Bears',True),('Sol Ring',True)):
                 card=self.db.lookup(name);semantics=SemanticRegistry()
                 register_generated_programs(self.db,semantics,(card,),capability_registry=registry,capability_profile='commander_review',

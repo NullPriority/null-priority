@@ -72,19 +72,12 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(old_report["strict_capability_ready"], old_report["blockers"])
 
     def test_genuine_capability_withdrawal_rejects_the_new_variant_and_keeps_prior_scope(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index, discover_tests
+        from capability_evidence_support import build_verified_capability_registry
 
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         selected.update(status="blocked", blockers=["Scoped all-creature-subtype withdrawal"])
-        registry = CapabilityRegistry(raw)
-        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
-        index = build_index(registry_value=raw, declaration_source=declarations,
-                            discovered_test_ids=set(discover_tests(ROOT).values()))
-        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        registry = build_verified_capability_registry(raw)
         closure = registry.closure((CAPABILITY,), profile=PROFILE)
         self.assertIn("status:" + CAPABILITY + ":blocked", closure.blockers)
         rejected, _ = register_card(self.db, registry, ORIGINAL)

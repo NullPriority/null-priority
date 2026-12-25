@@ -133,10 +133,8 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         from common import ROOT
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from quorune.rules.capabilities import load_default_capability_registry
         from quorune.card_programs.binding import bind_semantic_program_runtime
         registry=load_default_capability_registry()
         death=query_record('Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.')
@@ -147,10 +145,7 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==DEPARTURE_TRIGGER_LIMIT_CAPABILITY).update(
             status='blocked',blockers=['Departure incarnation authority withdrawn'])
-        blocked=CapabilityRegistry(raw)
-        index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
-            discovered_test_ids=set(discover_tests(ROOT).values()))
-        blocked.mark_evidence_verified(validate_capability_evidence_index(index,registry=blocked))
+        blocked = build_verified_capability_registry(raw)
         self.assertNotEqual('exact',compile_oracle_card(death,capability_registry=blocked,capability_profile='commander_review').status)
         self.assertEqual('exact',compile_oracle_card(counter,capability_registry=blocked,capability_profile='commander_review').status)
         from quorune.semantics import SemanticProgram

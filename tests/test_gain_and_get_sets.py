@@ -272,16 +272,14 @@ class GainAndGetSetTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(record(body,'Sorcery'),capability_registry=self.registry,capability_profile='commander_review').status,body)
 
     def test_verified_owner_withdrawals_reject_combined_group_results(self):
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import compile_oracle_card
         raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known);return registry
         for name,dependency in (('Craterhoof Behemoth','continuous.resolution.fixed_characteristics_until_end_of_turn'),
                 ('Moonshaker Cavalry','combat.block.flying'),('Craterhoof Behemoth','quantity_expression.public_query_effect_amount'),
                 ('Dragon Throne of Tarkir','quantity_expression.scalar_effect_amount')):

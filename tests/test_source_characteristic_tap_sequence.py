@@ -55,18 +55,15 @@ class SourceCharacteristicTapCompilerTests(unittest.TestCase):
 
     def test_verified_composition_source_and_tap_withdrawal_retain_independent_draw(self):
         from copy import deepcopy
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
+        from capability_evidence_support import build_verified_capability_registry
         from quorune.rules.evidence_storage import read_evidence_document
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from scripts.update_capability_evidence import discover_tests
         original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for cap in (COMPOSITION,SOURCE,TAP):
             raw = deepcopy(original);next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['source/tap owner withdrawn'])
-            registry = CapabilityRegistry(raw)
-            index = build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=discovered)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
+            registry = build_verified_capability_registry(raw, declaration_source=declarations, discovered_test_ids=discovered)
             self.assertNotEqual('exact',compile_oracle_card(query_record('Discard a card: This creature gains indestructible until end of turn. Tap it.'),capability_registry=registry).status)
             self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Sorcery'),capability_registry=registry).status)
 

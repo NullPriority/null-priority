@@ -126,9 +126,8 @@ class ChosenAuraProtectionTests(unittest.TestCase):
     def test_canonically_verified_chosen_and_entry_owner_withdrawals_and_minimum_strip_reject(self):
         import json
         from dataclasses import replace
-        from quorune.rules.capabilities import CapabilityRegistry
-        from quorune.rules.evidence import validate_capability_evidence_index
-        from scripts.update_capability_evidence import build_index,discover_tests
+        from capability_evidence_support import build_verified_capability_registry
+        from scripts.update_capability_evidence import discover_tests
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         cap='protection.attachment.source_chosen_color'
@@ -136,8 +135,7 @@ class ChosenAuraProtectionTests(unittest.TestCase):
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
-            registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
-            registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
+            registry = build_verified_capability_registry(value, declaration_source=declarations, discovered_test_ids=known);return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Pentarch Ward'),capability_registry=verified(raw),capability_profile='commander_review').status)
         for dependency in (cap,'protection.attachment.source_aura_exception','zone.entry.public_designation'):
             data=json.loads(json.dumps(raw));next(r for r in data['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['withdrawn chosen Aura owner'])
