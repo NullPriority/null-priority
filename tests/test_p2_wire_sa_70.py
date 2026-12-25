@@ -52,11 +52,6 @@ class P2WireSa70Tests(unittest.TestCase):
         cls.base_reg = load_default_capability_registry()
         cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
 
-    def _compile(self, name: str, registry: CapabilityRegistry):
-        card = self.db.lookup(name)
-        self.assertIsNotNone(card, f"missing card {name}")
-        return compile_oracle_card(card, capability_registry=registry, capability_profile=PROFILE)
-
     def _assert_fail_closed_and_exact(
         self,
         name: str,
@@ -65,17 +60,18 @@ class P2WireSa70Tests(unittest.TestCase):
         exact_indices: tuple[int, ...],
         wired_indices: tuple[int, ...],
     ) -> None:
+        card = self.db.lookup(name)
+        self.assertIsNotNone(card, f"missing card {name}")
         assert_sa_fail_closed_and_exact(
             self,
             self.db,
-            name,
+            card,
             cap_id,
             promoted_reg=self.promoted_reg,
             base_reg=self.base_reg,
             exact_indices=exact_indices,
             wired_indices=wired_indices,
             compile_fn=compile_oracle_card,
-            compile_by_name=self._compile,
             generated_programs_fn=generated_programs,
             registry_without_fn=_registry_without,
             profile=PROFILE,

@@ -189,18 +189,17 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
+    def _make_game(self, seed: int, *records):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
         register_generated_programs(
             self.db,
             session.engine.semantics,
-            records,
+            list(records),
             trust_level="trusted",
             capability_registry=self.registry,
             capability_profile="commander_review",
@@ -214,7 +213,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        return put_named_card(self.db, session, "famse1", name, owner=owner, zone=zone, ref=ref, tapped=tapped)
+        return put_named_card(self.db, session, "famse1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)
@@ -261,7 +260,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         self.assertIsNone(controlled_attacker_combat_template("Untap all creatures."))
 
     def test_famse1_fury_of_the_horde_alt_cost_untaps_only_attackers_and_schedules_phases(self) -> None:
-        session = self._make_game(4101, "Fury of the Horde")
+        session = self._make_game(4101, self.db.lookup("Fury of the Horde", fuzzy=False))
         engine = session.engine
         attacker = self._put_card(session, "Raging Goblin", owner="A", zone="battlefield", ref="atk-gob", tapped=True)
         bystander = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="stay-bear", tapped=True)
@@ -306,7 +305,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_famse1_waves_of_aggression_retrace_untaps_attackers_and_schedules_phases(self) -> None:
-        session = self._make_game(4102, "Waves of Aggression")
+        session = self._make_game(4102, self.db.lookup("Waves of Aggression", fuzzy=False))
         engine = session.engine
         attacker = self._put_card(session, "Raging Goblin", owner="A", zone="battlefield", ref="atk-w", tapped=True)
         bystander = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="stay-w", tapped=True)

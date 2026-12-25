@@ -30,7 +30,7 @@ from quorune.semantic_choices.discover_cast import _decline
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from capability_registry_support import build_combined_fixture_db
+from combined_fixture_db_support import build_combined_fixture_db
 
 PINNED_DB = resolve_pinned_card_db()
 

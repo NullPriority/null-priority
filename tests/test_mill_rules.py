@@ -431,9 +431,9 @@ class FixedMillRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         return session
 
-    def register(self, engine, *names: str) -> None:
+    def register(self, engine, *records) -> None:
         register_fixture_card(
-            self, engine, *names, register_fn=register_generated_programs
+            self, engine, *records, register_fn=register_generated_programs
         )
 
     def add_card(self, engine, *, seat: str, name: str, ref: str, zone: str):
@@ -468,7 +468,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
         )
 
     def cast_target_mill(self, engine, *, target: str = "B"):
-        self.register(engine, "Fixed Target Mill")
+        self.register(engine, self.db.lookup("Fixed Target Mill"))
         spell = self.add_card(
             engine,
             seat="A",
@@ -486,7 +486,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
 
     def add_exile_replacement(self, engine):
         name = "Mill Exile Replacement"
-        self.register(engine, name)
+        self.register(engine, self.db.lookup("Mill Exile Replacement"))
         return self.add_card(
             engine,
             seat="A",
@@ -734,7 +734,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_aura_attachment_and_triggered_mill_compose(self):
         session = self.session(7011705)
         engine = session.engine
-        self.register(engine, "Fixed Mill Aura")
+        self.register(engine, self.db.lookup("Fixed Mill Aura"))
         aura = self.add_card(
             engine,
             seat="A",
@@ -774,7 +774,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_typed_aura_optional_triggered_mill_is_atomic_private_and_replays(self):
         session = self.session(7011715)
         engine = session.engine
-        self.register(engine, "Fixed Typed Mill Aura")
+        self.register(engine, self.db.lookup("Fixed Typed Mill Aura"))
         aura = self.add_card(
             engine,
             seat="A",
@@ -871,7 +871,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_characteristic_target_and_triggered_mill_compose_on_one_object(self):
         session = self.session(7011716)
         engine = session.engine
-        self.register(engine, "Fixed Mill Targeter")
+        self.register(engine, self.db.lookup("Fixed Mill Targeter"))
         source = self.add_card(
             engine,
             seat="A",
@@ -958,7 +958,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
     def test_hexproof_target_legality_and_activated_mill_compose(self):
         session = self.session(7011706)
         engine = session.engine
-        self.register(engine, "Fixed Mill Hexproofer")
+        self.register(engine, self.db.lookup("Fixed Mill Hexproofer"))
         source = self.add_card(
             engine,
             seat="A",

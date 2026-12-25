@@ -71,7 +71,7 @@ class P2WireSa62Tests(unittest.TestCase):
         preserved_templates: dict[int, str] | None = None,
     ) -> None:
         assert_p2_wire_exact_and_fail_closed(
-            self, card_name, cap_ids,
+            self, card_name, self.db.lookup(card_name), cap_ids,
             expected_node_count=expected_node_count, preserved_templates=preserved_templates,
             compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
             registry_without_fn=_registry_without, all_blockers_fn=_all_blockers, capability_profile=PROFILE,

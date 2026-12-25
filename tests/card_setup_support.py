@@ -67,14 +67,14 @@ def find_owned_printed_card(engine: Any, owner: str, name: str) -> Any:
 def register_fixture_card(
     case: Any,
     engine: Any,
-    *names: str,
+    *records: Any,
     register_fn: Callable[..., Any],
 ) -> None:
-    """Register provisional generated programs for ``names`` on ``engine``."""
+    """Register provisional generated programs for ``records`` on ``engine``."""
     register_fn(
         case.db,
         engine.semantics,
-        tuple(case.db.lookup(name) for name in names),
+        records,
         trust_level="provisional",
         capability_registry=case.capabilities,
         capability_profile=engine.state.config.review_profile,

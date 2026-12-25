@@ -103,10 +103,11 @@ class P2WireZoneCastTests(unittest.TestCase):
         expected_lifecycle_key: str,
         allow_extra_catalog_ability_program: bool = False,
     ) -> None:
+        rec = self.db.lookup(name, fuzzy=False)
+        self.assertIsNotNone(rec, name)
         rec, ir = lookup_and_assert_exact_face(
             self,
-            self.db,
-            name,
+            rec,
             self.reg_with_caps,
             compile_fn=compile_oracle_card,
             profile=PROFILE,

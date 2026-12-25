@@ -66,7 +66,7 @@ class F2Wave3Tests(InheritedNativeFixture, unittest.TestCase):
 
     def _assert_card_exact_and_closed(self, name: str):
         _, ir, _ = assert_card_exact_closed_bound(
-            self, self.pinned_db, self.registry, name,
+            self, self.pinned_db, self.registry, self.pinned_db.lookup(name, fuzzy=False),
             compile_card_fn=compile_oracle_card,
             compile_program_fn=compile_best_available_card_program,
             semantic_registry_cls=SemanticRegistry, bind_runtime_fn=bind_card_program_runtime,

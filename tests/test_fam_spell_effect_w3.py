@@ -120,15 +120,21 @@ class FamilySpellEffectWave3Tests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "famse3", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "famse3", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)
@@ -168,7 +174,7 @@ class FamilySpellEffectWave3Tests(unittest.TestCase):
         )
         for label, seed, villain_seat, expected_delta in cases:
             with self.subTest(case=label):
-                session = self._make_game(seed, "The Spot's Portal")
+                session = self._make_game(seed, self.db.lookup("The Spot's Portal", fuzzy=False))
                 engine = session.engine
                 if villain_seat is not None:
                     self._put_card(session, "Robot Villain", owner=villain_seat, zone="battlefield", ref=f"vil-{label}")

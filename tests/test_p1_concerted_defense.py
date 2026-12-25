@@ -142,18 +142,17 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
+    def _make_game(self, seed: int, *records):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
-        records = [self.db.lookup(name, fuzzy=False) for name in card_names]
         register_generated_programs(
             self.db,
             session.engine.semantics,
-            records,
+            list(records),
             trust_level="trusted",
             capability_registry=self.registry,
             capability_profile="commander_review",
@@ -167,7 +166,7 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "cd", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "cd", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _assert_state_roundtrip(self, session) -> None:
         before_hash = authoritative_state_hash(session.engine.state)
@@ -178,18 +177,23 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         self,
         *,
         seed: int,
-        a_creatures: tuple[str, ...],
-        b_creatures: tuple[str, ...],
+        a_creatures: tuple[object, ...],
+        b_creatures: tuple[object, ...],
         b_mana_after_cast: int,
         expect_countered: bool,
         expected_tax: int,
     ) -> None:
-        session = self._make_game(seed, "Concerted Defense", "Divination", "Changeling Outcast")
+        session = self._make_game(
+            seed,
+            self.db.lookup("Concerted Defense", fuzzy=False),
+            self.db.lookup("Divination", fuzzy=False),
+            self.db.lookup("Changeling Outcast", fuzzy=False),
+        )
         engine = session.engine
-        for idx, name in enumerate(a_creatures):
-            self._put_card(session, name, owner="A", zone="battlefield", ref=f"a-{idx}-{seed}")
-        for idx, name in enumerate(b_creatures):
-            self._put_card(session, name, owner="B", zone="battlefield", ref=f"b-{idx}-{seed}")
+        for idx, record in enumerate(a_creatures):
+            put_named_card(self.db, session, "cd", record, owner="A", zone="battlefield", ref=f"a-{idx}-{seed}")
+        for idx, record in enumerate(b_creatures):
+            put_named_card(self.db, session, "cd", record, owner="B", zone="battlefield", ref=f"b-{idx}-{seed}")
         div = self._put_card(session, "Divination", owner="B", zone="hand", ref=f"div-{seed}")
         cd = self._put_card(session, "Concerted Defense", owner="A", zone="hand", ref=f"cd-{seed}")
         b_hand_before = len(engine.state.players["B"].zones["hand"]) - 1
@@ -262,7 +266,7 @@ class P1ConcertedDefenseTests(unittest.TestCase):
             self._run_payment_case(
                 seed=5101,
                 a_creatures=(),
-                b_creatures=("Fugitive Wizard",),
+                b_creatures=(self.db.lookup("Fugitive Wizard", fuzzy=False),),
                 b_mana_after_cast=1,
                 expect_countered=False,
                 expected_tax=1,
@@ -272,7 +276,10 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         with self.subTest(case="party_2_changeling_counts_once_countered"):
             self._run_payment_case(
                 seed=5102,
-                a_creatures=("Fugitive Wizard", "Changeling Outcast"),
+                a_creatures=(
+                    self.db.lookup("Fugitive Wizard", fuzzy=False),
+                    self.db.lookup("Changeling Outcast", fuzzy=False),
+                ),
                 b_creatures=(),
                 b_mana_after_cast=2,
                 expect_countered=True,
@@ -283,7 +290,10 @@ class P1ConcertedDefenseTests(unittest.TestCase):
         with self.subTest(case="party_2_paid"):
             self._run_payment_case(
                 seed=5103,
-                a_creatures=("Fugitive Wizard", "Changeling Outcast"),
+                a_creatures=(
+                    self.db.lookup("Fugitive Wizard", fuzzy=False),
+                    self.db.lookup("Changeling Outcast", fuzzy=False),
+                ),
                 b_creatures=(),
                 b_mana_after_cast=3,
                 expect_countered=False,

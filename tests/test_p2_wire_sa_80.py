@@ -190,13 +190,18 @@ class P2WireSa80CompilerTests(unittest.TestCase):
 
     def test_p2_wire_sa_80_all_cards_exact_with_caps(self) -> None:
         assert_p2_wire_all_cards_exact_with_caps(
-            self, self.db, FAMILY_CARDS, self.reg_with_caps,
+            self,
+            self.db,
+            [(card_name, self.db.lookup(card_name)) for card_name in FAMILY_CARDS],
+            self.reg_with_caps,
             compile_fn=compile_oracle_card, generated_programs_fn=generated_programs,
         )
 
     def test_p2_wire_sa_80_fail_closed_missing_cap_and_none_registry(self) -> None:
         assert_p2_wire_fail_closed_without_caps(
-            self, self.db, _WIRED_CAP_SPECS, _DEFAULT_REGISTRY_PATH,
+            self,
+            [(spec[0], self.db.lookup(spec[0]), spec[1]) for spec in _WIRED_CAP_SPECS],
+            _DEFAULT_REGISTRY_PATH,
             compile_fn=compile_oracle_card, registry_without_cap_fn=registry_without_cap,
         )
 

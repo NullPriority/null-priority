@@ -282,6 +282,7 @@ def put_spell_card_on_stack(
     name: str,
     *,
     ref: str,
+    is_permanent_spell: bool,
 ) -> StackItem:
     """Move a fixture card to the stack and append a matching spell StackItem."""
     card = fixture.card(engine, owner, name)
@@ -298,11 +299,7 @@ def put_spell_card_on_stack(
         controller=owner,
         label=name,
         card_object_id=card.object_id,
-        default_destination=(
-            "battlefield"
-            if fixture.db.lookup(name).is_permanent_spell
-            else "graveyard"
-        ),
+        default_destination="battlefield" if is_permanent_spell else "graveyard",
         visibility=list(engine.seats),
         context={"dynamic_effects": []},
     )

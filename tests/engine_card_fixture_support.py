@@ -1078,7 +1078,7 @@ def make_card_suite_game(
     deck: Any,
     registry: Any,
     seed: int,
-    *card_names: str,
+    *records: CardRecord,
     players: int = 4,
 ) -> Any:
     from common import keep_all, make_session
@@ -1086,11 +1086,10 @@ def make_card_suite_game(
 
     session = make_session(db, deck, deck, seed=seed, players=players)
     keep_all(session)
-    records = [db.lookup(name, fuzzy=False) for name in card_names]
     register_generated_programs(
         db,
         session.engine.semantics,
-        records,
+        list(records),
         trust_level="trusted",
         capability_registry=registry,
         capability_profile="commander_review",
@@ -1108,14 +1107,13 @@ def put_named_card(
     db: CardDatabase,
     session: Any,
     oid_prefix: str,
-    name: str,
+    record: CardRecord,
     *,
     owner: str,
     zone: str,
     ref: str,
     tapped: bool = False,
 ) -> CardInstance:
-    record = db.lookup(name, fuzzy=False)
     engine = session.engine
     oid = f"{oid_prefix}-{ref}"
     card = CardInstance(
@@ -1138,7 +1136,7 @@ def put_named_card(
 def assert_matches_pinned_if_available(
     test_case: Any,
     db: CardDatabase,
-    name: str,
+    local_record: CardRecord,
     *,
     fields: Sequence[str] = ("oracle_id", "mana_cost", "type_line"),
 ) -> None:
@@ -1151,10 +1149,9 @@ def assert_matches_pinned_if_available(
     from quorune.carddb import CardDatabase
 
     with CardDatabase(Path(pinned)) as real_db:
-        real = real_db.lookup(name, fuzzy=False)
-        local = db.lookup(name, fuzzy=False)
+        real = real_db.lookup(local_record.name, fuzzy=False)
         for field in fields:
-            test_case.assertEqual(getattr(real, field), getattr(local, field))
+            test_case.assertEqual(getattr(real, field), getattr(local_record, field))
 
 
 def drain_stack_until_choice(session: Any, *, max_steps: int = 40) -> None:

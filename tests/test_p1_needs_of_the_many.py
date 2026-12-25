@@ -152,7 +152,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
@@ -181,7 +181,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
         return session
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "nm", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "nm", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         engine = session.engine

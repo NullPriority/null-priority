@@ -122,15 +122,21 @@ class P1EnergyTapTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "et", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "et", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         engine = session.engine
@@ -201,7 +207,7 @@ class P1EnergyTapTests(unittest.TestCase):
     def test_p1_energy_tap_adds_colorless_mv_and_respects_if_you_do_and_replay(self) -> None:
         # Case 1: Shivan Dragon (MV 6) -> taps Dragon and adds {C}x6.
         with self.subTest(case="dragon_mv_6"):
-            session = self._make_game(5501, "Energy Tap")
+            session = self._make_game(5501, self.db.lookup("Energy Tap", fuzzy=False))
             engine = session.engine
             dragon = self._put_card(session, "Shivan Dragon", owner="A", zone="battlefield", ref="dragon-6")
             b_dragon = self._put_card(session, "Shivan Dragon", owner="B", zone="battlefield", ref="b-dragon")
@@ -222,7 +228,7 @@ class P1EnergyTapTests(unittest.TestCase):
 
         # Case 2: Ornithopter (MV 0) -> taps Ornithopter and adds 0 mana.
         with self.subTest(case="ornithopter_mv_0"):
-            session = self._make_game(5502, "Energy Tap")
+            session = self._make_game(5502, self.db.lookup("Energy Tap", fuzzy=False))
             engine = session.engine
             thopter = self._put_card(session, "Ornithopter", owner="A", zone="battlefield", ref="thopter-0")
             spell = self._put_card(session, "Energy Tap", owner="A", zone="hand", ref="et-0")
@@ -236,7 +242,7 @@ class P1EnergyTapTests(unittest.TestCase):
 
         # Case 3: Target becomes tapped before resolution -> fizzles and adds 0 mana!
         with self.subTest(case="tapped_before_resolution_adds_zero"):
-            session = self._make_game(5503, "Energy Tap")
+            session = self._make_game(5503, self.db.lookup("Energy Tap", fuzzy=False))
             engine = session.engine
             dragon = self._put_card(session, "Shivan Dragon", owner="A", zone="battlefield", ref="dragon-tap")
             spell = self._put_card(session, "Energy Tap", owner="A", zone="hand", ref="et-tap")
@@ -250,7 +256,7 @@ class P1EnergyTapTests(unittest.TestCase):
 
         # Case 4: Already-tapped creature cannot be targeted at cast time.
         with self.subTest(case="already_tapped_untargetable"):
-            session = self._make_game(5504, "Energy Tap")
+            session = self._make_game(5504, self.db.lookup("Energy Tap", fuzzy=False))
             engine = session.engine
             dragon = self._put_card(session, "Shivan Dragon", owner="A", zone="battlefield", ref="dragon-bad")
             dragon.tapped = True

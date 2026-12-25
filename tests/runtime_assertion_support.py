@@ -511,8 +511,7 @@ def _check_missing_and_none_cap_blockers(
 
 def assert_p2_wire_fail_closed_without_caps(
     test_case: Any,
-    db: Any,
-    cap_specs: Any,
+    record_cap_specs: Any,
     registry_path: Any,
     *,
     compile_fn: Any,
@@ -522,9 +521,7 @@ def assert_p2_wire_fail_closed_without_caps(
     split_mode_subtests: bool = False,
 ) -> None:
     """Assert each wired card fails closed when its cap is omitted or registry is None."""
-    for spec in cap_specs:
-        card_name, cap_id = spec[0], spec[1]
-        record = db.lookup(card_name)
+    for card_name, record, cap_id in record_cap_specs:
         if split_mode_subtests:
             with test_case.subTest(card=card_name, mode="without_cap"):
                 _check_missing_and_none_cap_blockers(
@@ -575,7 +572,7 @@ def assert_p2_wire_fail_closed_without_caps(
 def assert_p2_wire_all_cards_exact_with_caps(
     test_case: Any,
     db: Any,
-    family_cards: Any,
+    card_records: Any,
     capability_registry: Any,
     *,
     compile_fn: Any,
@@ -583,9 +580,8 @@ def assert_p2_wire_all_cards_exact_with_caps(
     capability_profile: str = "commander_review",
 ) -> None:
     """Assert every card in a P2 wire family compiles exact and emits keyed programs."""
-    for card_name in family_cards:
+    for card_name, record in card_records:
         with test_case.subTest(card=card_name):
-            record = db.lookup(card_name)
             ir = compile_fn(
                 record,
                 capability_registry=capability_registry,
@@ -657,6 +653,7 @@ def build_p2_wire_reg_without_cap(
 def assert_p2_wire_exact_and_fail_closed(
     test_case: Any,
     card_name: str,
+    card: Any,
     cap_ids: tuple[str, ...],
     *,
     expected_node_count: int,
@@ -668,7 +665,6 @@ def assert_p2_wire_exact_and_fail_closed(
     capability_profile: str,
 ) -> None:
     """Assert a card compiles exact with caps and fails closed without each cap or with None."""
-    card = test_case.db.lookup(card_name)
     ir = compile_fn(card, capability_registry=test_case.reg_with_caps, capability_profile=capability_profile)
     test_case.assertEqual(ir.status, "exact", f"{card_name} expected exact, got {ir.status} ({ir.material_residuals})")
     test_case.assertEqual(len(ir.material_residuals), 0)

@@ -121,15 +121,21 @@ class FamilySpellEffectWave2Tests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str) -> CardInstance:
-        return put_named_card(self.db, session, "famse2", name, owner=owner, zone=zone, ref=ref)
+        return put_named_card(self.db, session, "famse2", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)
@@ -167,7 +173,7 @@ class FamilySpellEffectWave2Tests(unittest.TestCase):
         )
 
     def test_fam_se2_force_away_skips_loot_without_ferocious(self) -> None:
-        session = self._make_game(4201, "Force Away")
+        session = self._make_game(4201, self.db.lookup("Force Away", fuzzy=False))
         engine = session.engine
         self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="own-bear")
         target = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="opp-bear")
@@ -187,7 +193,7 @@ class FamilySpellEffectWave2Tests(unittest.TestCase):
     def test_fam_se2_force_away_ferocious_accept_and_decline_loot_and_replay(self) -> None:
         for accept in (True, False):
             with self.subTest(accept=accept):
-                session = self._make_game(4210 + int(accept), "Force Away")
+                session = self._make_game(4210 + int(accept), self.db.lookup("Force Away", fuzzy=False))
                 engine = session.engine
                 self._put_card(session, "Rumbling Baloth", owner="A", zone="battlefield", ref="baloth")
                 target = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="opp-b")

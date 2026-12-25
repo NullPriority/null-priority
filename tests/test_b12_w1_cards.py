@@ -189,15 +189,21 @@ class Batch12Wave1CardTests(unittest.TestCase):
         assert_matches_pinned_if_available(
             self,
             self.db,
-            name,
+            self.db.lookup(name, fuzzy=False),
             fields=("oracle_id", "mana_cost", "type_line", "oracle_text"),
         )
 
-    def _make_game(self, seed: int, *card_names: str):
-        return make_card_suite_game(self.db, self.deck, self.registry, seed, *card_names)
+    def _make_game(self, seed: int, *records):
+        return make_card_suite_game(
+            self.db,
+            self.deck,
+            self.registry,
+            seed,
+            *records,
+        )
 
     def _put_card(self, session, name: str, *, owner: str, zone: str, ref: str, tapped: bool = False) -> CardInstance:
-        return put_named_card(self.db, session, "b12w1", name, owner=owner, zone=zone, ref=ref, tapped=tapped)
+        return put_named_card(self.db, session, "b12w1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _assert_state_roundtrip(self, session) -> None:
         before_hash = authoritative_state_hash(session.engine.state)
@@ -227,7 +233,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
                 self.assertEqual((), ir.material_residuals)
 
     def test_b12w1_rakshasa_gravecaller_exploit_creates_two_zombies_and_decline_creates_none(self) -> None:
-        session = self._make_game(35501, "Rakshasa Gravecaller")
+        session = self._make_game(35501, self.db.lookup("Rakshasa Gravecaller", fuzzy=False))
         engine = session.engine
         bear = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="sac-bear")
         demon = self._put_card(session, "Rakshasa Gravecaller", owner="A", zone="hand", ref="rakshasa-1")
@@ -284,7 +290,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
             )
         )
 
-        session = self._make_game(33471, "Mageta the Lion")
+        session = self._make_game(33471, self.db.lookup("Mageta the Lion", fuzzy=False))
         engine = session.engine
         mageta = self._put_card(session, "Mageta the Lion", owner="A", zone="battlefield", ref="mageta-1")
         own_bear = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="own-bear")
@@ -309,7 +315,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_b12w1_rides_end_reduces_cost_only_for_tapped_target_and_exiles(self) -> None:
-        session = self._make_game(35981, "Ride's End")
+        session = self._make_game(35981, self.db.lookup("Ride's End", fuzzy=False))
         engine = session.engine
         spell = self._put_card(session, "Ride's End", owner="A", zone="hand", ref="rides-end")
         tapped_bear = self._put_card(session, "Grizzly Bears", owner="B", zone="battlefield", ref="tapped-b", tapped=True)
@@ -336,7 +342,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         # Negative grammar guard: must NOT rewrite new-object/target "it" clauses.
         self.assertIsNone(normalized_source_result_body("Untap it and destroy target creature."))
 
-        session = self._make_game(33061, "Lattice-Blade Mantis")
+        session = self._make_game(33061, self.db.lookup("Lattice-Blade Mantis", fuzzy=False))
         engine = session.engine
         mantis = self._put_card(session, "Lattice-Blade Mantis", owner="A", zone="hand", ref="mantis-1")
         engine.state.players["A"].mana_pool = {"W": 0, "U": 0, "B": 0, "R": 0, "G": 1, "C": 3}
@@ -373,7 +379,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         self._assert_state_roundtrip(session)
 
     def test_b12w1_quintessential_katana_grants_combat_damage_untap_and_gain_2_life(self) -> None:
-        session = self._make_game(35381, "Quintessential Katana")
+        session = self._make_game(35381, self.db.lookup("Quintessential Katana", fuzzy=False))
         engine = session.engine
         katana = self._put_card(session, "Quintessential Katana", owner="A", zone="battlefield", ref="katana-1")
         bear = self._put_card(session, "Grizzly Bears", owner="A", zone="battlefield", ref="equip-bear", tapped=True)

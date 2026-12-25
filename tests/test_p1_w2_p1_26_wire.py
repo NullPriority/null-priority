@@ -41,7 +41,8 @@ from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoic
 from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from capability_registry_support import registry_without_cap_transitive, build_combined_fixture_db
+from capability_registry_support import registry_without_cap_transitive
+from combined_fixture_db_support import build_combined_fixture_db
 
 PINNED_DB = resolve_pinned_card_db()
 _BASE_PROFILES = ["traditional", "commander_duel", "commander_review"]
