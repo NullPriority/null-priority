@@ -375,9 +375,8 @@ def _is_ally_creature(host_or_query: Any, card: Any) -> bool:
 
 
 
-def _move_card_to_hand(sink: Any, card: Any) -> bool:
-    """Move ``card`` to its owner's hand using ``ZoneTransitionOwner`` when available."""
-    owner_seat = _card_owner(card)
+def _move_card_to_hand(sink: Any, card: Any, owner_seat: str) -> bool:
+    """Move ``card`` from library or graveyard to ``owner_seat``'s hand."""
     return bool(shared_move_card_zone_dispatch(
         sink, card, "hand", owner_seat=owner_seat, controller=owner_seat,
         dispatch_order="zto_only", zto_guard="always",
