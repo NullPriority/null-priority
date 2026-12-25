@@ -48,19 +48,13 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import shared_extract_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "discard_ref", "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single object ref for '{field_name}', got {response!r}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('discard_ref', 'selected_refs', 'refs', 'values', 'value', 'choice'),
+        error_template="Expected single object ref for '{field}', got {response!r}",
     )
 
 

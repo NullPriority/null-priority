@@ -13,6 +13,7 @@ import {
 import type { World } from "../worlds";
 import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size } from "../boardLayout";
 import { obstructions } from "./visitPath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const { sin, cos, abs, pow, PI } = Math,
@@ -451,7 +452,7 @@ function Shelves({ size, layout, perspective, enabled, reserved }: Props) {
     advance = useRef<Advance | null>(null);
   const canvas = gl.domElement,
     owner = canvas.ownerDocument.defaultView!;
-  const reduced = useMemo(() => owner.matchMedia("(prefers-reduced-motion: reduce)"), [owner]);
+  const reduced = useReducedMotionQuery(owner);
 
   useLayoutEffect(() => () => bank.dispose(), [bank]);
   useLayoutEffect(() => {

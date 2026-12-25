@@ -29,7 +29,6 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
         capability_registry=capability_registry, capability_profile=capability_profile)
     blocked = gate.blocked_residuals(residuals, text=oracle_text, span=span,
         reason="The delayed monarch result needs the original token spell and simultaneous combat batch",)
-    closure = gate.closure
     node = OracleNode(
         node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span, active_zone="stack", event="resolve",
         lowerable=True, exact=not blocked, template_id=TEMPLATE,

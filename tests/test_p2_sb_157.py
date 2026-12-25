@@ -25,7 +25,6 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card
@@ -77,13 +76,7 @@ from quorune.semantic_runtime.combat_triggers_07_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-
-
-def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
-    entries = [DeckEntry(name=commander, quantity=1, board="commander")]
-    for card_name, qty in fillers:
-        entries.append(DeckEntry(name=card_name, quantity=qty, board="mainboard"))
-    return DeckDefinition(name=name, entries=tuple(entries), commanders=(commander,))
+from session_fixture_support import make_deck as _make_deck
 
 
 class TestP2Sb157(unittest.TestCase):

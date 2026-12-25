@@ -63,7 +63,6 @@ def _make_gated_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    closure = gate.closure
     span = (
         override_span
         if override_span is not None

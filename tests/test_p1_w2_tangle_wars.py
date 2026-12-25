@@ -33,18 +33,13 @@ from quorune.triggered_mana_model import LAND_MANA_TAP_EVENT
 from test_controller_creature_keyword_absence import register_card
 import test_next_player_untap_restrictions as untap_fixture
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_excluding_caps
 
 
 PROFILE = "commander_review"
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    excluded = set(cap_ids)
-    base = load_default_capability_registry()
-    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
-    registry = CapabilityRegistry(raw)
-    registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))
-    return registry
+    return registry_excluding_caps(*cap_ids, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json", use_default_fingerprint=True, fallback_fingerprint=True)
 
 
 class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):

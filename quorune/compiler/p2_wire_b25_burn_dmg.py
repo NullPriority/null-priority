@@ -145,7 +145,6 @@ def compile_theater_of_horrors_faces(
                 capability_registry=capability_registry,
                 capability_profile=capability_profile,
             )
-            closure = gate.closure
             span = SourceSpan(node.span.start, node.span.end, node.span.line)
             text = face.oracle_text[span.start : span.end]
             blocked = (

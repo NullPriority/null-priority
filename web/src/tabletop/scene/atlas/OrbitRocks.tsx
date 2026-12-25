@@ -7,6 +7,7 @@ import {
 import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size } from "../boardLayout";
 import type { World } from "../worlds";
 import { obstructions } from "./visitPath";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const tau = Math.PI * 2;
@@ -278,7 +279,7 @@ function Belt({size,layout,perspective,enabled,reserved}:Omit<Props,"world">) {
   const time=useRef(0);
   const dirty=useRef(true);
   const burst=useRef<{start:number;last:number;duration:number;impulse:number} | undefined>(undefined);
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
 
   useLayoutEffect(()=>()=>belt.dispose(),[belt]);
   useLayoutEffect(()=>{

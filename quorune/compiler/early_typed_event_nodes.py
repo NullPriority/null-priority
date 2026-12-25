@@ -618,7 +618,6 @@ def _first_time_target_node(*, node_id, line, material_line, span,
         residuals, text=line, span=span,
         reason="First-time target trigger requires target announcement, once-per-turn limit, and fixed result",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event=TARGET_ANNOUNCEMENT_EVENT,

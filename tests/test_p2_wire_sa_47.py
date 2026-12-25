@@ -14,7 +14,7 @@ from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_sa_47 to p2_wire_specs/sa_43_56.json.
 import json as _sa_json
 from pathlib import Path as _sa_Path
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 
 _SA_SPEC_HANDLERS = {h["handler_id"]: h for h in _sa_json.loads((_sa_Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sa_43_56.json").read_text(encoding="utf-8"))["handlers"]}
 BETOR_NAME = "Betor, Ancestor's Voice"
@@ -45,9 +45,6 @@ from quorune.rules.p2_sa_47 import (
     resolve_expel_the_interlopers,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -61,10 +58,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids)
 
 
 def _all_blockers(ir) -> set[str]:

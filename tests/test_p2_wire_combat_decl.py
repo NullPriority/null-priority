@@ -10,7 +10,7 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 # Constants migrated from retired quorune.compiler.p2_wire_combat_decl to p2_wire_specs/sb_3.json.
 DAXOS_DEPS = ('combat.damage.player_exile_lifegain_any_color_cast', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 GOBLIN_SPYMASTER_DEPS = ('combat.declaration.opponent_forced_attack_token_end_step', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
@@ -56,9 +56,6 @@ from quorune.rules.p2_combat_decl import (
     validate_odric_block_proposal,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -71,10 +68,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids)
 
 
 def _all_blockers(ir) -> set[str]:

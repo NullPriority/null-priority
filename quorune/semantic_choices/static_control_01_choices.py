@@ -53,7 +53,10 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
+from .semantic_choice_helpers_01 import (
+    shared_extract_bool_for_keys, shared_extract_coerced_ref_tuple_for_keys,
+    shared_host_from_context_29cd3880 as _host_from_context,
+)
 from ..connive import CONNIVE_CAPABILITY
 from ..semantic_runtime.static_control_06_runtime import (
     UNSTABLE_EXPERIMENT_CAPABILITY,
@@ -712,33 +715,16 @@ def _extract_optional_str(response: Any, *field_names: str) -> str | None:
 
 
 def _extract_bool(response: Any, *field_names: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        low = response.strip().lower()
-        if low in ("true", "yes", "1", "pay", "teamwork"):
-            return True
-        if low in ("false", "no", "0", "decline", "skip"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (*field_names, "value", "choice"):
-            if key in response:
-                return _extract_bool(response[key], *field_names)
-    raise SemanticChoiceError(f"Unsupported boolean response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response, (*field_names, 'value', 'choice'), true_tokens=('true', 'yes', '1', 'pay', 'teamwork'),
+        false_tokens=('false', 'no', '0', 'decline', 'skip'),
+    )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (field_name, "tap_refs", "selected_refs", "refs"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-    return ()
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('tap_refs', 'selected_refs', 'refs'), return_empty_on_unsupported=True,
+    )
 
 
 # ---------------------------------------------------------------------------

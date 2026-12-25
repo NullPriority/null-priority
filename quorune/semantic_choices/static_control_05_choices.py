@@ -88,8 +88,8 @@ from ..semantic_runtime.static_control_bruenor_choose_runtime import (
     bruenor_first_equip_used_this_turn,
 )
 from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_for_keys, shared_extract_scalar_for_keys,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
-    shared_extract_optional_ref_for_keys,
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
@@ -1047,15 +1047,9 @@ P2_B5_13_CHOICE_HANDLERS = (
 
 # === p2_b7_07_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            val = response.get(key)
-            if isinstance(val, str):
-                return val
-    raise SemanticChoiceError(
-        f"Expected string response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode'),
+        error_template="Expected string response for '{field}', got {type}",
     )
 
 

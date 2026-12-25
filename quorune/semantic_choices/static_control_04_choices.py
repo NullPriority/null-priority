@@ -796,35 +796,17 @@ P2_B3_53_CHOICE_HANDLERS = (
 
 
 # === p2_b4_42_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_coerced_ref_tuple_for_keys,
+    shared_extract_optional_ref_chosen_first as _extract_optional_ref,
+)
 from .model import legal_refs_choice_context
 from .model import require_choice_version
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            if item is not None and str(item):
-                s = str(item)
-                if s not in out:
-                    out.append(s)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        if field_name in response:
-            return _extract_ref_tuple(response[field_name], field_name)
-        for key in ("selected_refs", "refs", "sacrifice_refs", "discard_refs"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ()
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'sacrifice_refs', 'discard_refs'), dedup=True,
     )
 
 

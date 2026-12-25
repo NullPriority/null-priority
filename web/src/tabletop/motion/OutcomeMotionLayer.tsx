@@ -6,6 +6,7 @@ import { meridianCardBackImage } from "../cardBack";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
 import styles from "./outcomeMotion.module.css";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
 type PublicPrints = ReadonlyMap<string, {src: string}>;
@@ -429,7 +430,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       width = root.clientWidth; height = root.clientHeight;
       resetGeometry(prior.current, effects.current);
     });
-    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = reducedMotionQuery(owner);
     resize.observe(root);
     owner.document.addEventListener("visibilitychange", clear);
     // A new projection can arrive after matchMedia starts reporting reduced
@@ -497,7 +498,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     }
     if (!advanced || (motion.view.receivedAt !== undefined && owner.performance.now() - motion.view.receivedAt > 400)) return;
 
-    const reduced = !motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !motionEnabled || prefersReducedMotion(owner);
     const notices: string[] = [];
     let rendered = 0;
     const cues = planOutcomeCues(previous.motion, motion);

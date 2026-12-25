@@ -127,11 +127,7 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_e4b918c3 as _card
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
@@ -141,6 +137,7 @@ from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _e
 
 
 from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 # ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
+from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 
 
 # === p2_b3_01_runtime ===
@@ -737,14 +738,7 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
 
 
 def _mana_value(host_or_query: Any, card: Any) -> int:
-    data = _effective_card_data(host_or_query, card)
-    raw_mv = data.get("mana_value")
-    if isinstance(raw_mv, (int, float)) and not isinstance(raw_mv, bool):
-        return int(raw_mv)
-    cost = str(data.get("mana_cost") or "")
-    if cost:
-        return _parse_mana_value_from_cost(cost)
-    return 0
+    return shared_mana_value_from_effective_data(host_or_query, card, effective_card_data_fn=_effective_card_data, parse_mana_value_fn=_parse_mana_value_from_cost)
 
 
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:

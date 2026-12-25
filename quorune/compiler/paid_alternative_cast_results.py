@@ -89,7 +89,6 @@ def paid_alternative_entry_trigger_node(*,node_id,line,material_line,span,card_n
     from .ir_model import OracleNode
     residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
         reason='Paid alternative entry needs its sealed cast fact and complete existing result owners')
-    closure=gate.closure
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,
         active_zone='battlefield',event='permanent.enter.self',event_condition={'field':PAID_ALTERNATIVE_ENTRY_CONDITION,'op':'eq','value':'surge'},
         lowerable=True,exact=not residual_ids,template_id='fixed-paid-alternative-entry-v1',effects=effects,

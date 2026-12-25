@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import type { BattlefieldAbilityBadge } from "../../CardConditions";
 import type { CardPlacement } from "./boardLayout";
 import { hash } from "./atlas/motionMath";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 const miss=()=>undefined;
 function badgeKey(b:BattlefieldAbilityBadge) { return b.glyph || b.keyword; }
@@ -139,7 +140,7 @@ export function usePermanentClock(active:boolean){
   const tick=useRef({moving:false,seconds:0});
   useLayoutEffect(()=>{
     const doc=canvas.ownerDocument,owner=doc.defaultView!;
-    const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media=reducedMotionQuery(owner);
     const refresh=()=>{
       tick.current.moving=active&&!doc.hidden&&!media.matches;
       invalidate();

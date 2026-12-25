@@ -44,7 +44,7 @@ from quorune.rules.p2_sa_52 import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
-from session_fixture_support import fetch_rulings
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -104,14 +104,6 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
     stripped = CapabilityRegistry(raw)
     stripped.mark_evidence_verified(base.evidence_fingerprint)
     return stripped
-
-
-def _all_blockers(ir) -> set[str]:
-    return {
-        blocker
-        for residual in ir.material_residuals
-        for blocker in residual.blockers
-    }
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:

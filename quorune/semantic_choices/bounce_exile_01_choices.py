@@ -64,7 +64,9 @@ from ..semantic_runtime.bounce_exile_cruel_doomfall_runtime import (
     legal_teamwork_creatures,
     resolve_teamwork_payment,
 )
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_for_keys
+from .semantic_choice_helpers_01 import (
+    shared_extract_coerced_ref_tuple_for_keys, shared_extract_optional_ref_for_keys,
+)
 
 
 # === p2_b2_14_choices ===
@@ -350,18 +352,10 @@ def _extract_optional_ref(response: Any, field_name: str) -> str | None:
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x is not None and str(x))
-    if isinstance(response, Mapping):
-        for key in (field_name, "tap_refs", "selected_refs", "refs"):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported ref list response: {type(response).__name__}")
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('tap_refs', 'selected_refs', 'refs'),
+        error_template='Unsupported ref list response: {type}',
+    )
 
 
 def _doomfall_followup(

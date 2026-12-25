@@ -91,8 +91,8 @@ from ..semantic_runtime.static_control_nemesis_pollen_runtime import (
     legal_targets_for_nemesis_trap,
 )
 from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_for_keys, shared_extract_scalar_for_keys,
     shared_resolve_actor_d65c6cbd as _resolve_actor,
-    shared_extract_optional_ref_for_keys,
 )
 from ..semantic_runtime.static_control_01_runtime import (
     TAWNOSS_CAPABILITY,
@@ -1183,14 +1183,9 @@ from .model import require_choice_version
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode'), recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

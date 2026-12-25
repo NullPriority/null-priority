@@ -10,7 +10,7 @@ import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 # Constants migrated from retired quorune.compiler.p2_wire_b23_combat_util to p2_wire_specs/sb_1.json.
 _SB1_HANDLERS = {h["handler_id"]: h for h in json.loads((Path(__file__).resolve().parent.parent / "quorune" / "compiler" / "p2_wire_specs" / "sb_1.json").read_text(encoding="utf-8"))["handlers"]}
 CAPABILITY_STALKING_LEONIN = "trigger.etb.secret_opponent_reveal_exile_attacker"
@@ -40,9 +40,6 @@ from quorune.rules.p2_b23_combat_util import (
     wrexial_can_be_blocked,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_preserving_missing_dependencies,
-)
 from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
@@ -55,10 +52,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_preserving_missing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids)
 
 
 def _all_blockers(ir) -> set[str]:

@@ -23,7 +23,9 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
+from .semantic_choice_helpers_01 import (
+    shared_extract_scalar_for_keys, shared_row_mana_value_01e1a63a as _row_mana_value,
+)
 from ..semantic_runtime.draw_library_danse_diviner_runtime import (
     DANSE_MACABRE_CAPABILITY,
     DANSE_MACABRE_HANDLER_ID,
@@ -961,13 +963,10 @@ def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "discover_action", "action", "value", "choice"):
-            if key in response and isinstance(response[key], str):
-                return response[key]
-    raise SemanticChoiceError(f"Unsupported scalar response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('discover_action', 'action', 'value', 'choice'),
+        error_template='Unsupported scalar response: {type}',
+    )
 
 
 @dataclass(frozen=True)

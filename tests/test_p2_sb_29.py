@@ -80,16 +80,11 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import resolve_until_choice_or_clear as _resolve_all_stack
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _TARGET_ORACLE_IDS = (LAST_NIGHT_ORACLE_ID, MEMORY_WORM_ORACLE_ID, MISSY_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb29_program(prog) -> bool:

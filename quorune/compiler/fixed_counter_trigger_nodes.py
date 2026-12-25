@@ -964,7 +964,6 @@ def _lower_trigger_node(
     residual_ids = (
         gate.blocked_residuals(residuals, text=line, span=span, reason=reason,)
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",

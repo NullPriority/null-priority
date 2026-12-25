@@ -40,8 +40,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import (
-    shared_resolve_actor_d65c6cbd as _resolve_actor,
-    shared_extract_optional_ref_for_keys,
+    shared_extract_bool_for_keys, shared_extract_optional_ref_for_keys,
+    shared_extract_strict_ref_tuple_for_keys, shared_resolve_actor_d65c6cbd as _resolve_actor,
 )
 from ..semantic_runtime.static_control_10_runtime import (
     FIRES_FREE_CAST_CAPABILITY,
@@ -710,34 +710,17 @@ P2_B4_53_CHOICE_HANDLERS = (
 
 # === p2_b7_29_choices ===
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_bool(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected bool response for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'selected'),
+        error_template="Expected bool response for '{field}', got {response!r}", field_name=field_name,
     )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError(
-                f"Expected string refs for '{field_name}', got {response!r}"
-            )
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_ref_tuple(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'),
+        entry_error="Expected string refs for '{field}', got {response!r}",
+        error_template="Expected ref response for '{field}', got {type}",
     )
 
 

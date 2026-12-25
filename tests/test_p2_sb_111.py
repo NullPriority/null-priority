@@ -64,6 +64,7 @@ from quorune.semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
     players_dealt_combat_damage_this_turn,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -73,12 +74,6 @@ _HILL_GIANT_ORACLE_ID = "342199e0-15b6-4824-83da-25caef2592b3"
 _RAVENOUS_BALOTH_ORACLE_ID = "ee771e66-72f8-480f-9920-92c68ab93c3b"
 _ISAMARU_ORACLE_ID = "cfb756dd-6fe1-430a-8f04-8b10cac62a86"
 _TARGET_ORACLE_IDS = (VIVIEN_STAMPEDE_ORACLE_ID, ZNDRSPLTS_JUDGMENT_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

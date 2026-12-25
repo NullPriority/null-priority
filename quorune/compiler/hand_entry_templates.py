@@ -320,7 +320,6 @@ def source_departure_land_bounded_hand_node(*, node_id, line, material_line, spa
                           capability_registry=capability_registry, capability_profile=capability_profile)
     blocked = gate.blocked_residuals(residuals, text=line, span=span,
         reason="Departure draw and private hand entry require their live land count and ordered choice",)
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.leave.self", effects=effects, mechanics=mechanics, lowerable=True, exact=not blocked,

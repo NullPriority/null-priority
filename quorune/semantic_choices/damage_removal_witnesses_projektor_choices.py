@@ -49,45 +49,18 @@ from .model import (
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option'))
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str) and response:
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1:
-        val = response[0]
-        if isinstance(val, str) and val:
-            return val
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "card_ref",
-            "selected_ref",
-            "selected_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected a single non-empty ref for {field_name}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name,
+        ('target_ref', 'object_ref', 'card_ref', 'selected_ref', 'selected_refs', 'refs', 'value', 'choice'),
+        non_empty=True, error_template='Expected a single non-empty ref for {field}',
     )
 
 

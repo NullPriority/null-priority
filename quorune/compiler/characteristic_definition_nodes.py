@@ -161,7 +161,6 @@ def characteristic_definition_keyword_node(
                 blockers=(family.handler_id,),
             ),
         )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="static_ability",

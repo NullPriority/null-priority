@@ -47,7 +47,6 @@ def blocked_damage_grant_nodes(*, record, face_id, node_id, line, material_line,
     result = damage_window()
     registry_scope = dict(capability_registry=capability_registry, capability_profile=capability_profile)
     gate = explicit_capabilities_gate(window_dependencies(result), **registry_scope)
-    closure = gate.closure
     child = OracleNode(
         node_id=node_id + ":granted", kind="triggered_ability", text=quoted, span=child_span,
         active_zone="battlefield", event="damage.dealt.self", event_condition=damage_condition(),

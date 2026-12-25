@@ -19,7 +19,6 @@ def compile_counter_power_tax_face(*, record, face_id, face_name, oracle_text, m
     span = SourceSpan(first.start, last.end, first.line)
     blockers = gate.blocked_residuals(residuals, text=oracle_text, span=span,
         reason="Ordered counter growth and the independent optional stack toll require their closed owners",)
-    closure = gate.closure
     node = OracleNode(node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
         active_zone="stack", event="resolve", lowerable=True, exact=not blockers,
         template_id=TEMPLATE, effects=counter_power_tax_effects(), target_schema=counter_power_tax_schema(),

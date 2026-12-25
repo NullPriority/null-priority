@@ -228,7 +228,6 @@ def _reflexive_modal_attack_node(
         if gate.blockers
         else ()
     )
-    closure = gate.closure
     node = OracleNode(
         node_id=node_id,
         kind="triggered_ability",
@@ -270,7 +269,6 @@ def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_regi
     residuals: list[OracleResidual] = []
     gate.blocked_residuals(residuals, text=text, span=span,
         reason="Tapped land entry modes require the committed land and both original tap-state branches")
-    closure = gate.closure
     node = OracleNode(
         node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
         event="permanent.enter", event_condition=tapped_land_entry_modal_condition(),
@@ -304,7 +302,6 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
     residuals: list[OracleResidual] = []
     gate.blocked_residuals(residuals, text=text, span=span,
         reason="Both announcement events require the exact damage and chosen exile modes")
-    closure = gate.closure
     node = OracleNode(
         node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
         event="creature.attacks", event_condition=attack_or_opponent_spell_target_modal_condition(),

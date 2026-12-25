@@ -57,6 +57,7 @@ from quorune.rules.thousand_moons_smithy import (
 from quorune.util import normalize_mana_bundle
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from capability_registry_support import registry_appending_fragment
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,16 +80,7 @@ def _strip_cap_and_dependents(raw: dict, cap_id: str) -> dict:
 
 
 def _registry_with_smithy_back_fragment() -> CapabilityRegistry:
-    raw_base = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
-    raw_frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    existing_ids = {entry["id"] for entry in raw_base["capabilities"]}
-    extra = [entry for entry in raw_frag["capabilities"] if entry["id"] not in existing_ids]
-    raw_base["capabilities"] = [*raw_base["capabilities"], *extra]
-    reg = CapabilityRegistry(raw_base)
-    # Simulate promoted evidence index so compilation checks the full capability closure
-    # without modifying capability-registry.json or capability-evidence.json.
-    reg._evidence_fingerprint = load_default_capability_registry().evidence_fingerprint
-    return reg
+    return registry_appending_fragment(FRAGMENT_PATH, registry_path=ROOT / "quorune" / "rules" / "capability-registry.json")
 
 
 def _make_cast_event(

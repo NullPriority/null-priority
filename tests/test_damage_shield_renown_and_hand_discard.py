@@ -7,25 +7,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import atexit
-from tempfile import TemporaryDirectory
-from scripts.build_test_database import build_fixture_database
-
-_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
-_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
-_RECOVERY_DB_PATH: Path | None = None
 
 
-def _open_recovery_db() -> CardDatabase:
-    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
-    if _RECOVERY_DB_PATH is None:
-        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
-        atexit.register(_RECOVERY_TMPDIR.cleanup)
-        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
-        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
-    db = CardDatabase(_RECOVERY_DB_PATH)
-    atexit.register(db.close)
-    return db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
@@ -57,6 +40,7 @@ from quorune.semantic_runtime.damage_shield_renown_and_hand_discard import (
     NightsnareIntent,
     execute_damage_shield_renown_and_hand_discard_intent,
 )
+from session_fixture_support import open_recovery_db as _open_recovery_db
 
 ROOT = Path(__file__).resolve().parents[1]
 

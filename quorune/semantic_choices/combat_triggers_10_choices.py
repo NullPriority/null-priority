@@ -149,8 +149,8 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
 
 
 from .semantic_choice_helpers_01 import (
+    shared_extract_flat_str_for_keys, shared_extract_single_ref_for_keys,
     shared_parse_selected_triples as _parse_selected,
-    shared_extract_flat_str_for_keys,
 )
 
 
@@ -693,16 +693,9 @@ def _extract_scalar(response: Any, field_name: str) -> str:
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "selected_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected single ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('target_ref', 'selected_ref', 'ref', 'value', 'choice'),
+        error_template="Expected single ref response for '{field}', got {type}",
     )
 
 

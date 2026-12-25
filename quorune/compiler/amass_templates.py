@@ -98,7 +98,6 @@ def compile_amass_then_hexproof_face(*, face_id, face_name, oracle_text, materia
         residuals, text=oracle_text, span=span,
         reason="Amass and hexproof require their joint resolution authority",
     )
-    closure = gate.closure
     node = OracleNode(node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
         active_zone="stack", event="resolve", effects=effects, mechanics=AMASS_HEXPROOF_MECHANICS,
         template_id=AMASS_THEN_HEXPROOF_TEMPLATE, lowerable=True, exact=not residual_ids,

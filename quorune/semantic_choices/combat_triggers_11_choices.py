@@ -130,8 +130,7 @@ from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys,
-    shared_extract_single_for_keys,
+    shared_extract_flat_str_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
 )
 
 
@@ -550,15 +549,10 @@ P2_B3_38_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_50_choices ===
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "decision", "option"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported scalar response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'decision', 'option'), recursive=True, allow_single_seq=True,
+        error_template='Unsupported scalar response: {type}',
+    )
 
 
 @dataclass(frozen=True)

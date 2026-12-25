@@ -26,7 +26,6 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.control_effects import synchronize_control_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.fixed_token_production import FOOD_TOKEN_CHARACTERISTICS
 from quorune.model import CardInstance, GameConfig, StackItem
@@ -54,18 +53,11 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     execute_p2_b3_12_intent,
 )
 from quorune.token_creation import create_tokens
+from session_fixture_support import make_filler_deck as _make_deck
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_12.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_72.json"
-
-
-def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
-    return DeckDefinition(
-        name,
-        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
-        [commander_name],
-    )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:

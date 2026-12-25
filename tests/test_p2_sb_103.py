@@ -68,17 +68,12 @@ from quorune.semantic_runtime.tokens_counters_16_runtime import (
     has_cryptic_pursuit_cast_permission,
 )
 from quorune.semantics import SemanticRegistry
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_43.json"
 _TARGET_ORACLE_IDS = (CONTRACTUAL_SAFEGUARD_ORACLE_ID, CRYPTIC_PURSUIT_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _build_engine(

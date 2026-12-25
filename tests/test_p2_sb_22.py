@@ -101,6 +101,7 @@ from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from session_fixture_support import add_engine_card
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -131,12 +132,6 @@ def _resolve_test_method(dotted: str):
             obj = getattr(obj, attr)
         return obj
     raise ImportError(dotted)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb22_program(prog) -> bool:

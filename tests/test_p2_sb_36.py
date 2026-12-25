@@ -71,18 +71,13 @@ from quorune.suspend import (
     suspended_card_spec,
 )
 from quorune.trigger_processing import begin_pending_trigger_batch
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_36.json"
 
 _TARGET_ORACLE_IDS = (CHARNEL_ORACLE_ID, WATCHER_ORACLE_ID, DINOSAURS_ORACLE_ID)
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb36_program(prog) -> bool:

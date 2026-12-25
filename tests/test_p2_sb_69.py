@@ -62,6 +62,7 @@ from quorune.semantic_runtime.damage_removal_04_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -88,12 +89,6 @@ _FOREST = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
 _ISLAND = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 _DRUDGE_SKELETONS = "c180ed02-07f4-4538-9bea-8c249234a8e2"
 _ELITE_VANGUARD = "b3b9a87d-cb95-435c-90b6-037406cab32e"
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb69_program(prog) -> bool:

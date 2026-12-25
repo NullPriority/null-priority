@@ -6,6 +6,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration, tapProgress, type T
 import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
 
 import { claimShift, positionLabels, projectedShift, type Anchor } from "../motion/useTapLabels";
+import { prefersReducedMotion, reducedMotionQuery } from "../../reducedMotion";
 
 type Track = { anchor?: Anchor; turning: boolean; from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
 type Presented = { motion?: BoardMotion; layout: BoardLayout; size: Size; perspective?: boolean };
@@ -53,7 +54,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
 
   useLayoutEffect(() => {
     if (!owner) return;
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     function clear() {
       previous.current = undefined;
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to, track);
@@ -79,7 +80,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     const continuous = old?.motion && motion && old.motion.scope === motion.scope
       && (!advance || consecutiveMotion(old.motion, motion))
       && old.size.width === size.width && old.size.height === size.height && old.perspective === perspective
-      && owner.document.visibilityState === "visible" && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      && owner.document.visibilityState === "visible" && !prefersReducedMotion(owner);
     if (!continuous) {
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to, track);
       tracks.current.clear();

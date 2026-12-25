@@ -34,7 +34,6 @@ def printed_phasing_keyword_node(
         residuals, kind="dependency_contract" if ordinary else "keyword_grammar",
         text=line, span=span, reason="Phasing requires its live untap lifecycle owner", blockers=blockers,
     ),) if blockers else ()
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="keyword_ability", text=line, span=span,
         active_zone="battlefield", event=PHASING_EVENT, lowerable=ordinary,

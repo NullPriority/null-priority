@@ -1,12 +1,13 @@
 import type {Landing} from "./landingWeight";
 import styles from "./touchdown.module.css";
+import { prefersReducedMotion } from "../../reducedMotion";
 
 const shakes=new WeakMap<HTMLElement,Animation>();
 const noise=(n:number)=>{const x=Math.sin(n*137.201)*34578.7;return x-Math.floor(x)};
 export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:string,power:Landing,matrix?:string,
   finished?: (cancel: () => void) => void){
   const doc=layer.ownerDocument,owner=doc.defaultView!;
-  if(doc.hidden||owner.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  if(doc.hidden||prefersReducedMotion(owner))return;
   const field=root.getBoundingClientRect(),x=slot.left-field.left,y=slot.top-field.top;
   const stage=doc.createElement("div");
   const width=slot.width,height=slot.height,land=power.kind==="land";

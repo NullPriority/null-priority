@@ -78,6 +78,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import choice_source_binding
+from .semantic_choice_helpers_01 import shared_extract_scalar_for_keys, shared_extract_single_ref_for_keys
 
 
 # === p2_b4_36_choices ===
@@ -330,17 +331,7 @@ P2_B4_36_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_28_choices ===
 def _extract_scalar(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "mode", "action"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(
-        f"Unsupported scalar response for {field_name}: {type(response).__name__}"
-    )
+    return shared_extract_scalar_for_keys(response, field_name, ('value', 'choice', 'option', 'mode', 'action'))
 
 
 @dataclass(frozen=True)
@@ -674,22 +665,10 @@ P2_B6_28_CHOICE_HANDLERS = (
 
 # === p2_b7_42_choices ===
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        if len(response) != 1 or not isinstance(response[0], str):
-            raise SemanticChoiceError(
-                f"Expected a single string ref for '{field_name}', got {response!r}"
-            )
-        return response[0].strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "value", "choice"):
-            if key in response:
-                return _extract_single_ref(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected ref response for '{field_name}', got {type(response).__name__}"
+    return shared_extract_single_ref_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'value', 'choice'), allow_none=True, strip=True,
+        list_error="Expected a single string ref for '{field}', got {response!r}",
+        error_template="Expected ref response for '{field}', got {type}",
     )
 
 

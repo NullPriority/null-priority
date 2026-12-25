@@ -50,7 +50,6 @@ def _limited_life_gain_counter_node(line, material_line, arguments):
     span = arguments["span"]
     residual_ids = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
         reason="The optional counter result requires its life-gain amount and once-per-turn usage",)
-    closure = gate.closure
     return OracleNode(
         node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="life.gained", event_condition=CONDITION,
@@ -79,7 +78,6 @@ def _limited_mill_token_node(line, material_line, arguments):
     span = arguments["span"]
     pending = gate.blocked_residuals(arguments["residuals"], text=line, span=span,
         reason="The optional tokens require the sealed Mill total and once-per-turn result authority",)
-    closure = gate.closure
     return OracleNode(
         node_id=arguments["node_id"], kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=MILL_EVENT, event_condition=committed_mill_trigger_condition(),
@@ -216,7 +214,6 @@ def _graveyard_entry_copy_trigger(line, body, arguments):
         residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line,
             span=arguments["span"], reason="Grouped entry copying requires its complete typed trigger",
             blockers=gate.blockers),)
-    closure = gate.closure
     return OracleNode(node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"],
         active_zone="battlefield", event="permanent.enter", lowerable=True, exact=not gate.blockers,
         template_id="grouped-graveyard-creature-entry-copy-v1", effects=effects,
@@ -240,7 +237,6 @@ def _graveyard_departure_draw_node(line, body, arguments):
     residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line, span=arguments["span"],
         reason="Own-turn graveyard departure draw requires the public lookback, use-limit and private draw owners",
         blockers=gate.blockers),) if gate.blockers else ()
-    closure = gate.closure
     return OracleNode(
         node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"], active_zone="battlefield",
         event=GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, lowerable=True, exact=not gate.blockers,

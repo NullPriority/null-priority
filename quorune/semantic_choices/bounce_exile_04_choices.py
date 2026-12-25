@@ -60,7 +60,10 @@ from .model import (
     ObjectChoice,
     SemanticChoiceRequest,
 )
-from .semantic_choice_helpers_01 import shared_extract_selected_refs_895a3c83 as _extract_selected_refs
+from .semantic_choice_helpers_01 import (
+    shared_extract_first_stripped_ref_for_keys,
+    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
+)
 from ..semantic_runtime.bounce_exile_gnashing_thranduil_runtime import (
     GNASHING_CAPABILITY,
     GNASHING_HANDLER_ID,
@@ -749,36 +752,9 @@ P2_B4_20_CHOICE_HANDLERS = (
 
 # === p2_b5_12_choices ===
 def _extract_single_ref(response: Any, field_name: str = "target_ref") -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            val = _extract_single_ref(item, field_name)
-            if val:
-                return val
-        return ""
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_stack_ref",
-            "target_ref",
-            "target_player",
-            "selected_ref",
-            "chosen_ref",
-            "ref",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        for key in ("target_refs", "selected_refs", "chosen_refs", "refs"):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-        if response.get("decline") is True or response.get("skip") is True:
-            return ""
-        return ""
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_first_stripped_ref_for_keys(
+        response, field_name,
+        ('target_stack_ref', 'target_ref', 'target_player', 'selected_ref', 'chosen_ref', 'ref'),
     )
 
 

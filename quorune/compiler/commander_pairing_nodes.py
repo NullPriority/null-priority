@@ -71,7 +71,6 @@ def commander_pairing_keyword_node(
             ),
         )
     )
-    closure = gate.closure
     partner = partner_with_spec_for_material_line(material_line)
     handlers = (
         (
@@ -179,7 +178,6 @@ def partner_with_keyword_nodes(
             ),
         )
     )
-    closure = gate.closure
     search = OracleNode(
         node_id=f"{node_id}:search",
         kind="triggered_ability",

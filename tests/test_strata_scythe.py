@@ -35,10 +35,7 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
     strata_scythe_matching_land_count,
 )
 from common import resolve_pinned_card_db
-from capability_registry_fixture import (
-    without_capabilities_normalizing_dependencies,
-)
-from capability_registry_support import registry_with_fragment_caps_from_path
+from capability_registry_support import registry_with_fragment_caps_from_path, registry_without_caps
 
 STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 
@@ -52,10 +49,7 @@ def _load_raw_registry() -> dict:
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    removed = set(cap_ids)
-    return without_capabilities_normalizing_dependencies(
-        base, _load_raw_registry(), removed, registry_type=CapabilityRegistry,
-    )
+    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
 
 
 _TEST_TYPE_LINES: dict[str, str] = {}

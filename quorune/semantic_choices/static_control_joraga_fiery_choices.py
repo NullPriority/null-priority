@@ -46,37 +46,15 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
+from .semantic_choice_helpers_01 import shared_extract_single_ref_for_keys
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        raise SemanticChoiceError("Expected at most one reference")
-    if isinstance(response, Mapping):
-        for key in (
-            *field_names,
-            "target_ref",
-            "object_ref",
-            "creature_ref",
-            "equipment_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-            "target",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], *field_names)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+    return shared_extract_single_ref_for_keys(
+        response, field_names,
+        ('target_ref', 'object_ref', 'creature_ref', 'equipment_ref', 'selected_ref', 'selected_refs', 'target_refs', 'refs', 'value', 'choice', 'target'),
+        allow_none=True, allow_empty_list=True, list_error='Expected at most one reference',
+    )
 
 
 def _actor_from_effect(effect: Mapping[str, Any], context: Any = None) -> str:

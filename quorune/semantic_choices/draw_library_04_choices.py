@@ -64,7 +64,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
+from .semantic_choice_helpers_01 import (
+    shared_extract_optional_ref_strict_for_keys, shared_extract_scalar_for_keys,
+    shared_extract_str_01e289f5 as _extract_str,
+)
 from ..semantic_runtime.draw_library_10_runtime import (
     AETHER_GUST_CAPABILITY,
     AETHER_GUST_HANDLER_ID,
@@ -943,36 +946,17 @@ from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] or None
-        raise SemanticChoiceError(
-            f"Expected at most one ref for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected optional ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'), raise_on_bad_list=True,
+        list_error="Expected at most one ref for '{field}', got {response!r}",
+        error_template="Expected optional ref for '{field}', got {response!r}",
     )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "position"):
-            if key in response:
-                return _extract_scalar_value(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'position'), recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

@@ -19,6 +19,7 @@ from ..madness import (
 )
 from ..rules.capabilities import CapabilityRegistry
 from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_keyword_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 
 
@@ -122,25 +123,16 @@ def madness_keyword_nodes(
         "capability_profile": capability_profile,
         "residuals": residuals,
     }
-    replacement_gate, replacement_residuals = _madness_dependency_gate(
-        replacement_dependencies,
-        reason="Madness discard replacement lacks trusted capability closure",
-        **gate_context,
-    )
-    trigger_gate, trigger_residuals = _madness_dependency_gate(
-        trigger_dependencies,
-        reason="Madness cast trigger lacks trusted capability closure",
-        **gate_context,
-    )
-    replacement = OracleNode(
+    replacement = build_gated_keyword_node(
         node_id=f"{node_id}:replacement",
-        kind="keyword_ability",
-        text=line,
+        line=line,
         span=span,
-        active_zone="all",
+        dependencies=replacement_dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason="Madness discard replacement lacks trusted capability closure",
         event=MADNESS_REPLACEMENT_EVENT,
-        lowerable=True,
-        exact=not replacement_residuals,
         template_id=MADNESS_REPLACEMENT_TEMPLATE_ID,
         handlers=(madness_replacement_handler_descriptor(spec),),
         runtime_coverage=(
@@ -149,8 +141,12 @@ def madness_keyword_nodes(
             CURRENT_ABILITY_FRAGMENT_COVERAGE,
         ),
         mechanics=("madness", "typed-discard-cause"),
-        residual_ids=replacement_residuals,
-        **replacement_gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
+    )
+    trigger_gate, trigger_residuals = _madness_dependency_gate(
+        trigger_dependencies,
+        reason="Madness cast trigger lacks trusted capability closure",
+        **gate_context,
     )
     trigger = OracleNode(
         node_id=f"{node_id}:trigger",

@@ -805,23 +805,17 @@ P2_B3_30_CHOICE_HANDLERS: tuple[Any, ...] = (MuzzioLookXChoiceHandler(),)
 
 
 # === p2_b5_02_choices ===
-from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_bool_for_keys, shared_extract_optional_ref_with_card_alias as _extract_optional_ref,
+)
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        low = response.strip().lower()
-        if low in ("true", "yes", "1", "top", "library_top"):
-            return True
-        if low in ("false", "no", "0", "hand", "bottom"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "put_on_top", "choice", "value", "destination"):
-            if key in response:
-                return _extract_bool(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported boolean response: {response!r}")
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'put_on_top', 'choice', 'value', 'destination'),
+        true_tokens=('true', 'yes', '1', 'top', 'library_top'),
+        false_tokens=('false', 'no', '0', 'hand', 'bottom'),
+    )
 
 
 # ---------------------------------------------------------------------------

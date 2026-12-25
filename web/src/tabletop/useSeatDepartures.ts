@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import type { BoardMotion } from "./motion/planCues";
 import type { SceneSeat } from "./scene/boardLayout";
 import { acceptedSeatDepartures } from "./seatDeparture";
+import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 
 type PublicSeat = Pick<SceneSeat, "id" | "name" | "accent">;
 type Presented = { motion: BoardMotion; seats: PublicSeat[]; local: string };
@@ -29,7 +30,7 @@ export function useSeatDepartures(
     if (!root || !owner) return;
     const document = owner.document;
     const shell = root.closest(".game-shell");
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     function rememberFocus(event: FocusEvent) {
       const target = event.target;
       if (!(target instanceof HTMLElement) || !shell?.contains(target)) {
@@ -95,7 +96,7 @@ export function useSeatDepartures(
         (next || root.querySelector<HTMLSelectElement>(".spectator-board-view select") || root).focus({ preventScroll: true });
       }
     }
-    if (!motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!motionEnabled || prefersReducedMotion(owner)) return;
 
     const order = retiring?.order ?? old.seats.map(seat => seat.id);
     setRetiring({ seats: [...prior, ...departed], order, local: retiring?.local ?? old.local });

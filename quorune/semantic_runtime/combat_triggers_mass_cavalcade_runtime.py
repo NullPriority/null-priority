@@ -70,14 +70,11 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
+from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
 
 
 def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _subtypes, _supertypes = type_parts(tl)
-    return frozenset(types)
+    return shared_card_types_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def _is_creature_or_planeswalker(host_or_query: Any, card: Any) -> bool:

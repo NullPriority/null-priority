@@ -100,6 +100,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -108,12 +109,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_35.json"
 _TARGET_ORACLE_IDS = (BILL_POTTS_ORACLE_ID, CLARA_OSWALD_ORACLE_ID, IAN_CHESTERTON_ORACLE_ID)
 _DOCTOR_NAME = "The Eighth Doctor"
 _SAGA_NAME = "The Birth of Meletis"  # Enchantment — Saga, {1}{W}
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb35_program(prog) -> bool:

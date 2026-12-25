@@ -6,8 +6,7 @@ from ..rules.attachment_actions import fixed_equip_ability_spec
 from ..semantic_runtime.activated_abilities import activated_ability_catalog_descriptor
 from .activated_ability_catalog import specialize_compiled_activation_costs
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities, parse_compiled_activated_abilities
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_activated_node
 
 
 def is_closed_nonmana_equip_program(program):
@@ -55,17 +54,19 @@ def fixed_nonmana_equip_keyword_node(*, record, node_id, line, material_line, sp
         return None
     from dataclasses import replace
     ability = replace(abilities[0], ability_id=f'ab{span.line}', line_index=span.line-1)
-    gate = explicit_capabilities_gate((spec.capability_id,
-        'attachment.action.fixed_source', 'target.revalidate_resolution',
-        *activated_ability_cost_capabilities(ability)), capability_registry=capability_registry,
-        capability_profile=capability_profile)
-    ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason='Catalog Equip requires its complete cost and attachment closure',)
-    return OracleNode(node_id=node_id, kind='activated_ability', text=line, span=span,
-        active_zone='battlefield', event='activate', lowerable=True, exact=not ids,
+    return build_gated_activated_node(
+        node_id=node_id,line=line,span=span,
+        dependencies=(spec.capability_id,
+            'attachment.action.fixed_source', 'target.revalidate_resolution',
+            *activated_ability_cost_capabilities(ability)),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason='Catalog Equip requires its complete cost and attachment closure',
         template_id=('fixed-nonmana-equip-activation-v1' if spec.nonmana else 'fixed-priced-equip-activation-v1'),
         cost=activated_ability_cost(ability),
         effects=({'op':'attach','equipment':'$source.zone_object','creature':'$target.0','reason':'Equip'},),
         handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
-        target_schema=dict(spec.target_schema), mechanics=mechanics, residual_ids=ids,
-        **gate.node_capabilities(closure_is_not_none=True),)
+        target_schema=dict(spec.target_schema),mechanics=mechanics,
+        closure_is_not_none=True,
+    )

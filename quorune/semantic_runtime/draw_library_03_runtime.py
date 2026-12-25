@@ -94,6 +94,7 @@ P2_B2_21_OPS: frozenset[str] = frozenset({
 
 
 from .semantic_runtime_helpers_03 import shared_require_matching_resolving_item as _require_resolving_item
+from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 
@@ -894,11 +895,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in {t.lower() for t in types}
+    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:

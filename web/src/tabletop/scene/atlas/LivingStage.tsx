@@ -15,6 +15,7 @@ import {disposeRelic} from "./RelicStage";
 import {crossedBambooStop,crossedStop} from "./bambooClock";
 import {oreRail} from "./oreRail";
 import type {LivingCue,LivingSet} from "./livingTypes";
+import { useReducedMotionQuery } from "../../../reducedMotion";
 
 type Props = {world:World; layout:BoardLayout; size:Size; perspective:boolean; enabled:boolean; motion?:BoardMotion};
 function assemble(world:World, span:number, heading:number) {
@@ -40,7 +41,7 @@ export function LivingStage({world,layout,size,perspective,enabled,motion}:Props
   const canvas = useThree(s=>s.gl.domElement);
   const invalidate = useThree(s=>s.invalidate);
   const owner = canvas.ownerDocument.defaultView!;
-  const media = useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media = useReducedMotionQuery(owner);
   const place = useMemo(()=>livingPlacement(layout,size,perspective,bothBanks(world)),[layout,size,perspective,world]);
   const visible = !!place;
   const span=place && (bothBanks(world) || (world==="forge" && layout.guides.some(g=>g.river))) ? place.center[0]*2/place.unit : 0;

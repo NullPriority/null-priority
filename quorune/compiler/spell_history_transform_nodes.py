@@ -83,7 +83,6 @@ def previous_turn_transform_trigger_node(
             ),
         )
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="triggered_ability",

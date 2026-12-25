@@ -89,6 +89,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_discovery import additional_trigger_count
 from quorune.zone_transitions import ZoneTransitionOwner
 from session_fixture_support import resolve_until_choice_or_clear as _resolve_all_stack
+from tests.capability_registry_support import integrated_registry as _integrated_registry
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -103,12 +104,6 @@ _STATIC_HANDLER_IDS = frozenset({
     OBSCURING_AETHER_COST_HANDLER_ID,
     PANOPTIC_PROJEKTOR_MULTIPLIER_HANDLER_ID,
 })
-
-
-def _integrated_registry() -> CapabilityRegistry:
-    """Use the integrated registry with its real dependencies and evidence."""
-    from quorune.rules.capabilities import load_default_capability_registry
-    return load_default_capability_registry()
 
 
 def _is_sb21_program(prog: SemanticProgram) -> bool:

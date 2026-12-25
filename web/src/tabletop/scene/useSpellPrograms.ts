@@ -10,6 +10,7 @@ import { streakFragment, streakVertex } from "./arrivalShaders";
 import { growthProgram } from "./ImpactGrowth";
 import { impactProgram } from "./ManaImpact";
 import { arrivalProgram } from "./ArrivalEffects";
+import { reducedMotionQuery } from "../../reducedMotion";
 
 // Compile only static shader variants, never prints, without a draw or a
 // frame subscription. Arrival / visitor materials can be used on the first
@@ -30,7 +31,7 @@ function useIdlePrograms(enabled: boolean, family: "arrival" | "spell") {
     if (!enabled || retained.current) return;
     const owner = gl.domElement.ownerDocument.defaultView;
     if (!owner?.requestIdleCallback || !gl.extensions.has("KHR_parallel_shader_compile")) return;
-    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(owner);
     if (owner.document.hidden || media.matches) return;
     let idle = 0, retries = 0;
     function prepare(time: IdleDeadline) {

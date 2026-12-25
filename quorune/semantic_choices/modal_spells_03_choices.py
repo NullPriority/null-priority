@@ -724,20 +724,15 @@ P2_B3_49_CHOICE_HANDLERS = (
 
 # === p2_b5_41_choices ===
 from .semantic_choice_helpers_01 import (
-    shared_extract_single_ref_object_selected as _extract_single_ref,
+    shared_extract_scalar_for_keys, shared_extract_single_ref_object_selected as _extract_single_ref,
 )
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option", "target_player", "player"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option', 'target_player', 'player'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 def _token_followup(

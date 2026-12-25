@@ -120,7 +120,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import capability_choice_context
 from .model import choice_source_binding
-from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_01 import shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys
 
 
 # === p2_b1_25_choices ===
@@ -1036,26 +1036,11 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        if not all(isinstance(r, str) for r in response):
-            raise SemanticChoiceError("Target list must contain only strings")
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "creature_refs",
-            "refs",
-            "value",
-            "choice",
-            "targets",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name,
+        ('target_refs', 'selected_refs', 'creature_refs', 'refs', 'value', 'choice', 'targets'), allow_none=False,
+        entry_error='Target list must contain only strings',
+    )
 
 
 @dataclass(frozen=True)

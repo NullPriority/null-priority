@@ -24,7 +24,6 @@ def face_compiler(fallback,source):
         gate=explicit_capabilities_gate(MILL_DEPS,capability_registry=args['capability_registry'],capability_profile=args['capability_profile'])
         residual=(append_residual(args['residuals'],kind='dependency_contract',text=args['line'],span=args['span'],
             reason='The Temur branch requires its entry choice and targeted mill',blockers=gate.blockers),) if gate.blockers else ()
-        closure=gate.closure
         return OracleNode(node_id=args['node_id'],kind='triggered_ability',text=args['line'],span=args['span'],
             active_zone='battlefield',event='spell.cast',event_condition=condition(),effects=(mill(),),target_schema=target(),
             lowerable=True,exact=not residual,template_id='faction-temur-cast-target-mill-v1',

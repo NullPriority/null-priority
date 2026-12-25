@@ -895,25 +895,17 @@ P2_B4_09_CHOICE_HANDLERS = (
 
 
 # === p2_b7_30_choices ===
-from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .semantic_choice_helpers_01 import (
+    shared_extract_bool_for_keys, shared_extract_string_ref_tuple as _extract_ref_tuple,
+)
 from .model import choice_source_binding
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in ("pay", "yes", "true", "1"):
-            return True
-        if norm in ("decline", "no", "false", "0"):
-            return False
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_bool(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected pay/decline choice for '{field_name}', got {response!r}"
+    return shared_extract_bool_for_keys(
+        response, (field_name, 'value', 'choice', 'selected'), true_tokens=('pay', 'yes', 'true', '1'),
+        false_tokens=('decline', 'no', 'false', '0'),
+        error_template="Expected pay/decline choice for '{field}', got {response!r}", field_name=field_name,
     )
 
 

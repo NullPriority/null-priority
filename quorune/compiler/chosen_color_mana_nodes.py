@@ -5,8 +5,7 @@ from __future__ import annotations
 from ..chosen_color_mana_abilities import compile_chosen_color_activated_mana_ability, chosen_color_mana_handler_descriptor
 from ..chosen_color_mana_model import CHOSEN_COLOR_MANA_CAPABILITY
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode
+from .gated_node import build_gated_mana_node
 
 
 def chosen_color_activated_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
@@ -20,12 +19,22 @@ def chosen_color_activated_mana_node(ability, node_id, line, span, capability_re
 
     note = (NOTED_MANA_CAPABILITY,) if spec.output.schema_version == NOTED_MANA_OUTPUT_VERSION else ()
     spend = decode_mana_spend_rule(spec.output.restriction)
-    gate = explicit_capabilities_gate((CHOSEN_COLOR_MANA_CAPABILITY, *note, *activated_ability_cost_capabilities(ability),
-                                      *(spend.capability_dependencies if spend is not None else ())),
-        capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
-        reason='Source chosen-color mana lacks trusted output/cost ownership',)
-    return ability, OracleNode(node_id=node_id, kind='mana_ability', text=line, span=span, active_zone='battlefield', event='activate',
-        lowerable=True, exact=not gate.blockers, template_id='activated-mana-source-chosen-color-v1', cost=activated_ability_cost(ability),
-        handlers=(chosen_color_mana_handler_descriptor(spec),), mechanics=(), residual_ids=residual_ids,
-        **gate.node_capabilities(),)
+    return ability, build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=(
+            CHOSEN_COLOR_MANA_CAPABILITY,
+            *note,
+            *activated_ability_cost_capabilities(ability),
+            *(spend.capability_dependencies if spend is not None else ()),
+        ),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
+        reason='Source chosen-color mana lacks trusted output/cost ownership',
+        template_id='activated-mana-source-chosen-color-v1',
+        cost=activated_ability_cost(ability),
+        handlers=(chosen_color_mana_handler_descriptor(spec),),
+        exact_uses_blockers=True,
+    )

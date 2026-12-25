@@ -79,7 +79,6 @@ def compile_umaro_faces(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        closure = gate.closure
         span = SourceSpan(
             target_slice[0].span.start,
             target_slice[-1].span.end,

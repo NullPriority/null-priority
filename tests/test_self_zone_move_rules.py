@@ -45,6 +45,7 @@ from quorune.semantic_runtime.self_zone_move import (
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from capability_registry_support import load_trusted_registry
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -55,12 +56,7 @@ INTERACTION_FIXTURE_PATH = (
 
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
-    registry = CapabilityRegistry(
-        value
-        or read_capability_registry_document(REGISTRY_PATH)
-    )
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(value, registry_path=REGISTRY_PATH)
 
 
 def fixture_card(

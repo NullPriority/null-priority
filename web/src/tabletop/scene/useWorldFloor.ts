@@ -13,6 +13,7 @@ import { cachedPigment, materialWidth, requestPigment, type Pigment } from "./te
 import { pigment } from "./baseGrain";
 import { retainTerrain } from "./TerrainBridge";
 import { rgbaTextureBytes } from "./cardTextures";
+import { prefersReducedMotion, useReducedMotionQuery } from "../../reducedMotion";
 
 // GPU resources belong to the renderer that created them, even if
 // another window has the same world selected.
@@ -68,7 +69,7 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
   const camera=useThree(s=>s.camera);
   const canvas=useThree(s=>s.gl.domElement);
   const owner=canvas.ownerDocument.defaultView!;
-  const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
+  const media=useReducedMotionQuery(owner);
   const width=materialWidth(size.width);
   const {map:image, size:paintWidth}=useTerrainMaterial(world,width,owner);
   const active=Boolean(world&&image);
@@ -175,7 +176,7 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
   useLayoutEffect(()=>{
     const changed=lastTurn.current!=null && turn!=null && turn>lastTurn.current;
     lastTurn.current=turn;
-    if(!changed||!active||!motion||owner.document.hidden||owner.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    if(!changed||!active||!motion||owner.document.hidden||prefersReducedMotion(owner))return;
     if(clock.current && (splash.current.edge||splash.current.ambient) && splash.current.t<1)return;
     const edge = world && turn!=null && !["maple","eclipse","storm","glacier","orrery","forge","library","clock"].includes(world) ?
       quietEdge(layout,size,turn,camera.type==="PerspectiveCamera",canvas) : undefined;

@@ -108,6 +108,7 @@ from .semantic_runtime_helpers_01 import shared_state_cards_list_tuple as _iter_
 
 
 from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as _card_type_parts
+from .semantic_runtime_helpers_05 import shared_current_combat_id
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
@@ -166,17 +167,7 @@ def _current_turn_sequence(host_or_query: Any, fallback: int | None = None) -> i
 
 
 def _current_combat_id(host_or_query: Any, fallback: str = "") -> str:
-    if fallback:
-        return str(fallback)
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return "combat-0"
-    turn_seq = _current_turn_sequence(host_or_query)
-    phase = str(getattr(state, "phase", "") or "combat")
-    combat_index = getattr(state, "combat_index", None)
-    if isinstance(combat_index, int) and not isinstance(combat_index, bool):
-        return f"t{turn_seq}-c{combat_index}"
-    return f"t{turn_seq}-{phase}"
+    return shared_current_combat_id(host_or_query, fallback, turn_sequence_fn=_current_turn_sequence)
 
 
 def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:

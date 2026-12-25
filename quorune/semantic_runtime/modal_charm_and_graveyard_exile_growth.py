@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import card_has_semantic_capability, SemanticNodeError
-from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
+from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_player_is_targetable_by_shroud_hexproof
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
@@ -215,20 +215,7 @@ from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_g
 
 
 def _player_is_targetable_by(host_or_query: Any, controller: str, seat: str) -> bool:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return False
-    pstate = (getattr(state, "players", None) or {}).get(seat)
-    if pstate is None:
-        return False
-    stats = getattr(pstate, "stats", None) or {}
-    if bool(stats.get("shroud")) or bool(getattr(pstate, "shroud", False)):
-        return False
-    if seat != controller and (
-        bool(stats.get("hexproof")) or bool(getattr(pstate, "hexproof", False))
-    ):
-        return False
-    return True
+    return shared_player_is_targetable_by_shroud_hexproof(host_or_query, controller, seat)
 
 
 from .semantic_runtime_helpers_04 import shared_legal_opponent_seats as _shared_legal_opponent_seats

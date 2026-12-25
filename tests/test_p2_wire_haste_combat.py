@@ -6,7 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import sqlite3
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -14,6 +13,7 @@ from quorune.compiler.p2_face_registry import (
     discover_p2_face_handlers,
     reset_p2_face_registry_cache,
 )
+from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
 # Constants migrated from retired quorune.compiler.p2_wire_haste_combat to p2_wire_specs/sb_3.json.
 CAP_CHAOS_DRAGON = 'trigger.combat_begin.each_player_d20_highest_opponent_cant_attack'
 CAP_CLOUD_EX_SOLDIER = 'trigger.attack.draw_per_equipped_attacker_power_threshold_treasures'
@@ -217,25 +217,8 @@ def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegi
     return stripped
 
 
-def _all_blockers(card_ir: object) -> set[str]:
-    return {
-        blocker
-        for residual in card_ir.material_residuals  # type: ignore[attr-defined]
-        for blocker in residual.blockers
-    }
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
-    conn = sqlite3.connect(f"file:{PINNED_DB}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
-    try:
-        rows = conn.execute(
-            "SELECT id, published_at, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published_at, id",
-            (oracle_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-    finally:
-        conn.close()
+    return fetch_rulings(PINNED_DB, oracle_id, read_only=True, order_by="published_at, id")
 
 
 class P2WireHasteCombatTests(unittest.TestCase):

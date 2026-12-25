@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
+from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
 # === p2_b2_15_runtime ===
@@ -746,17 +747,7 @@ def crashing_wave_recorded_x(
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Sorted refs of all creatures on the battlefield."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _is_creature(host_or_query, card):
-            ref = str(getattr(card, "ref", "") or "")
-            if ref and ref not in refs:
-                refs.append(ref)
-    return tuple(sorted(refs))
+    return shared_battlefield_creature_refs_from_cards(host_or_query, is_bf_creature_fn=lambda h, c: _on_battlefield(c) and _is_creature(h, c))
 
 
 def legal_tapped_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:

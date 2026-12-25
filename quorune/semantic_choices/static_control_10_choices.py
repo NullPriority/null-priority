@@ -67,6 +67,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
 from .model import require_choice_version
+from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys
 
 
 # === p2_b4_33_choices ===
@@ -497,28 +498,11 @@ P2_B4_33_CHOICE_HANDLERS = (
 
 # === p2_b7_14_choices ===
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0]
-        if len(response) == 1 and response[0] is None:
-            return None
-        raise SemanticChoiceError(
-            f"Expected 0 or 1 object ref for '{field_name}', got {response!r}"
-        )
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_refs", "refs", "values", "value", "choice"):
-            if key in response:
-                return _extract_optional_ref(response[key], field_name)
-        if not response:
-            return None
-    raise SemanticChoiceError(
-        f"Expected optional object ref for '{field_name}', got {response!r}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response, field_name, ('selected_refs', 'refs', 'values', 'value', 'choice'),
+        empty_seq_and_str_as_empty=True, allow_single_none=True, preserve_empty_list_elem=True,
+        return_empty_on_empty_mapping=True, raise_on_bad_list=True,
+        list_error="Expected 0 or 1 object ref for '{field}', got {response!r}",
     )
 
 

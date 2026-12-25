@@ -13,7 +13,6 @@ def opposing_token_copy_node(*, node_id, line, material_line, span, capability_r
                                      capability_profile=capability_profile)
     blockers = gate.blocked_residuals(residuals, text=line, span=span,
         reason="The opposing arrivals require an original once-per-turn and simultaneous tapped copy contract",)
-    closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter", event_condition=rules.condition(), effects=(rules.effect(),),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),

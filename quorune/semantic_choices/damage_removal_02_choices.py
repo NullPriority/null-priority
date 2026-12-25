@@ -67,8 +67,8 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     legal_hand_card_refs,
 )
 from .semantic_choice_helpers_01 import (
+    shared_extract_scalar_for_keys, shared_extract_single_for_keys,
     shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
-    shared_extract_single_for_keys,
 )
 from .model import legal_refs_choice_context
 
@@ -544,15 +544,10 @@ def _extract_single_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "mode", "option"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, str):
-                    return val
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response, field_name, ('value', 'choice', 'mode', 'option'),
+        error_template='Unsupported scalar choice response: {type}',
+    )
 
 
 

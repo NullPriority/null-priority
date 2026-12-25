@@ -39,6 +39,7 @@ from quorune.rules.hand_inspection_capability_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from capability_registry_support import load_trusted_registry
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -46,11 +47,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-hand-inspection-cards.json"
 
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
-    registry = CapabilityRegistry(
-        value or read_capability_registry_document(REGISTRY_PATH)
-    )
-    registry.mark_evidence_verified("0" * 64)
-    return registry
+    return load_trusted_registry(value, registry_path=REGISTRY_PATH)
 
 
 def base_record() -> CardRecord:

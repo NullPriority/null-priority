@@ -35,7 +35,6 @@ def ordinary_saddle_keyword_node(*, node_id, line, material_line, span, mechanic
         capability_registry=capability_registry, capability_profile=capability_profile)
     residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
         reason="Saddle requires its typed payment and designation owner",)
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="activated_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not residual_ids, template_id="ordinary-saddle-activation-v1",

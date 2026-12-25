@@ -11,8 +11,8 @@ from ..rules.player_speed_model import SPEED_CAPABILITY
 from ..semantic_runtime.activated_abilities import activated_ability_catalog_descriptor,ACTIVATED_ABILITY_CATALOG_HANDLER_ID
 from .activated_costs import activated_ability_cost_capabilities
 from .generated_program_identity import generated_ability_id
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .gated_node import build_gated_static_node
+from .ir_model import append_residual
 from .descriptor_template_common import descriptor_envelope
 
 
@@ -52,14 +52,21 @@ def max_speed_nodes(*,record,face_id,node_id,line,material_line,span,source_name
     if not child_id or not parent_id:return None
     scope=StaticComponentScopeSpec(parent_semantic_key=f'{record.oracle_id}:{parent_id}',child_semantic_keys=(f'{record.oracle_id}:{child_id}',),keywords=(),
         applicability=StaticComponentApplicabilitySpec('controller_speed_equals','controller_speed',4))
-    gate=explicit_capabilities_gate(tuple(sorted(caps)),capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=gate.blocked_residuals(residuals,text=line,span=span,reason='Max Speed child requires player speed and its independent inner program.',)
-    parent=OracleNode(node_id=parent_node_id,kind='static_ability',text=line,span=span,active_zone='all',event='characteristics.evaluate',lowerable=True,exact=not ids,template_id='max-speed-component-scope-v1',
+    parent=build_gated_static_node(
+        node_id=parent_node_id,line=line,span=span,
+        dependencies=tuple(sorted(caps)),
+        capability_registry=capability_registry,capability_profile=capability_profile,
+        residuals=residuals,
+        reason='Max Speed child requires player speed and its independent inner program.',
+        active_zone='all',event='characteristics.evaluate',
+        template_id='max-speed-component-scope-v1',
         handlers=(descriptor_envelope(
             STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
             'characteristics.evaluate',
             fragment=ability_fragment_to_dict(scope),
         ),),
-        mechanics=('max speed',),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,**gate.node_capabilities(),)
+        mechanics=('max speed',),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+    )
     child=replace(inner,node_id=node_id+':max-speed-child',text=line,runtime_coverage=tuple(dict.fromkeys((*inner.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))))
     return parent,child

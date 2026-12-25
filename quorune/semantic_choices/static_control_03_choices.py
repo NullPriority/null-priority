@@ -764,37 +764,15 @@ P2_B3_56_CHOICE_HANDLERS = (
 
 # === p2_b5_23_choices ===
 from .semantic_choice_helpers_01 import (
+    shared_extract_coerced_ref_tuple_for_keys,
     shared_extract_first_stripped_ref_decline_first as _extract_single_value,
 )
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        text = response.strip()
-        return (text,) if text else ()
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for item in response:
-            if item:
-                val = str(item).strip()
-                if val and val not in out:
-                    out.append(val)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_refs",
-            "selected_refs",
-            "chosen_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_ref_tuple(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(
-        f"Unsupported choice response: {type(response).__name__}"
+    return shared_extract_coerced_ref_tuple_for_keys(
+        response, field_name, ('target_refs', 'selected_refs', 'chosen_refs', 'refs'), strip=True, dedup=True,
+        skip_falsy=True,
     )
 
 

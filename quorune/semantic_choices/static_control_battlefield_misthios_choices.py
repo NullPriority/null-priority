@@ -48,41 +48,19 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 
 
-from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_single_ref_target_aliases as _extract_single_ref, shared_extract_strict_ref_tuple_for_keys,
+)
 from .model import capability_choice_context
 from .model import choice_source_binding
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple, set, frozenset)):
-        out: list[str] = []
-        for entry in response:
-            if not isinstance(entry, str):
-                raise SemanticChoiceError(
-                    f"Unsupported multi-ref entry: {type(entry).__name__}"
-                )
-            if entry and entry not in out:
-                out.append(entry)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "equipment_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "values",
-            "choices",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_multi_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_strict_ref_tuple_for_keys(
+        response, field_name,
+        ('equipment_refs', 'selected_refs', 'target_refs', 'refs', 'values', 'choices', 'value', 'choice'),
+        allow_sets=True, skip_empty=True, dedup=True, entry_error='Unsupported multi-ref entry: {entry_type}',
+    )
 
 
 @dataclass(frozen=True)
