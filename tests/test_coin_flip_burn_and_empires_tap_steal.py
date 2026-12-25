@@ -5,6 +5,8 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.coin_flip_burn_and_empires_tap_steal import (
@@ -105,15 +107,9 @@ class _FakeStackItem:
     mana_spent_counts: dict[str, int] | None = None
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, state: _FakeState, active_seats: tuple[str, ...] = ("p1", "p2")) -> None:
-        self.state = state
-        self.active_seats = active_seats
-        self.card_db = _FakeCardDb()
-        self.logs: list[tuple[Any, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: Any, code: str, summary: str, details: dict[str, Any], **_kw: Any) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+        super().__init__(state, card_db=_FakeCardDb(), active_seats=active_seats)
 
 
 def _make_host(seed: int = 42) -> _FakeHost:

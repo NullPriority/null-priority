@@ -4,6 +4,8 @@ import unittest
 from dataclasses import dataclass, field
 from typing import Any
 
+from fake_query_host_support import RecordingCardHost
+
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
@@ -73,26 +75,24 @@ class _FakeState:
     combat: Any = None
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: _FakeState,
         card_db: _FakeCardDB | None = None,
         type_overrides: dict[str, str] | None = None,
     ) -> None:
-        self.state = state
-        self.card_db = card_db or _FakeCardDB({})
+        super().__init__(
+            state,
+            card_db=card_db or _FakeCardDB({}),
+            log_attr="events",
+            copy_details=False,
+        )
         self._type_overrides = dict(type_overrides or {})
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
         tl = self._type_overrides.get(card.object_id, card.type_line)
         return {"type_line": tl, "name": card.printed_name}
-
-    def _log(
-        self, actor: str, code: str, summary: str, details: dict[str, Any]
-    ) -> None:
-        self.events.append((actor, code, summary, details))
 
 
 def _base_host(

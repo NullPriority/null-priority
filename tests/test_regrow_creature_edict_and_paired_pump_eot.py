@@ -13,6 +13,7 @@ import pytest
 from quorune.carddb import CardRecord
 from common import minimal_card_record
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.continuous_effect_model import Layer
@@ -91,27 +92,14 @@ class _StubState:
     turn_sequence: int = 1
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(
         self,
         state: _StubState | None = None,
         active_seats: list[str] | None = None,
     ) -> None:
-        self.state = state or _StubState()
+        super().__init__(state or _StubState())
         self.active_seats = list(active_seats or ["p1", "p2"])
-        self.logs: list[tuple[Any, str, str, dict[str, Any]]] = []
-
-    def _effective_card_data(self, card: Any, *, maximum_layer: Layer | None = None) -> dict[str, Any]:
-        return {
-            "type_line": getattr(card, "type_line", ""),
-            "name": getattr(card, "printed_name", ""),
-        }
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return type_parts(str(type_line or ""))
-
-    def _log(self, actor: Any, code: str, summary: str, details: dict[str, Any] | None = None, **_: Any) -> None:
-        self.logs.append((actor, code, summary, dict(details or {})))
 
 
 def _add_card(

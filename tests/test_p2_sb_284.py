@@ -38,6 +38,7 @@ from quorune.semantic_runtime.damage_removal_talon_coalborn_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 from stack_item_support import make_effect_stack_item
 from fake_runtime_support import IndexedStateEventSink
 
@@ -93,24 +94,25 @@ def _add_card(
         ann["type_line"] = type_line
     if is_token:
         ann["is_token"] = True
-    card = CardInstance(
+    return place_state_card(
+        state,
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
         printed_name=printed_name,
-        marked_damage=marked_damage,
-        annotations=ann,
         zone=zone,
         owner=owner or controller,
         controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
+        tapped=tapped,
+        set_tapped_after=True,
+        is_token=is_token,
+        counters=counters or {},
+        copy_counters_direct=True,
+        zone_owner_mode="bf_controller",
+        zone_storage="zones_setdefault",
     )
-    card.tapped = tapped
-    card.is_token = is_token
-    card.counters = dict(counters or {})
-    state.cards[object_id] = card
-    pstate = state.players[controller if zone == "battlefield" else (owner or controller)]
-    pstate.zones.setdefault(zone, []).append(object_id)
-    return card
 
 
 def _make_stack_item(

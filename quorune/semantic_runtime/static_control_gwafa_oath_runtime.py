@@ -35,7 +35,10 @@ from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_type_line_0336cdd9
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
-from .semantic_runtime_helpers_08 import shared_log_event_dict_fallback
+from .semantic_runtime_helpers_08 import (
+    shared_draw_one_card_move_fallback,
+    shared_log_event_dict_fallback,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -181,34 +184,15 @@ def _move_card(
 
 def _draw_one_card(sink: Any, player: str, *, reason: str = "") -> str | None:
     """Draw a single card for ``player`` using ``sink`` helpers or ``library[-1]``."""
-    draw_cards_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_cards_fn):
-        try:
-            draw_cards_fn(player, 1)
-            return player
-        except Exception:
-            pass
-    draw_fn = getattr(sink, "draw", None)
-    if callable(draw_fn):
-        try:
-            draw_fn(player)
-            return player
-        except Exception:
-            pass
-    state = _resolve_state(sink)
-    player_state = state.players.get(player)
-    if player_state is None:
-        return None
-    zones = getattr(player_state, "zones", {})
-    library = zones.get("library", []) if isinstance(zones, dict) else []
-    if not library:
-        return None
-    top_oid = library[-1]
-    card = state.cards.get(top_oid)
-    if card is None:
-        return None
-    _move_card(sink, card, "hand", reason=reason)
-    return card.ref
+    return shared_draw_one_card_move_fallback(
+        sink,
+        player,
+        from_end=True,
+        try_draw_method=True,
+        draw_return_mode="seat",
+        catch_all_draw_errors=True,
+        move_fn=lambda s, c: _move_card(s, c, "hand", reason=reason),
+    )
 
 
 def _is_gwafa_hazid(card: Any) -> bool:

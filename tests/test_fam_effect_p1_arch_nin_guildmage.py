@@ -4,7 +4,7 @@
 - Duskmantle Guildmage (#33)
 """
 from __future__ import annotations
-from capability_registry_support import extend_registry_with_templates
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -50,21 +50,12 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    _common = {
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-    }
-    return extend_registry_with_templates(
+    return extend_registry_with_trusted_templates(
         ROOT / "quorune/rules/capability-registry.json",
         [
             (
                 ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": [
                         "activation.mana_cost.announced_x",
                         "combat.declaration.typed_components",
@@ -82,9 +73,7 @@ def _build_extended_registry() -> CapabilityRegistry:
             ),
             (
                 DAMAGE_AND_DRAW_X_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": [
                         "activation.mana_cost.announced_x",
                         "damage.amount.positive",
@@ -101,9 +90,7 @@ def _build_extended_registry() -> CapabilityRegistry:
             ),
             (
                 TURN_GRAVEYARD_LOSS_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": [
                         "life.change.effect",
                         "trigger.event.normalized_zone_change",

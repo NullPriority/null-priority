@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
+from .dependency_validators import is_creature_mapping
 from .p2_common import apnap_order, state_replay_hash
 
 
@@ -49,12 +50,7 @@ def _is_instant_or_sorcery(card: Mapping[str, Any]) -> bool:
 
 
 def _is_creature(obj: Mapping[str, Any]) -> bool:
-    if obj.get("is_creature") is not None:
-        return bool(obj["is_creature"])
-    types = {str(t).strip().casefold() for t in obj.get("card_types", ())}
-    if "creature" in types:
-        return True
-    return "creature" in str(obj.get("type_line", "")).casefold()
+    return is_creature_mapping(obj, flag_is_authoritative=True, types_key="card_types")
 
 
 def _is_soldier(obj: Mapping[str, Any]) -> bool:

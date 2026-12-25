@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from fake_query_host_support import filter_query_rows
+
 from quorune.carddb import CardDatabase
 from quorune.entity_models import CardInstance
 from quorune.oracle_ir import compile_oracle_card
@@ -100,17 +102,11 @@ class _FakeQuery:
         )
 
     def objects(self, zones=()):
-        zone_set = set(zones)
-        return [
-            self._row(card)
-            for card in self._cards.values()
-            if not zone_set or card.zone in zone_set
-        ]
+        return [self._row(card) for card in filter_query_rows(self._cards.values(), zones=tuple(zones))]
 
     def object(self, ref: str, zones=()):
-        zone_set = set(zones)
-        for card in self._cards.values():
-            if card.ref == ref and (not zone_set or card.zone in zone_set):
+        for card in filter_query_rows(self._cards.values(), zones=tuple(zones)):
+            if card.ref == ref:
                 return self._row(card)
         return None
 

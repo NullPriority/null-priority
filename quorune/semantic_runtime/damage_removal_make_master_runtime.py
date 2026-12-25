@@ -92,7 +92,7 @@ from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _i
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_06 import shared_draw_one_card_strict
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .semantic_runtime_helpers_08 import shared_controlled_creature_refs, shared_emit_log_event
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -115,36 +115,30 @@ def ordered_opponents(query_or_sink: Any, controller: str) -> tuple[str, ...]:
     return tuple(seat for seat in ordered if seat != controller)
 
 
+def _is_creature_query_row(row: Any) -> bool:
+    tl = getattr(row, "type_line", None)
+    if not isinstance(tl, str) or not tl.strip():
+        ann = getattr(row, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = ann.get("type_line")
+    if isinstance(tl, str) and tl.strip():
+        types, _, _ = type_parts(tl)
+        return "creature" in types
+    return False
+
+
 def controlled_creature_refs(query: Any, seat: str) -> tuple[str, ...]:
     """Return battlefield creature refs controlled by ``seat`` in stable order."""
-    if hasattr(query, "objects"):
-        rows = query.objects(zones=("battlefield",), controller=seat)
-        refs: list[str] = []
-        for row in rows:
-            tl = getattr(row, "type_line", None)
-            if not isinstance(tl, str) or not tl.strip():
-                ann = getattr(row, "annotations", None)
-                if isinstance(ann, Mapping):
-                    tl = ann.get("type_line")
-            if isinstance(tl, str) and tl.strip():
-                types, _, _ = type_parts(tl)
-                if "creature" in types:
-                    ref = getattr(row, "ref", None)
-                    if isinstance(ref, str) and ref:
-                        refs.append(ref)
-        return tuple(refs)
-    state = getattr(query, "state", None)
-    if state is None:
-        return ()
-    refs = []
-    for card in state.cards.values():
-        if getattr(card, "controller", None) != seat:
-            continue
-        if not _is_on_battlefield(query, card):
-            continue
-        if is_creature_card(query, card):
-            refs.append(str(card.ref))
-    return tuple(refs)
+    return shared_controlled_creature_refs(
+        query,
+        seat,
+        is_creature_fn=is_creature_card,
+        is_creature_row_fn=_is_creature_query_row,
+        is_on_battlefield_fn=_is_on_battlefield,
+        use_query_objects=True,
+        pass_host_to_on_battlefield=True,
+        cast_ref_str=True,
+    )
 
 
 def _draw_one_card(sink: Any, player: str, *, reason: str) -> list[str]:

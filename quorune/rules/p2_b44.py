@@ -35,6 +35,7 @@ from .p2_common import (
     require_nonneg_int as _require_non_negative_int,
     state_replay_hash,
 )
+from .dependency_validators import card_mana_value_from_mapping
 from .p2_shield_counters import (
     apply_shield_counter_damage,
     apply_shield_counter_destroy,
@@ -63,12 +64,11 @@ VALID_MANA_COLORS = ("W", "U", "B", "R", "G", "C")
 
 def card_mana_value(card: Mapping[str, Any]) -> int:
     """Return a card's mana value as a non-negative int (X counts as 0)."""
-    if "mana_value" in card:
-        mv = card["mana_value"]
-        if isinstance(mv, bool) or not isinstance(mv, (int, float)) or mv < 0:
-            raise ValueError("card mana_value must be a non-negative number")
-        return int(mv)
-    raise ValueError("card mapping is missing mana_value")
+    return card_mana_value_from_mapping(
+        card,
+        missing_error="card mapping is missing mana_value",
+        invalid_error="card mana_value must be a non-negative number",
+    )
 
 
 def turn_order_opponents(seats: Sequence[str], controller: str) -> tuple[str, ...]:

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
+from .dependency_validators import card_mana_value_from_host
 from .spell_closure_common import is_unconditional_direct_spell_program
 
 
@@ -55,14 +56,13 @@ def mass_return_dependencies(program):
 
 
 def _card_mana_value(host, card) -> int:
-    data = host._effective_card_data(card)
-    mv = data.get("mana_value")
-    if mv is None:
-        mv = data.get("cmc")
-    if mv is None:
-        record = host.card_record(card)
-        mv = getattr(record, "mana_value", 0) or 0
-    return max(0, int(mv))
+    return card_mana_value_from_host(
+        host,
+        card,
+        fallback_cmc=True,
+        fallback_record=True,
+        clamp_nonneg=True,
+    )
 
 
 def _legal_graveyard_targets(host, item) -> list:

@@ -3,7 +3,7 @@
 - Ghost Vacuum (#26)
 """
 from __future__ import annotations
-from capability_registry_support import extend_registry_with_templates
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -45,21 +45,12 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    _common = {
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-    }
-    return extend_registry_with_templates(
+    return extend_registry_with_trusted_templates(
         ROOT / "quorune/rules/capability-registry.json",
         [
             (
                 MULTI_ZONE_ARTIFACT_COPY_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": ["target.revalidate_resolution", "token.creation.fixed_copy"],
                     "official_rules": ["111.1", "608.2b", "707.2"],
                     "implementation_components": [
@@ -71,9 +62,7 @@ def _build_extended_registry() -> CapabilityRegistry:
             ),
             (
                 GHOST_VACUUM_CAPABILITY,
-                "zone.shuffle.whole_graveyard",
                 {
-                    **_common,
                     "dependencies": [
                         "activation.source_zone_change.fixed",
                         "target.revalidate_resolution",

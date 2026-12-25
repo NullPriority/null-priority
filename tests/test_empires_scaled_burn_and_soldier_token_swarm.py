@@ -22,6 +22,7 @@ from typing import Any
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.empires_scaled_burn_and_soldier_token_swarm import (
     EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
     ScepterOfEmpiresBurnChoiceHandler,
@@ -107,7 +108,7 @@ class FakeGameState:
     turn_sequence: int = 1
 
 
-class FakeHost:
+class FakeHost(RecordingCardHost):
     def __init__(
         self,
         state: FakeGameState,
@@ -115,12 +116,14 @@ class FakeHost:
         type_overrides: dict[str, str] | None = None,
         name_overrides: dict[str, str] | None = None,
     ) -> None:
-        self.state = state
-        self.card_db = card_db or FakeCardDB()
+        super().__init__(
+            state,
+            card_db=card_db or FakeCardDB(),
+            active_seats=state.turn_order,
+            log_mode="dict",
+        )
         self.type_overrides: dict[str, str] = dict(type_overrides or {})
         self.name_overrides: dict[str, str] = dict(name_overrides or {})
-        self.logs: list[dict[str, Any]] = []
-        self.active_seats = tuple(state.turn_order)
 
     def _effective_card_data(self, card: CardInstance) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
@@ -136,16 +139,6 @@ class FakeHost:
             "keywords": rec.keywords if rec else (),
             "colors": rec.colors if rec else (),
         }
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append(
-            {
-                "actor": actor,
-                "code": code,
-                "summary": summary,
-                "details": dict(details),
-            }
-        )
 
 
 def _make_card(

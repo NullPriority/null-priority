@@ -133,6 +133,7 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
+from .semantic_runtime_helpers_08 import shared_create_clue_token_instance
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
@@ -195,44 +196,20 @@ def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> bool:
 
 def _create_clue_token(sink: Any, controller: str) -> str:
     """Create a Clue artifact token under ``controller`` (CR 111.10f)."""
-    from ..entity_models import CardInstance
-
-    state = _resolve_state(sink)
-    cards = getattr(state, "cards", None)
-    if not isinstance(cards, dict):
-        return ""
-    seq = len(cards) + 1
-    while f"tok_clue_{seq}" in cards:
-        seq += 1
-    oid = f"tok_clue_{seq}"
-    ref = f"clue_token_{seq}"
-    token = CardInstance(
-        object_id=oid,
-        ref=ref,
+    return shared_create_clue_token_instance(
+        _resolve_state(sink),
+        controller,
+        oid_prefix="tok_clue_",
+        ref_prefix="clue_token_",
         oracle_id="",
-        printed_name="Clue",
-        marked_damage=0,
-        annotations={
-            "is_token": True,
-            "type_line": "Token Artifact — Clue",
+        type_line="Token Artifact — Clue",
+        extra_annotations={
             "colors": [],
             "subtype": "Clue",
             "activated_abilities": ['{2}, Sacrifice this token: Draw a card.'],
         },
-        zone="battlefield",
-        owner=controller,
-        controller=controller,
+        set_is_token_attr=True,
     )
-    if hasattr(token, "is_token"):
-        try:
-            token.is_token = True
-        except Exception:
-            pass
-    cards[oid] = token
-    player = (getattr(state, "players", None) or {}).get(controller)
-    if player is not None:
-        player.zones.setdefault("battlefield", []).append(oid)
-    return ref
 
 
 # ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ from .crew_capability_shapes import (
     SELF_VEHICLE_ANIMATION_MECHANIC,
     self_vehicle_animation_effect,
 )
+from .dependency_validators import require_int
 
 FAMILY_ID = "p2-b29-counter-eng"
 
@@ -135,9 +136,7 @@ def _require_nonneg_int(value: object, label: str) -> int:
 
 
 def _require_int(value: object, label: str) -> int:
-    if type(value) is not int:
-        raise GameRuleError(f"{label} must be an integer")
-    return value
+    return require_int(value, label, error_cls=GameRuleError)
 
 
 def _empty_pool() -> dict[str, int]:

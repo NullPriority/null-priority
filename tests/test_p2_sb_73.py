@@ -27,6 +27,7 @@ from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from tests.engine_card_fixture_support import place_state_card
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -114,28 +115,21 @@ def _attach_card(
     ref: str | None = None,
     top_of_library: bool = False,
 ) -> CardInstance:
-    state = engine.state
-    oid = object_id or f"obj_{len(state.cards) + 1}_{record.name.replace(' ', '_').lower()}"
-    card_ref = ref or oid
-    card = CardInstance(
+    oid = object_id or f"obj_{len(engine.state.cards) + 1}_{record.name.replace(' ', '_').lower()}"
+    return place_state_card(
+        engine.state,
         object_id=oid,
-        ref=card_ref,
+        ref=ref or oid,
         oracle_id=record.oracle_id,
         printed_name=record.name,
+        zone=zone,
         owner=seat,
         controller=seat,
-        zone=zone,
-        known_to=[],
-        revealed_to=[],
+        known_to=(),
+        revealed_to=(),
+        zone_owner_mode="owner",
+        zone_storage="non_stack_strict",
     )
-    state.cards[oid] = card
-    if zone == "stack":
-        pass
-    elif top_of_library and zone == "library":
-        state.players[seat].zones["library"].append(oid)
-    else:
-        state.players[seat].zones[zone].append(oid)
-    return card
 
 
 def _answer_scry(session: CommanderSession, seat: str, top_refs: list[str], bottom_refs: list[str]) -> None:

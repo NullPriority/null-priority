@@ -542,26 +542,16 @@ def _execute_netherese_focus_beam(
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        before = set(sink.state.players[actor].zones.get("hand", ()))
-        draw_fn(actor, 1)
-        after = list(sink.state.players[actor].zones.get("hand", ()))
-        for oid in after:
-            if oid not in before:
-                card = sink.state.cards.get(oid)
-                return card.ref if card is not None else oid
-        return None
-    player_state = sink.state.players.get(actor)
-    if player_state is None:
-        return None
-    library = player_state.zones.get("library", ())
-    if not library:
-        return None
-    top_oid = library[-1]
-    card = sink.state.cards.get(top_oid)
-    sink.move_card(top_oid, "hand", controller=actor)
-    return card.ref if card is not None else top_oid
+    from .semantic_runtime_helpers_08 import shared_draw_one_card_move_fallback
+
+    return shared_draw_one_card_move_fallback(
+        sink,
+        actor,
+        from_end=True,
+        hand_diff=True,
+        move_kwargs={"controller": actor},
+        use_sink_state=True,
+    )
 
 
 def _execute_netherese_perfect_illumination(

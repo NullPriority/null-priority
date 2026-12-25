@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _car
 from .semantic_runtime_helpers_01 import shared_parse_optional_int_d6d574f3 as _parse_optional_int
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _record_log
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
+from .semantic_runtime_helpers_08 import shared_resolve_defending_player
 from .semantic_runtime_helpers_05 import shared_mana_value_from_effective_data
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import (
@@ -153,21 +154,13 @@ def _active_opponent_order(host: Any, controller: str) -> tuple[str, ...]:
 
 
 def _resolve_defending_player(host: Any, item: Any, controller: str) -> str | None:
-    context = getattr(item, "context", None) or {}
-    for key in ("defending_player", "defender", "attacking_player_target"):
-        candidate = context.get(key)
-        if isinstance(candidate, str) and candidate != controller and candidate in host.active_seats:
-            return candidate
-    source_obj_id = getattr(item, "source_object_id", None)
-    combat = getattr(host.state, "combat", None)
-    if combat is not None and source_obj_id:
-        attackers = getattr(combat, "attackers", None) or {}
-        if isinstance(attackers, Mapping):
-            target = attackers.get(source_obj_id)
-            if isinstance(target, str) and target != controller and target in host.active_seats:
-                return target
-    opponents = _active_opponent_order(host, controller)
-    return opponents[0] if opponents else None
+    return shared_resolve_defending_player(
+        host,
+        item,
+        controller=controller,
+        exclude_controller=True,
+        opponent_fallback_fn=_active_opponent_order,
+    )
 
 
 def _resolve_damage_dealer(host: Any, context: Mapping[str, Any]) -> Any | None:

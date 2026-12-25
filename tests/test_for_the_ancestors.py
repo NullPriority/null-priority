@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from capability_registry_support import registry_with_fragment_caps_from_path
+from fake_query_host_support import RecordingCardHost
 
 from dataclasses import dataclass, field
 import hashlib
@@ -113,11 +114,10 @@ class _StubState(StubState):
     seed: int = 42
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState, seats: tuple[str, ...] = ("p1", "p2", "p3", "p4")) -> None:
-        self.state = state
+        super().__init__(state, log_mode="seat_dict")
         self.seats = seats
-        self.logs: list[dict[str, Any]] = []
 
     @property
     def active_seats(self) -> list[str]:
@@ -129,12 +129,6 @@ class _StubHost:
             "keywords": card.keywords,
             "oracle_text": card.oracle_text,
         }
-
-    def _log(self, seat: str, event_kind: str, message: str, payload: dict[str, Any], importance: int = 1) -> None:
-        del importance
-        self.logs.append(
-            {"seat": seat, "event": event_kind, "message": message, "payload": dict(payload)}
-        )
 
 
 @dataclass

@@ -113,6 +113,7 @@ def _turn_sequence(host: Any) -> int:
 
 
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
+from .semantic_runtime_helpers_08 import shared_controlled_creature_refs
 
 
 def _record_annotation(sink: Any, entry: dict[str, Any]) -> None:
@@ -133,20 +134,13 @@ def _participants_for_coin(sink: Any, actor: str) -> tuple[str, ...]:
 
 
 def controlled_creature_refs(host: Any, controller: str) -> tuple[str, ...]:
-    state = getattr(host, "state", None)
-    if state is None:
-        return ()
-    refs: list[str] = []
-    for card in state.cards.values():
-        if (
-            _is_on_battlefield(card)
-            and getattr(card, "controller", None) == controller
-            and is_creature_card(host, card)
-            and isinstance(getattr(card, "ref", None), str)
-            and card.ref
-        ):
-            refs.append(card.ref)
-    return tuple(sorted(refs))
+    return shared_controlled_creature_refs(
+        host,
+        controller,
+        is_creature_fn=is_creature_card,
+        is_on_battlefield_fn=_is_on_battlefield,
+        sort_refs=True,
+    )
 
 
 def live_opponents(host: Any, actor: str) -> tuple[str, ...]:

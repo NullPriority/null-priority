@@ -59,7 +59,7 @@ from quorune.semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
     execute_p2_b4_09_intent,
 )
 from quorune.semantics import SemanticRegistry
-from session_fixture_support import build_registered_semantics, create_uniform_commander_engine
+from session_fixture_support import build_registered_uniform_engine
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -80,19 +80,13 @@ def _cloned_registry_with_sb129_trusted() -> CapabilityRegistry:
 def _make_engine(seed: int = 129) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
     records = [db.by_oracle_id(oid) for oid in (GHOULS_NIGHT_OUT_ORACLE_ID, HOUR_OF_ETERNITY_ORACLE_ID)]
-    sem, _ = build_registered_semantics(
+    engine = build_registered_uniform_engine(
         db,
         records,
-        trust_level="provisional",
-        capability_registry=_cloned_registry_with_sb129_trusted(),
-        capability_profile="commander_review",
-    )
-    engine = create_uniform_commander_engine(
-        db,
         deck_name="P2 SB129 Test",
         seats=("P1", "P2", "P3", "P4"),
         seed=seed,
-        semantics=sem,
+        capability_registry=_cloned_registry_with_sb129_trusted(),
     )
     return db, engine
 

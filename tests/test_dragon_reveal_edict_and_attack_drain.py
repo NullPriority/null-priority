@@ -36,6 +36,10 @@ from quorune.semantic_runtime.dragon_reveal_edict_and_attack_drain import (
 from quorune.model import StackItem
 from stack_item_support import make_stack_item as _build_stack_item
 from fake_runtime_support import FakeDictLogSink
+from stub_state_support import (
+    StubFlatZonePlayer as _FakePlayer,
+    StubState as _FakeState,
+)
 
 
 @dataclass
@@ -48,24 +52,6 @@ class _FakeCard:
     controller: str
     attacking: bool = False
     annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakePlayer:
-    seat: str
-    life: int = 40
-    in_game: bool = True
-    battlefield: list[str] = field(default_factory=list)
-    hand: list[str] = field(default_factory=list)
-    graveyard: list[str] = field(default_factory=list)
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer]
-    cards: dict[str, _FakeCard]
-    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _FakeSink(FakeDictLogSink):

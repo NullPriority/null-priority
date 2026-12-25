@@ -16,7 +16,7 @@ _PUBLIC_ZONES = frozenset({"battlefield", "graveyard", "exile", "command", "stac
 _PRIVATE_ZONES = frozenset({"hand", "library", "graveyard", "exile"})
 
 KeyByMode = Literal["object_id", "ref"]
-ZoneOwnerMode = Literal["owner", "controller", "bf_controller", "private_owner"]
+ZoneOwnerMode = Literal["owner", "controller", "bf_controller", "private_owner", "library_owner", "glh_owner"]
 ZoneStorageMode = Literal[
     "zones_setdefault",
     "zones_if_present",
@@ -103,6 +103,10 @@ def _resolve_zone_seat(owner: str, controller: str, zone: str, mode: ZoneOwnerMo
         return controller if zone == "battlefield" else owner
     if mode == "private_owner":
         return owner if zone in _PRIVATE_ZONES else controller
+    if mode == "library_owner":
+        return owner if zone == "library" else controller
+    if mode == "glh_owner":
+        return owner if zone in {"graveyard", "library", "hand"} else controller
     raise ValueError(f"Unsupported zone_owner_mode: {mode!r}")
 
 
@@ -121,6 +125,7 @@ def place_state_card(
     tapped: bool = False,
     phased_out: bool = False,
     is_token: bool = False,
+    is_commander: bool = False,
     counters: dict[str, int] | None = None,
     zone_change_counter: int | None = None,
     zone_timestamp: int | None = None,
@@ -162,6 +167,8 @@ def place_state_card(
         card_kwargs["phased_out"] = phased_out
     if is_token:
         card_kwargs["is_token"] = is_token
+    if is_commander:
+        card_kwargs["is_commander"] = is_commander
     if counters is not None and not copy_counters_direct:
         card_kwargs["counters"] = dict(counters)
     if zone_change_counter is not None:

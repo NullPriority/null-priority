@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.registry import SemanticChoiceRegistry
 from quorune.semantic_choices.nonartifact_destroy_mill_and_combat_bounce import (
@@ -83,25 +84,13 @@ class _FakeState:
         return type_parts(type_line)
 
 
-class _FakeHost:
+class _FakeHost(RecordingCardHost):
     def __init__(self, state: _FakeState) -> None:
-        self.state = state
-        self.card_db = None
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.state.events.append((actor, code, summary, dict(details)))
-
-    def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
-        return self.state._effective_card_data(card)
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return self.state._type_parts(type_line)
+        super().__init__(
+            state,
+            log_to_state_events=True,
+            delegate_card_data_to_state=True,
+        )
 
     def _public_object_query_result(
         self,

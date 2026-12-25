@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from fake_query_host_support import filter_query_rows
+
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.replacement.immutable import FrozenMap
@@ -107,14 +109,11 @@ class _StubQuery:
 
     def objects(self, *, zone: str | None = None, owner: str | None = None, **kwargs: Any):
         del kwargs
-        results = []
-        for card in self.state.cards.values():
-            if zone is not None and card.zone != zone:
-                continue
-            if owner is not None and card.owner != owner:
-                continue
-            results.append(card)
-        return results
+        return filter_query_rows(
+            self.state.cards.values(),
+            zones=(zone,) if zone is not None else (),
+            owner=owner,
+        )
 
 
 class _StubSink:

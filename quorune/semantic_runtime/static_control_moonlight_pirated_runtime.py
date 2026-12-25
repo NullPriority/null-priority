@@ -191,6 +191,7 @@ def _record_player_stat_entry(state: Any, seat: str, key: str, entry: Mapping[st
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
+from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
 
 
 def _effective_name(card: Any) -> str:
@@ -490,29 +491,13 @@ def _execute_pirated_copy_clone(
 
 
 def _draw_one_card(sink: Any, seat: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        draw_fn(seat, 1)
-        return "draw_cards"
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    player = players.get(seat)
-    if player is None:
-        return None
-    zones = getattr(player, "zones", None)
-    if not isinstance(zones, Mapping):
-        return None
-    library = zones.get("library")
-    hand = zones.get("hand")
-    if not isinstance(library, list) or not isinstance(hand, list) or not library:
-        return None
-    top_oid = library.pop(0)
-    hand.append(top_oid)
-    cards = getattr(state, "cards", None) or {}
-    top_card = cards.get(top_oid)
-    if top_card is not None:
-        top_card.zone = "hand"
-    return str(top_oid)
+    return shared_draw_one_card_direct_pop(
+        sink,
+        seat,
+        draw_cards_return_mode="literal",
+        require_hand_list=True,
+        return_mode="str_oid",
+    )
 
 
 def _execute_pirated_copy_draw(

@@ -317,3 +317,87 @@ def build_combat_host(
         _recorded_events=recorded_events,
         transaction=lambda: nullcontext(),
     )
+
+
+class RecordingCardHost:
+    """Reusable minimal test host with configurable log/event recording and card lookup.
+
+    Subclasses can override ``_effective_card_data`` or ``_type_parts`` when they need
+    custom record shaping, or inherit the default implementations backed by ``state``,
+    ``card_db``, or a ``records`` mapping.
+    """
+
+    def __init__(
+        self,
+        state: Any,
+        *,
+        card_db: Any = None,
+        active_seats: Iterable[str] | None = None,
+        records: dict[str, Any] | None = None,
+        log_mode: str = "tuple",
+        log_attr: str = "logs",
+        log_to_state_events: bool = False,
+        delegate_card_data_to_state: bool = False,
+        copy_details: bool = True,
+    ) -> None:
+        self.state = state
+        self.card_db = card_db
+        if active_seats is not None:
+            self.active_seats: Any = tuple(active_seats)
+        self._records = records
+        self._log_mode = log_mode
+        self._log_to_state_events = log_to_state_events
+        self._delegate_card_data_to_state = delegate_card_data_to_state
+        self._copy_details = copy_details
+        self._log_target_attr = log_attr
+        if not log_to_state_events:
+            setattr(self, log_attr, [])
+
+    def _append_log_entry(self, entry: Any) -> None:
+        if self._log_to_state_events:
+            self.state.events.append(entry)
+        else:
+            getattr(self, self._log_target_attr).append(entry)
+
+    def _log(
+        self,
+        actor: Any,
+        code: str,
+        summary: str,
+        details: dict[str, Any] | None = None,
+        **_kw: Any,
+    ) -> None:
+        payload = dict(details or {}) if self._copy_details else ({} if details is None else details)
+        if self._log_mode == "dict":
+            entry: Any = {"actor": actor, "code": code, "summary": summary, "details": payload}
+        elif self._log_mode == "seat_dict":
+            entry = {"seat": actor, "event": code, "message": summary, "payload": payload}
+        elif self._log_mode == "kind_dict":
+            entry = {"actor": actor, "kind": code, "message": summary, "payload": payload}
+        else:
+            entry = (actor, code, summary, payload)
+        self._append_log_entry(entry)
+
+    def _effective_card_data(self, card: Any, *, maximum_layer: Any = None) -> Any:
+        del maximum_layer
+        if self._delegate_card_data_to_state:
+            return self.state._effective_card_data(card)
+        if self._records is not None:
+            name = getattr(card, "printed_name", getattr(card, "name", ""))
+            return self._records.get(name)
+        annotations = getattr(card, "annotations", None) or {}
+        name = getattr(card, "printed_name", getattr(card, "name", ""))
+        type_line = str(annotations.get("type_line") or getattr(card, "type_line", ""))
+        data: dict[str, Any] = {"name": name, "type_line": type_line}
+        for key in ("power", "toughness", "colors", "keywords", "mana_cost", "mana_value"):
+            if hasattr(card, key):
+                data[key] = getattr(card, key)
+        return data
+
+    def _type_parts(self, type_line: str) -> tuple[Any, Any, Any]:
+        if self._delegate_card_data_to_state and hasattr(self.state, "_type_parts"):
+            return self.state._type_parts(type_line)
+        from quorune.characteristic_evaluation import type_parts
+
+        return type_parts(str(type_line or ""))
+

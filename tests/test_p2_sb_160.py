@@ -45,36 +45,16 @@ from quorune.semantic_runtime.modal_spells_02_runtime import (
     bind_p2_b4_40_effect,
     clear_cruel_entertainment_turn_control,
 )
+from stub_state_support import (
+    StubExtendedState as _FakeState,
+    StubMinimalStackItem as _FakeStackItem,
+    StubStatCard as _FakeCard,
+)
 
 
 # ---------------------------------------------------------------------------
 # Lightweight fake state/sink for deterministic unit verification
 # ---------------------------------------------------------------------------
-
-@dataclass
-class _FakeCard:
-    object_id: str
-    ref: str
-    printed_name: str
-    owner: str
-    controller: str
-    zone: str
-    type_line: str
-    oracle_id: str = ""
-    power: int | None = None
-    toughness: int | None = None
-    marked_damage: int = 0
-    phased_out: bool = False
-    is_token: bool = False
-    tapped: bool = False
-    annotations: dict[str, Any] = field(default_factory=dict)
-    logical_object_id: str = ""
-    zone_change_counter: int = 0
-
-    def __post_init__(self) -> None:
-        if not self.logical_object_id:
-            self.logical_object_id = self.object_id
-
 
 @dataclass
 class _FakePlayer:
@@ -92,25 +72,6 @@ class _FakePlayer:
             "command": [],
         }
     )
-
-
-@dataclass
-class _FakeState:
-    players: dict[str, _FakePlayer] = field(default_factory=dict)
-    turn_order: list[str] = field(default_factory=list)
-    cards: dict[str, _FakeCard] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    continuous_effects: list[Any] = field(default_factory=list)
-    stats: dict[str, Any] = field(default_factory=dict)
-    turn_number: int = 3
-    turn_sequence: int = 3
-    next_effect_seq: int = 1
-    next_timestamp: int = 1
-    timestamp_sequence: int = 0
-
-    def record_event(self, kind: str, *, actor: str = "", summary: str = "", data: Any = None) -> None:
-        self.events.append({"kind": kind, "actor": actor, "summary": summary, "data": data})
 
 
 class _FakeSink:
@@ -191,14 +152,6 @@ class _FakeSink:
 @dataclass
 class _FakeContext:
     actor: str = "P1"
-
-
-@dataclass
-class _FakeStackItem:
-    stack_id: str
-    controller: str
-    source_object_id: str
-    context: dict[str, Any] = field(default_factory=dict)
 
 
 class TestP2SB160WireAndRegistration(unittest.TestCase):

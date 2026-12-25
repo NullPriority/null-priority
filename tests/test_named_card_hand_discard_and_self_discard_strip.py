@@ -6,6 +6,7 @@ from typing import Any
 import unittest
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.named_card_hand_discard_and_self_discard_strip import (
     CabalTherapyChoiceHandler,
@@ -72,11 +73,9 @@ class _StubGameState:
     annotations: list[dict[str, Any]] = field(default_factory=list)
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubGameState, card_db: _StubCardDB) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.events: list[tuple[str, str, str, dict[str, Any]]] = []
+        super().__init__(state, card_db=card_db, log_attr="events")
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         rec = self.card_db.lookup(card.printed_name)
@@ -89,18 +88,6 @@ class _StubHost:
             "keywords": list(rec.keywords) if rec is not None else [],
             "colors": list(rec.colors) if rec is not None else [],
         }
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        return type_parts(type_line)
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any],
-    ) -> None:
-        self.events.append((actor, code, summary, dict(details)))
 
 
 def _make_card_db() -> _StubCardDB:

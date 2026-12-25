@@ -176,7 +176,10 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
 
 
 from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
-from .semantic_runtime_helpers_08 import shared_shuffle_library_with_method
+from .semantic_runtime_helpers_08 import (
+    shared_draw_one_card_move_fallback,
+    shared_shuffle_library_with_method,
+)
 
 
 def _emit_event(
@@ -226,35 +229,23 @@ def _shuffle_library(sink: Any, player_id: str, reason: str) -> bool:
 
 
 def _draw_one_card(sink: Any, player_id: str, reason: str) -> str | None:
-    draw = getattr(sink, "draw_cards", None)
-    if callable(draw):
-        try:
-            drawn = draw(player_id, 1, reason=reason)
-            if drawn:
-                return str(drawn[0])
-            return None
-        except TypeError:
-            pass
-    player = sink.state.players.get(player_id)
-    if player is None:
-        return None
-    library = player.zones.get("library")
-    if not library:
-        return None
-    top_oid = library[0]
-    card = sink.state.cards.get(top_oid)
-    if card is None:
-        return None
-    sink.move_card(card.object_id, "hand", reason=reason, log=False)
-    _emit_event(
+    return shared_draw_one_card_move_fallback(
         sink,
-        "card.draw",
-        f"{player_id} drew a card.",
-        {"player": player_id, "card": card.ref, "reason": reason},
-        importance=1,
-        changed_players=[player_id],
+        player_id,
+        reason=reason,
+        from_end=False,
+        move_kwargs={"reason": reason, "log": False},
+        use_card_object_id_for_move=True,
+        use_sink_state=True,
+        on_moved_fn=lambda card: _emit_event(
+            sink,
+            "card.draw",
+            f"{player_id} drew a card.",
+            {"player": player_id, "card": card.ref, "reason": reason},
+            importance=1,
+            changed_players=[player_id],
+        ),
     )
-    return card.ref
 
 
 def _gain_life(sink: Any, player_id: str, amount: int, reason: str) -> int:

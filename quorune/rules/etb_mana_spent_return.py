@@ -17,7 +17,7 @@ import re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
-from .dependency_validators import has_plain_battlefield_event
+from .dependency_validators import card_mana_value_from_host, has_plain_battlefield_event
 from .effect_shape_walkers import nested_effects
 from .p2_common import PERMANENT_TYPES as _PERMANENT_TYPES
 from .rdup_2_common import clean_effect, normalize_clause, validate_resolving_trigger
@@ -138,11 +138,11 @@ def is_legal_card_type(host, card) -> bool:
 
 
 def card_mana_value(host, card) -> int:
-    data = host._effective_card_data(card)
-    raw = data.get("mana_value")
-    if type(raw) is bool or not isinstance(raw, (int, float)) or raw < 0:
-        raise ValueError("Graveyard return candidate mana value is unavailable or malformed")
-    return int(raw)
+    return card_mana_value_from_host(
+        host,
+        card,
+        error_message="Graveyard return candidate mana value is unavailable or malformed",
+    )
 
 
 def resolve_entry_mana_spent_total(host, item) -> int:

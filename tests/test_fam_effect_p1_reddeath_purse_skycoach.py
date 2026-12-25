@@ -4,7 +4,7 @@
 - Skycoach Waypoint (#159)
 """
 from __future__ import annotations
-from capability_registry_support import extend_registry_with_templates
+from capability_registry_support import extend_registry_with_trusted_templates
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -52,17 +52,10 @@ DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    _common = {
-        "version": 1,
-        "status": "trusted",
-        "blockers": [],
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-    }
-    return extend_registry_with_templates(
+    return extend_registry_with_trusted_templates(
         ROOT / "quorune/rules/capability-registry.json",
         [
-            (GOAD_DRAW_ADD_RED_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
+            (GOAD_DRAW_ADD_RED_CAPABILITY, {'dependencies': [
                 "combat.goad.fixed_instruction",
                 "mana.activated.fixed_output",
                 "target.revalidate_resolution",
@@ -72,7 +65,7 @@ def _build_extended_registry() -> CapabilityRegistry:
                 "quorune.semantic_runtime.goad_draw_mana.execute_goad_draw_add_red",
                 "quorune.semantic_runtime.goad_draw_mana.goad_draw_add_red_template",
             ]}),
-            (ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
+            (ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, {'dependencies': [
                 "continuous.control.fixed_resolution",
                 "token.creation.fixed_definition",
             ], 'official_rules': ["111.10a", "608.2b", "613.1b", "706.2", "800.4a"], 'implementation_components': [
@@ -81,7 +74,7 @@ def _build_extended_registry() -> CapabilityRegistry:
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.player_to_right",
                 "quorune.semantic_runtime.roll_d4_treasure_pass_right.roll_d4_treasures_pass_right_template",
             ]}),
-            (TARGET_BECOME_PREPARED_CAPABILITY, 'zone.shuffle.whole_graveyard', {**_common, 'dependencies': [
+            (TARGET_BECOME_PREPARED_CAPABILITY, {'dependencies': [
                 "card.preparation.source_result",
                 "target.revalidate_resolution",
             ], 'official_rules': ["608.2b", "723.2a", "723.2b"], 'implementation_components': [

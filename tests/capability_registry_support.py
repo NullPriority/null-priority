@@ -413,6 +413,33 @@ def extend_registry_with_templates(
     return registry
 
 
+_TRUSTED_TEMPLATE_METADATA: dict[str, Any] = {
+    "version": 1,
+    "status": "trusted",
+    "blockers": [],
+    "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+    "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
+}
+
+
+def extend_registry_with_trusted_templates(
+    registry_path: Path | str,
+    specs: Iterable[tuple[str, dict[str, Any]]],
+    *,
+    template_id: str = "zone.shuffle.whole_graveyard",
+    evidence_fingerprint: str | None = None,
+) -> CapabilityRegistry:
+    """Clone template_id with standard trusted capability metadata merged into each override dict."""
+    return extend_registry_with_templates(
+        registry_path,
+        [
+            (cap_id, template_id, {**copy.deepcopy(_TRUSTED_TEMPLATE_METADATA), **overrides})
+            for cap_id, overrides in specs
+        ],
+        evidence_fingerprint=evidence_fingerprint,
+    )
+
+
 def build_registry_with_cap_entries(
     registry_path: Path | str,
     cap_specs: Iterable[tuple[Any, ...]],

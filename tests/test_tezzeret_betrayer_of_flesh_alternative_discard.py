@@ -36,7 +36,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import create_uniform_commander_session, place_card_instance
+from session_fixture_support import build_promoted_uniform_session, place_card_instance
 
 TEZZERET_NAME = "Tezzeret, Betrayer of Flesh"
 TEZZERET_ORACLE_ID = "5dedd5a9-bc5d-47bb-9ae1-7d683843d041"
@@ -81,28 +81,22 @@ def _build_session(
     extra_card_names: tuple[str, ...] = (),
     seed: int = 290101,
 ) -> CommanderSession:
-    sem = SemanticRegistry()
     card_names = (TEZZERET_NAME, *extra_card_names)
     records = [db.lookup(name) for name in card_names]
-    register_generated_programs(
+    return build_promoted_uniform_session(
         db,
-        sem,
         records,
+        deck_name="Tezzeret Betrayer Test",
+        seed=seed,
         capability_registry=registry,
-        capability_profile="commander_review",
+        trust_level=None,
         promote_exact_runtime_handlers=True,
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
-    )
-    session = create_uniform_commander_session(
-        db,
-        deck_name="Tezzeret Betrayer Test",
-        seed=seed,
-        semantics=sem,
+        pass_trust_keys=False,
         opening_mode="keep_and_advance_a_main",
     )
-    return session
 
 
 def _clear_hand(engine: CommanderEngine, seat: str) -> None:

@@ -101,6 +101,7 @@ def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
+from .semantic_runtime_helpers_08 import shared_draw_one_card_direct_pop
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 
 
@@ -181,35 +182,18 @@ def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:
 
 
 def _draw_one_card(sink: Any, actor: str) -> str | None:
-    draw_fn = getattr(sink, "draw_cards", None)
-    if callable(draw_fn):
-        state = _resolve_state(sink)
-        lib_before = list(_player_library(state, actor))
-        draw_fn(actor, 1)
-        if lib_before:
-            oid = lib_before[-1]
-            card = (getattr(state, "cards", None) or {}).get(oid)
-            return str(card.ref) if card is not None and getattr(card, "ref", None) else oid
-        return None
-    state = _resolve_state(sink)
-    lib = _player_library(state, actor)
-    players = getattr(state, "players", {}) or {}
-    pstate = players.get(actor)
-    if not lib:
-        if pstate is not None and hasattr(pstate, "drew_from_empty_library"):
-            pstate.drew_from_empty_library = True
-        return None
-    oid = lib.pop()
-    card = (getattr(state, "cards", None) or {}).get(oid)
-    if pstate is not None:
-        hand = pstate.zones.setdefault("hand", [])
-        if oid not in hand:
-            hand.append(oid)
-    if card is not None:
-        card.zone = "hand"
-        card.controller = actor
-        return str(card.ref)
-    return oid
+    return shared_draw_one_card_direct_pop(
+        sink,
+        actor,
+        from_end=True,
+        draw_cards_return_mode="lib_before_ref",
+        dedup_hand=True,
+        setdefault_hand=True,
+        set_controller=True,
+        mark_empty_attr=True,
+        return_mode="str_card_ref_or_oid",
+        library_fn=_player_library,
+    )
 
 
 # ---------------------------------------------------------------------------

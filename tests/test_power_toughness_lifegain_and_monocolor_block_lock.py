@@ -8,6 +8,7 @@ from typing import Any
 import unittest
 
 from quorune.characteristic_evaluation import type_parts
+from fake_query_host_support import RecordingCardHost
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.power_toughness_lifegain_and_monocolor_block_lock import (
@@ -71,9 +72,9 @@ class _StubState:
         self.events.append((actor, code, summary, details))
 
 
-class _StubHost:
+class _StubHost(RecordingCardHost):
     def __init__(self, state: _StubState) -> None:
-        self.state = state
+        super().__init__(state)
 
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
@@ -83,9 +84,6 @@ class _StubHost:
             "toughness": card.toughness,
             "colors": list(card.colors),
         }
-
-    def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]:
-        return type_parts(type_line)
 
     def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
         self.state._log(actor, code, summary, details)
