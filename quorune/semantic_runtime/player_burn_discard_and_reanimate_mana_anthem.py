@@ -20,7 +20,11 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

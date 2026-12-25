@@ -15,6 +15,15 @@ from typing import Iterable, Sequence
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "platform" / "change-impact-policy.json"
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    import sys as _sys
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in _sys.path:
+        _sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 
 @dataclass(frozen=True)
 class ImpactPlan:
@@ -712,7 +721,7 @@ def github_event_labels(path: str | None = None) -> tuple[str, ...]:
     event_path = path or os.environ.get("GITHUB_EVENT_PATH")
     if not event_path:
         return ()
-    value = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    value = read_json(event_path)
     labels = value.get("pull_request", {}).get("labels", [])
     return tuple(
         str(label.get("name"))
@@ -724,7 +733,7 @@ def github_event_labels(path: str | None = None) -> tuple[str, ...]:
 def github_base(path: str | None = None) -> str:
     event_path = path or os.environ.get("GITHUB_EVENT_PATH")
     if event_path:
-        value = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        value = read_json(event_path)
         base = value.get("pull_request", {}).get("base", {}).get("sha")
         if base:
             return str(base)

@@ -121,12 +121,9 @@ def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    anns = getattr(state, "annotations", None)
-    if isinstance(anns, list):
-        return anns
-    new_anns: list[dict[str, Any]] = []
-    setattr(state, "annotations", new_anns)
-    return new_anns
+    from ..effect_runtime.state_and_permissions import ensure_annotations_list
+
+    return ensure_annotations_list(state)
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:

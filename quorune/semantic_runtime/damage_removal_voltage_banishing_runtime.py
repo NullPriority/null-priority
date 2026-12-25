@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .context import shared_resolve_state_cards
@@ -492,17 +493,21 @@ def execute_p2_b6_57_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_57_effect(
+def _bind_p2_b6_57_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_57_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == VOLTAGE_SURGE_OP:
         paid = resolve_additional_cost_flag(raw_effect, item)
         if paid is not None:
             bound["additional_cost_paid"] = paid
     return bound
+
+
+bind_p2_b6_57_effect = make_op_guarded_host_effect_binder(
+    P2_B6_57_OPS,
+    _bind_p2_b6_57_effect_impl,
+)

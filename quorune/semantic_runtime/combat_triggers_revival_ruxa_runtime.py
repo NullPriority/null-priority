@@ -138,12 +138,15 @@ def card_permanent_types(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(t for t in types if t in PERMANENT_TYPE_SET)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .event_logging import log_minimal_event
 
 
 def is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def graveyard_cards_of_permanent_type(

@@ -18,6 +18,11 @@ from .semantic_runtime_helpers_01 import (
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from ..characteristic_evaluation import type_parts
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
@@ -68,10 +73,6 @@ def _next_token_object_id(state: Any, prefix: str) -> str:
     while f"{prefix}_{idx}" in cards:
         idx += 1
     return f"{prefix}_{idx}"
-from .semantic_runtime_helpers_04 import (
-    shared_is_creature_via_type_line,
-    shared_card_ref as _card_ref,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -256,7 +257,13 @@ def _effective_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return card is not None and shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_effective_type_line)
+    if card is None:
+        return False
+    tl = _effective_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _parse_power_int(raw: Any) -> int | None:

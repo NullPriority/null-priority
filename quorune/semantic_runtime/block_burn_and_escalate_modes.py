@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..escalate_mana_model import EscalateManaModeSpec
@@ -521,14 +522,12 @@ def execute_block_burn_or_escalate_intent(sink: Any, intent: Any) -> tuple[str, 
     raise TypeError(f"Unsupported block_burn_and_escalate intent: {type(intent).__name__}")
 
 
-def bind_block_burn_or_escalate_effect(
+def _bind_block_burn_or_escalate_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in BLOCK_BURN_AND_ESCALATE_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):
@@ -546,6 +545,12 @@ def bind_block_burn_or_escalate_effect(
             if key not in bound and key in item_ctx:
                 bound[key] = item_ctx[key]
     return bound
+
+
+bind_block_burn_or_escalate_effect = make_op_guarded_host_effect_binder(
+    BLOCK_BURN_AND_ESCALATE_OPS,
+    _bind_block_burn_or_escalate_effect_impl,
+)
 
 
 __all__ = [

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_01 import (
     shared_card_record_for_1d70c5ca as _card_record_for,
@@ -709,14 +710,12 @@ def execute_clue_end_step_and_exile_burn_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_clue_end_step_and_exile_burn_effect(
+def _bind_clue_end_step_and_exile_burn_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in CLUE_CHEATING_AND_EXILE_BURN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -740,3 +739,9 @@ def bind_clue_end_step_and_exile_burn_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_clue_end_step_and_exile_burn_effect = make_op_guarded_host_effect_binder(
+    CLUE_CHEATING_AND_EXILE_BURN_OPS,
+    _bind_clue_end_step_and_exile_burn_effect_impl,
+)

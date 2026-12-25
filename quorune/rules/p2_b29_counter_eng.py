@@ -27,6 +27,7 @@ from .crew_capability_shapes import (
     self_vehicle_animation_effect,
 )
 from .dependency_validators import require_int
+from .p2_common import require_nonneg_int
 
 FAMILY_ID = "p2-b29-counter-eng"
 
@@ -130,9 +131,7 @@ P2_B29_COUNTER_ENG_CARDS: dict[str, CounterEngineCardSpec] = {
 
 
 def _require_nonneg_int(value: object, label: str) -> int:
-    if type(value) is not int or value < 0:
-        raise GameRuleError(f"{label} must be a nonnegative integer")
-    return value
+    return require_nonneg_int(value, label, error_cls=GameRuleError, noun="a nonnegative integer")
 
 
 def _require_int(value: object, label: str) -> int:

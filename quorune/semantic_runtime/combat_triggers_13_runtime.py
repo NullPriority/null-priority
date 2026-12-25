@@ -779,11 +779,14 @@ def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
     return ()
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 

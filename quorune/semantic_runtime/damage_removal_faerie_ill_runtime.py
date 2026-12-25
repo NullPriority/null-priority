@@ -22,6 +22,7 @@ from typing import Any
 
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from ..target_predicates import battlefield_creature_refs_from_cards
@@ -128,38 +129,18 @@ def _move_card_to_zone(
     destination: str,
     dest_controller: str,
 ) -> None:
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or dest_controller)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(
-            oid, destination, controller=dest_controller
-        )
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(dest_controller)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault(destination, [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = destination
-    card.controller = dest_controller
-    card.tapped = False
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=dest_controller or None,
+        ),
+    )
 
 
 def _move_creatures_to_owners_hands(

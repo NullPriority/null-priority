@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_bind_controller_source
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_05 import shared_card_record_for
@@ -732,21 +733,15 @@ def resolve_purphoros_delayed_end_step_sacrifices(
             old_controller = getattr(card, "controller", controller)
             owner = getattr(card, "owner", old_controller)
 
-            move_fn = getattr(host, "move_card", None)
-            if callable(move_fn):
-                move_fn(card.object_id, "graveyard", controller=owner)
-            else:
-                src_player = players.get(old_controller)
-                if src_player is not None and isinstance(src_player.zones.get(old_zone), list):
-                    try:
-                        src_player.zones[old_zone].remove(card.object_id)
-                    except ValueError:
-                        pass
-                card.zone = "graveyard"
-                card.controller = owner
-                dst_player = players.get(owner)
-                if dst_player is not None:
-                    dst_player.zones.setdefault("graveyard", []).append(card.object_id)
+            dispatch_zone_move(
+                host,
+                card,
+                ZoneMoveRequest(
+                    card.object_id,
+                    "graveyard",
+                    controller=str(owner) if owner else None,
+                ),
+            )
 
             sacrificed_refs.append(str(getattr(card, "ref", token_ref) or token_ref))
             _log_event(

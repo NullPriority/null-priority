@@ -40,13 +40,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-import hashlib
-import random
 from typing import Any
 
 from ..errors import GameRuleError
 from .dependency_validators import is_creature_mapping
 from .p2_common import apnap_order, non_empty_str, state_replay_hash
+from .p2_library_ops import shuffle_in_place_seeded
 
 FAMILY_ID = "p2-b47"
 
@@ -183,12 +182,6 @@ def _effective_mana_value(card: Mapping[str, Any], *, x_as_zero: bool = True) ->
     return int(mv_alt)
 
 
-def _deterministic_shuffle(cards: list[dict[str, Any]], seed: int, seat: str) -> None:
-    digest = hashlib.sha256(f"{seed}:{seat}".encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    rng.shuffle(cards)
-
-
 def _search_and_put_basic_lands(
     *,
     libraries: Mapping[str, Sequence[Mapping[str, Any]]],
@@ -250,7 +243,7 @@ def _search_and_put_basic_lands(
 
     # All searches conclude before any player shuffles; then APNAP shuffles.
     for seat in searched_seats:
-        _deterministic_shuffle(new_libs[seat], rng_seed, seat)
+        shuffle_in_place_seeded(new_libs[seat], seed_material=f"{rng_seed}:{seat}", digest_bytes=8)
 
     return new_libs, found, tuple(search_order_taken), tuple(searched_seats)
 

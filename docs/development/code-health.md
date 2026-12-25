@@ -275,19 +275,32 @@ authored-production size; measure accepted-card throughput separately.
   `dispatch_face_handlers`. Neutral aliases (`FaceHandler`,
   `register_face_handler`, `discover_face_handlers`, `dispatch_face_handlers`,
   `load_face_spec_handlers`) back all 9 `p2_wire_*.py` modules.
-- **Numbered helper retirements:** `6/15` numbered helper buckets retired
-  (`0/3` `semantic_choice_helpers_*` remaining, `semantic_runtime_helpers_07`,
-  `semantic_runtime_helpers_08` → `event_logging.py`, and
-  `semantic_runtime_helpers_12` → leaf `context.py`). Shared test-support
-  `.lookup()` helpers remain pure in `fixture_db_support.py`,
-  `runtime_assertion_support.py`, and `session_fixture_support.py`.
-- **Rule binder and placement retirements:** `p2_bind_common.py` retired into
-  `op_guarded_effect_binder.py`; `place_card_instance` and `place_state_card`
-  retired; `test_neutral_face_handler_registry` registered.
-- **Native loader boundary:** `0` raw `_quorune_rules_native` bypasses remain
-  in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
+- **Numbered helper retirements:** `11/15` numbered helper buckets retired
+  (`0/3` `semantic_choice_helpers_*` remaining; `semantic_runtime_helpers_04`,
+  `06`, `07`, `08`, `09`, `10`, `11`, and `12` retired). `4/15` remain at `2,689`
+  physical lines (`01`: `534`, `02`: `565`, `03`: `939`, `05`: `651`), down from
+  `9,967` lines. Shared test-support `.lookup()` helpers remain pure in
+  `fixture_db_support.py`, `runtime_assertion_support.py`, and
+  `session_fixture_support.py`.
+- **Rule binder, placement, and module splits:** `p2_bind_common.py` retired
+  into `op_guarded_effect_binder.py`; `place_card_instance` and
+  `place_state_card` retired; `test_neutral_face_handler_registry` registered.
+  `objects_stack_and_tokens.py` split (`1,736 → 852` lines +
+  `temporary_characteristic_effects.py`); `server/deck_artwork_routes.py` split
+  (`1,692 → 1,045` lines + `deck_artwork_models.py` +
+  `deck_artwork_generation_routes.py`). `server/request_auth.py` centralizes
+  ID/hash validators across 32 `server/*.py` files.
+  `quorune/semantic_runtime/effective_stats.py` and
+  `quorune/semantic_runtime/stack_item_queries.py` consolidate Layer-7c stat
+  and stack-item lookup duplicates. `resolution_condition_shapes.py` (max
+  function `163 → 74` lines) and `fixed_effect_clause_shapes.py` (max function
+  `157 → 76` lines) are table-driven.
+  `quorune/engine.py:_ability_choice_payable` replaced `O(12!)` DFS with exact
+  Kuhn bipartite matching (`6,839 / 6,840` logical lines).
+  `scripts/tooling_io.py` is shared by 50 scripts.
+- **Native loader & verified pilots:** `0` raw `_quorune_rules_native` bypasses
+  remain in `quorune/`, `server/`, or `scripts/` (`44/44` ABI checks in
   `native_rules.py`).
-- **Verified native pilots:**
   - Pilot #1 (`object_query.rs`, ABI 8): direct-attribute `ObjectQueryPlan`,
     `GO 33/35` (`5.8×–28.9×` vs Python at `N >= 8`, `-32%` to `-99.3%` allocs),
     wired into 10 `count_objects`/`count_matching_objects` consumer sites.
@@ -296,3 +309,10 @@ authored-production size; measure accepted-card throughput separately.
     `InternedRowCoreFields`/`RowCache`/`accepts_row`/`frozen_map_lookup`
     (`30/30` `N >= 8` faster and lower-alloc, `25/30` strict GO,
     `1.12×–4.67×`, `-17%` to `-58%` allocs).
+  - Pilot #3 (`python_power_aggregate.rs`, `PUBLIC_POWER_TOTALS_ABI=3`): 8/9 new
+    scenarios faster vs Python and hybrid.
+  - Pilot #4 (`public_board_mana.rs`, zero ABI bump): `1.15×–1.55×` faster.
+- **Contract note:** `quorune/semantic_choices/response_extraction.py` and
+  `response_ref_lists.py` enforce runtime `isinstance(..., TypingMapping)`
+  (`from typing import Mapping as TypingMapping`) so spoofed classes and
+  `MagicMock(spec=dict)` are rejected as `SemanticChoiceError`.

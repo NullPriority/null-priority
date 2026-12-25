@@ -185,30 +185,20 @@ def _exile_cards_simultaneously(
 
 def _return_card_to_battlefield_under_owner(sink: Any, card: Any, actor: str) -> None:
     """Return an exiled ``card`` to the battlefield under its owner's control."""
-    state = _resolve_state(sink)
     oid = str(getattr(card, "object_id", ""))
     owner = str(getattr(card, "owner", None) or actor)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=owner, tapped=False)
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    for p in players.values():
-        src_zone = p.zones.get("exile", [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_zone = dest_player.zones.setdefault("battlefield", [])
-        if oid not in dest_zone:
-            dest_zone.append(oid)
-    card.zone = "battlefield"
-    card.controller = owner
-    card.tapped = False
-    card.marked_damage = 0
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            "battlefield",
+            controller=owner or None,
+            tapped=False,
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

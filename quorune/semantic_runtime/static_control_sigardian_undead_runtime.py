@@ -130,7 +130,6 @@ def _card_type_line(host: Any, card: CardInstance | None) -> str:
     return effective_type_line(host, card)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 def _card_power(host_or_query: Any, card: Any) -> int:
     ann = getattr(card, "annotations", None)
     temp_bonus = 0
@@ -167,7 +166,11 @@ def _card_power(host_or_query: Any, card: Any) -> int:
 
 
 def _is_creature_card(host: Any, card: CardInstance | None) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_zombie_card(host: Any, card: CardInstance | None) -> bool:

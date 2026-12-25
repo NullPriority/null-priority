@@ -50,7 +50,6 @@ def _card_record(host_or_query: Any, card: Any) -> Any | None:
                 return None
     return None
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 # === p2_b2_28_runtime ===
@@ -875,7 +874,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _is_permanent_card(host_or_query: Any, card: Any) -> bool:

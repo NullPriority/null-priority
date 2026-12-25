@@ -46,6 +46,7 @@ def _graveyard_to_battlefield_zone_move_intent(
         ),
     )
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b1_w06_runtime ===
@@ -505,90 +506,35 @@ def collect_favor_damage_triggers(host, events, trigger_batch):
 
 def _exile_card(sink: Any, card: Any, *, actor: str, reason: str) -> bool:
     """Move ``card`` to exile with ``exiling_controller=actor`` and confirm destination."""
-    moved = False
-    zto_cls = None
-    try:
-        from ..zone_transitions import ZoneTransitionOwner
-
-        zto_cls = ZoneTransitionOwner
-    except Exception:
-        zto_cls = None
-    if zto_cls is not None and hasattr(sink, "state"):
-        try:
-            owner = zto_cls(sink)
-            owner.move_card(
-                card.object_id,
-                "exile",
-                controller=card.owner,
-                exiling_controller=actor,
-                reason=reason,
-            )
-            moved = True
-        except Exception:
-            moved = False
-    if not moved and callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(
-                card.object_id,
-                "exile",
-                controller=card.owner,
-                reason=reason,
-            )
-            moved = True
-        except TypeError:
-            sink.move_card(card.object_id, "exile", controller=card.owner)
-            moved = True
-        except Exception:
-            moved = False
-    if not moved:
-        # Minimal fallback for direct unit harness states without move_card.
-        src_zone = card.zone
-        old_ctrl_player = sink.state.players.get(card.controller)
-        if old_ctrl_player is not None and src_zone in old_ctrl_player.zones:
-            if card.object_id in old_ctrl_player.zones[src_zone]:
-                old_ctrl_player.zones[src_zone].remove(card.object_id)
-        owner_player = sink.state.players.get(card.owner)
-        if owner_player is not None:
-            exile_zone = owner_player.zones.setdefault("exile", [])
-            if card.object_id not in exile_zone:
-                exile_zone.append(card.object_id)
-        card.zone = "exile"
-        card.controller = card.owner
-        card.tapped = False
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            card.object_id,
+            "exile",
+            controller=card.owner or None,
+            exiling_controller=actor or None,
+            reason=reason or "",
+        ),
+    )
+    if outcome.backend == "minimal_state":
         card.attacking = False
         _invalidate_host_cache(sink)
-    return getattr(card, "zone", None) == "exile"
+    return outcome.moved
 
 
 def _return_exiled_to_battlefield(sink: Any, card: Any, *, owner: str, reason: str) -> bool:
-    moved = False
-    if callable(getattr(sink, "move_card", None)):
-        try:
-            sink.move_card(
-                card.object_id,
-                "battlefield",
-                controller=owner,
-                reason=reason,
-            )
-            moved = True
-        except TypeError:
-            sink.move_card(card.object_id, "battlefield", controller=owner)
-            moved = True
-        except Exception:
-            moved = False
-    if not moved:
-        old_owner_player = sink.state.players.get(card.owner)
-        if old_owner_player is not None and "exile" in old_owner_player.zones:
-            if card.object_id in old_owner_player.zones["exile"]:
-                old_owner_player.zones["exile"].remove(card.object_id)
-        dest_player = sink.state.players.get(owner)
-        if dest_player is not None:
-            bf = dest_player.zones.setdefault("battlefield", [])
-            if card.object_id not in bf:
-                bf.append(card.object_id)
-        card.zone = "battlefield"
-        card.controller = owner
-        card.tapped = False
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            card.object_id,
+            "battlefield",
+            controller=owner or None,
+            reason=reason or "",
+        ),
+    )
+    if outcome.backend == "minimal_state":
         card.attacking = False
         card.summoning_sick = True
         if hasattr(sink, "_next_zone_timestamp"):

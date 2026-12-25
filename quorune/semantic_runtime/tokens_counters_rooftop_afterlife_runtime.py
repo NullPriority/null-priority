@@ -17,6 +17,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards
+from .event_logging import emit_log_event
 from .semantic_runtime_helpers_05 import shared_card_record_for
 
 # ---------------------------------------------------------------------------
@@ -190,9 +191,7 @@ def _create_token_instance(
 
 
 def _safe_log(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _draw_one_card(sink: Any, controller: str) -> str | None:

@@ -20,6 +20,7 @@ from typing import Any, Mapping
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import shared_resolve_target_ref_from_effect_or_item
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -185,34 +186,13 @@ def _move_to_battlefield(sink: Any, card: Any, controller: str) -> None:
     oid = str(getattr(card, "object_id", "") or "")
     if not oid:
         return
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(oid, "battlefield", controller=controller)
-        return
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner = ZoneTransitionOwner(sink)
-        owner.move_card(oid, "battlefield", controller=controller)
-        return
-    # Pure unit-test fake fallback
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_owner_seat = str(getattr(card, "owner", "") or controller)
-    old_player = players.get(old_owner_seat)
-    if old_player is not None:
-        old_list = old_player.zones.get(old_zone)
-        if isinstance(old_list, list) and oid in old_list:
-            old_list.remove(oid)
-    dest_player = players.get(controller)
-    if dest_player is not None:
-        bf = dest_player.zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "battlefield", controller=controller or None),
+    )
+    if outcome.backend == "minimal_state":
+        card.entered_battlefield_turn_sequence = _current_turn_sequence(sink)
 
 
 # ---------------------------------------------------------------------------

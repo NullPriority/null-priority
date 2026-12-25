@@ -34,6 +34,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
 from .semantic_runtime_helpers_05 import shared_top_n_library_cards
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -618,13 +619,15 @@ def _execute_living_lore_combat_damage(
     # Capture exiled link before CR 400.7 zone change from sacrificing Living Lore.
     link = living_lore_link_for_source(state, intent.actor, intent.source_ref)
 
-    from ..zone_transitions import ZoneTransitionOwner
-
-    ZoneTransitionOwner(sink).move_card(
-        source_card.object_id,
-        "graveyard",
-        controller=source_card.owner,
-        reason=f"{LIVING_LORE_NAME} combat damage sacrifice",
+    dispatch_zone_move(
+        sink,
+        source_card,
+        ZoneMoveRequest(
+            source_card.object_id,
+            "graveyard",
+            controller=source_card.owner or None,
+            reason=f"{LIVING_LORE_NAME} combat damage sacrifice",
+        ),
     )
 
     cast_stack_id: str | None = None

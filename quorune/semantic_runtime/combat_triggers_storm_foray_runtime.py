@@ -19,10 +19,6 @@ from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
-from .semantic_runtime_helpers_04 import (
-    shared_card_type_line_ann_rec,
-    shared_ensure_annotations_list_bucket,
-)
 from .semantic_runtime_helpers_05 import (
     shared_card_record_for,
     shared_legal_battlefield_creatures_for_relation,
@@ -102,7 +98,19 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
+    if card is None:
+        return ""
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ann_tl = ann.get("type_line")
+        if isinstance(ann_tl, str) and ann_tl:
+            return ann_tl
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rec_tl = getattr(rec, "type_line", None)
+        if isinstance(rec_tl, str) and rec_tl:
+            return rec_tl
+    return ""
 
 
 from ..characteristic_evaluation import type_parts
@@ -185,7 +193,16 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _e
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, "p2_b6_30_riders", init_when_none=False)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if isinstance(ann, dict):
+        bucket = ann.setdefault("p2_b6_30_riders", [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann["p2_b6_30_riders"] = bucket
+        return bucket
+    return []
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event

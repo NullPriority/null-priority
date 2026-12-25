@@ -12,17 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
 from .intents import IntentPlan
-def _stack_source_ids(host: Any, item: Any) -> tuple[str | None, str | None]:
-    src_oid = item.source_object_id
-    src_lid = item.context.get("source_logical_object_id") if isinstance(item.context, Mapping) else None
-    if not src_lid and src_oid:
-        source_card = host.state.cards.get(src_oid)
-        if source_card is not None:
-            src_lid = source_card.logical_object_id
-    return (
-        src_oid if isinstance(src_oid, str) and src_oid else None,
-        src_lid if isinstance(src_lid, str) and src_lid else None,
-    )
+from .stack_item_queries import stack_source_ids as _stack_source_ids
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError

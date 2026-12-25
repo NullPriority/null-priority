@@ -22,6 +22,7 @@ import re
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
+from .event_logging import emit_log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .context import (
     shared_player_stats,
@@ -200,8 +201,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
+    emit_log_event(sink, code, summary, details, actor=actor)
 
 
 def _deal_damage_to_permanent(

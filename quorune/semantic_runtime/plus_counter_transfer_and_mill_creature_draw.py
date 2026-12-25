@@ -22,8 +22,11 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from ..object_query import is_battlefield_creature
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _ensure_counters_dict(card: Any) -> dict[str, int]:

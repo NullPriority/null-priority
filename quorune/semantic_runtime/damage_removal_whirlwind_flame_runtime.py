@@ -21,6 +21,7 @@ from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .context import shared_plus_minus_counter_delta
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -292,25 +293,15 @@ def _counter_stack_entry(sink: Any, item: Any, *, countered_by: str, reason: str
     card = _card_by_object_id_or_ref(sink, str(card_oid)) if card_oid else None
     if card is not None and getattr(card, "zone", None) == "stack":
         owner = str(getattr(card, "owner", None) or getattr(removed, "controller", "") or "")
-        if callable(getattr(sink, "move_card", None)):
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(str(card.object_id), "graveyard", controller=owner)
-        else:
-            players = getattr(state, "players", None) or {}
-            old_ctrl = str(getattr(card, "controller", None) or owner)
-            if old_ctrl in players:
-                src_zone = players[old_ctrl].zones.get("stack", [])
-                if card.object_id in src_zone:
-                    src_zone.remove(card.object_id)
-            dest_player = players.get(owner)
-            if dest_player is not None:
-                gy = dest_player.zones.setdefault("graveyard", [])
-                if card.object_id not in gy:
-                    gy.append(card.object_id)
-            card.zone = "graveyard"
-            card.controller = owner
-            card.tapped = False
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(
+                str(card.object_id),
+                "graveyard",
+                controller=owner or None,
+            ),
+        )
     return True
 
 

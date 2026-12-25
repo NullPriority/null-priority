@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -641,14 +642,12 @@ def _execute_skirk_drill_sergeant(
 # ---------------------------------------------------------------------------
 
 
-def bind_entwine_land_animation_and_goblin_death_flip_effect(
+def _bind_entwine_land_animation_and_goblin_death_flip_effect_impl(
     host_or_query: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     item_ctx = getattr(item, "context", None)
     if op == RUDE_AWAKENING_OP:
@@ -662,6 +661,12 @@ def bind_entwine_land_animation_and_goblin_death_flip_effect(
                 if key not in bound and key in item_ctx:
                     bound[key] = item_ctx[key]
     return bound
+
+
+bind_entwine_land_animation_and_goblin_death_flip_effect = make_op_guarded_host_effect_binder(
+    ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_OPS,
+    _bind_entwine_land_animation_and_goblin_death_flip_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

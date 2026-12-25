@@ -101,15 +101,9 @@ def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[set[str], s
 
 
 def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(pstate, "stats", None)
-    if stats is None:
-        stats = {}
-        setattr(pstate, "stats", stats)
-    existing = stats.get(key)
-    if not isinstance(existing, list):
-        existing = []
-        stats[key] = existing
-    return existing
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(pstate, key, check_is_dict=False)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:

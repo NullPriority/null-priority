@@ -30,8 +30,11 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
 from ..object_query import is_battlefield_creature
+
+
+def _card_ref_of(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _player_state(state: Any, seat: str) -> Any | None:

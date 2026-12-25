@@ -33,7 +33,11 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_key
+
+
+def _card_key(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

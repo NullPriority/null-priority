@@ -19,15 +19,9 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_f35c3c72 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
-    stats = getattr(player_state, "stats", None)
-    if not isinstance(stats, dict):
-        stats = dict(stats or {})
-        player_state.stats = stats
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = list(entries or ())
-        stats[key] = entries
-    return entries
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list(player_state, key, copy_mapping=True, copy_tuple_bucket=True)
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

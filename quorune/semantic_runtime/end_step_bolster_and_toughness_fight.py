@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
@@ -463,14 +464,12 @@ def execute_end_step_bolster_and_toughness_fight_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_end_step_bolster_and_toughness_fight_effect(
+def _bind_end_step_bolster_and_toughness_fight_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -487,6 +486,12 @@ def bind_end_step_bolster_and_toughness_fight_effect(
         if "chosen_creature_ref" not in bound and "chosen_creature_ref" in item_ctx:
             bound["chosen_creature_ref"] = item_ctx["chosen_creature_ref"]
     return bound
+
+
+bind_end_step_bolster_and_toughness_fight_effect = make_op_guarded_host_effect_binder(
+    END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_OPS,
+    _bind_end_step_bolster_and_toughness_fight_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

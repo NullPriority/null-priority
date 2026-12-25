@@ -22,8 +22,12 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_require_controller_and_bind_source,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_or_id
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
+
+
+def _card_ref_or_id(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

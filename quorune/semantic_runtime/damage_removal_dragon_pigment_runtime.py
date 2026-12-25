@@ -162,51 +162,7 @@ def _card_printed_power(host_or_query: Any, card: Any) -> int:
     return 0
 
 
-def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
-    """Compute effective power/toughness including Layer 7c deltas."""
-    base: int | None = None
-    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
-            if src is None:
-                continue
-            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-                break
-            if isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
-                base = int(raw.strip())
-                break
-    counters = getattr(card, "counters", None) or {}
-    cnet = 0
-    if isinstance(counters, Mapping):
-        plus = counters.get("+1/+1", 0)
-        minus = counters.get("-1/-1", 0)
-        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
-    total = (base if base is not None else 0) + cnet
-    state = _resolve_state(host_or_query)
-    state_ann = getattr(state, "annotations", None)
-    if isinstance(state_ann, list):
-        cur_turn = _current_turn_sequence(host_or_query)
-        target_ref = str(getattr(card, "ref", "") or "")
-        delta_key = f"{stat}_delta"
-        for entry in state_ann:
-            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
-                continue
-            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
-                continue
-            d = entry.get(delta_key)
-            if isinstance(d, int) and not isinstance(d, bool):
-                total += d
-    return total
+from .effective_stats import effective_int_stat_mapping_safe as _effective_int_stat
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list

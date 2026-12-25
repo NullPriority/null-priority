@@ -29,25 +29,7 @@ from hashlib import sha256
 from typing import Any
 
 from .context import SemanticNodeError
-
-
-def _current_resolving_item(
-    sink: Any,
-    stack_ref: str,
-    actor: str,
-    allowed_kinds: frozenset[str],
-) -> Any:
-    """Return the currently resolving stack item matching ``stack_ref`` for ``actor``."""
-    for item in reversed(sink.state.stack):
-        if item.ref == stack_ref:
-            if (
-                item.controller != actor
-                or item.kind not in allowed_kinds
-                or item.context.get("currently_resolving") is not True
-            ):
-                raise SemanticNodeError("Stack item is not currently resolving for this actor")
-            return item
-    raise SemanticNodeError(f"Resolving stack item not found: {stack_ref}")
+from .stack_item_queries import current_resolving_item as _current_resolving_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from common import ROOT
+from engine_advance_support import resolve_top_stack_item
 from inherited_composition_fixture import InheritedNativeFixture
 from test_recovered265_02 import fixture
 from quorune.conditional_copy_model import EMBALMED_DESIGNATION
@@ -122,7 +123,7 @@ class KeywordTransitions(unittest.TestCase):
                 # Isolate the first trigger from the new permanent's own ETB.
                 engine.move_card(source.object_id, "battlefield", controller="A", semantic_events=False)
                 self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
-            f.resolve_top(engine)
+            resolve_top_stack_item(engine)
             self.assertEqual(["pilot:A"], game.pending_principals())
             before = authoritative_state_hash(game.state)
             for actor, value in (("C", "token"), ("A", "counter")):

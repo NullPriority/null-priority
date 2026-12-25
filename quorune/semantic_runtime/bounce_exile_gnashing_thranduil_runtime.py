@@ -20,6 +20,7 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
+from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .context import (
     SemanticNodeError,
     shared_bind_versioned_actor_source,
@@ -206,73 +207,31 @@ def _move_card_safely(
     card = (getattr(state, "cards", None) or {}).get(object_id)
     if card is None:
         return False
-    prev_zone = str(getattr(card, "zone", "") or "").lower()
-    if dest.lower() == "exile" and exiling_controller is not None:
-        owner = getattr(sink, "zone_transition_owner", None)
-        if owner is None:
-            try:
-                from ..zone_transitions import ZoneTransitionOwner
-
-                engine = getattr(sink, "engine", None)
-                if engine is not None and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(engine)
-                    except Exception:
-                        owner = None
-                elif hasattr(sink, "state") and hasattr(ZoneTransitionOwner, "move_card"):
-                    try:
-                        owner = ZoneTransitionOwner(sink)
-                    except Exception:
-                        owner = None
-            except Exception:
-                owner = None
-        if owner is not None and callable(getattr(owner, "move_card", None)):
-            try:
-                owner.move_card(
-                    object_id,
-                    dest,
-                    exiling_controller=exiling_controller,
-                )
-                return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-            except Exception:
-                pass
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        try:
-            if controller is not None:
-                move_fn(object_id, dest, controller=controller)
-            else:
-                move_fn(object_id, dest)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
+    dest_l = dest.lower()
+    request = ZoneMoveRequest(
+        object_id,
+        dest_l,
+        controller=controller or None,
+        exiling_controller=exiling_controller or None,
+        reason=reason or "",
+    )
+    sink_zto = getattr(sink, "zone_transition_owner", None)
+    sink_has_zto = sink_zto is not None and callable(getattr(sink_zto, "move_card", None))
     engine = getattr(sink, "engine", None)
-    if engine is not None and callable(getattr(engine, "move_card", None)):
-        try:
-            if controller is not None:
-                engine.move_card(object_id, dest, controller=controller)
-            else:
-                engine.move_card(object_id, dest)
-            return str(getattr(card, "zone", "") or "").lower() == dest.lower()
-        except Exception:
-            pass
-    # Fallback zone list manipulation for lightweight state tests
-    players = getattr(state, "players", None) or {}
-    card_owner = _card_owner(card)
-    pstate = players.get(card_owner)
-    if pstate is not None:
-        zones = getattr(pstate, "zones", None)
-        if isinstance(zones, Mapping):
-            old_list = zones.get(prev_zone)
-            if isinstance(old_list, list) and object_id in old_list:
-                old_list.remove(object_id)
-            dest_list = zones.get(dest.lower())
-            if isinstance(dest_list, list) and object_id not in dest_list:
-                dest_list.append(object_id)
-    card.zone = dest.lower()
-    if controller is not None:
-        card.controller = controller
-    return True
+    target = sink
+    if (
+        engine is not None
+        and not sink_has_zto
+        and not _is_zone_transition_host(sink)
+        and not callable(getattr(sink, "move_card", None))
+        and (
+            _is_zone_transition_host(engine)
+            or callable(getattr(engine, "move_card", None))
+            or callable(getattr(getattr(engine, "zone_transition_owner", None), "move_card", None))
+        )
+    ):
+        target = engine
+    return dispatch_zone_move(target, card, request).moved
 
 
 def _apply_temp_pt_mod(

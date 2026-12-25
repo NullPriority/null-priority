@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _e
 from .semantic_runtime_helpers_02 import shared_card_by_object_id_or_ref_8f7d3371 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .event_logging import log_event_dict_fallback
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from ..rules.p2_host_helpers import filtered_active_seats
 
 
@@ -370,36 +371,24 @@ def _deal_single_damage(
 def _sacrifice_permanent(sink: Any, actor: str, card: Any, reason: str) -> bool:
     if not _is_on_battlefield(card):
         return False
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(
+    outcome = dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
             card.object_id,
             "graveyard",
-            controller=getattr(card, "owner", actor),
-            reason=reason,
-        )
-        return True
-    old_zone = card.zone
-    card.zone = "graveyard"
-    owner = getattr(card, "owner", actor)
-    players = getattr(sink.state, "players", {})
-    if isinstance(players, Mapping) and owner in players:
-        p = players[owner]
-        zones = getattr(p, "zones", None)
-        if isinstance(zones, Mapping):
-            bf = zones.get(old_zone)
-            if isinstance(bf, list) and card.object_id in bf:
-                bf.remove(card.object_id)
-            gy = zones.get("graveyard")
-            if isinstance(gy, list) and card.object_id not in gy:
-                gy.append(card.object_id)
-    _record_log(
-        sink,
-        actor,
-        "permanent.sacrificed",
-        f"{actor} sacrificed {card.printed_name}.",
-        {"player": actor, "card_ref": card.ref, "reason": reason},
+            controller=str(getattr(card, "owner", actor) or "") or None,
+            reason=reason or "",
+        ),
     )
+    if outcome.backend == "minimal_state":
+        _record_log(
+            sink,
+            actor,
+            "permanent.sacrificed",
+            f"{actor} sacrificed {card.printed_name}.",
+            {"player": actor, "card_ref": card.ref, "reason": reason},
+        )
     return True
 
 

@@ -101,13 +101,16 @@ def _is_on_battlefield(sink: Any, card: Any) -> bool:
     return False
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from ..object_query import controlled_creature_refs as _controlled_creature_refs
 from .event_logging import emit_log_with_annotation
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def _active_seats(query_or_sink: Any) -> list[str]:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import (
     card_has_semantic_capability,
@@ -652,16 +653,20 @@ def execute_p2_b6_19_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b6_19_effect(
+def _bind_p2_b6_19_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B6_19_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     if op == JASPER_OP:
         bound["outlaw_count"] = count_controlled_outlaws(host, controller)
         bound["turn_sequence"] = _current_turn_sequence(host)
     return bound
+
+
+bind_p2_b6_19_effect = make_op_guarded_host_effect_binder(
+    P2_B6_19_OPS,
+    _bind_p2_b6_19_effect_impl,
+)

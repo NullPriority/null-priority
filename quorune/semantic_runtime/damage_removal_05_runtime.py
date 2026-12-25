@@ -11,6 +11,7 @@ from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 def _emit_event(
     sink: Any,
     code: str,
@@ -750,36 +751,15 @@ class _TeamworkReadHostAdapter(SharedTeamworkReadHostAdapter):
 
 def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     """Move ``card`` to its owner's graveyard using ZoneTransitionOwner when available."""
-    state = _resolve_state(sink)
-    oid = str(getattr(card, "object_id", ""))
-    owner = str(getattr(card, "owner", None) or actor)
-    old_zone = str(getattr(card, "zone", "") or "")
-    old_controller = str(getattr(card, "controller", None) or owner)
-
-    if callable(getattr(sink, "move_card", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        owner_helper = ZoneTransitionOwner(sink)
-        owner_helper.move_card(oid, "graveyard", controller=owner)
+    oid = str(getattr(card, "object_id", "") or "")
+    if not oid:
         return
-
-    players = getattr(state, "players", {}) or {}
-    if old_zone and old_controller in players:
-        src_zone = players[old_controller].zones.get(old_zone, [])
-        if oid in src_zone:
-            src_zone.remove(oid)
-    elif old_zone:
-        for p in players.values():
-            src_zone = p.zones.get(old_zone, [])
-            if oid in src_zone:
-                src_zone.remove(oid)
-                break
-    dest_player = players.get(owner)
-    if dest_player is not None:
-        dest_player.zones.setdefault("graveyard", []).append(oid)
-    card.zone = "graveyard"
-    card.controller = owner
-    card.tapped = False
+    owner = str(getattr(card, "owner", None) or actor)
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(oid, "graveyard", controller=owner or None),
+    )
 
 
 def _draw_cards(sink: Any, seat: str, count: int) -> tuple[str, ...]:

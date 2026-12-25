@@ -30,6 +30,7 @@ from ..morph import (
     morph_turn_up_x_annotation,
 )
 from ..rules.p2_common import apnap_order
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 
 # ---------------------------------------------------------------------------
@@ -92,11 +93,14 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 def _is_creature_card(host: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def graveyard_creature_refs(host: Any) -> tuple[str, ...]:

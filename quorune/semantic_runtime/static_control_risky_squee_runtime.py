@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from ..rules.random_selection import resolve_coin
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
+from ..rules.p2_host_helpers import lookup_card_by_ref
 from ..characteristic_evaluation import type_parts
 
 # ---------------------------------------------------------------------------
@@ -75,15 +76,7 @@ P2_B3_58_OPS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 def _card_by_ref(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host, "state", None)
-    if state is None:
-        return None
-    return next(
-        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
+    return lookup_card_by_ref(host, ref, unwrap_state=True, require_mapping=True)
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line

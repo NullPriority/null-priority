@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -419,14 +420,12 @@ def execute_dragon_reveal_counter_and_scorn_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_dragon_reveal_counter_and_scorn_effect(
+def _bind_dragon_reveal_counter_and_scorn_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in DRAGON_REVEAL_COUNTER_AND_SCORN_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -465,6 +464,12 @@ def bind_dragon_reveal_counter_and_scorn_effect(
             bound["target_controller_paid"] = bool(item_ctx["target_controller_paid"])
 
     return bound
+
+
+bind_dragon_reveal_counter_and_scorn_effect = make_op_guarded_host_effect_binder(
+    DRAGON_REVEAL_COUNTER_AND_SCORN_OPS,
+    _bind_dragon_reveal_counter_and_scorn_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

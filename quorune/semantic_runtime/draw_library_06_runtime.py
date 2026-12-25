@@ -36,7 +36,7 @@ from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_db_entry_39b59279 as _card_db_entry
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from ..characteristic_evaluation import effective_type_line
+from ..characteristic_evaluation import effective_type_line, type_parts
 
 
 # === p2_b1_13_runtime ===
@@ -695,12 +695,15 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(colors)
 
 
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def is_green_creature_spell(host_or_query: Any, card: Any) -> bool:

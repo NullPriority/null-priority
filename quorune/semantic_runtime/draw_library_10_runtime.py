@@ -18,7 +18,11 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _e
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
+)
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .library_shuffle import shuffle_library
 
@@ -941,17 +945,7 @@ def _execute_invent(
                     skipped_refs.append(ref)
                     continue
                 revealed_refs.append(ref)
-                owner = str(getattr(card, "owner", "") or intent.controller)
-                owner_state = (getattr(state, "players", None) or {}).get(owner) or pstate
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    card.zone = "hand"
-                    card.controller = owner
+                dispatch_zone_move(sink, card, ZoneMoveRequest(oid, "hand"))
                 moved_refs.append(ref)
         else:
             skipped_refs.extend(intent.selected_refs)

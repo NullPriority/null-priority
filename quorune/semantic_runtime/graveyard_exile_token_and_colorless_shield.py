@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
@@ -582,14 +583,12 @@ def execute_graveyard_exile_token_and_colorless_shield_intent(
 # ---------------------------------------------------------------------------
 
 
-def bind_graveyard_exile_token_and_colorless_shield_effect(
+def _bind_graveyard_exile_token_and_colorless_shield_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -612,6 +611,12 @@ def bind_graveyard_exile_token_and_colorless_shield_effect(
                 bound["target_ref"] = str(first)
                 bound.setdefault("target_explicit", True)
     return bound
+
+
+bind_graveyard_exile_token_and_colorless_shield_effect = make_op_guarded_host_effect_binder(
+    GRAVEYARD_EXILE_TOKEN_AND_COLORLESS_SHIELD_OPS,
+    _bind_graveyard_exile_token_and_colorless_shield_effect_impl,
+)
 
 
 __all__: Sequence[str] = (

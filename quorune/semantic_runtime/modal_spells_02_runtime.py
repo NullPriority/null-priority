@@ -535,36 +535,7 @@ def _is_damage_target_permanent(host_or_query: Any, card: Any) -> bool:
     return bool(types & {"creature", "planeswalker", "battle"})
 
 
-def _effective_power(host_or_query: Any, card: Any) -> int:
-    if card is None:
-        return 0
-    def _parse_int(val: Any) -> int | None:
-        if isinstance(val, bool) or val is None:
-            return None
-        if isinstance(val, int):
-            return val
-        if isinstance(val, str) and (s := val.strip()).lstrip("-").isdigit() and s not in ("", "-"):
-            return int(s)
-        return None
-    if host_or_query is not None and callable(fn := getattr(host_or_query, "_effective_card_data", None)):
-        try:
-            eff = fn(card)
-            if isinstance(eff, Mapping) and (v := _parse_int(eff.get("power"))) is not None:
-                return v
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping) and (v := _parse_int(ann.get("power"))) is not None:
-        return v
-    if (db := getattr(host_or_query, "db", None)) is not None:
-        try:
-            key = getattr(card, "printed_name", None)
-            row = db.lookup(key) if key else None
-            if row is not None and (v := _parse_int(getattr(row, "power", None))) is not None:
-                return v
-        except Exception:
-            pass
-    return 0
+from .effective_stats import effective_power_from_card_data as _effective_power
 
 
 def legal_players(host_or_query: Any) -> tuple[str, ...]:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
@@ -414,14 +415,12 @@ def execute_p2_b7_25_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_25_effect(
+def _bind_p2_b7_25_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_25_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
     target_ref = raw_effect.get("target_ref")
     if not target_ref:
@@ -431,3 +430,9 @@ def bind_p2_b7_25_effect(
     if isinstance(target_ref, str) and target_ref:
         bound["target_ref"] = target_ref
     return bound
+
+
+bind_p2_b7_25_effect = make_op_guarded_host_effect_binder(
+    P2_B7_25_OPS,
+    _bind_p2_b7_25_effect_impl,
+)

@@ -42,7 +42,11 @@ def _game_seed(host_or_query: Any) -> int:
 
 
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .zone_move_intent import (
+    ZoneMoveRequest,
+    dispatch_zone_move,
+    remove_from_all_player_zones as _remove_from_all_zones,
+)
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..target_predicates import battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
@@ -712,32 +716,18 @@ def _move_graveyard_creature_to_battlefield(
     controller: str,
     card: Any,
 ) -> bool:
-    state = _resolve_state(sink)
     oid = getattr(card, "object_id", None)
-    if oid is None:
+    if not oid:
         return False
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        ZoneTransitionOwner(sink).move_card(oid, "battlefield", controller=controller)
-        return getattr(card, "zone", None) == "battlefield"
-
-    owner = str(getattr(card, "owner", controller) or controller)
-    owner_state = (getattr(state, "players", None) or {}).get(owner)
-    ctrl_state = (getattr(state, "players", None) or {}).get(controller)
-    if owner_state is not None:
-        gy = owner_state.zones.get("graveyard")
-        if isinstance(gy, list) and oid in gy:
-            gy.remove(oid)
-    if ctrl_state is not None:
-        bf = ctrl_state.zones.setdefault("battlefield", [])
-        if oid not in bf:
-            bf.append(oid)
-    card.zone = "battlefield"
-    card.controller = controller
-    card.tapped = False
-    card.marked_damage = 0
-    return True
+    return dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            str(oid),
+            "battlefield",
+            controller=controller or None,
+        ),
+    ).moved
 
 
 def _execute_back_for_more(
@@ -1027,7 +1017,6 @@ def _discard_cards(
     if pstate is None:
         return []
     discarded: list[str] = []
-    use_zto = callable(getattr(sink, "active_seats", None))
     for ref in discard_refs:
         card = _card_by_ref(sink, ref)
         if card is None:
@@ -1037,15 +1026,11 @@ def _discard_cards(
         if str(getattr(card, "owner", "") or "") != seat:
             continue
         oid = str(card.object_id)
-        if use_zto:
-            from ..zone_transitions import ZoneTransitionOwner
-
-            ZoneTransitionOwner(sink).move_card(oid, "graveyard")
-        else:
-            _remove_from_all_zones(state, oid)
-            pstate.zones.setdefault("graveyard", []).append(oid)
-            card.zone = "graveyard"
-            card.controller = seat
+        dispatch_zone_move(
+            sink,
+            card,
+            ZoneMoveRequest(oid, "graveyard"),
+        )
         discarded.append(ref)
     return discarded
 

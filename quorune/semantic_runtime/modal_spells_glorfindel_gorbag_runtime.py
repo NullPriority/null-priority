@@ -121,19 +121,9 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 def _ensure_player_stats_list(state: Any, seat: str, key: str) -> list[dict[str, Any]]:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return []
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        setattr(pstate, "stats", stats)
-    entries = stats.get(key)
-    if not isinstance(entries, list):
-        entries = []
-        stats[key] = entries
-    return entries
+    from ..effect_runtime.state_and_permissions import ensure_stats_list
+
+    return ensure_stats_list((getattr(state, "players", None) or {}).get(seat), key)
 
 
 def _resolve_trigger_subject(host_or_query: Any, item: Any, effect: Mapping[str, Any]) -> Any | None:

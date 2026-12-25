@@ -25,6 +25,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import DelayedTrigger, StackItem
 from ..replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
+from .event_logging import emit_log_event
 from .intents import IntentPlan
 from .mana_casting_07_runtime import (
     _capture_stack_copy_snapshot,
@@ -305,19 +306,19 @@ def execute_repeated_reverberation_schedule_intent(
         active=True,
     )
     state.delayed_triggers.append(trigger)
-    if callable(getattr(sink, "_log", None)):
-        sink._log(
-            intent.actor,
-            "delayed_trigger.created",
-            f"{intent.actor} scheduled {REPEATED_REVERBERATION_NAME} ({ref}) until end of turn.",
-            {
-                "trigger_ref": ref,
-                "event_kind": REPEATED_REVERBERATION_DELAYED_EVENT,
-                "copy_count": intent.copy_count,
-                "expires_turn_sequence": turn_seq,
-            },
-            importance=2,
-        )
+    emit_log_event(
+        sink,
+        "delayed_trigger.created",
+        f"{intent.actor} scheduled {REPEATED_REVERBERATION_NAME} ({ref}) until end of turn.",
+        {
+            "trigger_ref": ref,
+            "event_kind": REPEATED_REVERBERATION_DELAYED_EVENT,
+            "copy_count": intent.copy_count,
+            "expires_turn_sequence": turn_seq,
+        },
+        actor=intent.actor,
+        importance=2,
+    )
     return ref
 
 

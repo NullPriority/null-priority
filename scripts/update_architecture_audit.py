@@ -15,6 +15,14 @@ import tomllib
 import unittest
 from typing import Any, Iterable, Mapping
 
+if __package__:
+    from .tooling_io import read_json
+else:
+    _scripts_dir = str(Path(__file__).resolve().parent)
+    if _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    from tooling_io import read_json
+
 try:
     from scripts.source_syntax import SyntaxSnapshot, analysis_syntax
     from scripts.architecture_observability import (
@@ -2063,7 +2071,7 @@ def _source_readiness_errors(root: Path) -> list[str]:
     """Reject a source checkpoint before scheduling its broad matrices."""
     path = root / "coverage/architecture-audit.json"
     try:
-        report = json.loads(path.read_text(encoding="utf-8"))
+        report = read_json(path)
         observed = report["coordinates"]["evaluated_source_tree"]
     except (OSError, ValueError, KeyError, TypeError):
         return ["Architecture source receipt is missing or malformed"]
@@ -2092,7 +2100,7 @@ def main() -> int:
                 if not path.is_file() or path.stat().st_size == 0:
                     errors.append(f"Architecture output missing or empty: {path.relative_to(ROOT).as_posix()}")
             if not errors:
-                report = json.loads(JSON_OUTPUT.read_text(encoding="utf-8"))
+                report = read_json(JSON_OUTPUT)
                 if report.get("schema_version") != 3:
                     errors.append("Architecture audit schema_version is unsupported")
                 for path, expected in (

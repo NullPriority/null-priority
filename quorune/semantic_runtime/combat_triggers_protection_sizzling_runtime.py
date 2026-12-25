@@ -29,6 +29,7 @@ from ..declaration_fragments import DeclarationRequirementTemplate
 from ..life_state import pay_life_cost
 from ..rules.p2_common import apnap_order
 from ..rules.temporary_declaration_restrictions import temporary_declaration_restriction
+from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
 
@@ -95,7 +96,11 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_creature_via_type_line(host_or_query, card, type_line_fn=_card_type_line)
+    tl = _card_type_line(host_or_query, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
@@ -199,7 +204,6 @@ def sizzling_soloist_resolution_count_this_turn(
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
-from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 
 # ---------------------------------------------------------------------------

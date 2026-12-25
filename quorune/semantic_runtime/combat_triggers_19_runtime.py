@@ -1137,31 +1137,27 @@ def _execute_sweep_away(
                 actual_destination = SWEEP_AWAY_DEST_HAND
 
             if actual_destination == SWEEP_AWAY_DEST_LIBRARY_TOP:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "library", position="top")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("library", []).append(oid)
-                    target_card.zone = "library"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "library", position="top"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_library_top"
             else:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(oid, "hand")
-                else:
-                    _remove_from_all_zones(state, oid)
-                    owner_state.zones.setdefault("hand", []).append(oid)
-                    target_card.zone = "hand"
-                    target_card.controller = owner
-                    if isinstance(getattr(target_card, "annotations", None), dict):
-                        target_card.annotations.pop("attacking", None)
+                outcome = dispatch_zone_move(
+                    sink,
+                    target_card,
+                    ZoneMoveRequest(oid, "hand"),
+                )
+                if outcome.backend == "minimal_state" and isinstance(
+                    getattr(target_card, "annotations", None), dict
+                ):
+                    target_card.annotations.pop("attacking", None)
                 moved = True
                 reason = "returned_to_owner_hand"
 

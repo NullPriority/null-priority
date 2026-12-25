@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping
+from .op_guarded_effect_binder import make_op_guarded_host_effect_binder
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
@@ -402,14 +403,12 @@ def execute_p2_b7_21_intent(sink: Any, intent: Any) -> tuple[str, dict[str, Any]
 # Stack effect binding
 # ---------------------------------------------------------------------------
 
-def bind_p2_b7_21_effect(
+def _bind_p2_b7_21_effect_impl(
     host: Any,
     item: Any,
     raw_effect: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    op = raw_effect.get("op")
-    if op not in P2_B7_21_OPS:
-        return None
+    op: Any,
+) -> dict[str, Any]:
     controller, source_ref, bound = _bind_source_fields(item, raw_effect, op)
 
     item_ctx = getattr(item, "context", None)
@@ -427,3 +426,9 @@ def bind_p2_b7_21_effect(
                     bound["target_ref"] = targets[0]
 
     return bound
+
+
+bind_p2_b7_21_effect = make_op_guarded_host_effect_binder(
+    P2_B7_21_OPS,
+    _bind_p2_b7_21_effect_impl,
+)

@@ -24,7 +24,7 @@ def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
-from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .context import (
     shared_player_stats,
@@ -764,24 +764,21 @@ def _move_card_compat(
     *,
     controller: str | None = None,
 ) -> None:
-    state = _resolve_state(sink)
     oid = str(card.object_id)
-    target_owner = controller if controller is not None else str(getattr(card, "owner", "") or "")
-    if callable(getattr(sink, "active_seats", None)):
-        from ..zone_transitions import ZoneTransitionOwner
-
-        if destination == "battlefield":
-            ZoneTransitionOwner(sink).move_card(oid, destination, controller=target_owner)
-        else:
-            ZoneTransitionOwner(sink).move_card(oid, destination)
-        return
-    _remove_from_all_zones(state, oid)
-    dest_seat = target_owner if destination == "battlefield" else str(getattr(card, "owner", "") or "")
-    dest_player = (getattr(state, "players", None) or {}).get(dest_seat)
-    if dest_player is not None:
-        dest_player.zones.setdefault(destination, []).append(oid)
-    card.zone = destination
-    card.controller = dest_seat
+    ctrl = (
+        (controller if controller is not None else str(getattr(card, "owner", "") or ""))
+        if destination == "battlefield"
+        else None
+    )
+    dispatch_zone_move(
+        sink,
+        card,
+        ZoneMoveRequest(
+            oid,
+            destination,
+            controller=ctrl or None,
+        ),
+    )
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any], *keys: str) -> str:

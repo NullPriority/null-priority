@@ -16,6 +16,7 @@ from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b2_14_runtime ===
@@ -1167,27 +1168,17 @@ def _execute_agonizing_remorse(
             if zone == "hand" and not is_nonland_card(sink, card):
                 reason = "chosen_hand_card_is_land"
             else:
-                if callable(getattr(sink, "active_seats", None)):
-                    from ..zone_transitions import ZoneTransitionOwner
-
-                    ZoneTransitionOwner(sink).move_card(
+                outcome = dispatch_zone_move(
+                    sink,
+                    card,
+                    ZoneMoveRequest(
                         oid,
                         "exile",
-                        exiling_controller=intent.controller,
-                    )
-                else:
-                    src_zone = opp_state.zones.get(zone)
-                    if isinstance(src_zone, list) and oid in src_zone:
-                        src_zone.remove(oid)
-                    owner_seat = str(
-                        getattr(card, "owner", None) or intent.target_opponent
-                    )
-                    owner_state = players.get(owner_seat) or opp_state
-                    exile_zone = owner_state.zones.setdefault("exile", [])
-                    exile_zone.append(oid)
-                    if card is not None:
-                        card.zone = "exile"
-                        card.controller = intent.controller
+                        exiling_controller=intent.controller or None,
+                    ),
+                )
+                if outcome.backend == "minimal_state" and card is not None:
+                    card.controller = intent.controller
                 exiled_oid = oid
                 exiled_ref = intent.chosen_ref
                 exiled_from_zone = zone

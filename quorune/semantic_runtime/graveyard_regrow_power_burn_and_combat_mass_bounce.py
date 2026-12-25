@@ -24,7 +24,10 @@ from .semantic_runtime_helpers_02 import (
     shared_in_graveyard_4c762151 as _in_graveyard,
     shared_on_battlefield_19a2d8a1 as _on_battlefield,
 )
-from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+
+
+def _card_ref(card: Any) -> str:
+    return str(getattr(card, "ref", "") or getattr(card, "object_id", "") or "")
 
 
 def _is_targetable_by(host: Any, card: Any, actor: str) -> bool:

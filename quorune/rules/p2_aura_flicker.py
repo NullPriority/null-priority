@@ -48,8 +48,9 @@ wiring hooks are documented in ``p2_aura_flicker_hook_spec()``.
 from dataclasses import dataclass
 import hashlib
 import json
-import random
 from typing import Any, Mapping, Sequence
+
+from .p2_library_ops import shuffle_sequence_seeded
 
 
 # ---------------------------------------------------------------------------
@@ -319,16 +320,6 @@ def _move_card(host: Any, card: Any, *, to_zone: str, to_player: str | None = No
         ann = getattr(card, "annotations", None)
         if isinstance(ann, dict):
             ann.pop("attached_to", None)
-
-
-def _deterministic_shuffle(items: Sequence[str], *, seed_key: str) -> tuple[str, ...]:
-    """Deterministically shuffle ``items`` using a SHA-256 derived PRNG seed."""
-    digest = hashlib.sha256(seed_key.encode("utf-8")).digest()
-    seed_int = int.from_bytes(digest[:8], "big")
-    rng = random.Random(seed_int)
-    ordered = list(items)
-    rng.shuffle(ordered)
-    return tuple(ordered)
 
 
 def _attached_auras(host: Any, target_object_id: str) -> tuple[Any, ...]:
@@ -700,7 +691,7 @@ def resolve_shifting_shadow_upkeep(
         f"shifting_shadow:{host.state.turn_sequence}:{aura_logical_object_id}:"
         f"{creature_controller}:{seed_salt}:{','.join(sorted(others))}"
     )
-    bottomed = _deterministic_shuffle(others, seed_key=seed_key)
+    bottomed = shuffle_sequence_seeded(others, seed_material=seed_key, digest_bytes=8)
     # In this engine, library[-1] is the top and library[0] is the bottom.
     player.zones["library"] = list(bottomed) + list(library)
 
@@ -805,7 +796,7 @@ def resolve_songbirds_blessing_attack(
         f"songbirds_blessing:{host.state.turn_sequence}:{blessing_card.logical_object_id}:"
         f"{controller}:{seed_salt}:{','.join(sorted(others))}"
     )
-    bottomed = _deterministic_shuffle(others, seed_key=seed_key)
+    bottomed = shuffle_sequence_seeded(others, seed_material=seed_key, digest_bytes=8)
     player.zones["library"] = list(bottomed) + list(library)
 
     return SongbirdsBlessingResult(

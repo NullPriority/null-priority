@@ -22,6 +22,7 @@ from .semantic_runtime_helpers_05 import (
     shared_card_type_parts_merged,
 )
 from .event_logging import emit_log_event
+from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
 # === p2_b3_36_runtime ===
@@ -1079,21 +1080,16 @@ def _execute_change_of_plans_discard(sink: Any, intent: ChangeOfPlansDiscardInte
         raise SemanticNodeError(f"Connive discard card {intent.discard_ref!r} is not owned by {intent.actor}")
 
     discard_is_nonland = not is_land_card(sink, discard_card)
-    move_fn = getattr(sink, "move_card", None)
-    if callable(move_fn):
-        move_fn(
-            discard_card.object_id,
+    dispatch_zone_move(
+        sink,
+        discard_card,
+        ZoneMoveRequest(
+            str(discard_card.object_id),
             "graveyard",
-            controller=discard_card.owner,
+            controller=str(getattr(discard_card, "owner", "") or "") or None,
             reason=f"{intent.reason} (connive discard)",
-        )
-    else:
-        hand = sink.state.players[intent.actor].zones["hand"]
-        if discard_card.object_id in hand:
-            hand.remove(discard_card.object_id)
-        gy = sink.state.players[discard_card.owner].zones["graveyard"]
-        gy.append(discard_card.object_id)
-        discard_card.zone = "graveyard"
+        ),
+    )
 
     counter_added = False
     target_card = _card_by_ref(sink, intent.target_ref)

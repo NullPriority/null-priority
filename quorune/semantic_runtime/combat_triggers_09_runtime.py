@@ -17,7 +17,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_a85c4446 as _e
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from .library_shuffle import shuffle_library_in_place
@@ -632,7 +631,20 @@ def _ensure_stats_list(player_state: Any, key: str) -> list[dict[str, Any]]:
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
-    return shared_ensure_annotations_list_bucket(state, RAMPAGING_GROWTH_STATS_KEY, init_when_none=True)
+    ann = getattr(state, "annotations", None)
+    if isinstance(ann, list):
+        return ann
+    if ann is None:
+        new_list: list[dict[str, Any]] = []
+        setattr(state, "annotations", new_list)
+        return new_list
+    if isinstance(ann, dict):
+        bucket = ann.setdefault(RAMPAGING_GROWTH_STATS_KEY, [])
+        if not isinstance(bucket, list):
+            bucket = []
+            ann[RAMPAGING_GROWTH_STATS_KEY] = bucket
+        return bucket
+    return []
 
 
 
