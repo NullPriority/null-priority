@@ -9,6 +9,7 @@ from ..temporary_graveyard_escape import (
     ResolvedGraveyardEscape, targeted_escape_requirements,
 )
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_5_common import is_closed_native_program
 
 
 def target_graveyard_escape_runtime_dependencies(program):
@@ -28,11 +29,7 @@ def target_graveyard_escape_runtime_dependencies(program):
 
 
 def is_closed_target_graveyard_escape_program(program):
-    try:
-        required = target_graveyard_escape_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(target_graveyard_escape_runtime_dependencies, program)
 
 
 def validate_target_graveyard_escape_effect(effect, *, resolved=False):

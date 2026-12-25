@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Turn-bound effects that attach Cascade at spell announcement."""
 
@@ -73,9 +74,7 @@ def cast_cascade_node_capabilities(*, effects, target_schema, mechanic_ids, **_u
 
 
 def is_closed_cast_cascade_program(program):
-    required = cast_cascade_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(cast_cascade_node_capabilities, program)
 
 
 def grant_cast_cascade(stats, turn_sequence, scopes):

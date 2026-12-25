@@ -80,10 +80,7 @@ def apply_cipher_context(face, context, *, capability_registry, capability_profi
             capability_registry=capability_registry, capability_profile=capability_profile)
         nodes[slot] = replace(node, effects=(*node.effects, {'op': CIPHER_ENCODE_OPERATION}),
             handlers=(*node.handlers, {'handler_id': CIPHER_HANDLER, 'schema_version': 1, 'event': 'resolve'}),
-            exact=node.exact and not child_gate.blockers, capability_dependencies=child_gate.capabilities,
-            capability_closure=child_gate.closure.reachable if child_gate.closure else (),
-            capability_profile=child_gate.closure.profile if child_gate.closure else None,
-            capability_fingerprint=child_gate.closure.fingerprint if child_gate.closure else None,
+            exact=node.exact and not child_gate.blockers, **child_gate.node_capabilities(),
             runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, 'cipher_spell_resolution'))))
     nodes.append(OracleNode(node_id=face.face_id + ':cipher-exile', kind='static_ability', text=line, span=span,
         active_zone='exile', event='characteristics.evaluate', lowerable=True, exact=not extra,

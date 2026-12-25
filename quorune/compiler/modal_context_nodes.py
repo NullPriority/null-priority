@@ -268,10 +268,8 @@ def _tapped_land_entry_modal_node(*, node_id, rows, oracle_text, capability_regi
     gate = explicit_capabilities_gate(tapped_land_entry_modal_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)
     residuals: list[OracleResidual] = []
-    if gate.blockers:
-        append_residual(residuals, kind="dependency_contract", text=text, span=span,
-            reason="Tapped land entry modes require the committed land and both original tap-state branches",
-            blockers=gate.blockers)
+    gate.blocked_residuals(residuals, text=text, span=span,
+        reason="Tapped land entry modes require the committed land and both original tap-state branches")
     closure = gate.closure
     node = OracleNode(
         node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
@@ -304,10 +302,8 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
     gate = explicit_capabilities_gate(attack_or_opponent_spell_target_modal_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)
     residuals: list[OracleResidual] = []
-    if gate.blockers:
-        append_residual(residuals, kind="dependency_contract", text=text, span=span,
-            reason="Both announcement events require the exact damage and chosen exile modes",
-            blockers=gate.blockers)
+    gate.blocked_residuals(residuals, text=text, span=span,
+        reason="Both announcement events require the exact damage and chosen exile modes")
     closure = gate.closure
     node = OracleNode(
         node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",

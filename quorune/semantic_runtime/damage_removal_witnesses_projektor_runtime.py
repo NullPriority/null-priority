@@ -23,6 +23,7 @@ from ..fixed_token_production import CLUE_TOKEN_CHARACTERISTICS
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,19 +160,7 @@ def _card_record_for(host_or_query: Any, card: Any) -> Any | None:
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    if card is None:
-        return ""
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        ann_tl = ann.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl:
-            return ann_tl
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl:
-            return rec_tl
-    return ""
+    return shared_card_type_line_ann_rec(host_or_query, card, record_for_fn=_card_record_for)
 
 
 def _card_type_parts_lower(

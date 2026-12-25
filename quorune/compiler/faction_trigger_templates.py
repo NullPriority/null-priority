@@ -114,13 +114,10 @@ def faction_trigger_node(*, node_id, line, span, capability_registry, capability
         faction_branch_capabilities(choice),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual = ()
-    if gate.blockers:
-        residual = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="Faction trigger requires its entry choice and exact occurrence result",
-            blockers=gate.blockers,
-        ),)
+    residual = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Faction trigger requires its entry choice and exact occurrence result",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

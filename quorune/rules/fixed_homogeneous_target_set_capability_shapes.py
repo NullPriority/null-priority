@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..compiler.fixed_homogeneous_target_sets import (
     FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,
     FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
@@ -328,16 +329,7 @@ def returned_creature_counter_capabilities(effect, target_schema, mechanics):
 def is_closed_fixed_homogeneous_target_set_program(program: Any) -> bool:
     """Recognize one capability-closed bounded homogeneous target set."""
 
-    required = set(
-        fixed_homogeneous_target_set_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
+    return is_closed_node_capabilities_program(fixed_homogeneous_target_set_node_capabilities, program)
 
 
 def announced_target_set_node_capabilities(

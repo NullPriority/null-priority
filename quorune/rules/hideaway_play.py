@@ -16,7 +16,7 @@ from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_Q
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..zone_object_state import face_down_exile_viewers
 from .effect_shape_walkers import nested_effects
-from .rdup_5_common import controller_upkeep_condition
+from .rdup_5_common import controller_upkeep_condition, is_closed_typed_program
 
 
 def linked_spell_producer(program, *, marked):
@@ -144,11 +144,7 @@ def hideaway_play_program_dependencies(program):
 
 
 def is_closed_hideaway_play_program(program):
-    try:
-        required = hideaway_play_program_dependencies(program)
-    except (TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_typed_program(hideaway_play_program_dependencies, program)
 
 
 def validate_hideaway_card_pair(abilities):

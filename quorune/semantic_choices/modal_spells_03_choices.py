@@ -723,24 +723,9 @@ P2_B3_49_CHOICE_HANDLERS = (
 
 
 # === p2_b5_41_choices ===
-def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_single_ref(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-ref response: {type(response).__name__}")
+from .semantic_choice_helpers_01 import (
+    shared_extract_single_ref_object_selected as _extract_single_ref,
+)
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:

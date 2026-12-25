@@ -12,6 +12,7 @@ from ..replacement.operations import SetField
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT, ROOM_UNLOCK_EVENT_CAPABILITY, SHARED_TYPE_FORM_CAPABILITY
 from .activation.paid_characteristic_price import source_tap_exile_price_is_closed
 from .effect_shape_walkers import nested_effect_operations
+from .rdup_5_common import is_closed_native_program
 
 
 OPERATION = "grant_owned_graveyard_turn_play"
@@ -163,11 +164,7 @@ def graveyard_turn_play_runtime_dependencies(program):
 
 
 def is_closed_graveyard_turn_play_program(program):
-    try:
-        required = graveyard_turn_play_runtime_dependencies(program)
-    except (TypeError, ValueError, KeyError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(graveyard_turn_play_runtime_dependencies, program)
 
 
 def current_graveyard_turn_play_grants(host, seat, *, for_land=False):

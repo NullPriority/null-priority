@@ -43,8 +43,7 @@ def _closed_node(node, gate, spec, *, replacement):
         node, lowerable=True, exact=True, residual_ids=(),
         event=REPLACEMENT_EVENT if replacement else PERMISSION_EVENT,
         template_id="linked-graveyard-exile-v1" if replacement else "linked-graveyard-exile-play-v1",
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-607-linked-abilities",), handlers=(spec.descriptor(replacement=replacement),),
     )

@@ -8,7 +8,7 @@ from ..rules.kicked_artifact_entry import (
     kicked_artifact_entry_effects, kicked_artifact_entry_schema,
 )
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .kicked_entry_trigger_nodes import KICKED_ENTRY_TRIGGER_CAPABILITY, KICKED_ENTRY_TRIGGER_MECHANIC
 from .kicker_nodes import single_positive_generic_kicker_for_source
 
@@ -37,13 +37,10 @@ def kicked_artifact_entry_node(
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=(KICKED_ARTIFACT_ENTRY_CAPABILITY, KICKED_ENTRY_TRIGGER_CAPABILITY),
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="Kicked artifact entry requires sealed X, persistent control and legal attachment owners",
-            blockers=gate.blockers,
-        ),)
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Kicked artifact entry requires sealed X, persistent control and legal attachment owners",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

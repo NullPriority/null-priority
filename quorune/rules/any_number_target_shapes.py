@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 
 from ..compiler.any_number_target_sets import ANY_NUMBER_TARGET_MECHANIC
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..library_order_model import GRAVEYARD_LIBRARY_ORDER_MECHANIC
 from ..target_cardinality import (
     ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality,
@@ -329,6 +330,4 @@ def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids)
 
 
 def is_closed_any_number_target_program(program):
-    required = any_number_target_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(any_number_target_node_capabilities, program)

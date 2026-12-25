@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..fixed_damage_role_model import (FIXED_DAMAGE_ROLE_FIELD,FIXED_DAMAGE_ROLE_MECHANIC,
     FIXED_DAMAGE_ROLE_CAPABILITY,fixed_damage_role_spec)
+from .rdup_5_common import is_closed_node_capabilities_program
 
 
 def fixed_damage_role_node_capabilities(*,effects,target_schema,mechanic_ids):
@@ -53,9 +54,7 @@ def fixed_damage_role_runtime_dependencies(program):
 
 
 def is_closed_fixed_damage_role_program(program):
-    owned=fixed_damage_role_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-        mechanic_ids=program.coverage)
-    return bool(owned) and set(owned)<=set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(fixed_damage_role_node_capabilities, program)
 
 
 def bind_fixed_damage_roles(host,effect,item):

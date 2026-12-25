@@ -22,6 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -161,20 +162,7 @@ def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        copied = anns.get("copied_characteristics")
-        if isinstance(copied, Mapping) and copied.get("type_line"):
-            return str(copied["type_line"])
-        if anns.get("type_line"):
-            return str(anns["type_line"])
-    tl = getattr(card, "type_line", None)
-    if tl:
-        return str(tl)
-    rec = _lookup_card_record(host_or_query, card)
-    if rec is not None and getattr(rec, "type_line", None):
-        return str(rec.type_line)
-    return ""
+    return shared_card_type_line_copied_ann_card_rec(host_or_query, card, record_for_fn=_lookup_card_record)
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:

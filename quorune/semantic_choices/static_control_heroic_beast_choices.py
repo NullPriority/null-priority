@@ -50,30 +50,10 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 
 
-def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(item) for item in response if item is not None and str(item))
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
-
-
-from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .semantic_choice_helpers_01 import (
+    shared_extract_refs_target_object_selected as _extract_refs,
+    shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields,
+)
 
 
 # ---------------------------------------------------------------------------

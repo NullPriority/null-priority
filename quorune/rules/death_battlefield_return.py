@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
 from .scope_store_common import resolving_stack_item
+from .rdup_5_common import is_closed_native_program
 from ..counter_snapshot import permanent_counter_snapshot
 from ..delayed_object_model import DEATH_BATTLEFIELD_ARRIVALS, SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT
 from ..entry_counter_model import EffectEntryCounter
@@ -280,11 +281,7 @@ def counterless_death_return_program_dependencies(program):
 
 
 def is_closed_counterless_death_return_program(program):
-    try:
-        required = counterless_death_return_program_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_native_program(counterless_death_return_program_dependencies, program)
 
 
 def death_battlefield_return_runtime_dependencies(program) -> tuple[str, ...]:

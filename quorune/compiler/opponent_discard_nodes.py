@@ -13,7 +13,7 @@ from ..rules.opponent_discard_results import (
 )
 from .damage_templates import fixed_damage_effect_template
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode, append_residual
+from .ir_model import OracleNode
 from .token_templates import fixed_token_creation_effect_template
 
 _SOURCE_DISCARD = re.compile(
@@ -94,12 +94,10 @@ def opponent_discard_node(*, node_id, line, material_line, span, capability_regi
         return None
     gate = explicit_capabilities_gate(required,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="The source discard needs its reviewed occurrence and result owners", blockers=gate.blockers,
-        ),)
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="The source discard needs its reviewed occurrence and result owners",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

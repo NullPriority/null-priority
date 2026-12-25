@@ -123,9 +123,7 @@ def apply_station_context(*, context, card_name, oracle_id, face_id, oracle_text
         annotated.append(replace(node, exact=node.exact and not gate.blockers,
             mechanics=tuple(dict.fromkeys((*node.mechanics, STATION_SYMBOL_MECHANIC))),
             runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))),
-            residual_ids=(*node.residual_ids, *extra), capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (), capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+            residual_ids=(*node.residual_ids, *extra), **gate.node_capabilities()))
         if node.exact:
             keys[slot].append(key)
             if node.kind == 'keyword_ability':
@@ -148,9 +146,7 @@ def apply_station_context(*, context, card_name, oracle_id, face_id, oracle_text
     scope = StaticComponentScopeSpec(parent_semantic_key=_semantic_key(oracle_id, face_id, replace(parent, handlers=(spec.descriptor(),))),
         child_semantic_keys=tuple(sorted(key for group in keys for key in group)),
         keywords=tuple(sorted({keyword for group in keywords for keyword in group}, key=str.casefold)))
-    parent = replace(parent, exact=not gate.blockers, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (), capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None, residual_ids=extra,
+    parent = replace(parent, exact=not gate.blockers, **gate.node_capabilities(), residual_ids=extra,
         handlers=(spec.descriptor(), {'handler_id': STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID, 'schema_version': 1,
             'event': 'characteristics.evaluate', 'fragment': ability_fragment_to_dict(scope)}))
     return tuple(sorted((*annotated, parent), key=lambda node: (node.span.line, node.node_id)))

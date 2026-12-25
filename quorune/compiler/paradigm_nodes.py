@@ -41,8 +41,5 @@ def apply_paradigm_context(face, context, *, capability_registry, capability_pro
             handlers=(*node.handlers, {'handler_id': PARADIGM_HANDLER, 'schema_version': 1, 'event': 'resolve'}),
             mechanics=tuple(dict.fromkeys((*node.mechanics, PARADIGM_MECHANIC, SELF_EXILE.mechanic))),
             runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, PARADIGM_MECHANIC, SELF_EXILE.mechanic))),
-            exact=complete and not gate.blockers, capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+            exact=complete and not gate.blockers, **gate.node_capabilities())
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))

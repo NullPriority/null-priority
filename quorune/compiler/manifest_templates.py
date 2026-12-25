@@ -79,5 +79,4 @@ def manifest_keyword_node(*, node_id, line, material_line, span, capability_regi
         return None
     return OracleNode(node_id=node_id, kind='spell_ability', text=line, span=span, active_zone='stack',
         event='resolve', exact=True, lowerable=True, template_id=template, effects=effects, mechanics=mechanics,
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint)
+        **gate.node_capabilities(closure_is_not_none=True))

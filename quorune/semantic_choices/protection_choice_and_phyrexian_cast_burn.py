@@ -36,28 +36,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
-from .semantic_choice_helpers_01 import shared_optional_int as _optional_int
-
-
-def _extract_choice_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response.strip()
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected", "ref", "target"):
-            val = response.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0].strip()
-    val = getattr(response, "value", None)
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    values = getattr(response, "values", None)
-    if isinstance(values, Mapping):
-        inner = values.get(field_name)
-        if isinstance(inner, str) and inner.strip():
-            return inner.strip()
-    raise SemanticChoiceError(f"Missing scalar choice value for field {field_name!r}.")
+from .semantic_choice_helpers_01 import (
+    shared_extract_scalar_choice_value as _extract_choice_value,
+    shared_optional_int as _optional_int,
+)
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:

@@ -17,6 +17,7 @@ from ..source_control_phase_in_model import (
 from .equipped_attack_die import equipped_attack_die_runtime_dependencies
 from .event_subscriptions import FixedEventSubscriptionSet
 from .tap_state_capability_shapes import event_next_untap_node_capabilities
+from .rdup_4_common import is_closed_redirection_program
 
 
 def _permanent_receiving_condition(value):
@@ -322,11 +323,7 @@ def phase_out_runtime_dependencies(program):
 def is_closed_phase_out_program(program):
     if not any(effect.get("op") == PHASE_OUT_OPERATION for effect in program.effects):
         return False
-    try:
-        required = phase_out_runtime_dependencies(program)
-    except ValueError:
-        return False
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_redirection_program(program, phase_out_runtime_dependencies)
 
 
 def controlled_attacker_delayed_phase_out_runtime_dependencies(program):

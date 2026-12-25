@@ -47,10 +47,7 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             template_id=pyro_etb.TEMPLATE_ID, effects=pyro_etb.effects(),
             mechanics=("cr-603-handling-triggered-abilities", "cr-701-discard", "cr-121-drawing-a-card", "cr-111-tokens", pyro_etb.MECHANIC),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=blocked, **gate.node_capabilities(),
         )
     if minus_counter_death.matches_line(material, card_name=card_name):
         gate = explicit_capabilities_gate(
@@ -69,10 +66,7 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             template_id=minus_counter_death.TEMPLATE, effects=minus_counter_death.effects(),
             mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card", "cr-119-life"),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=blocked, **gate.node_capabilities(),
         )
     if native.native_source_death_power_basic_land_search_text(material):
         search = source_death_power_search_spec()
@@ -99,10 +93,7 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
             event="creature.dies.self", template_id=template, effects=(result,),
             mechanics=("cr-603-handling-triggered-abilities", *mechanics),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked,
-            residual_ids=blocked, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            residual_ids=blocked, **gate.node_capabilities(),
         )
 
     match = _BODY.fullmatch(material_line)
@@ -128,8 +119,5 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
         target_schema=death_counter_shuffle_target_schema(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities",),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )

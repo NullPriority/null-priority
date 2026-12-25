@@ -11,6 +11,7 @@ from ..errors import GameRuleError
 from ..linked_exile_return_model import ExiledObjectIdentity, LinkedExileReturnSpec
 from ..replacement.immutable import thaw_value
 from .linked_graveyard_play import LinkedGraveyardPlaySpec
+from .rdup_5_common import is_closed_native_program
 
 
 DEATH_EXILE_LIFE_HANDLER = "replacement.zone.linked-opponent-death-exile-life.v1"
@@ -130,11 +131,7 @@ def death_exile_return_runtime_dependencies(program):
 
 
 def is_closed_death_exile_return_program(program):
-    try:
-        required = death_exile_return_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(death_exile_return_runtime_dependencies, program)
 
 
 def current_linked_death_return_activation(host, card, ability, fragments):

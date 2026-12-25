@@ -8,6 +8,7 @@ from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..replacement.immutable import thaw_value
 from ..native_rules import native
+from .rdup_5_common import is_closed_native_program
 
 
 PAID_GRAVEYARD_COPY_FIELD = "paid_graveyard_artifact_copy"
@@ -183,8 +184,4 @@ def announced_artifact_copy_runtime_dependencies(program):
 
 
 def is_closed_announced_artifact_copy_program(program) -> bool:
-    try:
-        required = announced_artifact_copy_runtime_dependencies(program)
-    except (KeyError, TypeError, ValueError):
-        return False
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_native_program(announced_artifact_copy_runtime_dependencies, program)

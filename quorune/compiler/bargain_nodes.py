@@ -68,9 +68,8 @@ def bargain_entry_trigger_node(*, bargain_spec, node_id, line, material_line, sp
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=schema, trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry, capability_profile=capability_profile,
         explicit_capabilities=(BARGAIN_CAPABILITY, DECLARED_CAST_COST_CAPABILITY))
-    ids = ()
-    if gate.blockers:ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Bargained entry needs linked declaration facts and independently complete results', blockers=gate.blockers),)
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Bargained entry needs linked declaration facts and independently complete results')
     closure = gate.closure
     return OracleNode(node_id=node_id, kind='triggered_ability', text=line, span=span, active_zone='battlefield', event='permanent.enter.self',
         event_condition={'field': 'declared_cast_cost_instances', 'op': 'contains_any', 'value': [bargain_spec.instance_id]},

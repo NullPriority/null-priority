@@ -62,7 +62,6 @@ def compile_balor_faces(faces, *, material_line_for, capability_registry, capabi
             span=span,
             reason="Balor requires distinct-opponent modal attacks-or-dies trigger authority.",
         )
-        closure = gate.closure
         schema = target_schema()
         mechanics = (
             MECHANIC,
@@ -81,10 +80,7 @@ def compile_balor_faces(faces, *, material_line_for, capability_registry, capabi
             target_schema=schema,
             mechanics=mechanics,
             residual_ids=blocked,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
         attacks_node = OracleNode(
             node_id=f"{face.face_id}:n2",

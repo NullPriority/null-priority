@@ -33,9 +33,7 @@ def death_toughness_return_node(*, node_id, line, material_line, span, card_name
             lowerable=True, exact=not gate.blockers, template_id=result.TEMPLATE, event_condition=result.condition(),
             effects=(result.effect(),), target_schema=result.target_schema(),
             mechanics=("fixed-target-reanimation", "cr-115-targets", result.MECHANIC),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers, **gate.node_capabilities(),
         )
     match = re.fullmatch(
         r"Whenever (?P<source>.+?) or another creature you control dies, (?P<body>.+)",
@@ -59,6 +57,5 @@ def death_toughness_return_node(*, node_id, line, material_line, span, card_name
         effects=(death_toughness_return_effect(),), target_schema=death_toughness_target_schema(),
         mechanics=("return-to-owner-hand", "cr-115-targets", MECHANIC),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blockers,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

@@ -1,4 +1,5 @@
 """Exact source-self graveyard entry followed by one independent player effect."""
+from .rdup_5_common import is_closed_node_capabilities_program
 from ..self_zone_move_followups import (
     FIELD, CAPABILITY, MECHANIC, decode_self_entry_followup,
     self_entry_followup_effect, self_entry_followup_payload_dependencies,
@@ -44,6 +45,4 @@ def self_entry_followup_runtime_dependencies(program):
 
 
 def is_closed_self_entry_followup_program(program):
-    required = self_entry_followup_node_capabilities(effects=program.effects,
-        target_schema=program.target_schema, mechanic_ids=program.coverage)
-    return bool(required) and set(required).issubset(program.capability_dependencies)
+    return is_closed_node_capabilities_program(self_entry_followup_node_capabilities, program)

@@ -209,10 +209,7 @@ def fixed_mana_evoke_keyword_node(
             active_zone="stack", event="cast.cost", lowerable=True, exact=not residual_ids,
             template_id="fixed-hand-exile-evoke-v1", handlers=(hand_exile_evoke_handler_descriptor(hand_spec),),
             runtime_coverage=("fixed_hand_exile_evoke_alternate_cost","shared_evoke_sacrifice_trigger"),
-            mechanics=(EVOKE_MECHANIC_ID,), residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure is not None else (),
-            capability_profile=closure.profile if closure is not None else None,
-            capability_fingerprint=closure.fingerprint if closure is not None else None)
+            mechanics=(EVOKE_MECHANIC_ID,), residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True))
     spec = compile_fixed_mana_evoke(
         material_line=material_line,
         oracle_line=line,
@@ -265,12 +262,7 @@ def fixed_mana_evoke_keyword_node(
         else (),
         mechanics=(EVOKE_MECHANIC_ID,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

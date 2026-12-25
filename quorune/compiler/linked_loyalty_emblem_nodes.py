@@ -45,11 +45,9 @@ def _closed_face_scope(face, type_line, material_line_for):
 
 
 def _authority(gate):
-    closure = gate.closure
     return dict(
         lowerable=True, exact=True, residual_ids=(),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

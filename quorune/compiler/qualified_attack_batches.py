@@ -143,9 +143,7 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
             lowerable=True, exact=not blocked, template_id=template,
             mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=blocked,
-            capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
+            **gate.node_capabilities(),
         )
     match = re.fullmatch(
         r"Whenever you attack with (?P<source>.+?) and/or your commander, (?P<body>.+)",
@@ -186,10 +184,7 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
         template_id=TEMPLATE, effects=effects,
         mechanics=("cr-603-handling-triggered-abilities", *token.mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", "fixed_typed_event_effect_trigger"),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 

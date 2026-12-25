@@ -307,12 +307,7 @@ def _additional_cost_result_node(
         target_schema=target_schema,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(gate.closure.reachable if gate.closure else ()),
-        capability_profile=(gate.closure.profile if gate.closure else None),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure else None
-        ),
+        **gate.node_capabilities(),
     )
 
 

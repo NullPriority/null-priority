@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..increment_model import CAPABILITY,CONDITION_FIELD
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleNode,append_residual
+from .ir_model import OracleNode
 from . import regex_working_set as re
 from ..rules.source_references import SourceReferenceSpec
 
@@ -27,13 +27,10 @@ def paid_cast_power_counter_node(
     gate = explicit_capabilities_gate(
         PAID_CAST_POWER_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span,
-            reason="Paid mana and current source power require the closed intervening condition",
-            blockers=gate.blockers,
-        ),)
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Paid mana and current source power require the closed intervening condition",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event="spell.cast",

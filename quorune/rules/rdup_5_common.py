@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from ..fixed_mana_abilities import MANA_COST_KEYS
-
 _NATIVE_VALUE_ERRORS = (ValueError, TypeError, KeyError)
 
 
@@ -34,6 +32,18 @@ def is_closed_typed_program(
         required = runtime_dependencies_fn(program)
     except exceptions:
         return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def is_closed_node_capabilities_program(
+    node_capabilities_fn: Callable[..., Any],
+    program: Any,
+) -> bool:
+    required = node_capabilities_fn(
+        effects=program.effects,
+        target_schema=program.target_schema,
+        mechanic_ids=program.coverage,
+    )
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
@@ -93,6 +103,8 @@ def fixed_mana_upkeep_node_capabilities(
     if effect is None:
         return ()
     cost = effect.get(cost_key)
+    from ..fixed_mana_abilities import MANA_COST_KEYS
+
     if (set(effect) != {"op", "player", "source", cost_key} or effect.get("op") != op
             or effect.get("player") != "$controller" or effect.get("source") != "$source"
             or not isinstance(cost, Mapping) or set(cost) != set(MANA_COST_KEYS)

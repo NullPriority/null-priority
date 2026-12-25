@@ -33,10 +33,8 @@ def compile_adventure_faces(record,faces,*,capability_registry,capability_profil
             if gate.blockers:
                 residual_ids=(*residual_ids,append_residual(residuals,kind='dependency_contract',text=node.text,
                     span=node.span,reason='The alternative spell face requires its complete intrinsic lifecycle',blockers=gate.blockers))
-            closure=gate.closure
             nodes.append(replace(node,exact=node.exact and not gate.blockers,
-                capability_dependencies=gate.capabilities,capability_closure=closure.reachable if closure else (),
-                capability_profile=closure.profile if closure else None,capability_fingerprint=closure.fingerprint if closure else None,
+                **gate.node_capabilities(),
                 residual_ids=residual_ids,runtime_coverage=tuple(sorted({*node.runtime_coverage,coverage}))))
         result.append(replace(face,nodes=tuple(nodes),residuals=tuple(residuals)))
     return tuple(result)

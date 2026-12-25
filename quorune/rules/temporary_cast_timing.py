@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .rdup_5_common import is_closed_node_capabilities_program
 
 """Controller-bound instant timing for temporary spell and creature-card play."""
 
@@ -74,10 +75,7 @@ def temporary_cast_timing_node_capabilities(*, effects, target_schema, mechanic_
 
 
 def is_closed_temporary_cast_timing_program(program):
-    required = temporary_cast_timing_node_capabilities(
-        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-    )
-    return bool(required) and set(required) <= set(program.capability_dependencies)
+    return is_closed_node_capabilities_program(temporary_cast_timing_node_capabilities, program)
 
 
 def _decode_timing_scopes(raw) -> tuple[TemporaryCastTimingScope, ...]:

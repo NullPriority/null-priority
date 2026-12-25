@@ -37,9 +37,8 @@ def compile_die_damage_table_face(
         node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text[span.start:span.end], span=span,
         active_zone="stack", event="resolve", lowerable=True, exact=True,
         template_id="d20-creature-damage-table-v1", effects=(creature_damage_table_effect(),),
-        mechanics=("cr-120-damage",), capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable, capability_profile=gate.closure.profile,
-        capability_fingerprint=gate.closure.fingerprint,
+        mechanics=("cr-120-damage",),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=())
 
@@ -70,7 +69,6 @@ def compile_attack_treasure_table_face(
         lowerable=True, exact=True, template_id=ATTACK_TREASURE_TEMPLATE, effects=effects,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, ATTACK_TREASURE_MECHANIC),
         mechanics=("cr-603-handling-triggered-abilities", "cr-111-tokens", ATTACK_TREASURE_MECHANIC),
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
-        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+        **gate.node_capabilities(closure_is_not_none=True),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=())

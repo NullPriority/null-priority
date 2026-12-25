@@ -9,7 +9,7 @@ from ..rules.capabilities import CapabilityRegistry
 from ..affected_permanents import KickedEntryDestructionScope, KickedEntryDestructionSpec
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .dependency_gate import dependency_gate
-from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
 KICKED_ENTRY_TRIGGER_CAPABILITY = 'trigger.entry.fixed_kicked_result'
@@ -119,13 +119,10 @@ def fixed_kicked_entry_trigger_node(
                                 "trigger.event.normalized_zone_change", "target.revalidate_resolution")
                                if entry_return else (KICKED_ENTRY_TRIGGER_CAPABILITY,)),
     )
-    residual_ids = ()
-    if gate.blockers:
-        residual_ids = (append_residual(
-            residuals, kind='dependency_contract', text=line, span=span,
-            reason='Kicked entry requires sealed cast facts and independently closed result owners',
-            blockers=gate.blockers,
-        ),)
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason='Kicked entry requires sealed cast facts and independently closed result owners',
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind='triggered_ability', text=line, span=span,
