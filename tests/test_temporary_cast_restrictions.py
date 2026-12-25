@@ -17,6 +17,7 @@ from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class TemporaryCastRestrictionTests(unittest.TestCase):
@@ -311,8 +312,8 @@ AVATAR_WRATH = "Avatar's Wrath"
 APPA = "Appa, Steadfast Guardian"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

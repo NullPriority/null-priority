@@ -10,7 +10,7 @@ from ..fixed_token_production import (
     sequential_investigate_count,
 )
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

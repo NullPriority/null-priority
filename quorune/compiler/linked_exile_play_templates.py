@@ -42,13 +42,6 @@ _DRAW_EXILE_FACE_UP = (
 _PER_PLAYER_EXILE_PLAY_STATIC = re.compile(
     r"each player may play lands and cast spells from among cards they exiled with (?P<source>[^.]+) this turn\."
 )
-_COMBAT_PLAYER_TOP_EXILE = (
-    "whenever {source} deals combat damage to a player, that player exiles the top card of their library."
-)
-_ETB_OWN_GY_PERMANENT_PLAY = (
-    "when {source} enters, exile target permanent card from your graveyard. "
-    "you may play that card for as long as it remains exiled."
-)
 _PLAY_STATIC = re.compile(
     r"(?P<own_turn>during your turn, )?"
     r"(?P<opp_life>if an opponent lost life this turn, )?"

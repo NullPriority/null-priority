@@ -23,6 +23,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.excess_damage_treasure import EXCESS_TREASURE_CAPABILITY, EXCESS_TREASURE_FIELD
 from test_bound_effect_programs import record
 from runtime_assertion_support import assert_rejected_action_preserves_state_hash
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class DamageDeathExileTests(unittest.TestCase):
@@ -77,8 +78,8 @@ class DamageDeathExileTests(unittest.TestCase):
         self.assertEqual((), owner.damage_death_exile_subjects(DamageDeathExileScope.DEALT_CREATURES, (redirected,), original))
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
     setUpClass = bound_native_database_setup(
         filename="damage-death-exile.sqlite3",
         sources=(

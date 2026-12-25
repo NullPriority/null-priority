@@ -13,7 +13,6 @@ from collections.abc import Mapping, Sequence
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_01 import shared_stack_source_ids_f6bcfd86 as _stack_source_ids
-from ..characteristic_evaluation import type_parts
 from ..entity_models import StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError

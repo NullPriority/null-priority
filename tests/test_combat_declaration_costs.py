@@ -23,6 +23,7 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from engine_advance_support import reset_to_declare_attackers
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 def _fixed_mana_fixture(card_name: str, oracle_text: str) -> dict:
@@ -56,8 +57,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_combat_session(self, seed: int, *, players: int = 3):
         session = make_session(

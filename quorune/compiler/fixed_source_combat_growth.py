@@ -3,7 +3,6 @@ from __future__ import annotations
 """Closed source-self combat growth bodies over normalized public events."""
 
 from . import regex_working_set as re
-from typing import Any, Mapping
 from .effect_template_result import CompiledEffectTemplate
 
 

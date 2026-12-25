@@ -24,7 +24,10 @@ from .semantic_runtime_helpers_06 import shared_battlefield_creature_refs_query
 from .semantic_runtime_helpers_09 import (
     shared_card_has_type,
 )
-from .semantic_runtime_helpers_12 import shared_bind_versioned_actor_source
+from .semantic_runtime_helpers_12 import (
+    shared_bind_versioned_actor_source,
+    shared_plus_minus_counter_delta,
+)
 
 
 # === p2_b3_38_runtime ===
@@ -587,10 +590,7 @@ def _numeric_power(host_or_query: Any, card: Any) -> int:
         stripped = raw.strip()
         if stripped.lstrip("-").isdigit():
             base = int(stripped)
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 from .semantic_runtime_helpers_03 import (

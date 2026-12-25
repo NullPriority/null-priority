@@ -22,7 +22,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.activation_costs import FixedTapCostCandidate
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_optional_ids

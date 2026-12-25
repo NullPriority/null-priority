@@ -6,7 +6,6 @@ import {
   SRGBColorSpace,
   DoubleSide,
   type Mesh,
-  type MeshBasicMaterial,
   type Group,
   type ShaderMaterial,
   type Texture,

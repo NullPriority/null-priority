@@ -42,7 +42,6 @@ from typing import Any
 from ..errors import GameRuleError
 from .p2_common import (
     is_land as _is_land,
-    normalize_tokens as _normalize_tokens,
     primary_types as _primary_types,
 )
 from .p2_common import (

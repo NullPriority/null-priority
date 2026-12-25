@@ -21,7 +21,10 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_10 import shared_card_power
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .semantic_runtime_helpers_12 import (
+    shared_resolve_state_cards,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -231,9 +234,7 @@ def _execute_mass_manipulation_resolve(
     sink: Any,
     intent: MassManipulationResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {MASS_MANIPULATION_NAME}: {intent.controller!r}"
@@ -294,9 +295,7 @@ def _execute_cavalcade_of_calamity_damage(
     sink: Any,
     intent: CavalcadeOfCalamityDamageIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     if pstate is None:
         raise SemanticNodeError(
             f"Unknown controller for {CAVALCADE_OF_CALAMITY_NAME}: {intent.controller!r}"

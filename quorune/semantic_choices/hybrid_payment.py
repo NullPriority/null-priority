@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import PayManaCostIntent
-from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import intent_completion, requested_preparation
 
 

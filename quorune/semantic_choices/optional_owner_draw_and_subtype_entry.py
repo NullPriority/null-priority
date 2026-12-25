@@ -8,7 +8,7 @@ from ..semantic_runtime.intents import ZoneMoveIntent
 from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 OWNER_DRAW = "optional_creature_owner_draw_shuffle"

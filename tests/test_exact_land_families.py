@@ -10,7 +10,11 @@ from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation import activation_condition_status
 from card_setup_support import find_owned_printed_card
-from engine_advance_support import clear_engine_priority, set_phase_step
+from engine_advance_support import (
+    clear_engine_priority,
+    resolve_top_stack_item,
+    set_phase_step,
+)
 
 
 class ExactLandFamilyTests(unittest.TestCase):
@@ -37,11 +41,6 @@ class ExactLandFamilyTests(unittest.TestCase):
         session.state.pending_decision = None
         session.state.priority_player = None
         return session
-
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
 
     def test_bounce_lands_require_controller_to_return_one_land(self):
         for index, name in enumerate(
@@ -139,7 +138,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "search_card": forest.ref,
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", forest.zone)
         self.assertFalse(forest.tapped)
         self.assertEqual("graveyard", vista.zone)
@@ -175,7 +174,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                         "payment": mana,
                     },
                 )
-                self.resolve_top(engine)
+                resolve_top_stack_item(engine)
 
                 self.assertEqual(expected_zone, artifact.zone)
                 if expected_zone == "library":
@@ -210,7 +209,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(zimone.tapped)
 
         minamo.tapped = False
@@ -259,7 +258,7 @@ class ExactLandFamilyTests(unittest.TestCase):
             "B",
             {"source": ghost_town.ref, "ability": "ab2"},
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("hand", ghost_town.zone)
 
     def test_takenuma_mills_then_returns_a_qualifying_card(self):
@@ -288,7 +287,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"C": 3, "B": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         packet = session.packet("pilot:B", full=True)
         options = {
@@ -353,7 +352,7 @@ class ExactLandFamilyTests(unittest.TestCase):
         self.assertEqual([('triggered_ability',fair.object_id)], [
             (item.kind,item.source_object_id) for item in engine.state.stack
         ])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(before_life + 1, engine.state.players["A"].life)
 
         engine.move_card(target.object_id, "library", log=False)
@@ -368,7 +367,7 @@ class ExactLandFamilyTests(unittest.TestCase):
                 "payment": {"C": 4},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         packet = session.packet("pilot:A", full=True)
         search_refs = {
             row["id"]
@@ -457,7 +456,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         self.assertEqual(mana_before, game.state.players["B"].mana_pool)
         game = self.replay(game, load=True)
-        self.resolve_top(game)
+        resolve_top_stack_item(game)
         self.assertIn(source.object_id, game.state.players["A"].zones["hand"])
         self.assertNotIn(source.object_id, game.state.players["B"].zones["hand"])
         self.replay(game)
@@ -478,7 +477,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         self.act(game, "A", return_key)
         self.assertEqual(2, len(game.state.stack))
-        self.resolve_top(game)
+        resolve_top_stack_item(game)
         self.assertIn(source.object_id, game.state.players["A"].zones["hand"])
         self.assertEqual(1, len(game.state.stack))
         self.cast_for(game, "A", spiral)
@@ -489,7 +488,7 @@ class GhostTownNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual(original, reentered.logical_object_id)
         replacement_id = reentered.logical_object_id
         game = self.replay(game, load=True)
-        self.resolve_top(game)
+        resolve_top_stack_item(game)
         self.assertFalse(game.state.stack)
         current = game.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)

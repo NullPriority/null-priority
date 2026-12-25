@@ -6,7 +6,7 @@ from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import prepare_source_maintenance,_declined_source_sacrifice
-from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 _ZERO_FIELDS={'_zero_age_payment','_choice_actor','_stack_label','_source_logical_object_id','_legal_objects'}

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts

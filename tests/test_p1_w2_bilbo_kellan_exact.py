@@ -66,10 +66,6 @@ PROFILE = "commander_review"
 METEOR_NAME = "Ultimate Magic: Meteor"
 
 
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids)
-
-
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
     return fetch_rulings(PINNED_DB, oracle_id)
 
@@ -270,7 +266,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(2, len(programs))
 
         # Fail closed when BILBO_CAP is withdrawn.
-        stripped = _registry_without(self.registry, BILBO_CAP)
+        stripped = registry_without_caps(self.registry, BILBO_CAP)
         ir_stripped = compile_oracle_card(
             rec,
             capability_registry=stripped,
@@ -324,7 +320,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(2, len(programs))
 
         # Fail closed when KELLAN_CAP is withdrawn.
-        stripped = _registry_without(self.registry, KELLAN_CAP)
+        stripped = registry_without_caps(self.registry, KELLAN_CAP)
         ir_stripped = compile_oracle_card(
             rec,
             capability_registry=stripped,

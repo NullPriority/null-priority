@@ -1,7 +1,7 @@
 """Gravestorm delegates every copy and target decision to the existing owner."""
 from ..replacement.immutable import FrozenMap
 from ..rules.gravestorm import decode_resolving_gravestorm
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 GRAVESTORM_COUNT_FIELD = '_gravestorm_copies'

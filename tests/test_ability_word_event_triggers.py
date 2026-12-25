@@ -47,6 +47,7 @@ from common import assert_saved_fixture_replay
 from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
     set_phase_step,
 )
 
@@ -345,11 +346,6 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         engine.state.priority_player = seat
         engine.state.priority_passes = []
 
-    @staticmethod
-    def resolve_top(engine) -> None:
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
-
     def order_pending_triggers(self, session, seat: str = "A") -> None:
         engine = session.engine
         decision = engine.state.pending_decision
@@ -575,7 +571,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             )
             self.assertNotIn(copy_object.object_id, packet)
             self.assertNotIn(copy_object.logical_object_id, packet)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             hand_before + 1,
             len(engine.state.players["A"].zones["hand"]),
@@ -757,7 +753,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         trigger = next(
             item for item in engine.state.stack if item.semantic_key == program.key
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(life_before + 1, engine.state.players["A"].life)
 
         engine.state.stack.clear()

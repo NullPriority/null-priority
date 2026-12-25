@@ -29,6 +29,10 @@ from .semantic_runtime_helpers_04 import (
     shared_card_types_via_type_line,
 )
 from .semantic_runtime_helpers_05 import shared_card_record_for
+from .semantic_runtime_helpers_12 import (
+    shared_bind_controller_source,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -155,9 +159,7 @@ def _shuffle_player_library(sink: Any, player_seat: str, source_ref: str) -> Non
             return
         except TypeError:
             pass
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
+    state, pstate = shared_resolve_state_player(sink, player_seat, _resolve_state)
     if pstate is None:
         return
     library = pstate.zones.get("library")
@@ -301,9 +303,7 @@ def legal_ezio_candidates(
     search_zones: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of cards named Ezio, Blade of Vengeance in chosen zones."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(player_seat)
+    state, pstate = shared_resolve_state_player(host_or_query, player_seat, _resolve_state)
     if pstate is None:
         return ()
     zones_to_search: tuple[str, ...]
@@ -572,9 +572,7 @@ def bind_p2_b6_22_effect(
         or ""
     )
     source_object_id = str(getattr(item, "source_object_id", None) or "")
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     if source_object_id:
         bound["source_object_id"] = source_object_id
     return bound

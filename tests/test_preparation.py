@@ -14,6 +14,7 @@ import test_fixed_reveal_additional_costs as reveal
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 def preparation_record(text='This creature enters prepared.'):
@@ -184,6 +185,7 @@ class PreparationModelCompilerTests(unittest.TestCase):
         with self.assertRaises(GameRuleError):preparation_cast_face(physical,card,'Generic Preparation Spell')
 
 
+@bind_witness_methods(InheritedNativeFixture, "attack", "cast_for", "priority", "until", "resolve_top", "assert_closed", "trigger_count")
 class PreparationRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=reveal.FixedRevealCostRuntimeTests.session
@@ -193,13 +195,6 @@ class PreparationRuntimeTests(unittest.TestCase):
     resolve=reveal.FixedRevealCostRuntimeTests.resolve
     replay=reveal.FixedRevealCostRuntimeTests.replay
     reject=reveal.FixedRevealCostRuntimeTests.reject
-    attack = InheritedNativeFixture.attack
-    cast_for = InheritedNativeFixture.cast_for
-    priority = InheritedNativeFixture.priority
-    until = InheritedNativeFixture.until
-    resolve_top = InheritedNativeFixture.resolve_top
-    assert_closed = InheritedNativeFixture.assert_closed
-    trigger_count = InheritedNativeFixture.trigger_count
 
     @classmethod
     def setUpClass(cls):

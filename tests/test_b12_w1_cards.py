@@ -7,11 +7,11 @@ import unittest
 from quorune.compiler.destruction_templates import destruction_effect_template
 from quorune.compiler.source_self_effect_templates import normalized_source_result_body
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, put_named_card, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -206,9 +206,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
         return put_named_card(self.db, session, "b12w1", self.db.lookup(name, fuzzy=False), owner=owner, zone=zone, ref=ref, tapped=tapped)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)

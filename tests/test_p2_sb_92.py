@@ -93,7 +93,7 @@ def _set_library_top_order(engine: CommanderEngine, seat: str, top_to_bottom_nam
             raise AssertionError(f"Card {name!r} not found in {seat}'s library")
         placed_ids.append(found)
         lib.remove(found)
-    # In quorune, index -1 is top of library.
+    # In Null Priority, index -1 is top of library.
     new_lib = lib + list(reversed(placed_ids))
     player.zones["library"] = new_lib
     return [engine.state.cards[oid].ref for oid in placed_ids]

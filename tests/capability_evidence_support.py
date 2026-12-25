@@ -12,7 +12,6 @@ from quorune.rules.evidence_storage import read_evidence_document
 from scripts.update_capability_evidence import build_index, discover_tests
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
-REGISTRY_DOCUMENT_RELPATH = Path("quorune/rules/capability-registry.json")
 DECLARATIONS_DOCUMENT_RELPATH = Path("platform/capability-evidence-declarations.json")
 
 

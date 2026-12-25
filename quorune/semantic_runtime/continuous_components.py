@@ -45,7 +45,6 @@ from ..declaration_fragments import (
     DeclarationRequirementTemplate,
     DeclarationRestrictionTemplate,
 )
-from ..rules.capabilities import load_default_capability_registry
 from ..trigger_participation import WardSpec
 from .component_registry import (
     RuntimeComponentRegistry,

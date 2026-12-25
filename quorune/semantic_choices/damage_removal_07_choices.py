@@ -89,6 +89,7 @@ from .model import choice_source_binding
 from .semantic_choice_helpers_02 import reject_auto_continue_response
 from .semantic_choice_helpers_03 import (
     shared_require_version_actor_source_turn_seq,
+    shared_unpack_continuation_actor,
     shared_validate_version_and_actor,
 )
 
@@ -202,9 +203,7 @@ class EnterTheGodEternalsChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_army_candidates")
         if (
             effect.get("p2_b3_27_version") != 1

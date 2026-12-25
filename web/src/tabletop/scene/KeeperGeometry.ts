@@ -49,7 +49,7 @@ export function radiance(){
 
 
 import { AdditiveBlending, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry } from "three";
-import { brass, gold, metal, Sculpt, shine, sides, tau, type V } from "./characters/sculpt";
+import { brass, gold, metal, Sculpt, shine, sides, tau } from "./characters/sculpt";
 
 const mouth = loop([
   [-.006,.25,.284],[.102,.199,.271],[.176,.14,.249],[.202,.065,.216],

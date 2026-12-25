@@ -52,7 +52,6 @@ from ..semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
     SOUL_TRANSFER_RETURN_TARGET_OP,
     ScrapWelderSacrificeAndReturnIntent,
     SoulTransferIntent,
-    _card_by_object_id,
     _card_by_ref,
     _card_mana_value,
     controls_artifact_and_enchantment,

@@ -3,8 +3,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from ..recipient_control_model import RECIPIENT_CONTROL_CAPABILITY,CHOOSE_CONTROL_RECIPIENT_OPERATION,recipient_control_effect
 from ..replacement.immutable import FrozenMap
-from .model import (AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,
-    SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 _FIELDS={'op','schema_version','player','card','opponent_only'}

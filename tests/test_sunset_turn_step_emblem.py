@@ -12,12 +12,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune import untap_step_coordination
 from quorune.emblem_program_model import CompiledEmblemSpec, EMBLEM_PROGRAM_ANNOTATION
 from quorune.emblems import create_compiled_emblem
-from quorune.record import authoritative_state_hash
 from quorune.rules.grouped_controller_tap_state import CAPABILITY as GROUPED, grouped_loyalty_runtime_dependencies
 from quorune.semantic_runtime.command_step_emblems import DRAW_EVENT, UNTAP_EVENT, command_step_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import finish_bound_native_database
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SUNSET = "Teferi, Who Slows the Sunset"
@@ -72,9 +72,7 @@ class SunsetTurnStepTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def stage(self, game, *, active="A", step="main"):
         self.prepare(game, active=active, actor=active)

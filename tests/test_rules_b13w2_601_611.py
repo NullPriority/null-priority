@@ -81,6 +81,7 @@ from quorune.semantic_runtime.battlefield_blitz import (
 from quorune.zone_transitions import ZoneTransitionOwner
 from common import assert_saved_fixture_replay
 from engine_advance_support import keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 ALL_IN_GAME_ZONES = (
@@ -132,8 +133,7 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_session(self, seed: int, *, players: int = 4):
         session = make_session(

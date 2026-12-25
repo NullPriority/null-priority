@@ -82,6 +82,7 @@ from quorune.trigger_processing import enqueue_trigger_batch
 from common import assert_saved_fixture_replay
 from card_setup_support import make_battlefield_card_instance
 from engine_advance_support import reset_session_checkpoint_and_logs
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class SagaCounterProgressionTests(unittest.TestCase):
@@ -133,9 +134,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(

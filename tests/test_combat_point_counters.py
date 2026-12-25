@@ -16,6 +16,7 @@ from quorune.rules.combat_point_counters import (
     COMBAT_POINT_COUNTER_CAPABILITY, POINT_COUNTER_OBSERVATION, point_combat_condition,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 STADIUM = "Strixhaven Stadium"
@@ -73,9 +74,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def activation(self, game, seat, source):
         self.priority(game, seat)

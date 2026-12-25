@@ -40,6 +40,7 @@ from .semantic_runtime_helpers_09 import (
     shared_iter_state_cards,
 )
 from .semantic_runtime_helpers_10 import shared_legal_any_target_refs
+from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -598,9 +599,7 @@ def bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect(
         or getattr(item, "ref", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     if op == SPHINX_BONE_WAND_OP:

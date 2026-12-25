@@ -6,7 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.creature_stat_counter_set import (
     CAPABILITY, OPERATION, capture_other_controlled_creatures, make_stat_counter_set_followups,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -29,7 +29,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..characteristic_evaluation import type_parts
 from ..damage import DamageError, recipient_snapshot, resolve_damage_batch, source_snapshot
 from ..damage_death_exile_model import DamageDeathExileScope
 from ..damage_values import DamageProposal

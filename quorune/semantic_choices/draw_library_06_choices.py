@@ -105,6 +105,7 @@ from .semantic_choice_helpers_02 import (
     reject_auto_continue_response,
 )
 from .semantic_choice_helpers_03 import (
+    shared_actor_source_fallback,
     shared_require_version_actor_source,
     shared_validate_version_and_actor,
 )
@@ -1014,8 +1015,7 @@ class DoomsdayChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOOMSDAY_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         choose_count = int(effect.get("choose_count", DOOMSDAY_CHOOSE_COUNT))
         pool = tuple(effect.get("legal_pool_refs") or legal_doomsday_pool(context, actor))
@@ -1080,8 +1080,7 @@ class DoomsdayChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOOMSDAY_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         choose_count = int(effect.get("choose_count", DOOMSDAY_CHOOSE_COUNT))
         pool = tuple(effect.get("legal_pool_refs") or legal_doomsday_pool(context, actor))
@@ -1136,8 +1135,7 @@ class DoormanChoiceHandler:
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOORMAN_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         max_power = int(effect.get("max_blocker_power", DOORMAN_MAX_BLOCKER_POWER))
         forbidden_subtypes = tuple(
@@ -1203,8 +1201,7 @@ class DoormanChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("p2_b5_27_version") != 1:
             raise SemanticChoiceError(f"Unsupported p2_b5_27_version for {DOORMAN_NAME}")
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         max_power = int(effect.get("max_blocker_power", DOORMAN_MAX_BLOCKER_POWER))
         forbidden_subtypes = tuple(

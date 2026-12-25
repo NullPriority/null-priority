@@ -20,7 +20,7 @@ from quorune.rules.capabilities import (
 )
 from native_database_fixture import native_database_teardown
 from card_setup_support import make_default_test_session
-from engine_advance_support import clear_engine_priority
+from engine_advance_support import resolve_top_stack_item
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -192,11 +192,6 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         engine.semantics.put(generated)
         return session, apprentice, generated
 
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
-
     def test_generated_fabricate_program_drives_counter_choice_without_name_dispatch(
         self,
     ):
@@ -210,7 +205,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
@@ -236,7 +231,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(["pilot:A"], session.pending_principals())
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)

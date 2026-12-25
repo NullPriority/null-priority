@@ -22,7 +22,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..morph import (
     MORPH_CAST_METHOD,
     MORPH_TURN_UP_X_ANNOTATION,

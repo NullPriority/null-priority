@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from ..entity_models import CardInstance, Event, StackItem
+from ..entity_models import CardInstance, StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_player_state_direct as _player_state
 from .semantic_runtime_helpers_01 import (

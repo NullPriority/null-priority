@@ -9,8 +9,13 @@ from ..library_order_model import LibraryArrivalOrder
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count
-from .model import (AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion,
-                    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    OrderingChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .source_maintenance import _declined_source_sacrifice
 

@@ -7,18 +7,16 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.counter_templates import targeted_counter_effect_template
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.stack_spell_copy_model import COPYABLE_STACK_ITEM_PREDICATE
 from quorune.target_predicates import _spell_or_ability_target_matches
-from common import resolve_pinned_card_db
+from fixture_db_support import setup_pinned_db_path_cls
 from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit11RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_default_capability_registry()
-        cls.pinned_db = resolve_pinned_card_db()
+        setup_pinned_db_path_cls(cls)
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

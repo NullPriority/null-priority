@@ -10,14 +10,14 @@ from quorune.compiler.scheduled_player_triggers import scheduled_player_binding_
 from quorune.compiler.spell_cast_predicates import fixed_spell_cast_binding_spec
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.projection import ProjectionCursor
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.affected_player_discard_capability_shapes import (
     fixed_context_player_discard_node_capabilities,
 )
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, drain_stack_until_choice, make_card_suite_game, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -228,9 +228,7 @@ class Batch2Wave3CardTests(unittest.TestCase):
         return card
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def _drain_stack(self, session) -> None:
         drain_stack_until_choice(session)

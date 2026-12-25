@@ -17,14 +17,15 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
 from scripts.build_test_database import build_fixture_database
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CARD = "Odric, Lunarch Marshal"
 PROFILE = "commander_review"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

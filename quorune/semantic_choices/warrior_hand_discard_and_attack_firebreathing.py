@@ -15,7 +15,6 @@ from ..semantic_runtime.warrior_hand_discard_and_attack_firebreathing import (
     DIPLOMACY_OF_THE_WASTES_OP,
     DRAGONRAGE_CAPABILITY,
     DRAGONRAGE_HANDLER_ID,
-    DRAGONRAGE_NAME,
     DRAGONRAGE_OP,
     DiplomacyOfTheWastesIntent,
     DragonrageIntent,

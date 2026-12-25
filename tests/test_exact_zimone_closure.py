@@ -22,6 +22,7 @@ from quorune.targets import TargetGroup
 from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
+    resolve_top_stack_item,
     set_phase_step,
 )
 
@@ -58,11 +59,6 @@ class ExactZimoneClosureTests(unittest.TestCase):
             for card in engine.state.cards.values()
             if card.owner == owner and card.printed_name == name
         )
-
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
 
     def prepare_main(self, engine, seat: str) -> None:
         engine.permissions.invalidate_current()
@@ -104,7 +100,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("graveyard", creature.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
 
     def test_reclaimer_threshold_and_exact_land_search_cost(self):
@@ -143,7 +139,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("graveyard", sacrificed.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
 
     def test_wight_counts_graveyard_creatures_and_searches_land(self):
@@ -169,7 +165,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("graveyard", sacrifice.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
 
     def test_gravecrawler_graveyard_cast_requires_controlled_zombie(self):
@@ -200,7 +196,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("stack", gravecrawler.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", gravecrawler.zone)
 
     def test_promoted_exact_cards_preflight_fully(self):
@@ -317,7 +313,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"C": 1, "G": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(creature.object_id, nantuko.attached_to)
         self.assertEqual(
             {"enchantment"},
@@ -340,7 +336,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -387,7 +383,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         after_insects = sum(
             card.is_token
             and card.zone == "battlefield"
@@ -578,10 +574,10 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"C": 1, "B": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", aura.zone)
         self.assertEqual(creature.object_id, aura.attached_to)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", creature.zone)
         self.assertEqual("B", creature.controller)
         self.assertEqual(creature.object_id, aura.attached_to)
@@ -599,7 +595,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("graveyard", creature.zone)
 
     def test_mystic_remora_cumulative_upkeep_and_opponent_spell_tax(
@@ -622,7 +618,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(1, remora.counters["age"])
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -648,7 +644,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(
             ["A"], engine.state.pending_decision.actors
@@ -676,7 +672,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             before_draws + 1,
             len(engine.state.players["B"].draw_history),
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         clear_engine_priority(engine)
         set_phase_step(engine, 'B', 'beginning', 'upkeep')
@@ -690,7 +686,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, remora.counters["age"])
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -728,7 +724,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             {"phase": "beginning", "step": "draw", "player": "B"},
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
@@ -822,7 +818,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"C": 1, "G": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("graveyard", loam.zone)
         self.assertTrue(all(land.zone == "hand" for land in lands))
 
@@ -885,7 +881,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual(4, tyvar.counters["loyalty"])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(bird.tapped)
         plus = next(
             ability
@@ -905,7 +901,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             {"source": tyvar.ref, "ability": "ab3"},
         )
         self.assertEqual(2, tyvar.counters["loyalty"])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -963,7 +959,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("graveyard", dauthi.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.prepare_main(engine, "B")
         action = next(
@@ -988,7 +984,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.assertEqual("stack", opponent_spell.zone)
         self.assertEqual("B", engine.state.stack[-1].controller)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("battlefield", opponent_spell.zone)
         self.assertEqual("B", opponent_spell.controller)
         self.assertNotIn(
@@ -1037,7 +1033,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             },
         )
         self.assertEqual("exile", green_card.zone)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
         triggers = engine.state.pending_decision.payload_by_actor["B"][
             "triggers"
@@ -1071,9 +1067,9 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Put the opponent's graveyard on the bottom.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(engine.state.players["A"].zones["graveyard"])
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("graveyard", endurance.zone)
 
     def test_thornbite_staff_grants_damage_death_untap_and_shaman_attach(
@@ -1092,7 +1088,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
@@ -1130,7 +1126,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"C": 2},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(before_life - 1, engine.state.players["A"].life)
         self.assertTrue(shaman.tapped)
 
@@ -1152,7 +1148,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             shaman.object_id,
             engine.state.stack[-1].source_object_id,
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(shaman.tapped)
 
         engine.change_control(
@@ -1180,7 +1176,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         shaman.tapped = True
         self.assertNotEqual(source_incarnation, shaman.logical_object_id)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertTrue(shaman.tapped)
 
     def test_veil_draws_from_prior_opponent_color_and_protects_targets(
@@ -1211,7 +1207,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             visibility=list(engine.seats),
         )
         engine.state.stack.append(item)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             before_hand + 1,
             len(engine.state.players["B"].zones["hand"]),
@@ -1278,7 +1274,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             )
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual("draw.replacement", engine.state.pending_decision.kind)
         self.assertFalse(
@@ -1326,7 +1322,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             )
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(
             before_hand,
@@ -1373,7 +1369,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"C": 2, "G": 2},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             "Birds of Paradise",
             engine._effective_card_data(woodland)["name"],
@@ -1405,7 +1401,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.assertEqual(1, len(engine.state.stack))
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         plants = [
             card
             for card in engine.state.cards.values()
@@ -1462,7 +1458,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 self.assertEqual(int(source_was_present), len(engine.state.stack))
                 if source_was_present:
                     self.assertEqual("B", engine.state.stack[-1].controller)
-                    self.resolve_top(engine)
+                    resolve_top_stack_item(engine)
                     plants = [
                         permanent for permanent in engine.state.cards.values()
                         if permanent.is_token and permanent.printed_name == "Plant Token"
@@ -1525,8 +1521,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
             engine.move_card(card.object_id, "exile", reason="same public cause", semantic_events=True)
             self.assertFalse(engine._stabilize())
             self.assertEqual(expected, len(engine.state.stack))
-        self.resolve_top(engine)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
+        resolve_top_stack_item(engine)
         current = {card.ref: card for card in engine.state.cards.values() if card.is_token}
         self.assertEqual(2, current[own].counters["+1/+1"])
         self.assertNotIn("+1/+1", current[opponent].counters)
@@ -1558,7 +1554,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertTrue(
             engine.state.players["B"].stats["next_spell_uncounterable"]
         )
@@ -1609,7 +1605,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.prepare_main(engine, "A")
         engine.state.players["A"].mana_pool["C"] = 3
@@ -1676,7 +1672,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "reason": "Use the scry mode.",
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
@@ -1721,7 +1717,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 ),
             ),
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(target.tapped)
 
     def test_faerie_mastermind_tracks_opponent_second_draw_and_draws_each_player(
@@ -1738,7 +1734,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertFalse(engine.state.pending_trigger_batches)
         engine.draw("A", 1, reason="second draw")
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             before_b + 1,
             len(engine.state.players["B"].zones["hand"]),
@@ -1761,7 +1757,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 "payment": {"U": 1, "C": 3},
             },
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         for seat in ("A", "B"):
             self.assertEqual(
                 before[seat] + 1,
@@ -1800,7 +1796,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertFalse(own_creature.tapped)
         self.assertFalse(other_creature.tapped)
 
@@ -1838,7 +1834,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(
             before_hand + 1,
             len(engine.state.players["B"].zones["hand"]),
@@ -1885,7 +1881,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertIn(land.ref, engine._priority_action_hints("B")["lands"])
         engine._play_land("B", {"card": land.ref, "from": "graveyard"})
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         moloid = next(
             card
             for card in engine.state.cards.values()
@@ -1912,7 +1908,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             )
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {

@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_04 import shared_parse_mana_value_from_cost as _parse_mana_value_from_cost
+from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
 
 
 # === p2_b2_45_runtime ===
@@ -404,10 +405,7 @@ def _numeric_stat(host_or_query: Any, card: Any, stat: str) -> int:
         return int(stat_fn(card.object_id, stat))
     data = _effective_card_data(host_or_query, card)
     base = _parse_optional_int(data.get(stat)) or 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 def _numeric_power(host_or_query: Any, card: Any) -> int:

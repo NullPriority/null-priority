@@ -48,6 +48,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
 from engine_advance_support import keep_all_and_reset_priority, start_precombat_main
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-source-characteristic-effects.json"
@@ -939,9 +940,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

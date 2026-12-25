@@ -13,6 +13,7 @@ from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from engine_advance_support import reset_session_checkpoint_and_logs
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class ExactTargetingTests(unittest.TestCase):
@@ -23,8 +24,7 @@ class ExactTargetingTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int = 701) -> CommanderSession:
         decks = {"A": self.zimone, "B": self.mishra}

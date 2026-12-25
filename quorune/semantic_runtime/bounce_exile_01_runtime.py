@@ -10,7 +10,6 @@ from typing import Any, Mapping, Sequence
 
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes

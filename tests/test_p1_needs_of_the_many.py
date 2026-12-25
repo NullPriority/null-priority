@@ -11,7 +11,7 @@ from quorune.compiler.all_player_turn_rules import all_player_turn_rules_templat
 from quorune.continuous_effect_state import expire_end_of_turn_continuous_effects
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
-from quorune.model import CardInstance, GameState
+from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.all_player_turn_rules import (
@@ -21,6 +21,7 @@ from quorune.rules.all_player_turn_rules import (
 from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
 from native_database_fixture import native_database_teardown
 from tests.engine_card_fixture_support import assert_matches_pinned_if_available, put_named_card, setup_inline_card_suite_cls
+from runtime_assertion_support import assert_state_dict_roundtrip_hash
 
 
 _FIXTURE_CARDS = [
@@ -196,9 +197,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
             pass_current(session)
 
     def _assert_state_roundtrip(self, session) -> None:
-        before_hash = authoritative_state_hash(session.engine.state)
-        restored = GameState.from_dict(session.engine.state.to_dict())
-        self.assertEqual(before_hash, authoritative_state_hash(restored))
+        assert_state_dict_roundtrip_hash(self, session)
 
     def test_p1_needs_of_the_many_pinned_exact_and_guards(self) -> None:
         self._assert_matches_pinned_if_available("The Needs of the Many")

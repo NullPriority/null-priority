@@ -15,10 +15,10 @@ from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION, PHASING_CAPABILITY
-from quorune.record import authoritative_state_hash
 from quorune.rules.occurrence_object_results import COUNTER_THEN_PHASE_OUT_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from fixture_db_support import attach_fixture_db_deck
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 CARD = "Slip Out the Back"
@@ -85,9 +85,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
         self.cast(game, "A", source, [creature.ref])
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_paid_opponent_phases_with_foreign_equipment_and_returns_before_untap(self):
         game = self.session(70226011)

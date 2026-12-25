@@ -12,7 +12,7 @@ from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelect
 from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryIntent
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

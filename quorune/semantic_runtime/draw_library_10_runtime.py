@@ -4,7 +4,6 @@ Bundles: p2_b7_05_runtime, p2_b7_34_runtime
 """
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 from typing import Any, Mapping
 from typing import Any, Mapping, Sequence

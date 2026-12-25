@@ -16,7 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_12 import (
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,

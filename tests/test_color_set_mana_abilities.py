@@ -38,6 +38,7 @@ from quorune.semantic_runtime.color_set_mana_abilities import (
 )
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 MOX_TEXT = (
@@ -283,9 +284,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

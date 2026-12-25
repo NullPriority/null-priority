@@ -148,8 +148,9 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.time_travel import CAPABILITY, TimeTravelIntent
 from .model import (
-    AutoContinue, DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DecisionMapChoice,
+    SemanticChoiceError,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

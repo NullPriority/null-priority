@@ -25,6 +25,7 @@ from quorune.rules.target_characteristic_sets import exact_optional_creature_veh
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 PROFILE = "commander_review"
@@ -40,8 +41,8 @@ CYCLING = "activation.cycling.hand"
 KEYWORDS = {"trample", "indestructible"}
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

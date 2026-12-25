@@ -804,3 +804,15 @@ def assert_fixture_replay_matches_state_hash(
     replay = assert_saved_fixture_replay(test_case, session, fixture_name)
     test_case.assertEqual(expected_hash, replay["final_state_hash"])
     return replay
+
+
+def assert_state_dict_roundtrip_hash(
+    test_case: Any,
+    session: Any,
+) -> None:
+    """Assert session.engine.state preserves authoritative_state_hash across to_dict/from_dict."""
+    from quorune.record import authoritative_state_hash
+
+    before_hash = authoritative_state_hash(session.engine.state)
+    restored = GameState.from_dict(session.engine.state.to_dict())
+    test_case.assertEqual(before_hash, authoritative_state_hash(restored))

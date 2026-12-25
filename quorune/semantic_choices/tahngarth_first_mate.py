@@ -12,7 +12,6 @@ from ..semantic_runtime.tahngarth_first_mate import (
     TAHNGARTH_NAME,
     TAHNGARTH_OP,
     TAHNGARTH_OPTION_DECLINE,
-    TAHNGARTH_OPTION_GIVE,
     TAHNGARTH_RECIPIENT_HANDLER_ID,
     TAHNGARTH_RECIPIENT_OP,
     TahngarthFirstMateIntent,

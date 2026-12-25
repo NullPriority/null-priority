@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import FixedDieRollOccurrence, plan_fixed_die_roll
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state

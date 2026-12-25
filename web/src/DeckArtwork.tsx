@@ -18,8 +18,17 @@ import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./A
 import { artworkBriefBase, applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
-import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
-  type ArtworkCard, type ArtworkWorkspace, type Candidate, type DeckArtworkRows, type Face } from "./deckArtworkWorkspace";
+import {
+ artworkPath,
+ DECK_ARTWORK_PANEL,
+ rowArtwork,
+ selectedImage,
+ type ArtworkKind,
+ type ArtworkCard,
+ type ArtworkWorkspace,
+ type DeckArtworkRows,
+ type Face
+} from "./deckArtworkWorkspace";
 import { SubtitleUnderlayEditor } from "./SubtitleUnderlayEditor";
 import { LayeredCardEditor } from "./LayeredCardEditor";
 import { ArtworkLayerProofs } from "./ArtworkLayerProofs";

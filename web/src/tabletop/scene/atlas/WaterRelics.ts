@@ -1,7 +1,6 @@
 ﻿import { CatmullRomCurve3, Group, Vector3 } from "three";
 import {
   Sculpt,
-  enamel,
   gold,
   brass,
   silver,

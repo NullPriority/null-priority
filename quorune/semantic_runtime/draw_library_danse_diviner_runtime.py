@@ -21,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError

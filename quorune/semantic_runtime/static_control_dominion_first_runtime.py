@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
 from .semantic_runtime_helpers_11 import shared_top_library_refs
 from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -494,9 +495,7 @@ def bind_p2_b5_07_effect(
             card = _card_by_object_id_or_ref(host, src_oid)
             if card is not None:
                 source_ref = str(getattr(card, "ref", "") or "")
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

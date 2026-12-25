@@ -30,6 +30,7 @@ from .semantic_runtime_helpers_03 import shared_require_current_resolving_item a
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_12 import (
+    shared_bind_item_controller,
     shared_bind_versioned_actor_source,
     shared_resolve_state_cards,
     shared_resolve_state_player,
@@ -311,9 +312,7 @@ def bind_dinosaurs_token(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         raise ValueError("Dinosaurs on a Spaceship trigger requires a resolving triggered ability")
     if item.context.get("event") != "counter.removed" or item.context.get("counter") != "time":
         raise ValueError("Dinosaurs on a Spaceship trigger requires a time counter.removed occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 @dataclass(frozen=True, slots=True)

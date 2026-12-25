@@ -9,7 +9,6 @@ from _quorune_rules_native import FixedPaymentChoice
 from ..fixed_effect_payment import FixedEffectPaymentSpec
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import SemanticChoiceCompletion, SemanticChoiceContinuation, SemanticChoicePreparation
-from .optional_effect import _represented_effect
 
 
 def prepare_fixed_effect_payment(effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:

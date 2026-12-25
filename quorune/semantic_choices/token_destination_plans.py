@@ -4,8 +4,10 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from ..rules.attacking_card_entry import merge_attacking_recipients
 from ..semantic_runtime.intents import CreateTokenIntent
-from .model import (AutoContinue, DecisionMapChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    DecisionMapChoice,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

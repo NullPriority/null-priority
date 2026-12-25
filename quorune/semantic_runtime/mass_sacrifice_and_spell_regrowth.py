@@ -7,7 +7,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted
 from .semantic_runtime_helpers_01 import (

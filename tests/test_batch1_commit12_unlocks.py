@@ -8,17 +8,15 @@ from _quorune_rules_native import ActivationPriceCompiler
 from quorune.carddb import CardDatabase
 from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context, with_spell_spend_colors
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.selected_counter_costs import selected_permanent_counter_payments
-from common import resolve_pinned_card_db
+from fixture_db_support import setup_pinned_db_path_cls
 from capability_registry_support import compile_pinned_card
 
 
 class Batch1Commit12RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry = load_default_capability_registry()
-        cls.pinned_db = resolve_pinned_card_db()
+        setup_pinned_db_path_cls(cls)
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

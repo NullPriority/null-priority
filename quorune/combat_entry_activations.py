@@ -7,20 +7,17 @@ import re
 from typing import Any, Mapping, Protocol, Sequence
 
 from .abilities import ActivatedAbility, CostChoice
-from .additional_cost_vocabulary import RETURN_ONE_TO_OWNER_HAND_COST
 from .banding_model import ninjutsu_band_retention_version
 from .card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from .combat_relationship_state import (
     AttackDeclarationAssignment,
     commit_attack_declaration,
 )
-from .cast_lifecycles import FIXED_CAST_LIFECYCLE_CAPABILITY_ID
 from .errors import GameRuleError
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from .replacement.immutable import FrozenMap, freeze_value, thaw_value
 from .trigger_processing import schedule_delayed_trigger
 from .util import mana_cost_to_vector
-from .zone_trigger_events import ZoneTransitionKind
 
 
 NINJUTSU_ABILITY_HANDLER_ID = "ability.activated.ninjutsu.v1"

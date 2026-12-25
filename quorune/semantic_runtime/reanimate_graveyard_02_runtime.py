@@ -18,6 +18,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_4de3b2dd as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a as _ensure_annotations_list
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
     shared_player_stats,
     shared_require_version_flag,
     shared_resolve_state_player,
@@ -1052,9 +1053,7 @@ def bind_p2_b4_21_effect(
             or ""
         )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

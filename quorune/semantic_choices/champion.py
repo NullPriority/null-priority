@@ -7,8 +7,10 @@ from ..champion_model import ChampionSpec, champion_candidates, CHAMPION_CAPABIL
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.champion_intent import ChampionExileIntent, ReturnLinkedAbilityExileIntent
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

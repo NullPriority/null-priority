@@ -46,6 +46,7 @@ from engine_advance_support import (
     reset_session_checkpoint_and_logs,
     set_phase_step,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -1603,9 +1604,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

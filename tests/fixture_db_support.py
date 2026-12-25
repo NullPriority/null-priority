@@ -257,6 +257,15 @@ def attach_fixture_db_deck(
     )
 
 
+def setup_pinned_db_path_cls(cls: Any) -> None:
+    """Attach default capability ``registry`` and resolved ``pinned_db`` path."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    from common import resolve_pinned_card_db
+
+    cls.registry = load_default_capability_registry()
+    cls.pinned_db = resolve_pinned_card_db()
+
+
 def write_fixture_card_subset(
     fixtures_dir: str | Path,
     folder: str | Path,

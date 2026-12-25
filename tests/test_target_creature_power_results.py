@@ -27,6 +27,7 @@ from quorune.rules.target_creature_power_results import (
 from quorune.scalar_effect_amount_model import TARGET_CREATURE_POWER_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 NAMES = ("Soul's Majesty", "Soul's Grace", "Wall of Reverence")
@@ -226,8 +227,8 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
             admission, _ = register_card(self.db, registry, name)
             self.assertEqual(name not in NAMES, admission["strict_capability_ready"], admission["blockers"])
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class CombatTargetPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     setUpClass = native_fixture.native_database_setup(
         filename='combat-target-power-haste.sqlite3',

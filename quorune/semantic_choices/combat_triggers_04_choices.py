@@ -60,7 +60,6 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
     BISON_WHISTLE_OP,
     CHONG_AND_LILY_CAPABILITY,
     CHONG_AND_LILY_HANDLER_ID,
-    CHONG_AND_LILY_MODE_LORE,
     CHONG_AND_LILY_MODE_PUMP,
     CHONG_AND_LILY_MODES,
     CHONG_AND_LILY_NAME,

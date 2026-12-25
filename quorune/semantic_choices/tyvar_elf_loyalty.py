@@ -4,7 +4,7 @@ from _quorune_rules_native import native_optional_elf_stage
 from ..replacement.immutable import FrozenMap
 from ..rules.tyvar_elf_loyalty import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import PlaceCountersIntent,SetPermanentsTappedIntent
-from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

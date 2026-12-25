@@ -12,7 +12,7 @@ from ..rules.spreading_plague import (
     matching_other_creature_refs,
     validate_bound_effect,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -36,20 +36,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 class P2WireSa74Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry | None):
         card = self.db.lookup(name)
@@ -81,9 +73,8 @@ class P2WireSa74Tests(unittest.TestCase):
             profile=PROFILE,
         )
 
-        missing_reg = _registry_without(
-            self.base_reg, CAP_SMIRKING_SPELLJACKER_ETB, CAP_SMIRKING_SPELLJACKER_ATTACK
-        )
+        missing_reg = registry_without_caps(
+            self.base_reg, CAP_SMIRKING_SPELLJACKER_ETB, CAP_SMIRKING_SPELLJACKER_ATTACK, normalize_dependencies=True)
         blocked_ir = self._compile("Smirking Spelljacker", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_SMIRKING_SPELLJACKER_ETB}", blockers)
@@ -179,7 +170,7 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertTrue(face.nodes[1].lowerable)
         self.assertEqual(face.residuals, ())
 
-        missing_reg = _registry_without(self.base_reg, CAP_VENGEFUL_REGROWTH)
+        missing_reg = registry_without_caps(self.base_reg, CAP_VENGEFUL_REGROWTH, normalize_dependencies=True)
         blocked_ir = self._compile("Vengeful Regrowth", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_VENGEFUL_REGROWTH}", blockers)
@@ -219,7 +210,7 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertFalse(face.nodes[1].lowerable)
         self.assertEqual(face.residuals, ())
 
-        missing_reg = _registry_without(self.base_reg, CAP_VIHAAN_GOLDWAKER)
+        missing_reg = registry_without_caps(self.base_reg, CAP_VIHAAN_GOLDWAKER, normalize_dependencies=True)
         blocked_ir = self._compile("Vihaan, Goldwaker", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_VIHAAN_GOLDWAKER}", blockers)
@@ -276,7 +267,7 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertFalse(face.nodes[1].lowerable)
         self.assertEqual(face.residuals, ())
 
-        missing_reg = _registry_without(self.base_reg, CAP_VOID_ATTENDANT)
+        missing_reg = registry_without_caps(self.base_reg, CAP_VOID_ATTENDANT, normalize_dependencies=True)
         blocked_ir = self._compile("Void Attendant", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_VOID_ATTENDANT}", blockers)
@@ -332,7 +323,7 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertFalse(face.nodes[1].lowerable)
         self.assertEqual(face.residuals, ())
 
-        missing_reg = _registry_without(self.base_reg, CAP_WE_RIDE_AT_DAWN)
+        missing_reg = registry_without_caps(self.base_reg, CAP_WE_RIDE_AT_DAWN, normalize_dependencies=True)
         blocked_ir = self._compile("We Ride at Dawn", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_WE_RIDE_AT_DAWN}", blockers)
@@ -367,7 +358,7 @@ class P2WireSa74Tests(unittest.TestCase):
         self.assertFalse(face.nodes[0].lowerable)
         self.assertEqual(face.residuals, ())
 
-        missing_reg = _registry_without(self.base_reg, CAP_WINDING_WAY)
+        missing_reg = registry_without_caps(self.base_reg, CAP_WINDING_WAY, normalize_dependencies=True)
         blocked_ir = self._compile("Winding Way", missing_reg)
         blockers = {b for r in blocked_ir.faces[0].residuals for b in r.blockers}
         self.assertIn(f"capability:missing:{CAP_WINDING_WAY}", blockers)

@@ -22,7 +22,10 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_09 import shared_card_type_parts_query
-from .semantic_runtime_helpers_12 import shared_resolve_state_cards
+from .semantic_runtime_helpers_12 import (
+    shared_bind_controller_source,
+    shared_resolve_state_cards,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -482,8 +485,6 @@ def bind_p2_b7_11_effect(
         or getattr(item, "source_object_id", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
     bound["source_object_id"] = source_object_id
     return bound

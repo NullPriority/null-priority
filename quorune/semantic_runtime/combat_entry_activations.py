@@ -5,7 +5,6 @@ from functools import lru_cache
 from typing import Any, Mapping
 
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
-from ..cast_lifecycles import FIXED_CAST_LIFECYCLE_CAPABILITY_ID
 from ..combat_entry_activations import (
     CombatEntryActivationError,
     FixedNinjutsuSpec,

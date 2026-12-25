@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from _quorune_rules_native import native_targeted_damage_choices
 from ..replacement.immutable import FrozenMap
 from ..rules.damage_discard_sacrifice import OPERATION,CAPABILITY,discard,sacrifice
-from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)

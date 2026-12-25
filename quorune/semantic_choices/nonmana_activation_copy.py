@@ -4,7 +4,7 @@ from ..rules.nonmana_activation_copy_model import ACTIVATION_COPY_CONTEXT, Activ
 from ..replacement.immutable import FrozenMap
 from ..rules.nonmana_activation_copy import PAYMENT, validate_nonmana_activation_payment
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
-from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation
 
 

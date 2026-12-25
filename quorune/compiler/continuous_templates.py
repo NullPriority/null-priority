@@ -167,39 +167,6 @@ _CARD_TYPE_WORDS = frozenset(
         "planeswalker",
     }
 )
-_CONTROLLED_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?"
-    r"(?:(?P<quality>Artifact|Black|Blue|Colorless|Green|Land|Legendary|"
-    r"Nontoken|Red|Token|White) )?"
-    r"(?P<subject>creatures|permanents|artifacts|lands) you control have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_CONTROLLED_CREATURE_TOKEN_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?Creature tokens you control have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_CONTROLLED_SUBTYPE_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) "
-    r"creatures you control have (?P<abilities>.+?)\.?$"
-)
-_CONTROLLED_PLURAL_KEYWORD_GRANT = re.compile(
-    r"^(?P<other>Other )?(?P<plural>[A-Z][A-Za-z'-]*) you control have "
-    r"(?P<abilities>.+?)\.?$"
-)
-_GLOBAL_KEYWORD_GRANT = re.compile(
-    r"^(?:All )?(?P<subject>creatures|artifacts|lands) have "
-    r"(?P<abilities>.+?)\.?$",
-    re.IGNORECASE,
-)
-_GLOBAL_SUBTYPE_KEYWORD_GRANT = re.compile(
-    r"^(?:All )?(?P<subtype>[A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)?) "
-    r"creatures have (?P<abilities>.+?)\.?$"
-)
-_GLOBAL_PLURAL_KEYWORD_GRANT = re.compile(
-    r"^All (?P<plural>[A-Z][A-Za-z'-]*) have (?P<abilities>.+?)\.?$"
-)
 _TRAILING_REMINDER = re.compile(r"\s+\([^()]*\)\.?$")
 _FIXED_QUERY_CHARACTERISTIC_GRANT = re.compile(
     r"^(?P<subject>.+?) gets? "

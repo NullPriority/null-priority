@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_iter_card_refs_for_seat_sorted, shared_player_is_targetable_by_shroud_hexproof

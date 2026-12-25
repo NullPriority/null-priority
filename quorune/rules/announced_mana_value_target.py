@@ -46,7 +46,6 @@ _ACTIVATION_SAGA_X_EQUAL = {"schema_version": 5, "parameter": "x", "comparison":
                             "scope": "own_graveyard_saga"}
 _NAMED_COUNTER_CREATURE_LIMIT = {"schema_version": 6, "parameter": "x", "comparison": "at_most",
                                 "scope": "battlefield_creature_paid_named_counters"}
-_FIXED_LIMIT_FIELDS = {"mana_value", "mana_value_min", "mana_value_max", "mana_value_equal"}
 _ARTIFACT_DESTROY_PRICE = {
     "text": "{X}{X}{1}", "mana": {"GENERIC": 1, **dict.fromkeys("WUBRGC", 0)},
     "complex_symbols": [], "tap_source": False, "untap_source": False,

@@ -16,7 +16,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import (
     shared_card_record_for_1d70c5ca as _card_record_for,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,

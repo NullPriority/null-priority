@@ -9,8 +9,12 @@ from ..variable_resolution_mana_model import (
 )
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import AddManaIntent
-from .model import (ManaBundleChoice,ScalarChoice,SemanticChoiceError,SemanticChoiceRequest,
-    SemanticChoicePreparation,SemanticChoiceCompletion,AutoContinue)
+from .model import (
+    ManaBundleChoice,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoiceCompletion,
+)
 from .model import automatic_preparation, requested_preparation
 
 

@@ -40,20 +40,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 class P2WireSa76Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _compile(self, name: str, registry: CapabilityRegistry):
         card = self.db.lookup(name)
@@ -80,7 +72,7 @@ class P2WireSa76Tests(unittest.TestCase):
             profile=PROFILE,
         )
 
-        missing = _registry_without(self.promoted_reg, CAP_BATTLE_OF_HOOVER_DAM)
+        missing = registry_without_caps(self.promoted_reg, CAP_BATTLE_OF_HOOVER_DAM, normalize_dependencies=True)
         blocked_ir = self._compile("Battle of Hoover Dam", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -159,7 +151,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-behemoth-of-vault-0-dies-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BEHEMOTH_OF_VAULT_0)
+        missing = registry_without_caps(self.promoted_reg, CAP_BEHEMOTH_OF_VAULT_0, normalize_dependencies=True)
         blocked_ir = self._compile("Behemoth of Vault 0", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -222,7 +214,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-bloatfly-swarm-prevention-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BLOATFLY_SWARM)
+        missing = registry_without_caps(self.promoted_reg, CAP_BLOATFLY_SWARM, normalize_dependencies=True)
         blocked_ir = self._compile("Bloatfly Swarm", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -277,7 +269,7 @@ class P2WireSa76Tests(unittest.TestCase):
             self.assertFalse(node.lowerable)
             self.assertTrue(node.template_id.startswith("p2-sa-76-brotherhood-outcast-"))
 
-        missing = _registry_without(self.promoted_reg, CAP_BROTHERHOOD_OUTCAST)
+        missing = registry_without_caps(self.promoted_reg, CAP_BROTHERHOOD_OUTCAST, normalize_dependencies=True)
         blocked_ir = self._compile("Brotherhood Outcast", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -346,7 +338,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[1].lowerable)
         self.assertEqual(face.nodes[1].template_id, "p2-sa-76-brotherhood-scribe-trigger-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BROTHERHOOD_SCRIBE)
+        missing = registry_without_caps(self.promoted_reg, CAP_BROTHERHOOD_SCRIBE, normalize_dependencies=True)
         blocked_ir = self._compile("Brotherhood Scribe", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(
@@ -386,7 +378,7 @@ class P2WireSa76Tests(unittest.TestCase):
         self.assertFalse(face.nodes[2].lowerable)
         self.assertEqual(face.nodes[2].template_id, "p2-sa-76-butch-deloria-activate-v1")
 
-        missing = _registry_without(self.promoted_reg, CAP_BUTCH_DELORIA)
+        missing = registry_without_caps(self.promoted_reg, CAP_BUTCH_DELORIA, normalize_dependencies=True)
         blocked_ir = self._compile("Butch DeLoria, Tunnel Snake", missing)
         self.assertTrue(blocked_ir.faces[0].residuals)
         self.assertIn(

@@ -1,6 +1,6 @@
 """Granted source-attack doubling with a subsequent current-or-LKI power check."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_level_up_granted_attack,native_level_up_power_qualifies
+from _quorune_rules_native import native_level_up_power_qualifies
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..counter_names import existing_counter_amount_descriptor
 from ..replacement.immutable import FrozenMap

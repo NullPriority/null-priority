@@ -106,7 +106,10 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys, shared_extract_single_for_keys
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
+)
 
 
 # === p2_b5_45_choices ===
@@ -137,8 +140,7 @@ class CombustionManChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {COMBUSTION_MAN_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_damage = effect.get("damage_amount")
         damage_amount = (
             int(raw_damage)
@@ -199,8 +201,7 @@ class CombustionManChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {COMBUSTION_MAN_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_damage = effect.get("damage_amount")
         damage_amount = (
             int(raw_damage)
@@ -391,8 +392,7 @@ class JooDeeOneOfManyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_has_lib = effect.get("has_library_card")
         has_library_card = (
@@ -464,8 +464,7 @@ class JooDeeOneOfManyChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         if not isinstance(response, Mapping):
@@ -523,8 +522,7 @@ class JooDeeSacrificeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME} sacrifice"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         raw_refs = effect.get("legal_sacrifice_refs")
         if raw_refs is not None:
             legal_refs = tuple(str(r) for r in raw_refs if r)
@@ -577,8 +575,7 @@ class JooDeeSacrificeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_45_version for {JOO_DEE_NAME} sacrifice"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         legal_refs = set(
             effect.get("legal_sacrifice_refs") or legal_sacrifice_refs(context, actor)

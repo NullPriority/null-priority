@@ -9,11 +9,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.controlled_artifact_token_result import (
     DESTROY_CONTROLLED_ARTIFACT_DRAW_CAPABILITY, DESTROY_CONTROLLED_ARTIFACT_TOKEN_CAPABILITY,
 )
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 PROFILE = "commander_review"
@@ -46,9 +46,7 @@ class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestC
             self.assertEqual(1, len({card.zone_timestamp for card in tokens}))
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def test_actual_control_change_after_cast_gives_the_resolver_tokens_for_the_foreign_owned_target(self):
         game = self.session(76351001)

@@ -15,7 +15,6 @@ from ..entity_models import StackItem
 from ..ring_state import commit_ring_bearer_choice
 from ..ring_model import RING_TEMPTED_EVENT, RingBearerChoicePlan
 from ..rules.p2_common import non_empty_str
-from ..trigger_batches import create_pending_trigger_batch
 from .semantic_runtime_helpers_01 import shared_card_record_3a375d06 as _card_record
 from .semantic_runtime_helpers_05 import shared_tally_two_way_votes
 from .semantic_runtime_helpers_10 import shared_filtered_active_seats

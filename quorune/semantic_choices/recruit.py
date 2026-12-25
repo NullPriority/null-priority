@@ -13,7 +13,7 @@ from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
     ObjectChoice, SemanticChoiceError,
 )
-from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import intent_completion, requested_preparation
 from .semantic_choice_helpers_02 import shared_automatic_preparation
 
 

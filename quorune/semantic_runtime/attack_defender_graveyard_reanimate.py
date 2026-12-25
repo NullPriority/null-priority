@@ -31,6 +31,7 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_10 import shared_ensure_zone_list
 from .semantic_runtime_helpers_11 import shared_other_seats_in_order
+from .semantic_runtime_helpers_12 import shared_bind_controller_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -402,9 +403,7 @@ def bind_attack_defender_graveyard_reanimate_effect(
     )
     source_ref = str(raw_effect.get("source_ref") or getattr(item, "ref", "") or "")
 
-    bound = dict(raw_effect)
-    bound["controller"] = controller
-    bound["source_ref"] = source_ref
+    bound = shared_bind_controller_source(raw_effect, controller, source_ref)
 
     item_ctx = getattr(item, "context", None)
     item_targets = getattr(item, "targets", None) or ()

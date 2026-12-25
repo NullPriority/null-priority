@@ -15,6 +15,7 @@ from quorune.record import (
     replay_record,
 )
 from engine_advance_support import keep_all_and_reset_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class DeclareBlockersRuleTests(unittest.TestCase):
@@ -25,8 +26,7 @@ class DeclareBlockersRuleTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def make_session(self, seed: int):
         session = make_session(

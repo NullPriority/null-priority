@@ -11,9 +11,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.entry_x_amount_model import ENTRY_HALF_X_FOOD_CAPABILITY, EntryXAmountSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,9 +30,7 @@ class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def foods(self, game):
         return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token

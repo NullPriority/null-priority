@@ -8,7 +8,7 @@ All helpers are pure, typed, fail-closed, and model the Scryfall rulings for eac
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 

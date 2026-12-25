@@ -14,8 +14,9 @@ from ..semantic_runtime.context import SemanticSourceContext
 from ..semantic_runtime.miracle_intent import MiracleCastChoiceIntent
 from ..util import stable_json
 from .model import (
-    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice,
+    SemanticChoiceContinuation,
+    SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
 

@@ -37,7 +37,6 @@ from .semantic_choice_helpers_01 import (
 from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     CHANDRAS_PYRELING_CAPABILITY,
     CHANDRAS_PYRELING_HANDLER_ID,
-    CHANDRAS_PYRELING_NAME,
     CHANDRAS_PYRELING_OP,
     ChandrasPyrelingIntent,
     HEXGOLD_SLASH_CAPABILITY,

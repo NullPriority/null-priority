@@ -20,7 +20,10 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_07 import shared_apply_card_zone_fallback
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
+from .semantic_runtime_helpers_12 import (
+    shared_plus_minus_counter_delta,
+    shared_resolve_state_player,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -178,11 +181,9 @@ def effective_creature_stats_with_b6_46(
     cur_turn = _current_turn_sequence(host_or_query) if turn_sequence is None else turn_sequence
     power = _base_int_stat(host_or_query, card, "power")
     toughness = _base_int_stat(host_or_query, card, "toughness")
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    power += plus - minus
-    toughness += plus - minus
+    delta = shared_plus_minus_counter_delta(card)
+    power += delta
+    toughness += delta
     target_oid = str(getattr(card, "object_id", "") or "")
     target_ref = str(getattr(card, "ref", "") or "")
     for entry in _iter_riders(state, OB_NIXILISS_CRUELTY_STATS_KEY):

@@ -1,7 +1,7 @@
 import { PinnedPermanent } from "./table/inspection/PinnedPermanent";
 import { useResultSound } from "./tabletop/audio/useResultSound";
-import { lazy, Suspense, useCallback, useLayoutEffect, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type GameLifecycle, type Guest, type PublicGameEvent, type Room, type SystemStatus, streamUrl, streamProtocols } from "./api";
+import { lazy, Suspense, useCallback, useLayoutEffect, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { api, type GameLifecycle, type Guest, type PublicGameEvent, type Room, type SystemStatus } from "./api";
 import { AdaptiveDecisionSurface, type DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { ExileCastChoice } from "./ExileCastChoice";
 import { createPortal } from "react-dom";
@@ -22,7 +22,7 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import { asList, asRecord, cardName, CardInspector, FloatingCardPreview, GameCardImageWarmup } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import { useSessionSettings } from "./table/session/useSessionSettings";
-import { actionTitle, openingActionLabel, actionTone, groupTableActions, canMinimizeChoice, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, publicEventSummary, visibleActionLabel } from "./tablePresentation";
+import { actionTitle, openingActionLabel, actionTone, groupTableActions, canMinimizeChoice, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, personalTurnNumber, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
 import { RewindControl, useRestoredBattlefields, useRewindRecovery } from "./RewindControl";

@@ -28,6 +28,7 @@ from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor
 from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
 from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
 from .semantic_runtime_helpers_11 import shared_move_card_safely
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -652,8 +653,7 @@ def bind_p2_b3_53_effect(
     op = raw_effect.get("op")
     if op not in P2_B3_53_OPS:
         return None
-    if raw_effect.get("p2_b3_53_version") != 1:
-        raise SemanticNodeError(f"Invalid p2_b3_53_version for op {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b3_53_version", op, prefix="Invalid", op_label="op ", repr_op=True)
 
     bound = dict(raw_effect)
     shared_bind_item_controller_first_actor_source(item, bound)

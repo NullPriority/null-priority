@@ -28,7 +28,10 @@ from ..rules.die_roll_occurrence import (
 )
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_card_keywords_query
-from .semantic_runtime_helpers_12 import shared_require_version_flag
+from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
+    shared_require_version_flag,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -321,9 +324,7 @@ def bind_p2_b4_18_effect(
             getattr(item, "source_ref", None) or getattr(item, "ref", "") or ""
         )
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     return bound
 
 

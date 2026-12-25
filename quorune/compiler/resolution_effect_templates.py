@@ -34,7 +34,7 @@ from .detain_templates import fixed_detain_effect_template, fixed_direct_action_
 from .suspect_templates import suspect_effect_template
 from .block_capacity_templates import temporary_block_capacity_template
 
-from typing import Any, Mapping, Sequence
+from typing import Sequence
 
 from ..attachment_references import AttachmentReferenceKind
 from .affected_player_discard_templates import (

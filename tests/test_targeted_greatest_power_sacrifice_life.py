@@ -22,6 +22,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 PROFILE = "commander_review"
@@ -32,8 +33,8 @@ SACRIFICE = "choice.affected_player.fixed_sacrifice"
 LIFE = "life.change.effect"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "cast_face")
 class TargetedGreatestPowerSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
-    cast_face = OptionalResultFollowupFixture.cast_face
 
     @classmethod
     def setUpClass(cls):

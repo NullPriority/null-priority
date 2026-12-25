@@ -60,7 +60,6 @@ from .semantic_choice_helpers_01 import (
 from ..semantic_runtime.draw_library_04_runtime import (
     CRY_CAPABILITY,
     CRY_HANDLER_ID,
-    CRY_NAME,
     CRY_OP,
     TEST_CAPABILITY,
     TEST_EXILE_HANDLER_ID,

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { useTablePriority } from "../useTablePriority";
 import type { Decision, LegalAction } from "../generated/protocol";
-import { actionTitle, openingActionLabel, type ActionWindow } from "../tablePresentation";
+import { openingActionLabel, type ActionWindow } from "../tablePresentation";
 import type { ProjectedView } from "../protocol";
 import { list, record, executableChoices, validateChoices, type ChoiceValues } from "../choices";
 import { nextPriorityPhase, type PriorityDestination } from "./priorityAdvance";

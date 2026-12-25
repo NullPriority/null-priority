@@ -24,6 +24,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history_model import TurnHistoryEvent
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 PROFILE = "commander_review"
@@ -40,8 +41,8 @@ ENVOY = "Expedition Envoy"
 HOP = "Hop to It"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

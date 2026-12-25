@@ -27,6 +27,7 @@ from .semantic_runtime_helpers_06 import (
 )
 from .semantic_runtime_helpers_06 import shared_log_event_with_defaults
 from .semantic_runtime_helpers_11 import shared_top_library_refs
+from .semantic_runtime_helpers_12 import shared_bind_actor_source
 
 
 # === p2_b4_36_runtime ===
@@ -326,9 +327,7 @@ def bind_p2_b4_36_effect(
         else:
             source_ref = str(getattr(item, "stack_id", "") or op)
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     if op == MOONLIGHT_BARGAIN_OP and "_looked_refs" not in bound:
         bound["_looked_refs"] = top_library_refs(host, actor, MOONLIGHT_BARGAIN_LOOK_COUNT)
         bound.setdefault("_index", 0)

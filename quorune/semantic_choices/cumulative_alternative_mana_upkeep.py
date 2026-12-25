@@ -7,7 +7,7 @@ from ..source_maintenance import SourceMaintenanceSpec
 from ..replacement.immutable import FrozenMap
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, upkeep_source
 from .source_maintenance import _declined_source_sacrifice
-from .model import AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 _PHASE={'stage','upkeep_age','color_counts'}

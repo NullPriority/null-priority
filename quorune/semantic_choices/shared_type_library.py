@@ -12,8 +12,11 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..rules.shared_type_library_play_model import PLAY_STAGE
 from .fixed_library_selection import _identity
 from .shared_type_library_play import complete_shared_type_play, prepare_shared_type_play
-from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 _BASE = {"op", "player", "result"}

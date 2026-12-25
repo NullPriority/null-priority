@@ -26,6 +26,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 from tests.engine_card_fixture_support import bind_witness_methods
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
@@ -588,9 +589,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def offered_ability(self, game, source, *, actor="A"):
         actions = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]

@@ -7,8 +7,9 @@ from ..rules.equipment_unattach_protection import (
     DEPENDENCIES, OPERATION, equipment_unattach_protection_effect,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion,
-    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

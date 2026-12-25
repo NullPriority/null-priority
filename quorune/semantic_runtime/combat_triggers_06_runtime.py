@@ -36,6 +36,7 @@ from .semantic_runtime_helpers_10 import (
     shared_ensure_stats_list,
     shared_numeric_power,
 )
+from .semantic_runtime_helpers_12 import shared_bind_actor_source
 
 
 # === p2_b3_01_runtime ===
@@ -1168,9 +1169,7 @@ def bind_p2_b5_48_effect(
         or getattr(item, "controller", "")
         or ""
     )
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     bound.setdefault("p2_b5_48_version", 1)
 
     if op == EARTH_RUMBLE_OP:

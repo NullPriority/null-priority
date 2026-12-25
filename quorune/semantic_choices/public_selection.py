@@ -723,28 +723,6 @@ def _complete_selected_public_objects(query, continuation, response, effect) -> 
     return SemanticChoiceCompletion(intents=tuple(intents), prepend_effects=followup)
 
 
-def _validated_public_selection(effect, response, query):
-    selected = tuple(
-        str(value)
-        for value in response.get("objects", response.get("cards", ()))
-    )
-    legal = {str(value) for value in effect.get("_legal_refs", ())}
-    minimum = int(effect.get("_minimum", 0))
-    maximum = int(effect.get("_maximum", len(legal)))
-    if (
-        len(selected) != len(set(selected))
-        or not minimum <= len(selected) <= maximum
-        or any(ref not in legal for ref in selected)
-    ):
-        raise SemanticChoiceError(
-            "Object choices do not satisfy the authoritative constraints"
-        )
-    rows = tuple(query.object(ref) for ref in selected)
-    if any(row is None for row in rows):
-        raise SemanticChoiceError("A selected public object is unavailable")
-    return selected, rows
-
-
 def _valid_damage_redirection_choice_row(row, actor):
     return (
         row is not None and row.zone == "battlefield" and not row.phased_out

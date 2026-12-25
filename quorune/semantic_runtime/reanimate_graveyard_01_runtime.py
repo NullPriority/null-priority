@@ -14,6 +14,7 @@ from .semantic_runtime_helpers_06 import (
     shared_battlefield_creature_refs_query,
     shared_card_power_query,
 )
+from .semantic_runtime_helpers_12 import shared_plus_minus_counter_delta
 
 
 # === p2_b3_18_runtime ===
@@ -714,10 +715,7 @@ def get_effective_creature_power(host_or_query: Any, card: Any) -> int:
             base = int(raw)
         except ValueError:
             base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
+    return base + shared_plus_minus_counter_delta(card)
 
 
 def _get_behold_rider(host_or_query: Any, actor: str, stack_ref: str) -> dict[str, Any] | None:

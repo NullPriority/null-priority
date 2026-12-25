@@ -4,7 +4,7 @@ from _quorune_rules_native import native_owned_land_choice
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ZoneMoveIntent
 from ..rules.hand_graveyard_land_entry import OPERATION,CAPABILITY
-from .model import AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 def _eligible(row,actor):

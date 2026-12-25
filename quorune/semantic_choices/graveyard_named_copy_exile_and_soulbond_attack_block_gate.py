@@ -12,7 +12,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_block_gate import (
     FLOWERING_LUMBERKNOT_CAPABILITY,
     FLOWERING_LUMBERKNOT_HANDLER_ID,
-    FLOWERING_LUMBERKNOT_NAME,
     FLOWERING_LUMBERKNOT_OP,
     FloweringLumberknotGateIntent,
     SURGICAL_EXTRACTION_CAPABILITY,

@@ -16,7 +16,7 @@ from random import Random
 from ..characteristic_evaluation import type_parts
 from ..counter_placement import place_counters_on_refs
 from .context import SemanticNodeError
-from ..entity_models import CardInstance, Event, StackItem
+from ..entity_models import CardInstance, StackItem
 from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value

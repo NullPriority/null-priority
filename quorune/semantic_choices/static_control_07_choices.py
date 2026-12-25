@@ -94,7 +94,11 @@ from .semantic_choice_helpers_02 import (
     shared_extract_normalized_mode_for_keys,
     reject_auto_continue_response,
 )
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_oid,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_31_choices ===
@@ -191,9 +195,7 @@ class SanwellTapExileChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         candidates = effect.get("_candidates")
         exile_count = int(effect.get("_exile_count", SANWELL_EXILE_COUNT))
         stack_ref = str(effect.get("_stack_ref") or "")
@@ -379,9 +381,7 @@ class AnrakyrAttackChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         stack_ref = effect.get("_stack_ref")
         source_ref = effect.get("_source_ref")
         candidates = effect.get("_candidates")
@@ -916,9 +916,7 @@ class HelicarrierStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {HELICARRIER_STRIKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork = bool(effect.get("_used_teamwork", False))
         threshold = int(effect.get("_teamwork_threshold", HELICARRIER_STRIKE_THRESHOLD))
         tapped_refs = tuple(str(r) for r in (effect.get("_tapped_refs") or ()))
@@ -993,9 +991,7 @@ class HelicarrierStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {HELICARRIER_STRIKE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         used_teamwork = bool(effect.get("_used_teamwork", False))
         threshold = int(effect.get("_teamwork_threshold", HELICARRIER_STRIKE_THRESHOLD))
         tapped_refs = tuple(str(r) for r in (effect.get("_tapped_refs") or ()))
@@ -1057,9 +1053,7 @@ class MisterHydeUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         prebound_mode = effect.get("mode")
@@ -1150,9 +1144,7 @@ class MisterHydeUpkeepChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME}"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         mode = _extract_mode(response)
@@ -1228,9 +1220,7 @@ class MisterHydeRemoveCounterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME} (remove counter)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         candidates = legal_creatures_with_counters(context, actor)
@@ -1289,9 +1279,7 @@ class MisterHydeRemoveCounterChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_16_version for {MISTER_HYDE_NAME} (remove counter)"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         turn_seq = _current_turn_sequence(context)
 
         creature_ref = _extract_optional_ref(response, "creature_ref")

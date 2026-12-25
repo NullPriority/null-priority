@@ -17,7 +17,7 @@ from ..rules.captured_draw_keyword_grant import (
     CAPTURED_DRAW_KEYWORD_CAPABILITY, CAPTURED_DRAW_KEYWORD_OPERATION,
     decode_captured_draw_keyword_instruction, retained_keyword_grant_effect,
 )
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

@@ -54,7 +54,6 @@ from ..semantic_runtime.combat_triggers_05_runtime import (
     MOKU_OPTION_PAY,
     RECKLESS_BLAZE_CAPABILITY,
     RECKLESS_BLAZE_HANDLER_ID,
-    RECKLESS_BLAZE_NAME,
     RECKLESS_BLAZE_OP,
     MokuMeanderingDrummerIntent,
     RecklessBlazeIntent,

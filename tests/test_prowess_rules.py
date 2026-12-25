@@ -38,8 +38,8 @@ from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from stack_item_support import make_rules_fixture_session
 from engine_advance_support import (
-    clear_engine_priority,
     enter_main_grant_and_reset_checkpoint,
+    resolve_top_stack_item,
     set_phase_step,
 )
 
@@ -435,11 +435,6 @@ class ProwessRuntimeTests(unittest.TestCase):
             engine.semantics.put(program)
         return programs
 
-    @staticmethod
-    def resolve_top(engine):
-        clear_engine_priority(engine)
-        engine._prepare_stack_resolution()
-
     def prepare_noncreature_cast(self, engine, *, seat: str = "A") -> CardInstance:
         set_phase_step(engine, seat)
         engine.permissions.invalidate_current()
@@ -487,7 +482,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             source.logical_object_id,
             engine.state.stack[-1].context["source_logical_object_id"],
         )
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(3, engine._numeric_stat(source.object_id, "toughness"))
 
@@ -561,8 +556,8 @@ class ProwessRuntimeTests(unittest.TestCase):
             {item.semantic_key for item in engine.state.stack[-2:]},
         )
 
-        self.resolve_top(engine)
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
+        resolve_top_stack_item(engine)
         self.assertEqual(3, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(4, engine._numeric_stat(source.object_id, "toughness"))
 
@@ -673,7 +668,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             reason="Prowess control-change fixture",
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual("B", source.controller)
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
@@ -698,7 +693,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             log=False,
         )
 
-        self.resolve_top(engine)
+        resolve_top_stack_item(engine)
 
         self.assertEqual(1, engine._numeric_stat(source.object_id, "power"))
 

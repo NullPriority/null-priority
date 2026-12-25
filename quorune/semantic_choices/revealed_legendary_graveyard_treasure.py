@@ -14,8 +14,11 @@ from ..rules.revealed_legendary_graveyard_treasure import (
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation
 

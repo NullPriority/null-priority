@@ -19,6 +19,7 @@ from quorune.rules.phase_occurrence_model import PHASE_IN_EVENT
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 CARD = "Out of Time"
@@ -26,8 +27,8 @@ KING = "King of the Oathbreakers"
 PROFILE = "commander_review"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class CountedCreaturePhaseHoldTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

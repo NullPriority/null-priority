@@ -47,14 +47,6 @@ FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" /
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 _TEST_TYPE_LINES: dict[str, str] = {}
 
 
@@ -153,7 +145,7 @@ class StrataScytheTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_registry = load_default_capability_registry()
-        cls.promoted_registry = registry_with_fragment_caps_from_path(cls.base_registry, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_registry = registry_with_fragment_caps_from_path(cls.base_registry, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def test_compile_oracle_card_exact_and_fail_closed(self) -> None:
         card = self.db.lookup(STRATA_SCYTHE_NAME)
@@ -179,11 +171,10 @@ class StrataScytheTests(unittest.TestCase):
         self.assertEqual(face.nodes[2].residual_ids, ())
 
         # Without fragment capabilities: fails closed.
-        missing_reg = _registry_without(
+        missing_reg = registry_without_caps(
             self.promoted_registry,
             STRATA_SCYTHE_IMPRINT_CAPABILITY,
-            STRATA_SCYTHE_PUMP_CAPABILITY,
-        )
+            STRATA_SCYTHE_PUMP_CAPABILITY, normalize_dependencies=True)
         ir_missing = compile_oracle_card(
             card,
             capability_registry=missing_reg,

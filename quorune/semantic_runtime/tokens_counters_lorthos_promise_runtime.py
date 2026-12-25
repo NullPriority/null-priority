@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
 from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from .semantic_runtime_helpers_12 import shared_require_version_flag
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -370,8 +371,7 @@ def bind_p2_b4_48_effect(
     op = raw_effect.get("op")
     if op not in P2_B4_48_OPS:
         return None
-    if raw_effect.get("p2_b4_48_version") != 1:
-        raise SemanticNodeError(f"Unsupported p2_b4_48_version for {op!r}")
+    shared_require_version_flag(raw_effect, "p2_b4_48_version", op, repr_op=True)
 
     source_ref = ""
     if getattr(item, "source_object_id", None) is not None:

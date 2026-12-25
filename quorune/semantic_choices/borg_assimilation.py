@@ -8,7 +8,7 @@ from ..rules.borg_assimilation import (
     CAPABILITY, OPERATION, AssimilationLink, AssimilationSubject, incarnation_counter,
 )
 from ..semantic_runtime.borg_return_intent import BorgReturnIntent, assimilation_counter
-from .model import AutoContinue,ObjectChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import ObjectChoice, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 def _row(query, identity, subject):

@@ -23,6 +23,7 @@ from tests.test_morph_rules import (
     unittest,
 )
 from stack_item_support import prepare_session_main_priority
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class FixedManaMorphRuntimeTests(unittest.TestCase):
@@ -36,9 +37,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(

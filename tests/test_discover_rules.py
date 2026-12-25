@@ -7,6 +7,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from activated_oracle_fixture import ActivatedOracleFixture
 from native_database_fixture import native_database_teardown
 from fixture_db_support import attach_fixture_db_deck
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 MOTHER_LODE_TEXT = ("Discover 10. If the discovered card's mana value is less than 10, "
@@ -2767,9 +2768,8 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
 ETALI = "Etali, Primal Conqueror"
 
 
+@bind_witness_methods(FixedTopExileTests, "options", "cast_result")
 class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase):
-    options = FixedTopExileTests.options
-    cast_result = FixedTopExileTests.cast_result
 
     @classmethod
     def setUpClass(cls):
@@ -3035,11 +3035,10 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
 
+@bind_witness_methods(FixedTopExileTests, "options", "cast_result")
 class OpponentSpellRollTests(ActivatedOracleFixture, unittest.TestCase):
     fixture = "pinned-ci-backfill-part-02-cards.json"
     name = "Wand of Wonder"
-    options = FixedTopExileTests.options
-    cast_result = FixedTopExileTests.cast_result
 
     def test_paid_roll_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry

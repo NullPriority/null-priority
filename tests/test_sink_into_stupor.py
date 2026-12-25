@@ -8,8 +8,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.opponent_spell_or_permanent_return import CAPABILITY, FIELD, target_schema
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 SOURCE = "Sink into Stupor // Soporific Springs"
@@ -27,9 +27,7 @@ class OpponentSpellOrPermanentReturnTests(InheritedNativeFixture, unittest.TestC
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def stack_item(self, game, card):
         item, = (item for item in game.state.stack if item.card_object_id == card.object_id)

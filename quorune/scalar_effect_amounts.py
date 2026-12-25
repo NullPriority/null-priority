@@ -7,7 +7,6 @@ from typing import Any, Protocol
 
 from .native_rules import native
 from .query_effect_amount_model import PublicQueryAmountError
-from .scalar_effect_amount_model import ScalarEffectAmountSpec
 
 
 class ScalarAmountHost(Protocol):

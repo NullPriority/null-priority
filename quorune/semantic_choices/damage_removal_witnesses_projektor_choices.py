@@ -21,7 +21,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.damage_removal_witnesses_projektor_runtime import (
     NO_WITNESSES_CAPABILITY,
     NO_WITNESSES_HANDLER_ID,
-    NO_WITNESSES_NAME,
     NO_WITNESSES_OP,
     PROJEKTOR_INSPECTOR_CAPABILITY,
     PROJEKTOR_INSPECTOR_DISCARD_HANDLER_ID,

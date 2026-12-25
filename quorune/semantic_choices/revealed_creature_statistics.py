@@ -11,7 +11,7 @@ from ..rules.revealed_creature_statistics import (
 )
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from .fixed_library_selection import _current_library_top
-from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import SemanticChoiceError
 from .model import automatic_preparation
 
 

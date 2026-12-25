@@ -14,7 +14,7 @@ from ..public_zone_moves import PublicBattlefieldController
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
 from .revealed_entry_choices import ENTRY_INPUTS,PENDING_ENTRY_CHOICE,complete_revealed_entry_choice,revealed_entry_inputs
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 

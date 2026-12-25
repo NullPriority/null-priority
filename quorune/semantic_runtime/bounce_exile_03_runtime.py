@@ -21,6 +21,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_11 import shared_resolve_item_source_identity
 from .semantic_runtime_helpers_12 import (
+    shared_bind_item_controller,
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
@@ -211,9 +212,7 @@ def bind_prydwen_knight_token(host: Any, item: Any, raw_effect: Mapping[str, Any
         raise ValueError("The Prydwen trigger requires a resolving triggered ability")
     if item.context.get("event") != "artifact.enter":
         raise ValueError("The Prydwen trigger requires an artifact.enter occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,7 +2,7 @@ import {gutter,limit} from "./gutter.ts";
 import {BufferGeometry, Float32BufferAttribute} from "three";
 import type {World} from "../worlds";
 import {beds} from "./substrate.ts";
-import { clamp, ease as smooth } from "./motionMath.ts";
+import { ease as smooth } from "./motionMath.ts";
 
 // The manufactured surfaces have an actual lip, bevel, cut side and bed.
 // Design coordinates are millimetres on a 1600 x 1000 worktop. Negative

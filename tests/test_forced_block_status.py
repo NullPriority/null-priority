@@ -25,6 +25,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 PROFILE = "commander_review"
@@ -38,8 +39,8 @@ CAST_WINDOW = "casting.restriction.self_fixed_public_condition"
 ACTIVATE_WINDOW = "activation.condition.fixed_public_state"
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

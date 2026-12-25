@@ -28,6 +28,7 @@ from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
 import test_ability_label_composition as journeys
 from native_database_fixture import native_database_teardown
+from tests.engine_card_fixture_support import bind_witness_methods
 
 
 class LifeGainPermissionKernelTests(DamageReplacementPipelineBase):
@@ -532,8 +533,8 @@ class FirstLifeGainCompilerTests(unittest.TestCase):
             TurnHistoryEvent('first_life_gain', target='A', target_kind='player', amount=1)
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class FirstLifeGainNativeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     setUpClass = native_fixture.bound_native_database_setup(
         filename='first-life-gain.sqlite3',

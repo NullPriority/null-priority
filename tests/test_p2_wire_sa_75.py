@@ -34,20 +34,12 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids, normalize_dependencies=True)
-
-
 class P2WireSa75Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         cls.base_reg = load_default_capability_registry()
-        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, _load_raw_registry(), FRAGMENT_PATH)
+        cls.promoted_reg = registry_with_fragment_caps_from_path(cls.base_reg, read_capability_registry_document(Path("quorune/rules/capability-registry.json")), FRAGMENT_PATH)
 
     def _assert_fail_closed_and_exact(
         self,
@@ -79,7 +71,7 @@ class P2WireSa75Tests(unittest.TestCase):
         )
         self.assertIsInstance(programs, list)
 
-        reg_without = _registry_without(self.base_reg, cap_id)
+        reg_without = registry_without_caps(self.base_reg, cap_id, normalize_dependencies=True)
         ir_missing = compile_oracle_card(card, capability_registry=reg_without, capability_profile=PROFILE)
         face_missing = ir_missing.faces[0]
         for idx in wired_indices:

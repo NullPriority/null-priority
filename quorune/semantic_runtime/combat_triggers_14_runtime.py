@@ -21,7 +21,6 @@ from ..rules.p2_b1_w02 import (
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_raw_actor_source_ref
 from .intents import IntentPlan
-from ..characteristic_evaluation import type_parts
 from ..continuous_effect_model import (
     ContinuousEffectDuration,
     ContinuousOperation,

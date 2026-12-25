@@ -92,7 +92,11 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import require_choice_version
-from .semantic_choice_helpers_03 import shared_validate_version_and_actor
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_oid,
+    shared_unpack_continuation_actor,
+    shared_validate_version_and_actor,
+)
 
 
 # === p2_b3_24_choices ===
@@ -272,9 +276,7 @@ class ExpandTheSphereChoiceHandler:
         response: Mapping[str, Any],
         query: Any,
     ) -> SemanticChoiceCompletion:
-        del query
-        effect = continuation.effect
-        actor = effect.get("_actor")
+        effect, actor = shared_unpack_continuation_actor(continuation, query)
         looked_refs = tuple(str(r) for r in (effect.get("_looked_refs") or ()))
         legal_land_refs = set(str(r) for r in (effect.get("_legal_land_refs") or ()))
         if (
@@ -988,9 +990,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_19_version for {ATLANTIS_ATTACKS_NAME} teamwork"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         threshold = int(effect.get("threshold", ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD))
         turn_seq = _current_turn_sequence(context)
 
@@ -1062,9 +1062,7 @@ class AtlantisAttacksTeamworkChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_19_version for {ATLANTIS_ATTACKS_NAME} teamwork"
             )
-        actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or "")
-        source_oid = str(effect.get("_source_object_id") or "") or None
+        actor, source_ref, source_oid = shared_actor_source_oid(effect, context) or None
         threshold = int(effect.get("threshold", ATLANTIS_ATTACKS_TEAMWORK_THRESHOLD))
         if isinstance(response, Mapping):
             declared = bool(response.get("declared", False))

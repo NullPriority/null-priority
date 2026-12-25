@@ -54,16 +54,8 @@ FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" 
 PROFILE = "commander_review"
 
 
-def _load_raw_registry() -> dict:
-    return read_capability_registry_document(REGISTRY_PATH)
-
-
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    return registry_with_fragment_caps_from_path(base, _load_raw_registry(), FRAGMENT_PATH)
-
-
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids)
+    return registry_with_fragment_caps_from_path(base, read_capability_registry_document(REGISTRY_PATH), FRAGMENT_PATH)
 
 
 def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
@@ -107,7 +99,7 @@ class P2WireSa52Tests(unittest.TestCase):
             base_registry=self.base_registry,
             compile_fn=compile_oracle_card,
             generated_programs_fn=generated_programs,
-            registry_without_fn=_registry_without,
+            registry_without_fn=registry_without_caps,
             all_blockers_fn=_all_blockers,
             profile=PROFILE,
         )

@@ -348,8 +348,8 @@ class LimitedEventTriggerRuntimeTests(unittest.TestCase):
         self.replay(session)
 
 
+@bind_witness_methods(OptionalResultFollowupFixture, "finish_turn")
 class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    finish_turn = OptionalResultFollowupFixture.finish_turn
 
     @classmethod
     def setUpClass(cls):

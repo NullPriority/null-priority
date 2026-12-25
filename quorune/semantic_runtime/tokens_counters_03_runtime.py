@@ -33,7 +33,11 @@ from .semantic_runtime_helpers_10 import shared_card_mana_value
 from .semantic_runtime_helpers_09 import (
     shared_card_keywords,
 )
-from .semantic_runtime_helpers_12 import shared_require_version_flag, shared_resolve_state_player
+from .semantic_runtime_helpers_12 import (
+    shared_bind_item_controller,
+    shared_require_version_flag,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b1_18_runtime ===
@@ -143,9 +147,7 @@ def bind_printlifter_ooze_token(host: Any, item: Any, raw_effect: Mapping[str, A
         raise ValueError("Printlifter Ooze trigger requires a resolving triggered ability")
     if item.context.get("event") != "permanent.turned_face_up":
         raise ValueError("Printlifter Ooze trigger requires a permanent.turned_face_up occurrence")
-    bound = dict(raw_effect)
-    bound["_controller"] = item.controller
-    return bound
+    return shared_bind_item_controller(raw_effect, item)
 
 
 # ---------------------------------------------------------------------------
@@ -717,9 +719,7 @@ def eligible_tayam_graveyard_cards(
     controller: str,
 ) -> tuple[Any, ...]:
     """Return permanent cards with mana value <= 3 in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     gy_ids: list[str] = []
     if pstate is not None:
         zones = getattr(pstate, "zones", None) or {}
@@ -794,9 +794,7 @@ def count_cycling_cards_in_graveyard(
     controller: str,
 ) -> int:
     """Count cards with a cycling ability in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
+    state, pstate = shared_resolve_state_player(host_or_query, controller, _resolve_state)
     count = 0
     if pstate is not None:
         gy = (getattr(pstate, "zones", None) or {}).get("graveyard")

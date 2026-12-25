@@ -15,6 +15,47 @@ def shared_actor_and_source_ref(
     return actor, source_ref
 
 
+def shared_actor_source_fallback(
+    effect: TypingMapping[str, Any],
+    context: Any,
+) -> tuple[str, str]:
+    actor = str(
+        effect.get("_actor")
+        or effect.get("controller")
+        or getattr(context, "actor", "")
+        or ""
+    )
+    source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+    return actor, source_ref
+
+
+def shared_actor_source_oid(
+    effect: TypingMapping[str, Any],
+    context: Any,
+) -> tuple[str, str, str]:
+    actor, source_ref = shared_actor_and_source_ref(effect, context)
+    source_oid = str(effect.get("_source_object_id") or "")
+    return actor, source_ref, source_oid
+
+
+def shared_continuation_phase_controller_source(
+    continuation_effect: TypingMapping[str, Any],
+) -> tuple[str, str, str]:
+    phase = str(continuation_effect.get("phase") or "")
+    controller = str(continuation_effect.get("controller") or "")
+    source_ref = str(continuation_effect.get("source_ref") or "")
+    return phase, controller, source_ref
+
+
+def shared_target_resolution_flags(
+    effect: TypingMapping[str, Any],
+) -> tuple[str, bool, bool]:
+    target_ref = str(effect.get("target_ref") or "")
+    had_target = bool(effect.get("had_target", True))
+    target_illegal = bool(effect.get("target_illegal", False))
+    return target_ref, had_target, target_illegal
+
+
 def shared_require_version_actor_source(
     effect: TypingMapping[str, Any],
     context: Any,
@@ -84,6 +125,13 @@ def shared_unpack_continuation_actor(
     del query
     effect = continuation.effect
     return effect, effect.get("_actor")
+
+
+def shared_unpack_continuation_player_candidates(
+    continuation: Any,
+) -> tuple[Any, Any, Any]:
+    effect = continuation.effect
+    return effect, effect.get("player"), effect.get("_candidates")
 
 
 def shared_selected_max_one(

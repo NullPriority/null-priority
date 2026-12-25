@@ -65,6 +65,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 from common import assert_saved_fixture_replay
 from fixture_db_support import attach_fixture_db_deck
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE_PATH = (
@@ -814,9 +815,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(

@@ -31,11 +31,8 @@ _INVITE_TTL = timedelta(minutes=5)
 _ROOM_LIMIT = 24
 _PLAYER_LIMIT = 40
 _INVITE_LIMIT = 20
-_PLAYGROUP_PAGE_SIZE = 24
-_PLAYGROUP_SOURCE_LIMIT = 12
 _Seat = Literal["A", "B", "C", "D"]
 _Kind = Literal["seat", "watch"]
-_GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 _RoomId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
 
@@ -140,16 +137,6 @@ class _Invite(StrictModel):
 
 class _JoinDecision(StrictModel):
     decision: Literal["permit_once", "ban"]
-
-
-class _PlaygroupCreate(StrictModel):
-    name: _GroupName
-    room_id: _RoomId
-
-
-class _PlaygroupUpdate(StrictModel):
-    name: _GroupName | None = None
-    room_id: _RoomId | None = None
 
 
 class _RuleZero(StrictModel):
@@ -521,72 +508,6 @@ def _review_join_request(store: ServerStore, room_id: str, guest_id: str, reques
             connection.execute("DELETE FROM room_members WHERE room_id = ? AND guest_id = ? AND spectator = 1",
                                (room_id, target["guest_id"]))
     return _room_view(store, room_id, guest_id)
-
-
-_PLAYGROUP_ROSTER = """
-    FROM room_seats s
-    JOIN room_members m ON m.room_id = s.room_id AND m.guest_id = s.guest_id AND m.spectator = 0
-    JOIN guest_sessions g ON g.guest_id = s.guest_id AND g.revoked_at IS NULL
-    WHERE s.room_id = {room} AND s.guest_id != :owner AND g.is_system_account = 0
-      AND NOT EXISTS (SELECT 1 FROM room_codex_seats codex WHERE codex.room_id = s.room_id AND codex.seat = s.seat)
-"""
-
-
-def _hosted_playgroup_sources(connection: sqlite3.Connection, guest_id: str) -> list[dict]:
-    roster = _PLAYGROUP_ROSTER.format(room="r.room_id")
-    rows = connection.execute(f"""
-        WITH hosted AS (
-            SELECT r.room_id, r.format_profile, r.created_at,
-                (SELECT group_concat(display_name, ', ') FROM (
-                    SELECT g.display_name {roster} ORDER BY s.seat
-                )) AS roster
-            FROM rooms r WHERE r.owner_guest_id = :owner
-        )
-        SELECT room_id, format_profile, created_at, roster FROM hosted WHERE roster IS NOT NULL
-        ORDER BY created_at DESC, room_id DESC LIMIT :limit
-    """, {"owner": guest_id, "limit": _PLAYGROUP_SOURCE_LIMIT})
-    return [dict(row) for row in rows]
-
-
-def _playgroup_roster(connection: sqlite3.Connection, guest_id: str, room_id: str) -> list[sqlite3.Row]:
-    if connection.execute(
-        "SELECT 1 FROM rooms WHERE room_id = ? AND owner_guest_id = ?", (room_id, guest_id),
-    ).fetchone() is None:
-        raise HTTPException(404, "Hosted table not found.")
-    rows = connection.execute(
-        "SELECT s.guest_id, s.seat " + _PLAYGROUP_ROSTER.format(room=":room_id") + " ORDER BY s.seat",
-        {"owner": guest_id, "room_id": room_id},
-    ).fetchall()
-    if not rows:
-        raise HTTPException(409, "Seat another human player before saving this roster.")
-    return rows
-
-
-def _require_playgroup(connection: sqlite3.Connection, guest_id: str, playgroup_id: str) -> sqlite3.Row:
-    row = connection.execute("""
-        SELECT playgroup_id, name, created_at FROM saved_playgroups WHERE playgroup_id = ? AND owner_guest_id = ?
-    """, (playgroup_id, guest_id)).fetchone()
-    if row is None:
-        raise HTTPException(404, "Saved playgroup not found.")
-    return row
-
-
-def _playgroup_views(connection: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict]:
-    groups = {row["playgroup_id"]: {"id": row["playgroup_id"], "name": row["name"], "members": []} for row in rows}
-    if not groups:
-        return []
-    placeholders = ", ".join("?" for _ in groups)
-    members = connection.execute(f"""
-        SELECT member.playgroup_id, g.display_name, member.preferred_seat
-        FROM saved_playgroup_members member JOIN guest_sessions g ON g.guest_id = member.guest_id
-        WHERE member.playgroup_id IN ({placeholders}) AND g.revoked_at IS NULL AND g.is_system_account = 0
-        ORDER BY member.preferred_seat
-    """, tuple(groups))
-    for member in members:
-        groups[member["playgroup_id"]]["members"].append({
-            "display_name": member["display_name"], "preferred_seat": member["preferred_seat"],
-        })
-    return list(groups.values())
 
 
 def _update_room_rule_zero(store: ServerStore, room_id: str, guest_id: str, body: _RuleZero) -> dict:

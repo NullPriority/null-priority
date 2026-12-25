@@ -41,6 +41,7 @@ from quorune.rules.casting.proposal import (
     _paid_timing_sources,
 )
 from engine_advance_support import keep_all_and_clear_pending, set_phase_step
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class RulesB8W2Tests(unittest.TestCase):
@@ -51,8 +52,7 @@ class RulesB8W2Tests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def _make_engine(self, seed: int, *, players: int = 2):
         session = make_session(

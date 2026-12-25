@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.narset_discard_reflexive import CAPABILITY,OPERATION,NarsetDiscardIntent
-from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 

@@ -82,7 +82,10 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
-from .semantic_choice_helpers_03 import shared_bind_continuation_source
+from .semantic_choice_helpers_03 import (
+    shared_actor_source_fallback,
+    shared_bind_continuation_source,
+)
 from ..semantic_runtime.mana_casting_experimental_pollywog_runtime import (
     EXPERIMENTAL_OVERLOAD_CAPABILITY,
     EXPERIMENTAL_OVERLOAD_HANDLER_ID,
@@ -643,8 +646,7 @@ class TurtleDuckChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {TURTLE_DUCK_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         base_power = int(effect.get("base_power", TURTLE_DUCK_BASE_POWER))
         keyword = str(effect.get("keyword") or TURTLE_DUCK_KEYWORD)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -678,8 +680,7 @@ class TurtleDuckChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         base_power = int(effect.get("base_power", TURTLE_DUCK_BASE_POWER))
         keyword = str(effect.get("keyword") or TURTLE_DUCK_KEYWORD)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
@@ -719,8 +720,7 @@ class DesperatePleaAdditionalCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_sac = effect.get("legal_sacrifice_refs")
         if raw_sac is not None:
@@ -781,8 +781,7 @@ class DesperatePleaAdditionalCostChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         raw_sac = effect.get("legal_sacrifice_refs")
         if raw_sac is not None:
@@ -841,8 +840,7 @@ class DesperatePleaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         rider = desperate_plea_sacrifice_record(context, actor, source_ref)
@@ -925,8 +923,7 @@ class DesperatePleaChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_47_version for {DESPERATE_PLEA_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
 
         rider = desperate_plea_sacrifice_record(context, actor, source_ref)

@@ -274,9 +274,7 @@ def _execute_kamis_flare_resolve(
     sink: Any,
     intent: KamisFlareResolveIntent,
 ) -> tuple[str, dict[str, Any]]:
-    state = _resolve_state(sink)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(intent.controller)
+    state, pstate = shared_resolve_state_player(sink, intent.controller, _resolve_state)
     target = _card_by_ref(sink, intent.target_ref)
     details: dict[str, Any] = {
         "source_ref": intent.source_ref,

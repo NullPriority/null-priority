@@ -23,7 +23,10 @@ from .semantic_runtime_helpers_01 import shared_turn_seed_e8fc1f29 as _turn_seed
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
-from .semantic_runtime_helpers_12 import shared_resolve_state_player
+from .semantic_runtime_helpers_12 import (
+    shared_bind_actor_source,
+    shared_resolve_state_player,
+)
 
 
 # === p2_b2_30_runtime ===
@@ -992,9 +995,7 @@ def bind_p2_b4_19_effect(
             if src_card is not None:
                 source_ref = str(src_card.ref)
 
-    bound = dict(raw_effect)
-    bound["_actor"] = actor
-    bound["_source_ref"] = source_ref
+    bound = shared_bind_actor_source(raw_effect, actor, source_ref)
     ctx = item.context if isinstance(getattr(item, "context", None), Mapping) else {}
 
     if op == WILD_ENDEAVOR_OP:

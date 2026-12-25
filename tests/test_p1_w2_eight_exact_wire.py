@@ -34,10 +34,6 @@ PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 
 
-def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
-    return registry_without_caps(base, *cap_ids)
-
-
 class EightExactWireTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -102,7 +98,7 @@ class EightExactWireTests(unittest.TestCase):
         )
         for name, withdrawn_cap in cases:
             with self.subTest(card=name, withdrawn=withdrawn_cap):
-                stripped = _registry_without(self.registry, withdrawn_cap)
+                stripped = registry_without_caps(self.registry, withdrawn_cap)
                 ir = self._compile(name, stripped)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
@@ -149,14 +145,14 @@ class EightExactWireTests(unittest.TestCase):
         self.assertEqual("spell.cast", back.nodes[1].event)
 
         # Withdrawing back capability gates back face fail-closed.
-        stripped_back = _registry_without(self.registry, "trigger.barracks.mana_provenance_cast_gnome_token")
+        stripped_back = registry_without_caps(self.registry, "trigger.barracks.mana_provenance_cast_gnome_token")
         ir_no_back = self._compile(name, stripped_back)
         self.assertEqual("partial", ir_no_back.status)
         self.assertFalse(ir_no_back.faces[1].nodes[1].exact)
         self.assertTrue(ir_no_back.faces[1].residuals)
 
         # Withdrawing front capability still fails closed on front face.
-        stripped = _registry_without(self.registry, SMITHY_FRONT_CAPABILITY)
+        stripped = registry_without_caps(self.registry, SMITHY_FRONT_CAPABILITY)
         ir_stripped = self._compile(name, stripped)
         self.assertFalse(ir_stripped.faces[0].exact)
         self.assertTrue(ir_stripped.faces[0].residuals)

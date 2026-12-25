@@ -9,8 +9,11 @@ from ..rules.nonland_imprint_cost import (
     CHOICE as NONLAND_CHOICE, PAIR as NONLAND_PAIR, REQUIREMENTS as NONLAND_REQUIREMENTS,
     nonland_imprint_eligible, nonland_imprint_pair,
 )
-from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-                    SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+)
 from .model import automatic_preparation, requested_preparation
 
 

@@ -32,7 +32,6 @@ import random
 from typing import Any, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..entity_models import Event
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_key

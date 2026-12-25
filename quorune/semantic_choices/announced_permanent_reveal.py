@@ -10,7 +10,10 @@ from _quorune_rules_native import native_cast_x_nonland_eligible
 from ..rules.cast_x_nonland import OPERATION as SINGLE
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..rules.announced_permanent_reveal import (
-    CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, validate_announced_permanent_reveal,
+    DEPENDENCIES,
+    OPERATION,
+    PERMANENT_TYPES,
+    validate_announced_permanent_reveal,
 )
 from ..rules.library_partition import partition_refs
 from ..rules.library_selection import LibrarySelectionObjectIdentity
@@ -21,8 +24,12 @@ from .revealed_entry_choices import (
 )
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, ObjectChoice, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice,
+    OrderingChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

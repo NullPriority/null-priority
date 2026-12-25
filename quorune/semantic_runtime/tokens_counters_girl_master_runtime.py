@@ -31,6 +31,7 @@ from .context import card_has_semantic_capability, ReadOnlyHandlerContext, Seman
 from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_12 import shared_bind_item_controller
 
 # ---------------------------------------------------------------------------
 # Card, template, capability, and op constants
@@ -976,9 +977,7 @@ def bind_p2_b2_18_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
         raise ValueError(f"{op} requires a resolving triggered ability")
 
     if op in (GIRL_CH1_OP, GIRL_CH2_OP, GIRL_CH3_OP):
-        bound = dict(raw_effect)
-        bound["_controller"] = item.controller
-        return bound
+        return shared_bind_item_controller(raw_effect, item)
 
     if op == BODY_THIEF_OP:
         return {

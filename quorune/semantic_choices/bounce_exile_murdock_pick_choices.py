@@ -55,6 +55,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .semantic_choice_helpers_03 import shared_actor_source_fallback
 
 
 # ---------------------------------------------------------------------------
@@ -117,8 +118,7 @@ class MurdocksCrusadeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_30_version for {MURDOCKS_CRUSADE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, MURDOCKS_CRUSADE_THRESHOLD
@@ -202,8 +202,7 @@ class MurdocksCrusadeChoiceHandler:
             raise SemanticChoiceError(
                 f"Unsupported p2_b5_30_version for {MURDOCKS_CRUSADE_NAME}"
             )
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         threshold, used_teamwork, teamwork_refs, already_paid = _extract_teamwork_fields(
             effect, MURDOCKS_CRUSADE_THRESHOLD
@@ -299,8 +298,7 @@ class PickUpThePaceTriggerChoiceHandler:
     replay_fixture: str = "pick_up_the_pace_trigger"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         attacker_ref = str(effect.get("attacker_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         intent = PickUpThePaceTriggerIntent(
@@ -343,8 +341,7 @@ class PickUpThePacePlayChoiceHandler:
     replay_fixture: str = "pick_up_the_pace_play_permission"
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        actor = str(effect.get("_actor") or effect.get("controller") or getattr(context, "actor", "") or "")
-        source_ref = str(effect.get("_source_ref") or effect.get("source_ref") or "")
+        actor, source_ref = shared_actor_source_fallback(effect, context)
         target_ref = str(effect.get("target_ref") or "")
         turn_seq = int(effect.get("turn_sequence", _current_turn_sequence(context)))
         intent = PickUpThePacePlayPermissionIntent(

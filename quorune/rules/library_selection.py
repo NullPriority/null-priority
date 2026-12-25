@@ -370,20 +370,6 @@ def _searched_split_source(host, source_stack_ref, actor, player, arrangement, a
     return True
 
 
-def _validate_library_commit_metadata(reason, source_stack_ref, looked_are_public, selected_are_public):
-    if (
-        type(reason) is not str
-        or not reason
-        or type(source_stack_ref) is not str
-        or not source_stack_ref
-        or type(looked_are_public) is not bool
-        or type(selected_are_public) is not bool
-    ):
-        raise LibrarySelectionError(
-            "Library selection commit metadata is malformed"
-        )
-
-
 def _library_selection_zone_changes(host, *, actor, player, arrangement, cards,
                                     source_stack_ref, looked_are_public, selected_are_public):
     """Validate the selected arrival and plan movements before the bottom partition."""

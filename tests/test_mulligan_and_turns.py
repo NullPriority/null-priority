@@ -5,6 +5,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 
 from common import keep_all, load_assets, make_session, pass_current
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 class MulliganAndTurnTests(unittest.TestCase):
@@ -15,8 +16,7 @@ class MulliganAndTurnTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls._prepared_rules_by_players.clear()
-        cls.db.close()
+        teardown_prepared_rules_cls(cls)
 
     def test_browser_london_mulligan_waits_for_keep_and_replays(self):
         from tempfile import TemporaryDirectory

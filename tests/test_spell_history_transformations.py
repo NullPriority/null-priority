@@ -72,6 +72,7 @@ from engine_advance_support import (
     clear_engine_priority,
     reset_session_checkpoint_and_logs,
 )
+from session_fixture_support import teardown_prepared_rules_cls
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "spell-history-transformations-cards.json"
@@ -126,9 +127,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.prepared_rules_by_players.clear()
-        cls.db.close()
-        cls.temporary.cleanup()
+        teardown_prepared_rules_cls(cls, rules_attr="prepared_rules_by_players", cleanup_temporary=True)
 
     def session(self, seed: int, *, players: int = 4) -> CommanderSession:
         session = make_session(

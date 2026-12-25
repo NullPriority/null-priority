@@ -13,9 +13,9 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_event_state_model import (
     COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, any_counter_combat_damage_condition,
 )
-from quorune.record import authoritative_state_hash
 from quorune.rules.trigger_limits import OPTIONAL_RESULT_USED_HISTORY
 from test_controller_creature_keyword_absence import register_card
+from runtime_assertion_support import assert_rejected_action_preserves_state_hash
 
 
 ORIGINAL = "Tidus, Yuna's Guardian"
@@ -42,9 +42,7 @@ class ControlledCounterCombatResultsTests(InheritedNativeFixture, unittest.TestC
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
-        before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:" + seat, command).ok)
-        self.assertEqual(before, authoritative_state_hash(game.state))
+        assert_rejected_action_preserves_state_hash(self, game, "pilot:" + seat, command)
 
     def target_move(self, game, donor, recipient, *, opponent=None):
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")

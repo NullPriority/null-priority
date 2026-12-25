@@ -6,7 +6,7 @@ from ..discard_result_model import (DISCARD_GRAVEYARD_ORDER_FIELD, DISCARD_RESUL
     event_discard_player_departed, is_ordered_group_discard, is_ordered_opponents_discard,
     ordered_group_discard_players, validate_discard_draw)
 from ..replacement.immutable import FrozenMap
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError
 from .model import automatic_preparation, requested_preparation
 
 

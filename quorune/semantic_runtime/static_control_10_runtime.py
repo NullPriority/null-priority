@@ -74,7 +74,6 @@ P2_B3_34_OPS: frozenset[str] = frozenset(
 )
 
 _MANA_COLORS: tuple[str, ...] = ("C", "W", "U", "B", "R", "G")
-_MANA_PROVENANCE_KEY = "mana_provenance_v1"
 
 # ---------------------------------------------------------------------------
 # Helpers

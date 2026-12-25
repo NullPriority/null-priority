@@ -6,9 +6,6 @@ import {
   InstancedMesh,
   Object3D,
   Vector3,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  ShaderMaterial,
 } from "three";
 import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
 import { clashKick, clashPose } from "../motion/combatClash";

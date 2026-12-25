@@ -7,8 +7,10 @@ from ..composition_order_model import (
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
 from .physical_ordering import sticker_choice
-from .model import (OrderingChoice,SemanticChoiceRequest,SemanticChoicePreparation,
-    SemanticChoiceCompletion,SemanticChoiceError)
+from .model import (
+    OrderingChoice,
+    SemanticChoiceError,
+)
 from .model import intent_completion, requested_preparation
 
 
