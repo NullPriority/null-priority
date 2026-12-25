@@ -14,7 +14,7 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 
@@ -78,11 +78,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a as _card_controller
 from .event_logging import log_event_with_defaults
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_query,
-    shared_card_keywords_query,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 from ..characteristic_evaluation import type_parts
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
@@ -151,14 +147,29 @@ def _card_toughness(host_or_query: Any, card: Any) -> int:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record,
-        ann_keys=("granted_keywords", "keywords"),
-    )
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    rec = _card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("granted_keywords", "keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().lower() for k in vals if k)
+    return frozenset(out)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    colors = shared_card_colors_query(host_or_query, card, sources=("rec",), record_for_fn=_card_record)
+    colors: frozenset[str] = frozenset()
+    if card is not None and (rec := _card_record(host_or_query, card)) is not None:
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            colors = frozenset(n for item in rc if (n := str(item).strip().upper()))
     if not colors and card_has_semantic_capability(card, BATTLE_SCARRED_GOBLIN_CAPABILITY):
         return frozenset({"R"})
     return colors

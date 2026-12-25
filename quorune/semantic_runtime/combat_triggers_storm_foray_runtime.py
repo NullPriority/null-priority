@@ -114,7 +114,23 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 def _card_subtypes(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_subtypes_with_annotations(host_or_query, card, type_line_fn=_card_type_line, ann_keys=("subtypes", "granted_subtypes"))
+    tl = _card_type_line(host_or_query, card)
+    seen: set[str] = set()
+    if tl:
+        for st in type_parts(tl)[1]:
+            val = str(st).lower()
+            if val:
+                seen.add(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("subtypes", "granted_subtypes"):
+            raw = ann.get(key)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for st in raw:
+                    val = str(st).strip().lower()
+                    if val:
+                        seen.add(val)
+    return frozenset(seen)
 
 
 def _effective_power(host_or_query: Any, card: Any) -> int:
@@ -148,7 +164,7 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_09 import shared_card_subtypes_with_annotations
+from ..characteristic_evaluation import type_parts
 from ..object_query import is_battlefield_creature
 
 

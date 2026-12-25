@@ -25,7 +25,27 @@ from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491 as _card_own
 from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_battlefield
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
 from .semantic_runtime_helpers_03 import shared_is_creature_card_ae813483 as _is_creature_card
-from .semantic_runtime_helpers_03 import shared_card_printed_power_a656e297 as _card_printed_power
+from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+def _card_printed_power(host_or_query: Any, card: Any) -> int:
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        return 0
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    s = str(raw).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return 0
+
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6 as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event

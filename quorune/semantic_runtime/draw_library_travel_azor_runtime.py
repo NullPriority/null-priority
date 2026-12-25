@@ -174,7 +174,15 @@ def distinct_exiled_mana_values(state: Any, card_db: Any, source_logical_object_
     return frozenset(mvs)
 
 
-from .semantic_runtime_helpers_02 import shared_find_card_by_ref_0d9f2447 as _find_card_by_ref
+
+
+def _find_card_by_ref(state: Any, ref: str) -> Any | None:
+    for card in state.cards.values():
+        if getattr(card, "ref", None) == ref:
+            return card
+    return None
+
+
 from .draw_replacements import draw_one_card
 from .library_shuffle import shuffle_library_with_method
 

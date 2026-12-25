@@ -12,8 +12,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -50,30 +51,12 @@ ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_39.json"
 
 
-class _HostSink:
+class _HostSink(ConfigurableEventSink):
     """Minimal deterministic host/sink wrapping a real ``GameState``."""
 
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._event_seq = 0
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self._event_seq += 1
-        self.state.events.append(
-            Event(
-                event_id=self._event_seq,
-                revision=self._event_seq,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player or actor,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    _counter_attr = "_event_seq"
+    _counter_start = 0
+    _active_player_mode = "state_or_actor"
 
 
 def _make_state(seed: int = 279) -> GameState:

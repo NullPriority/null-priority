@@ -10,6 +10,7 @@ from typing import Any, Iterable, Mapping
 
 try:
     from scripts.source_syntax import SyntaxSnapshot, analysis_syntax
+    from scripts.tooling_io import run_git, write_json
     from scripts.architecture_observability import (
         classify_state_writes,
         load_json_object as _load_json,
@@ -29,6 +30,7 @@ try:
     )
 except ModuleNotFoundError:  # Direct `python scripts/...` execution.
     from source_syntax import SyntaxSnapshot, analysis_syntax
+    from tooling_io import run_git, write_json  # type: ignore[no-redef]
     from architecture_observability import (
         classify_state_writes,
         load_json_object as _load_json,
@@ -309,14 +311,7 @@ def module_classification_failures(
 
 
 def _git_head() -> str:
-    return subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=ROOT,
-        check=True,
-        text=True,
-        encoding="utf-8",
-        stdout=subprocess.PIPE,
-    ).stdout.strip()
+    return run_git(ROOT, "rev-parse", "HEAD", text=True, encoding="utf-8", strip=True)
 
 
 def build_baseline(baseline_commit: str) -> dict[str, Any]:
@@ -1069,11 +1064,7 @@ def main() -> int:
         if not args.baseline_commit:
             parser.error("--initialize-baseline requires --baseline-commit")
         value = build_baseline(args.baseline_commit)
-        BASELINE.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_json(BASELINE, value, indent=2, sort_keys=True, mkdir=False)
         print(json.dumps({"ok": True, "baseline": str(BASELINE)}, indent=2))
         return 0
     if args.refresh_baseline:
@@ -1090,11 +1081,7 @@ def main() -> int:
             exception_id=args.exception_id,
             adr=adr.relative_to(ROOT).as_posix(),
         )
-        BASELINE.write_text(
-            json.dumps(value, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_json(BASELINE, value, indent=2, sort_keys=True, mkdir=False)
         print(json.dumps({"ok": True, "baseline": str(BASELINE)}, indent=2))
         return 0
     if args.baseline_commit:

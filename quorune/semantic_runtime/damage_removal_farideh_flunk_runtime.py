@@ -70,7 +70,19 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+from .semantic_runtime_helpers_02 import shared_card_record_b23eec89
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = shared_card_record_b23eec89(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
 
 
 def _card_types(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:

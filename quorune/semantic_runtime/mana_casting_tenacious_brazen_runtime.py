@@ -86,7 +86,16 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_2de45d1
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 
 
-from .semantic_runtime_helpers_03 import shared_card_types_e0011ef4 as _card_types
+from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
+from ..characteristic_evaluation import type_parts
+
+def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
+    tl = shared_card_type_line_57c22133(host_or_query, card)
+    if not tl:
+        return frozenset()
+    types, _, _ = type_parts(tl)
+    return frozenset(t.lower() for t in types)
+
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -140,7 +149,62 @@ def _draw_one_card(sink: Any, seat: str) -> tuple[bool, str | None]:
     return (True, drawn_ref)
 
 
-from .semantic_runtime_helpers_03 import shared_effective_int_stat_1d33af17 as _effective_int_stat
+from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
+    """Compute effective power/toughness including Layer 7c deltas on annotations."""
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                base = val
+        except Exception:
+            base = None
+    if base is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            raw = ann.get(stat)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    if base is None:
+        rec = shared_card_record_for_371592cf(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+    if base is None:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    plus = int(counters.get("+1/+1", 0) or 0)
+    minus = int(counters.get("-1/-1", 0) or 0)
+    delta = plus - minus
+    state = shared_resolve_state_87928090(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = shared_current_turn_sequence_3606e6e2(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        delta_key = f"{stat}_delta"
+        for entry in state_ann:
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            d = entry.get(delta_key)
+            if isinstance(d, int) and not isinstance(d, bool):
+                delta += d
+    return base + delta
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

@@ -90,7 +90,37 @@ from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    return shared_effective_card_data_query(host_or_query, card, include_mana=False)
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+            }
+    annotations = getattr(card, "annotations", None)
+    ann_tl = str((annotations if isinstance(annotations, Mapping) else {}).get("type_line") or "")
+    return {
+        "name": name,
+        "type_line": str(getattr(card, "type_line", "") or ann_tl or ""),
+        "power": getattr(card, "printed_power", None),
+        "toughness": getattr(card, "printed_toughness", None),
+        "keywords": list(getattr(card, "keywords", ()) or ()),
+        "colors": list(getattr(card, "colors", ()) or ()),
+    }
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -101,7 +131,7 @@ def _card_is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
+    return is_battlefield_creature(host_or_query, card, is_creature_fn=_card_is_creature)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list
@@ -116,10 +146,7 @@ def _ensure_counters_dict(card: Any) -> dict[str, int]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
-from .semantic_runtime_helpers_09 import (
-    shared_effective_card_data_query,
-    shared_is_battlefield_creature,
-)
+from ..object_query import is_battlefield_creature
 
 
 def _next_token_id_and_ref(state: Any) -> tuple[str, str]:

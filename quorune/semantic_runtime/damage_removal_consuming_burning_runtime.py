@@ -15,6 +15,7 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any, Mapping
 
 from ..rules.p2_common import apnap_order
@@ -71,10 +72,37 @@ from .semantic_runtime_helpers_03 import shared_card_types_f2200280 as _card_typ
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase color symbols (e.g. 'G', 'R', 'U') for ``card``."""
-    return shared_card_colors_query(
-        host_or_query, card, sources=("ann", "card", "rec"), mode="first",
-        record_for_fn=_card_record_for, check_added_colors=True, check_colors_json=True,
-    )
+    if card is None:
+        return frozenset()
+    ann = getattr(card, "annotations", None)
+    collected: list[Any] = []
+    if isinstance(ann, Mapping):
+        ann_colors = ann.get("colors")
+        added_colors = ann.get("added_colors")
+        if isinstance(ann_colors, (list, tuple, set, frozenset)):
+            vals = list(ann_colors) + (
+                list(added_colors) if isinstance(added_colors, (list, tuple, set, frozenset)) else []
+            )
+            return frozenset(n for item in vals if (n := str(item).strip().upper()))
+        if isinstance(added_colors, (list, tuple, set, frozenset)):
+            collected.extend(added_colors)
+    cc = getattr(card, "colors", None)
+    if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+        return frozenset(n for item in cc if (n := str(item).strip().upper()))
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            return frozenset(n for item in rc if (n := str(item).strip().upper()))
+        rj = getattr(rec, "colors_json", None)
+        if isinstance(rj, str) and rj:
+            try:
+                parsed = json.loads(rj)
+                if isinstance(parsed, list):
+                    return frozenset(n for item in parsed if (n := str(item).strip().upper()))
+            except Exception:
+                pass
+    return frozenset(n for item in collected if (n := str(item).strip().upper())) if collected else frozenset()
 
 
 def _is_green(host_or_query: Any, card: Any) -> bool:
@@ -104,7 +132,6 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[Any]:
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 
 def _bounce_permanents_to_owners_hands(

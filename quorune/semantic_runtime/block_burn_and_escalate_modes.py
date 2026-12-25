@@ -39,9 +39,7 @@ from .semantic_runtime_helpers_01 import (
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import (
-    shared_is_battlefield_creature,
-)
+from ..object_query import is_battlefield_creature
 from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
@@ -111,7 +109,7 @@ BLOCK_BURN_AND_ESCALATE_OPS: frozenset[str] = frozenset(
 
 
 def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
+    return is_battlefield_creature(host, card, types_fn=lambda h, c: type_parts(_card_type_line(h, c)))
 
 
 def _is_attacking(card: Any) -> bool:

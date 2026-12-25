@@ -10,7 +10,6 @@ from typing import Any, Mapping
 from dataclasses import dataclass
 
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan
 from .semantic_runtime_helpers_02 import shared_is_targetable_by_3d89c6d0 as _is_targetable_by
 def _source_ids_from_item(host: Any, item: Any) -> tuple[str, str]:
@@ -409,10 +408,8 @@ class CurseOfFenricCh2Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "Curse of Fenric ch2 intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Curse of Fenric ch2 intent requires nonempty identities")
 
 
 def execute_curse_of_fenric_ch2_intent(sink: Any, intent: CurseOfFenricCh2Intent) -> str | None:

@@ -30,7 +30,6 @@ from .semantic_runtime_helpers_05 import (
     shared_legal_battlefield_creatures_for_relation,
 )
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
 from ..mana import shared_spend_generic_mana
 
 
@@ -99,7 +98,13 @@ def _is_battlefield_artifact(host_or_query: Any, card: Any) -> bool:
 
 
 def _next_token_object_id(state: Any, prefix: str) -> str:
-    return shared_next_token_object_id(state, prefix, start_at_len=True, template="tok-{prefix}-{idx}")
+    cards = getattr(state, "cards", None) or {}
+    idx = len(cards) + 1
+    while True:
+        candidate = f"tok-{prefix}-{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 def _create_token(

@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import shared_is_creature_card_checked
 from ..rules.p2_host_helpers import filtered_active_seats
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -136,7 +135,14 @@ def _active_seats(host_or_query: Any) -> tuple[str, ...]:
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[Any] | None:
-    return shared_zone_list(pstate, zone_name, mapping_ok=True, require_key_in_zones=True)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, Mapping) and zone_name in zones:
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return None
 
 
 def _move_card_to_zone(

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from .context import (
@@ -27,7 +27,6 @@ from .context import (
     shared_resolve_state_player,
 )
 from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -130,10 +129,24 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        flag_keys=("shroud", "hexproof", "indestructible"), flag_strict_true=True,
-    )
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    raw = getattr(card, "keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().lower() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().lower() for k in vals if k)
+        out.extend(f for f in ("shroud", "hexproof", "indestructible") if ann.get(f) is True)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return frozenset(out)
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:

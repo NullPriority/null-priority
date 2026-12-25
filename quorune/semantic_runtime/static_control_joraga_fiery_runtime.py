@@ -182,11 +182,21 @@ def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
 
 
 def _iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
-    return shared_iter_player_riders(state, stats_key)
+    riders: list[Mapping[str, Any]] = []
+    players = getattr(state, "players", None) or {}
+    for pstate in players.values():
+        stats = getattr(pstate, "stats", None)
+        if not isinstance(stats, Mapping):
+            continue
+        bucket = stats.get(stats_key)
+        if isinstance(bucket, list):
+            for entry in bucket:
+                if isinstance(entry, Mapping):
+                    riders.append(entry)
+    return riders
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
-from .semantic_runtime_helpers_05 import shared_iter_player_riders
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

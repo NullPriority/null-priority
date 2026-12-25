@@ -373,18 +373,6 @@ def shared_ensure_stats_list_8efb1da7(player_state: Any, key: str) -> list[dict[
     return entries
 
 
-def shared_card_by_ref_ffdf602a(host: Any, ref: str | None) -> Any | None:
-    if not ref:
-        return None
-    state = getattr(host, "state", None)
-    if state is None:
-        return None
-    return next(
-        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
-        None,
-    )
-
-
 def shared_card_record_for_cd29ebf8(host_or_query: Any, card: Any) -> Any | None:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
@@ -461,36 +449,6 @@ def shared_effective_card_data_08a00de1(host_or_query: Any, card: Any) -> dict[s
 shared_emit_log_fbd20abb = shared_log_event_01936d56
 
 
-def shared_card_type_line_0336cdd9(host: Any, card: Any) -> str:
-    eff = getattr(host, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                tl = data.get("type_line")
-                if isinstance(tl, str) and tl.strip():
-                    return tl
-        except Exception:
-            pass
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        tl = ann.get("type_line")
-        if isinstance(tl, str) and tl.strip():
-            return tl
-    printed_tl = getattr(card, "type_line", None)
-    if isinstance(printed_tl, str) and printed_tl.strip():
-        return printed_tl
-    db = getattr(host, "db", None)
-    if db is not None and getattr(card, "oracle_id", None):
-        try:
-            rec = db.by_oracle_id(card.oracle_id)
-            if rec is not None and getattr(rec, "type_line", None):
-                return str(rec.type_line)
-        except Exception:
-            pass
-    return ""
-
-
 def shared_ensure_annotations_list_4cc3399d(state: Any) -> list[dict[str, Any]]:
     anns = getattr(state, "annotations", None)
     if not isinstance(anns, list):
@@ -530,50 +488,6 @@ def shared_card_db_entry_39b59279(host_or_query: Any, card: Any) -> Any | None:
     return None
 
 
-def shared_ensure_card_annotations_dict_5ba8cda9(card: Any) -> dict[str, Any]:
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, dict):
-        return anns
-    if anns is None:
-        created: dict[str, Any] = {}
-        setattr(card, "annotations", created)
-        return created
-    if isinstance(anns, Mapping):
-        created = dict(anns)
-        setattr(card, "annotations", created)
-        return created
-    return {}
-
-
-def shared_game_seed_2e1c8756(host: Any) -> Any:
-    config = getattr(host, "config", None)
-    if config is not None and getattr(config, "seed", None) is not None:
-        return config.seed
-    state = getattr(host, "state", None)
-    if state is not None:
-        cfg = getattr(state, "config", None)
-        if cfg is not None and getattr(cfg, "seed", None) is not None:
-            return cfg.seed
-        seed = getattr(state, "seed", None)
-        if seed is not None:
-            return seed
-    return 0
-
-
-def shared_is_on_battlefield_b6fce5b8(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    zone = getattr(card, "zone", None)
-    if zone == "battlefield":
-        return True
-    controller = getattr(card, "controller", None)
-    if controller and controller in sink.state.players:
-        bf = sink.state.players[controller].zones.get("battlefield")
-        if bf is not None and card.object_id in bf:
-            return True
-    return False
-
-
 def shared_card_type_line_774c7385(host_or_query: Any, card: Any) -> str:
     card_db = getattr(host_or_query, "card_db", None)
     if card_db is None:
@@ -596,29 +510,6 @@ def shared_card_type_line_774c7385(host_or_query: Any, card: Any) -> str:
         if isinstance(tl, str) and tl:
             return tl
     return ""
-
-
-def shared_card_record_for_63731859(host_or_query: Any, card: Any) -> Any | None:
-    card_db = getattr(host_or_query, "card_db", None)
-    if card_db is None:
-        return None
-    oid = getattr(card, "oracle_id", None)
-    if isinstance(oid, str) and oid:
-        by_oid = getattr(card_db, "by_oracle_id", None)
-        if callable(by_oid):
-            try:
-                rec = by_oid(oid)
-                if rec is not None:
-                    return rec
-            except Exception:
-                pass
-    name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-    if not name:
-        return None
-    try:
-        return card_db.lookup(name)
-    except Exception:
-        return None
 
 
 def shared_ensure_card_annotations_dict_4c40e4e9(card: Any) -> dict[str, Any]:
@@ -724,14 +615,6 @@ def shared_ensure_annotations_1c056b46(card: Any) -> dict[str, Any]:
         ann = dict(ann) if isinstance(ann, Mapping) else {}
         card.annotations = ann
     return ann
-
-
-def shared_is_on_battlefield_73fef024(card: Any) -> bool:
-    return (
-        card is not None
-        and getattr(card, "zone", None) == "battlefield"
-        and not bool(getattr(card, "phased_out", False))
-    )
 
 
 def shared_stack_source_ids_f6bcfd86(host: Any, item: Any) -> tuple[str | None, str | None]:

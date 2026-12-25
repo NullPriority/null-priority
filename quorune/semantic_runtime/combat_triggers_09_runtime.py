@@ -20,10 +20,7 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from ..target_predicates import legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 from .library_shuffle import shuffle_library_in_place
 from .semantic_runtime_helpers_09 import shared_legal_zone_card_refs
 from ..object_query import is_battlefield_creature
@@ -92,10 +89,21 @@ def _effective_power(engine: Any, card: Any) -> int | None:
 
 
 def _has_keyword(engine: Any, card: Any, keyword: str) -> bool:
-    return shared_card_has_keyword(
-        engine, card, keyword, sources=("card", "eff"),
-        card_attrs=("temporary_keywords",), case="casefold",
-    )
+    if card is None:
+        return False
+    target = str(keyword).strip().casefold()
+    if not target:
+        return False
+    raw = getattr(card, "temporary_keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
+        return True
+    if engine is not None and callable(fn := getattr(engine, "_effective_card_data", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (fn(card).get("keywords") or ())):
+                return True
+        except Exception:
+            pass
+    return False
 
 
 def mesmerist_source_power(engine: Any, source_object_id: str, item: Any = None) -> int | None:

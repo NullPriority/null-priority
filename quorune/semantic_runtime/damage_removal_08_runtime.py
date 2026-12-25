@@ -18,7 +18,18 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_02 import shared_in_library_320add69 as _in_library
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30 as _card_type_line
-from .semantic_runtime_helpers_03 import shared_card_is_creature_7c9639e3 as _card_is_creature
+from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+
+def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        if annotations.get("is_creature") is True:
+            return True
+    return False
+
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from .library_shuffle import shuffle_player_library as _shuffle_player_library
 from .semantic_runtime_helpers_03 import shared_is_creature_a9791df8 as _is_creature

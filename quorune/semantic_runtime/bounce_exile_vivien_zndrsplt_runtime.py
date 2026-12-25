@@ -25,7 +25,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -86,7 +85,16 @@ from .semantic_runtime_helpers_01 import (
 
 
 def _is_on_battlefield(sink: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(sink.state, card, zone_is_sufficient=True)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) == "battlefield":
+        return True
+    players = getattr(sink.state, "players", None) or {}
+    ctrl = getattr(card, "controller", None)
+    player = players.get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _card_type_line(host: Any, card: Any) -> str:

@@ -31,7 +31,6 @@ from .semantic_runtime_helpers_05 import (
 from ..object_query import ObjectQueryResult
 from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY
 from ..public_characteristic_aggregates import controlled_creature_power_totals
-from .semantic_runtime_helpers_09 import shared_creature_effective_power
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -264,10 +263,36 @@ def _parse_int_stat(value: Any) -> int | None:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power from base power + counters + bonuses."""
-    return shared_creature_effective_power(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        bonus_keys=("temp_power_bonus", "power_bonus"), include_ueot_delta=True,
-    )
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping):
+        for k in ("temp_power_bonus", "power_bonus"):
+            if isinstance(v := ann.get(k), int) and not isinstance(v, bool):
+                base += v
+        if isinstance(ann.get("until_end_of_turn"), Mapping):
+            base += int(ann["until_end_of_turn"].get("power_delta") or 0)
+    return base
 
 
 def _creature_effective_toughness(host_or_query: Any, card: Any) -> int:

@@ -12,7 +12,16 @@ from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resol
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as _effective_card_data
-from .semantic_runtime_helpers_03 import shared_card_is_creature_2def719e as _card_is_creature
+from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
+
+def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    data = shared_effective_card_data_0d486ff2(host_or_query, card)
+    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
+    types, _subtypes, _supertypes = type_parts(type_line)
+    return "creature" in types
+
 from .semantic_runtime_helpers_02 import shared_numeric_power_3480fd76 as _numeric_power
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _ensure_stats_list

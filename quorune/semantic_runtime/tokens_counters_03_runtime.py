@@ -29,7 +29,16 @@ from .semantic_runtime_helpers_02 import shared_on_battlefield_19a2d8a1 as _on_b
 from .semantic_runtime_helpers_02 import shared_card_controller_62e1619e as _card_controller
 from .semantic_runtime_helpers_03 import shared_log_event_b0ad1a91 as _log_event
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = dict(counters or {})
+        card.counters = counters
+    return counters
+
+
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,

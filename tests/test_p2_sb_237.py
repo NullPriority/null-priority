@@ -11,8 +11,9 @@ import json
 import pathlib
 import unittest
 
+from fake_runtime_support import ConfigurableEventSink
 from quorune.carddb import CardDatabase
-from quorune.model import CardInstance, Event, GameState, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -50,27 +51,13 @@ SPEC_PATH = (
 )
 
 
-class _Sink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-        self._next_event_id = 1
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=self._next_event_id,
-            revision=self._next_event_id,
-            turn_sequence=1,
-            active_player="p1",
-            phase="main1",
-            step="main",
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self._next_event_id += 1
-        self.state.events.append(ev)
+class _Sink(ConfigurableEventSink):
+    _counter_attr = "_next_event_id"
+    _counter_start = 1
+    _turn_seq_mode = "one"
+    _active_player_mode = "p1"
+    _phase = "main1"
+    _step = "main"
 
 
 def _make_state() -> GameState:

@@ -33,7 +33,6 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_zone_seat_matching_refs,
 )
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
 # === p2_b2_15_runtime ===
@@ -743,7 +742,14 @@ def crashing_wave_recorded_x(
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_cards(host_or_query, is_bf_creature_fn=lambda h, c: _on_battlefield(c) and _is_creature(h, c))
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def legal_tapped_opponent_creatures(host_or_query: Any, seat: str) -> tuple[str, ...]:

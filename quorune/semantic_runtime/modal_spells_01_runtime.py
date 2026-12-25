@@ -17,10 +17,7 @@ from ..entity_models import StackItem
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_query,
-    shared_card_mana_value_lookup,
-)
+from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .event_logging import emit_log_with_annotation
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
@@ -713,10 +710,31 @@ def _card_mana_value(card: Any, db: Any | None = None) -> float:
 
 
 def _card_colors(card: Any, db: Any | None = None) -> set[str]:
-    return shared_card_colors_query(
-        type("_DB", (), {"card_db": db})(), card,
-        sources=("card", "ann", "db"), mode="first", return_type="set", allowed=COLORS_FIVE,
-    )
+    if card is None:
+        return set()
+    vals: Any = None
+    cc = getattr(card, "colors", None)
+    if isinstance(cc, (list, tuple, set, frozenset)) and cc:
+        vals = cc
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            ac = ann.get("colors")
+            if isinstance(ac, (list, tuple, set, frozenset)):
+                vals = ac
+    if vals is None:
+        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+        if db is not None and name and hasattr(db, "lookup"):
+            try:
+                rec = db.lookup(str(name))
+                rc = getattr(rec, "colors", None) if rec is not None else None
+                if isinstance(rc, (list, tuple, set, frozenset)):
+                    vals = rc
+            except Exception:
+                pass
+    if vals is None:
+        return set()
+    return {n for item in vals if (n := str(item).strip().upper()) and n in COLORS_FIVE}
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:

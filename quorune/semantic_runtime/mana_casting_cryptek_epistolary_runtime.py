@@ -25,9 +25,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from .event_logging import build_and_append_event
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import (
-    shared_is_on_battlefield_in_state,
-)
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
@@ -137,7 +134,14 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, match_ref=True)
+    if card is None or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    bf = player.zones.get("battlefield", ())
+    return getattr(card, "object_id", None) in bf or getattr(card, "ref", None) in bf
 
 
 def card_mana_value(host: Any, card: Any) -> int:

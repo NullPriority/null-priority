@@ -31,7 +31,33 @@ from .semantic_runtime_helpers_03 import shared_card_keywords_d2a2fa31 as _card_
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_7ffcf549 as _ensure_counters_dict
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import append_state_event

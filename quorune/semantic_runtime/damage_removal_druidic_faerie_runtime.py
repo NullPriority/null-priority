@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -214,10 +213,14 @@ def extract_controlled_faerie_on_cast(
 # ---------------------------------------------------------------------------
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
-    return shared_battlefield_creature_refs_from_cards(
-        host_or_query,
-        is_bf_creature_fn=_is_legal_battlefield_creature,
-    )
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _is_legal_battlefield_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def legal_graveyard_cards_of_type(

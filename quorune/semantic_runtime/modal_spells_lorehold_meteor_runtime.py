@@ -25,7 +25,6 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_resolve_state_cards, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
-from .semantic_runtime_helpers_10 import shared_next_token_object_id
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -171,7 +170,13 @@ def _deal_damage_to_permanent(
 
 
 def _next_token_object_id(state: Any, prefix: str = "tok_spirit") -> str:
-    return shared_next_token_object_id(state, prefix)
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 def _controlled_permanents(host_or_query: Any, controller: str) -> list[Any]:

@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_05 import shared_require_source_identity_for_item
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
-    shared_next_token_object_id,
 )
 
 
@@ -898,7 +897,13 @@ def _move_card_to_zone(
 
 
 def _next_token_object_id(state: Any, prefix: str, index: int) -> str:
-    return shared_next_token_object_id(state, prefix, index=index, start_at_len=True)
+    cards = getattr(state, "cards", None) or {}
+    idx = len(cards) + index + 1
+    while True:
+        candidate = f"{prefix}_{idx}"
+        if candidate not in cards:
+            return candidate
+        idx += 1
 
 
 

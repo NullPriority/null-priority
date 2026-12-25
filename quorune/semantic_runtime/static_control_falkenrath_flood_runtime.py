@@ -73,7 +73,16 @@ P2_B4_02_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    if not ref:
+        return None
+    state = getattr(host, "state", None)
+    if state is None:
+        return None
+    return next(
+        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
+        None,
+    )
 
 
 def _card_record(host: Any, card: Any) -> Any | None:

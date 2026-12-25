@@ -11,7 +11,15 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_03 import shared_is_creature_card_0c1c29a2 as _is_creature_card
+from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
+
+def _is_creature_card(host: Any, card: Any) -> bool:
+    tl = shared_card_type_line_80ceb73c(host, card)
+    if not tl:
+        return False
+    types, _, _ = type_parts(tl)
+    return "creature" in types
+
 from .semantic_runtime_helpers_01 import shared_emit_event_6db84374 as _emit_event
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence

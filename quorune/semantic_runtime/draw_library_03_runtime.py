@@ -21,7 +21,6 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_10 import shared_top_library_card
 from ..characteristic_evaluation import shared_is_historic_type_line
 
 
@@ -855,9 +854,19 @@ def _active_seats_in_apnap_order(host_or_query: Any, start_seat: str | None = No
 
 def _top_library_card(host_or_query: Any, player: str) -> Any | None:
     """Return the top card of ``player``'s library (``library[-1]``), or ``None``."""
-    return shared_top_library_card(
-        host_or_query, player, resolve_state_fn=_resolve_state, top_index=-1,
-    )
+    state = _resolve_state(host_or_query)
+    if state is None:
+        return None
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(player) if isinstance(players, Mapping) else None
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    lib = (zones or {}).get("library")
+    if not lib:
+        return None
+    return cards.get(lib[-1])
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

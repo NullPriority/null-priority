@@ -139,7 +139,6 @@ def _is_artifact_or_creature(host_or_query: Any, card: Any) -> bool:
 from .semantic_runtime_helpers_03 import shared_log_event_69e6ee2a as _log_event
 from ..token_creation_identity import create_clue_token_instance
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 
 
 def _spend_generic_mana_from_pool(player: Any, amount: int) -> bool:
@@ -245,7 +244,14 @@ def legal_hand_card_refs(host_or_query: Any, seat: str) -> tuple[str, ...]:
 
 def legal_sold_out_targets(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield."""
-    return shared_battlefield_creature_refs_from_cards(host_or_query, is_bf_creature_fn=lambda h, c: _on_battlefield(c) and _is_creature(h, c))
+    state = _resolve_state(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    refs = [
+        str(card.ref)
+        for card in cards.values()
+        if getattr(card, "ref", None) and _on_battlefield(card) and _is_creature(host_or_query, card)
+    ]
+    return tuple(sorted(set(refs)))
 
 
 def creature_was_dealt_damage_this_turn(

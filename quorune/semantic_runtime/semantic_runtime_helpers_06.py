@@ -1,8 +1,7 @@
 """Shared parameterized mana-value, draw, zone-move, color, and event helpers for semantic_runtime."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-import json
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
@@ -175,10 +174,6 @@ def _parse_int_opt(val: Any, *, allow_float: bool = False) -> int | None:
     return None
 
 
-def _iter_seq(val: Any) -> tuple[Any, ...]:
-    return tuple(val) if isinstance(val, (list, tuple, set, frozenset)) else ()
-
-
 def _try_host_power(
     host_or_query: Any, card: Any, source: str, *,
     try_host_attr: bool = False, pass_max_layer_none: bool = False, allow_float: bool = False,
@@ -272,184 +267,6 @@ def shared_card_power_query(
     if card_bonus_attr:
         total += _parse_int_opt(getattr(card, card_bonus_attr, 0)) or 0
     return max(0, total) if clamp_nonneg else total
-
-
-def shared_card_colors_query(
-    host_or_query: Any, card: Any, *,
-    sources: tuple[str, ...] = ("ann", "card", "rec"), mode: str = "first",
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    skip_db_for_tokens: bool = False,
-    case: str = "upper", return_type: str = "frozenset", allowed: Iterable[str] | None = None,
-    check_added_colors: bool = False, check_color_override: bool = False,
-    check_colors_json: bool = False, normalize_fn: Callable[[Any], str | None] | None = None,
-) -> frozenset[str] | set[str]:
-    """Collect normalized color symbols for ``card`` across configurable sources."""
-    def _finish(items: Iterable[Any]) -> frozenset[str] | set[str]:
-        out: set[str] = set()
-        for item in items:
-            norm = normalize_fn(item) if normalize_fn is not None else str(item).strip()
-            if not norm:
-                continue
-            if normalize_fn is None:
-                norm = norm.casefold() if case == "casefold" else norm.upper()
-                if allowed is not None and norm not in allowed:
-                    continue
-            out.add(norm)
-        return out if return_type == "set" else frozenset(out)
-
-    if card is None:
-        return set() if return_type == "set" else frozenset()
-    ann = getattr(card, "annotations", None)
-    if check_color_override and isinstance(ann, Mapping) and isinstance((ov := ann.get("color_override")), (list, tuple, set, frozenset)):
-        return _finish(ov)
-    collected: list[Any] = []
-    for src in sources:
-        vals: list[Any] | None = None
-        if src == "eff" and callable(fn := getattr(host_or_query, "_effective_card_data", None)):
-            try:
-                data = fn(card)
-                if isinstance(data, Mapping) and isinstance(data.get("colors"), (list, tuple, set, frozenset)):
-                    vals = list(data["colors"])
-            except Exception:
-                pass
-        elif src == "chars" and isinstance((ch := getattr(card, "characteristics", None)), Mapping) and isinstance(ch.get("colors"), (list, tuple, set, frozenset)):
-            vals = list(ch["colors"])
-        elif src == "ann" and isinstance(ann, Mapping):
-            if isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
-                vals = list(ann["colors"]) + (list(ann["added_colors"]) if check_added_colors and isinstance(ann.get("added_colors"), (list, tuple, set, frozenset)) else [])
-            elif check_added_colors and isinstance(ann.get("added_colors"), (list, tuple, set, frozenset)):
-                collected.extend(ann["added_colors"])
-        elif src == "card" and isinstance(getattr(card, "colors", None), (list, tuple, set, frozenset)):
-            vals = list(card.colors)
-        elif src == "rec" and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
-            if isinstance(getattr(rec, "colors", None), (list, tuple, set, frozenset)):
-                vals = list(rec.colors)
-            elif check_colors_json and isinstance((rj := getattr(rec, "colors_json", None)), str) and rj:
-                try:
-                    parsed = json.loads(rj)
-                    vals = parsed if isinstance(parsed, list) else None
-                except Exception:
-                    pass
-        elif src == "db" and not (skip_db_for_tokens and getattr(card, "is_token", False)):
-            db = getattr(host_or_query, "card_db", None)
-            name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-            if db is not None and name and hasattr(db, "lookup"):
-                try:
-                    rec = db.lookup(str(name))
-                    if rec is not None and isinstance(getattr(rec, "colors", None), (list, tuple, set, frozenset)):
-                        vals = list(rec.colors)
-                except Exception:
-                    pass
-        if vals is not None:
-            if mode == "first":
-                if vals or src != "card":
-                    return _finish(vals)
-            else:
-                collected.extend(vals)
-    return _finish(collected) if collected else (set() if return_type == "set" else frozenset())
-
-
-def shared_card_keywords_query(
-    host_or_query: Any, card: Any, *,
-    sources: tuple[str, ...] = ("card", "ann", "rec"),
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    card_attrs: tuple[str, ...] = ("keywords",), ann_keys: tuple[str, ...] = ("keywords",),
-    ann_mapping_keys: bool = False, ann_copy_overrides: bool = False,
-    flag_keys: tuple[str, ...] = (), flag_strict_true: bool = True,
-    case: str = "lower", return_type: str = "frozenset",
-) -> frozenset[str] | set[str] | tuple[str, ...]:
-    """Collect normalized keywords for ``card`` across configurable sources."""
-    norm = (lambda v: str(v).strip().casefold()) if case == "casefold" else (lambda v: str(v).strip().lower())
-    finish = (tuple if return_type == "tuple" else (set if return_type == "set" else frozenset))
-    if card is None:
-        return finish(())
-    out: list[str] = []
-    ann = getattr(card, "annotations", None)
-    for src in sources:
-        if src == "eff" and callable(fn := getattr(host_or_query, "_effective_card_data", None)):
-            try:
-                data = fn(card)
-                kws = data.get("keywords") if isinstance(data, Mapping) else None
-                if isinstance(kws, (list, tuple, set, frozenset)):
-                    vals = [norm(k) for k in kws if k]
-                    if ann_copy_overrides:
-                        return finish(vals)
-                    out.extend(vals)
-            except Exception:
-                pass
-        elif src == "card":
-            for attr in card_attrs:
-                raw = getattr(card, attr, None)
-                if raw is not None and not isinstance(raw, (str, bytes)):
-                    out.extend(norm(k) for k in raw if k)
-        elif src == "ann" and isinstance(ann, Mapping):
-            if ann_copy_overrides and isinstance((ov := ann.get("copy_overrides")), Mapping) and "keywords" in ov:
-                return finish(norm(k) for k in (ov.get("keywords") or ()) if k)
-            for key in ann_keys:
-                vals = ann.get(key)
-                if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
-                    out.extend(norm(k) for k in vals if k)
-                elif ann_mapping_keys and isinstance(vals, Mapping):
-                    out.extend(norm(k) for k in vals.keys() if k)
-            out.extend(f for f in flag_keys if ((ann.get(f) is True) if flag_strict_true else bool(ann.get(f))))
-        elif src == "rec" and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
-            rk = getattr(rec, "keywords", None)
-            if rk is not None and not isinstance(rk, (str, bytes)):
-                out.extend(norm(k) for k in rk if k)
-        elif src == "public_query" and callable(fn := getattr(host_or_query, "_public_object_query_result", None)):
-            try:
-                row = fn(card, _maximum_layer=None)
-                out.extend(norm(k) for k in _iter_seq(getattr(row, "keywords", None) or getattr(row, "effective_keywords", None)) if k)
-            except Exception:
-                pass
-    return finish(out)
-
-
-def shared_card_has_keyword(
-    host_or_query: Any, card: Any, keyword: str, *,
-    sources: tuple[str, ...] = ("card", "ann", "rec"),
-    record_for_fn: Callable[[Any, Any], Any] | None = None,
-    card_attrs: tuple[str, ...] = ("keywords",), ann_keys: tuple[str, ...] = ("keywords",),
-    ann_bool_flags: tuple[str, ...] = (), check_ann_self_flag: bool = False,
-    check_ann_has_flag: bool = False, flag_strict_true: bool = True,
-    allow_str_ann_kw: bool = False, case: str = "lower",
-) -> bool:
-    """Return True if ``card`` has ``keyword`` in any configured source."""
-    if card is None:
-        return False
-    norm = (lambda s: str(s).strip().casefold()) if case == "casefold" else (lambda s: str(s).strip().lower())
-    target = norm(keyword)
-    if not target:
-        return False
-    ann = getattr(card, "annotations", None)
-    for src in sources:
-        if src == "chars_of" and host_or_query is not None and callable(fn := getattr(host_or_query, "characteristics_of", None)):
-            try:
-                if any(norm(k) == target for k in (getattr(fn(card), "keywords", ()) or ())):
-                    return True
-            except Exception:
-                pass
-        elif src == "eff" and host_or_query is not None and callable(fn := getattr(host_or_query, "_effective_card_data", None)):
-            try:
-                if any(norm(k) == target for k in (fn(card).get("keywords") or ())):
-                    return True
-            except Exception:
-                pass
-        elif src == "card":
-            if any(any(norm(k) == target for k in _iter_seq(getattr(card, a, None))) for a in card_attrs):
-                return True
-        elif src == "ann" and isinstance(ann, Mapping):
-            is_true = (lambda k: ann.get(k) is True) if flag_strict_true else (lambda k: bool(ann.get(k)))
-            if any(is_true(f) for f in ann_bool_flags) or (check_ann_self_flag and is_true(target)) or (check_ann_has_flag and ann.get(f"has_{target}") is True):
-                return True
-            for key in ann_keys:
-                vals = ann.get(key)
-                if (allow_str_ann_kw and isinstance(vals, str) and norm(vals) == target) or any(norm(k) == target for k in _iter_seq(vals)):
-                    return True
-        elif src == "rec" and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
-            if any(norm(k) == target for k in _iter_seq(getattr(rec, "keywords", None))):
-                return True
-    return False
 
 
 def shared_resolve_mana_value(

@@ -16,7 +16,16 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_synthetic_object_id
+
+
+def _next_synthetic_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 from ..rules.p2_host_helpers import lookup_card_by_ref
 
 

@@ -18,7 +18,16 @@ from .context import (
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+
+def _game_seed(host_or_query: Any) -> int:
+    state = shared_resolve_state_87928090(host_or_query)
+    config = getattr(state, "config", None)
+    seed = getattr(config, "seed", 0)
+    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+
+
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca as _card_record_for
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392 as _card_type_line

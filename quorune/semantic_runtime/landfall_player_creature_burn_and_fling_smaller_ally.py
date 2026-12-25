@@ -8,7 +8,7 @@ of turn; destroy it at the beginning of the next end step).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import (
@@ -26,7 +26,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
 from .semantic_runtime_helpers_09 import shared_is_on_battlefield
 from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
@@ -193,12 +192,22 @@ def _is_on_battlefield(card: Any) -> bool:
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("rec", "ann"), record_for_fn=_card_record_for,
-        ann_keys=("keywords", "temp_keywords", "granted_keywords"),
-        flag_keys=("hexproof", "shroud", "indestructible", "flying"),
-        flag_strict_true=False, case="casefold", return_type="set",
-    )
+    if card is None:
+        return set()
+    out: list[str] = []
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().casefold() for k in rk if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("keywords", "temp_keywords", "granted_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().casefold() for k in vals if k)
+        out.extend(f for f in ("hexproof", "shroud", "indestructible", "flying") if ann.get(f))
+    return set(out)
 
 
 def _is_card_targetable_by(host_or_query: Any, card: Any, controller: str) -> bool:

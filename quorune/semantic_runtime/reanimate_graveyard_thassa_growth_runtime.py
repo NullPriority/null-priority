@@ -23,7 +23,6 @@ from typing import Any, Mapping
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_05 import (
-    shared_can_pay_generic_mana,
     shared_resolve_target_ref_from_effect_or_item,
 )
 
@@ -175,7 +174,16 @@ from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
-    return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
+    if amount <= 0:
+        return True
+    state = _resolve_state(host_or_query)
+    player = (getattr(state, "players", None) or {}).get(seat)
+    if player is None:
+        return False
+    from ..util import normalize_mana_bundle, spendable_total
+
+    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
+    return spendable_total(pool) >= amount
 
 
 def _spend_generic_mana(sink: Any, seat: str, amount: int, *, context: str) -> bool:

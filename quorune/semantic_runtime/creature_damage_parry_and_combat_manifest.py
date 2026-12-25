@@ -59,7 +59,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_05 import (
     shared_iter_state_cards_mapping_only,
 )
-from .semantic_runtime_helpers_10 import shared_top_library_card
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -231,11 +230,22 @@ def manifested_card_owner_view(card: Any, viewer_seat: str) -> dict[str, Any]:
 
 
 def _top_library_card(state: Any, host_or_query: Any, seat: str) -> Any | None:
-    return shared_top_library_card(
-        state, seat,
-        card_lookup_fn=lambda _s, top_id: _card_by_ref(host_or_query, top_id),
-        lookup_with_host=True,
-    )
+    if state is None:
+        return None
+    cards = getattr(state, "cards", None) or {}
+    players = getattr(state, "players", None)
+    pstate = players.get(seat) if isinstance(players, Mapping) else None
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    lib = (zones or {}).get("library")
+    if not lib:
+        return None
+    top_id = str(lib[0])
+    card = cards.get(top_id)
+    if card is None:
+        card = _card_by_ref(host_or_query, top_id)
+    return card
 
 
 def _next_manifest_sequence(state: Any, seat: str) -> int:

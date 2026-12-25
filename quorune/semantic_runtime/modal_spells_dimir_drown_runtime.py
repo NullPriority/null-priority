@@ -22,10 +22,7 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_resolve_state_player
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -123,11 +120,22 @@ def _creature_power(host_or_query: Any, card: Any) -> int | None:
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
-    return shared_card_has_keyword(
-        host_or_query, card, "indestructible", sources=("ann", "rec"),
-        record_for_fn=_card_db_entry, ann_bool_flags=("indestructible", "cant_be_destroyed"),
-        flag_strict_true=False,
-    )
+    if card is None:
+        return False
+    target = "indestructible"
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if any(bool(ann.get(f)) for f in ("indestructible", "cant_be_destroyed")):
+            return True
+        vals = ann.get("keywords")
+        if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+            return True
+    rec = _card_db_entry(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
+    return False
 
 
 def _resolve_dimir_charm_mode(effect: Mapping[str, Any], item: Any) -> str:

@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .op_guarded_effect_binder import make_op_guarded_effect_binder
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import (
-    shared_card_colors_extended,
     shared_lookup_card_record,
     shared_has_keyword_local,
 )
@@ -169,18 +168,43 @@ def _card_has_indestructible(card: Any, db: Any = None) -> bool:
 
 def _card_colors(card: Any, db: Any = None) -> tuple[str, ...]:
     """Return canonical distinct WUBRG colors of ``card`` in WUBRG order."""
-    return shared_card_colors_extended(
-        db,
-        card,
-        sources=("ann", "card", "rec"),
-        record_for_fn=lambda d, c: shared_lookup_card_record(d, c, db_is_direct=True, lookup_order=(("lookup", "printed_name"),)),
-        wubrg_order=True,
-        color_aliases=_COLOR_ALIASES,
-        check_mana_cost=True,
-        combine_ann_and_card=True,
-        mana_cost_fn=lambda d, c: _card_mana_cost(c, d),
-        return_tuple=True,
-    )
+    if card is None:
+        return ()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = _COLOR_ALIASES.get(str(val).strip().upper(), "")
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping):
+        raw = anns.get("colors")
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for c in raw:
+                _add(c)
+        if not seen:
+            _from_mc(anns.get("mana_cost"))
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        rec = shared_lookup_card_record(db, card, db_is_direct=True, lookup_order=(("lookup", "printed_name"),))
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    if not seen:
+        _from_mc(_card_mana_cost(card, db))
+    return tuple(c for c in ("W", "U", "B", "R", "G") if c in seen)
 
 
 def _card_mana_cost(card: Any, db: Any = None) -> str:

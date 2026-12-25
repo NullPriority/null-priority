@@ -29,7 +29,6 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by
 from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_record
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 
 
 # === p2_b2_28_runtime ===
@@ -650,10 +649,8 @@ class EleventhHourCh3Intent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason),
-            "The Eleventh Hour ch3 intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.target_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("The Eleventh Hour ch3 intent requires nonempty identities")
 
 
 def execute_eleventh_hour_ch3_intent(sink: Any, intent: EleventhHourCh3Intent) -> tuple[str, ...]:

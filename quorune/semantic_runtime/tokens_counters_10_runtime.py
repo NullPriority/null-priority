@@ -34,9 +34,6 @@ from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_is_permanent_card,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-)
 
 
 # === p2_b3_21_runtime ===
@@ -171,9 +168,35 @@ def _card_power(host: Any, card: Any) -> int:
         db = getattr(h, "card_db", None)
         oid = getattr(c, "oracle_id", None)
         return db.by_oracle_id(oid) if (db is not None and oid and hasattr(db, "by_oracle_id")) else None
-    return shared_creature_effective_power(
-        host, card, record_for_fn=_db_rec, use_public_query=True, use_chars=True, min_zero=True,
-    )
+    if card is None:
+        return 0
+    if callable(pq := getattr(host, "_public_object_query_result", None)):
+        try:
+            if (val := getattr(pq(card), "power", None)) is not None:
+                return max(0, int(val))
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    chars = getattr(card, "characteristics", None)
+    raw = chars.get("power") if isinstance(chars, Mapping) else getattr(card, "power", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None and (rec := _db_rec(host, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return max(0, base)
 
 
 def _extract_target_ref(item: Any, label: str) -> str:

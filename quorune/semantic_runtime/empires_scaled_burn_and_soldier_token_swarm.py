@@ -190,14 +190,15 @@ from .semantic_runtime_helpers_01 import shared_active_seats as _active_seats
 from .semantic_runtime_helpers_01 import shared_current_turn_sequence_or_none as _current_turn_sequence
 
 
-from .semantic_runtime_helpers_04 import shared_record_stats as _shared_record_stats
 from .semantic_runtime_helpers_05 import shared_effective_type_line
 
 
 def _record_stats(sink: Any, seat: str, key: str, entry: dict[str, Any]) -> None:
-    _shared_record_stats(
-        sink, seat, key, entry, player_state_fn=_player_state, ensure_stats_list_fn=_ensure_stats_list,
-    )
+    pstate = _player_state(sink, seat)
+    if pstate is None:
+        return
+    bucket = _ensure_stats_list(pstate, key)
+    bucket.append(dict(entry))
 
 
 def _ensure_zone_list(pstate: Any, zone_name: str) -> list[str]:

@@ -8,7 +8,7 @@ fallback order, return types, and edge-case semantics.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
@@ -16,7 +16,6 @@ from ..rules.p2_common import VARIABLE_MANA_SYMBOLS, mana_value_from_cost
 from .semantic_runtime_helpers_09 import (
     _counter_net,
     _parse_int_stat,
-    shared_card_by_ref,
 )
 
 _PERMANENT_ANNOTATION_FLAGS: tuple[str, ...] = (
@@ -117,57 +116,6 @@ def shared_is_permanent_card(
             if any(annotations.get(flag) is True for flag in _PERMANENT_ANNOTATION_FLAGS):
                 return True
     return False
-
-
-def shared_next_token_object_id(
-    state: Any,
-    prefix: str,
-    *,
-    index: int = 0,
-    start_at_len: bool = False,
-    template: str = "{prefix}_{idx}",
-) -> str:
-    """Return the next unused token object id matching ``template``."""
-    cards = getattr(state, "cards", None) or {}
-    idx = (len(cards) + index + 1) if start_at_len else 1
-    while True:
-        candidate = template.format(prefix=prefix, idx=idx)
-        if candidate not in cards:
-            return candidate
-        idx += 1
-
-
-def shared_zone_list(
-    pstate: Any,
-    zone_name: str,
-    *,
-    mapping_ok: bool = False,
-    require_key_in_zones: bool = False,
-    fallback_attr: bool = False,
-    create: bool = False,
-    create_only_if_none: bool = False,
-    default_empty_list: bool = False,
-) -> list[Any] | None:
-    """Return the mutable zone list for ``zone_name`` on ``pstate``."""
-    if pstate is None:
-        return [] if default_empty_list else None
-    zones = getattr(pstate, "zones", None)
-    zones_ok = isinstance(zones, Mapping) if mapping_ok else isinstance(zones, dict)
-    if zones_ok:
-        if not require_key_in_zones or zone_name in zones:
-            z = zones.get(zone_name)
-            if isinstance(z, list):
-                return z
-            if isinstance(zones, dict):
-                if create or (create_only_if_none and z is None):
-                    new_list: list[Any] = []
-                    zones[zone_name] = new_list
-                    return new_list
-    if fallback_attr:
-        attr = getattr(pstate, zone_name, None)
-        if isinstance(attr, list):
-            return attr
-    return [] if default_empty_list else None
 
 
 def _coerce_mana_value(
@@ -548,91 +496,6 @@ def shared_resolve_effective_type_line(
     return ""
 
 
-def shared_top_library_card(
-    host_or_state: Any,
-    seat: str,
-    *,
-    resolve_state_fn: Callable[[Any], Any] | None = None,
-    top_index: int = 0,
-    lib_attr_fallback: bool = False,
-    library_zone_fn: Callable[[Any, str], list[Any] | None] | None = None,
-    require_list: bool = False,
-    card_lookup_fn: Callable[[Any, str], Any] | None = None,
-    lookup_with_host: bool = False,
-    state_cards_fallback: bool = False,
-    card_owner_fn: Callable[[Any], str] | None = None,
-    lowercase_zone: bool = False,
-    sort_by_zone_index: bool = False,
-) -> Any | None:
-    """Return the top card of ``seat``'s library without moving it."""
-    state = resolve_state_fn(host_or_state) if resolve_state_fn is not None else host_or_state
-    if state is None or (lib_attr_fallback and not seat):
-        return None
-    cards = getattr(state, "cards", None) or {}
-    if library_zone_fn is not None:
-        lib = library_zone_fn(state, seat)
-        if lib is not None:
-            if not lib:
-                return None
-            top_id = str(lib[top_index])
-            if card_lookup_fn is not None:
-                return card_lookup_fn(state, top_id)
-            return cards.get(top_id)
-    else:
-        players = getattr(state, "players", None)
-        pstate = players.get(seat) if isinstance(players, Mapping) else None
-        if pstate is not None:
-            if lib_attr_fallback:
-                lib = getattr(pstate, "library", None)
-                if isinstance(lib, (list, tuple)) and lib:
-                    top = lib[top_index]
-                    if isinstance(top, str):
-                        if card_lookup_fn is not None:
-                            return card_lookup_fn(
-                                host_or_state if lookup_with_host else state, top
-                            )
-                        return shared_card_by_ref(host_or_state, top, unwrap_state=True)
-                    return top
-            else:
-                zones = getattr(pstate, "zones", None)
-                if require_list and not isinstance(zones, Mapping):
-                    return None
-                lib = (zones or {}).get("library")
-                if require_list:
-                    if not isinstance(lib, list) or not lib:
-                        return None
-                elif not lib:
-                    return None
-                top_val = lib[top_index]
-                top_id = str(top_val) if top_index == 0 else top_val
-                if card_lookup_fn is not None:
-                    card = cards.get(top_id) if lookup_with_host else card_lookup_fn(state, top_id)
-                    if card is None and lookup_with_host:
-                        card = card_lookup_fn(host_or_state, top_id)
-                    return card
-                return cards.get(top_id)
-    if not state_cards_fallback:
-        return None
-    lib_cards = [
-        c
-        for c in cards.values()
-        if (str(getattr(c, "zone", "") or "").lower() if lowercase_zone else str(getattr(c, "zone", "") or "")) == "library"
-        and (card_owner_fn(c) if card_owner_fn is not None else getattr(c, "owner", None)) == seat
-    ]
-    if not lib_cards:
-        return None
-    if sort_by_zone_index:
-        def _lib_key(c: Any) -> tuple[int, str]:
-            idx = getattr(c, "zone_index", None)
-            if idx is None:
-                ann = getattr(c, "annotations", None)
-                if isinstance(ann, Mapping):
-                    idx = ann.get("library_index")
-            return (int(idx) if isinstance(idx, int) else 0, str(getattr(c, "ref", "") or ""))
-        lib_cards.sort(key=_lib_key)
-    return lib_cards[0]
-
-
 def shared_legal_hand_cards(
     host_or_query: Any,
     seat: str,
@@ -702,47 +565,3 @@ def shared_legal_hand_cards(
         if ref and (sort_unique or ref not in refs):
             refs.append(ref)
     return tuple(sorted(set(refs))) if sort_unique else tuple(refs)
-
-
-def shared_legal_opponent_creature_refs(
-    host_or_query: Any,
-    controller: str,
-    *,
-    iter_cards_fn: Callable[[Any], Iterable[Any]] | None = None,
-    predicate_fn: Callable[[Any, Any], bool] | None = None,
-    ref_fn: Callable[..., str] | None = None,
-    controller_fn: Callable[[Any], str] | None = None,
-    check_battlefield_zone: bool = False,
-    is_creature_fn: Callable[[Any, Any], bool] | None = None,
-    targetable_fn: Callable[[Any, str], bool] | None = None,
-    require_nonempty_ctrl: bool = True,
-    dedup: bool = True,
-) -> tuple[str, ...]:
-    """Return sorted refs of battlefield creatures controlled by opponents."""
-    cards = iter_cards_fn(host_or_query) if iter_cards_fn is not None else host_or_query.state.cards.values()
-    refs: list[str] = []
-    seen: set[str] = set()
-    for idx, card in enumerate(cards):
-        if predicate_fn is not None:
-            if predicate_fn(host_or_query, card):
-                ref = ref_fn(card, idx) if ref_fn is not None else str(card.ref)
-                if not dedup or ref not in seen:
-                    seen.add(ref)
-                    refs.append(ref)
-            continue
-        ref = ref_fn(card) if ref_fn is not None else str(getattr(card, "ref", "") or "")
-        if not ref or (dedup and ref in seen):
-            continue
-        if check_battlefield_zone and getattr(card, "zone", None) != "battlefield":
-            continue
-        if is_creature_fn is not None and not is_creature_fn(host_or_query, card):
-            continue
-        card_ctrl = controller_fn(card) if controller_fn is not None else getattr(card, "controller", None)
-        if (require_nonempty_ctrl and not card_ctrl) or card_ctrl == controller:
-            continue
-        if targetable_fn is not None and not targetable_fn(card, controller):
-            continue
-        seen.add(ref)
-        refs.append(ref)
-    refs.sort()
-    return tuple(refs)

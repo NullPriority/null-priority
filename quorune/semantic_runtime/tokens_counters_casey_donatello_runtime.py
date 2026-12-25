@@ -110,7 +110,19 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 
 
 
-from .semantic_runtime_helpers_03 import shared_card_is_creature_7c9639e3 as _card_is_creature
+from .semantic_runtime_helpers_03 import shared_card_type_line_53d94f30
+from ..characteristic_evaluation import type_parts
+
+def _card_is_creature(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_53d94f30(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, Mapping):
+        if annotations.get("is_creature") is True:
+            return True
+    return False
+
 
 
 def _player_seats_in_order(host_or_query: Any) -> tuple[str, ...]:

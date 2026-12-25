@@ -103,9 +103,6 @@ from .library_shuffle import shuffle_library
 from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_creature_effective_power,
-)
 
 
 # === p2_b2_51_runtime ===
@@ -776,10 +773,42 @@ def _shuffle_library(sink: Any, seat: str) -> bool:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power including Layer 7c modifiers."""
-    return shared_creature_effective_power(
-        host_or_query, card, record_for_fn=_lookup_card_record,
-        use_effective_power=True, use_engine_effective=True, bonus_keys=("power_mod",),
-    )
+    if card is None:
+        return 0
+    arg = getattr(card, "object_id", None)
+    for owner in (host_or_query, getattr(host_or_query, "engine", None)):
+        ep_fn = getattr(owner, "effective_power", None) if owner is not None else None
+        if callable(ep_fn) and arg is not None:
+            try:
+                val = ep_fn(arg, _maximum_layer=None)
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    return int(val)
+            except Exception:
+                pass
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None:
+        rec = _lookup_card_record(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    if isinstance(ann, Mapping) and isinstance(v := ann.get("power_mod"), int) and not isinstance(v, bool):
+        base += v
+    return base
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:

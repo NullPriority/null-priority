@@ -730,7 +730,18 @@ def _card_types(host_or_query: Any, card: Any) -> frozenset[str]:
 
 
 
-from .semantic_runtime_helpers_04 import shared_player_stats_required as _player_stats, shared_card_types_via_type_line
+from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
+
+
+def _player_stats(state: Any, seat: str) -> dict[str, Any]:
+    player_state = state.players.get(seat)
+    if player_state is None:
+        raise SemanticNodeError(f"Unknown player seat: {seat}")
+    stats = getattr(player_state, "stats", None)
+    if not isinstance(stats, dict):
+        stats = dict(stats or {})
+        player_state.stats = stats
+    return stats
 
 
 

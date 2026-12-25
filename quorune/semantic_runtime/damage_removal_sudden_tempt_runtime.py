@@ -126,7 +126,18 @@ def _emit_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) 
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
+from ..characteristic_evaluation import type_parts
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
 from .zone_move_intent import ZoneMoveRequest, _is_zone_transition_host, dispatch_zone_move
 from .event_logging import emit_coded_event
 

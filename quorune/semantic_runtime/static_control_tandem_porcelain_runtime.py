@@ -217,12 +217,34 @@ def _rider_deltas(
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
     """Compute effective power/toughness including counters and active pump riders."""
-    return shared_effective_int_stat_with_riders(
-        host_or_query, card, stat,
-        record_for_fn=_card_record_for,
-        rider_deltas_fn=_rider_deltas,
-        short_circuit_eff=False,
-    )
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                base = val
+        except Exception:
+            base = None
+    if base is None:
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+                break
+    counters = getattr(card, "counters", None) or {}
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return (base if base is not None else 0) + cnet + _rider_deltas(host_or_query, card, stat)
 
 
 def _ensure_annotations_list(state: Any) -> list[dict[str, Any]]:
@@ -236,7 +258,6 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 
 from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e as _is_battlefield_permanent
-from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
 
 
 def _is_legal_battlefield_creature(host_or_query: Any, card: Any) -> bool:

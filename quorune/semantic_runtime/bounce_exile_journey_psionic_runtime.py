@@ -29,7 +29,6 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -458,7 +457,31 @@ def pay_psionic_ritual_replicate_cost(
 
 
 def validate_psionic_ritual_replicate_fact(fact: Any) -> dict[str, Any]:
-    return shared_validate_tap_replicate_fact(fact, label="Psionic Ritual", kind="tap_untapped_horror")
+    if not isinstance(fact, Mapping):
+        raise ValueError("Psionic Ritual replicate fact must be a mapping")
+    if fact.get("schema_version") != 1 or fact.get("kind") != "tap_untapped_horror":
+        raise ValueError("Psionic Ritual replicate fact schema or kind mismatch")
+    count = fact.get("count")
+    if type(count) is not int or count < 0:
+        raise ValueError("Psionic Ritual replicate count must be a non-negative integer")
+    tapped_oids = tuple(fact.get("tapped_object_ids") or ())
+    tapped_refs = tuple(fact.get("tapped_refs") or ())
+    tapped_logical_ids = tuple(fact.get("tapped_logical_ids") or ())
+    if (
+        len(tapped_oids) != count
+        or len(tapped_refs) != count
+        or len(tapped_logical_ids) != count
+        or len(set(tapped_oids)) != count
+    ):
+        raise ValueError("Psionic Ritual replicate tapped identities do not match count")
+    return {
+        "schema_version": 1,
+        "kind": "tap_untapped_horror",
+        "count": count,
+        "tapped_object_ids": tapped_oids,
+        "tapped_refs": tapped_refs,
+        "tapped_logical_ids": tapped_logical_ids,
+    }
 
 
 def legal_psionic_ritual_targets(host: Any) -> tuple[str, ...]:

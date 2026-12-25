@@ -100,7 +100,18 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_b6fce5b8 as _is_on_battlefield
+def _is_on_battlefield(sink: Any, card: Any) -> bool:
+    if card is None:
+        return False
+    zone = getattr(card, "zone", None)
+    if zone == "battlefield":
+        return True
+    controller = getattr(card, "controller", None)
+    if controller and controller in sink.state.players:
+        bf = sink.state.players[controller].zones.get("battlefield")
+        if bf is not None and card.object_id in bf:
+            return True
+    return False
 
 
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line

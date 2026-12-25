@@ -22,9 +22,6 @@ from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_z
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_is_zone_card_matching_type
 from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_09 import (
-    shared_card_colors_extended,
-)
 
 
 # === p2_b7_05_runtime ===
@@ -115,7 +112,23 @@ def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     ann = getattr(card, "annotations", None)
     if isinstance(ann, Mapping) and "colors" in ann:
         return _normalize_color_set(ann.get("colors"))
-    raw = shared_card_colors_extended(host_or_query, card, sources=("card", "rec"), record_for_fn=_card_record_for)
+    raw: set[str] = set()
+    if card is not None:
+        c_colors = getattr(card, "colors", None)
+        if isinstance(c_colors, (list, tuple, set, frozenset)):
+            for c in c_colors:
+                s = str(c).strip().upper()
+                if s:
+                    raw.add(s)
+        if not raw:
+            rec = _card_record_for(host_or_query, card)
+            if rec is not None:
+                r_colors = getattr(rec, "colors", None)
+                if isinstance(r_colors, (list, tuple, set, frozenset)):
+                    for c in r_colors:
+                        s = str(c).strip().upper()
+                        if s:
+                            raw.add(s)
     return _normalize_color_set(raw)
 
 

@@ -24,7 +24,6 @@ from .semantic_runtime_helpers_02 import shared_card_owner_fb9a405c as _card_own
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c40e4e9 as _ensure_card_annotations_dict
 from ..target_predicates import legal_battlefield_creature_refs_unsorted
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
@@ -354,10 +353,8 @@ class GuffRewritesHistoryFreeCastIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "Guff Rewrites History free-cast intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Guff Rewrites History free-cast intent requires nonempty identities")
 
 
 def execute_guff_rewrites_history_free_cast_intent(

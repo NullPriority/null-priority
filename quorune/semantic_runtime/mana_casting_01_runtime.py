@@ -57,7 +57,6 @@ from ..rules.p2_host_helpers import lookup_card_by_ref
 
 def _find_card_by_ref(state: Any, ref: str | None) -> CardInstance | None:
     return lookup_card_by_ref(state, ref, match_object_id=True)
-from .semantic_runtime_helpers_09 import shared_is_on_battlefield_in_state
 from ..rules.p2_host_helpers import filtered_active_seats
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
@@ -458,7 +457,13 @@ def _strip_reminder_text(text: str) -> str:
 
 
 def _is_on_battlefield(state: Any, card: CardInstance | None) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, check_phased_out=True, fallback_owner=True)
+    if card is None or bool(getattr(card, "phased_out", False)) or getattr(card, "zone", None) != "battlefield":
+        return False
+    ctrl = getattr(card, "controller", None) or getattr(card, "owner", None)
+    player = (getattr(state, "players", None) or {}).get(ctrl) if ctrl else None
+    if player is None:
+        return False
+    return getattr(card, "object_id", None) in player.zones.get("battlefield", ())
 
 
 def _active_seats(state: Any) -> tuple[str, ...]:

@@ -146,7 +146,42 @@ def _card_type_parts_lower(host_or_query: Any, card: Any) -> tuple[frozenset[str
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_extended(host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_card_record_for, check_mana_cost=True)
+    if card is None:
+        return frozenset()
+    seen: set[str] = set()
+    def _add(val: Any) -> None:
+        s = str(val).strip().upper()
+        if s:
+            seen.add(s)
+    def _from_mc(mc: Any) -> None:
+        if isinstance(mc, str) and mc:
+            for tok in re.findall(r"\{([^}]+)\}", mc):
+                for ch in tok.upper():
+                    if ch in ("W", "U", "B", "R", "G"):
+                        _add(ch)
+    c_raw = getattr(card, "colors", None)
+    if isinstance(c_raw, (list, tuple, set, frozenset)):
+        for c in c_raw:
+            _add(c)
+    if not seen:
+        anns = getattr(card, "annotations", None)
+        if isinstance(anns, Mapping):
+            raw = anns.get("colors")
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(anns.get("mana_cost"))
+    if not seen:
+        rec = _card_record_for(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "colors", None)
+            if isinstance(raw, (list, tuple, set, frozenset)):
+                for c in raw:
+                    _add(c)
+            if not seen:
+                _from_mc(getattr(rec, "mana_cost", None))
+    return frozenset(seen)
 
 
 def is_black_card(host_or_query: Any, card: Any) -> bool:
@@ -168,7 +203,7 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_card_colors_extended
+import re
 
 
 def _move_card_to_exile(sink: Any, card: Any, exiling_controller: str) -> None:

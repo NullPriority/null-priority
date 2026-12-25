@@ -97,7 +97,41 @@ from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_a
 
 
 def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
-    return shared_effective_card_data_query(host_or_query, card, ann_fallback=True)
+    getter = getattr(host_or_query, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    card_db = getattr(host_or_query, "card_db", None)
+    name = str(getattr(card, "printed_name", "") or "")
+    if card_db is not None and name:
+        try:
+            rec = card_db.lookup(name)
+        except Exception:
+            rec = None
+        if rec is not None:
+            return {
+                "name": rec.name,
+                "type_line": rec.type_line or "",
+                "power": rec.power,
+                "toughness": rec.toughness,
+                "keywords": list(getattr(rec, "keywords", ()) or ()),
+                "colors": list(getattr(rec, "colors", ()) or ()),
+                "mana_cost": rec.mana_cost or "",
+                "mana_value": rec.mana_value,
+            }
+    annotations = getattr(card, "annotations", None)
+    ann_map = annotations if isinstance(annotations, Mapping) else {}
+    return {
+        "name": name,
+        "type_line": str(ann_map.get("type_line") or getattr(card, "type_line", "") or ""),
+        "power": ann_map.get("power", getattr(card, "printed_power", None)),
+        "toughness": ann_map.get("toughness", getattr(card, "printed_toughness", None)),
+        "keywords": list(ann_map.get("keywords") or getattr(card, "keywords", ()) or ()),
+        "colors": list(ann_map.get("colors") or getattr(card, "colors", ()) or ()),
+        "mana_cost": str(ann_map.get("mana_cost") or getattr(card, "mana_cost", "") or ""),
+        "mana_value": ann_map.get("mana_value", getattr(card, "mana_value", None)),
+    }
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:
@@ -132,7 +166,6 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_ab9b1f3a as _e
 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_effective_card_data_query
 
 
 def _move_card(sink: Any, card: Any, zone: str, *, controller: str | None = None) -> bool:

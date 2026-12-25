@@ -25,7 +25,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_token
-from .semantic_runtime_helpers_10 import shared_zone_list
 from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
@@ -145,7 +144,14 @@ def _card_id_token(card: Any) -> str:
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[str]:
-    return shared_zone_list(pstate, zone_name, default_empty_list=True)
+    if pstate is None:
+        return []
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return []
 
 
 def _append_to_zone(pstate: Any, zone_name: str, oid: str, *, at_bottom: bool = False) -> None:

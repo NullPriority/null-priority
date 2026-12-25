@@ -23,7 +23,6 @@ from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_game_seed_2e1c8756 as _game_seed,
     shared_is_in_game_player_22edccac as _is_in_game_player,
     shared_log_event_94dfe0c7 as _log_event,
     shared_resolve_state_87928090 as _resolve_state,
@@ -36,6 +35,21 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref_of
 from ..object_query import is_battlefield_creature
+
+
+def _game_seed(host: Any) -> Any:
+    config = getattr(host, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    state = getattr(host, "state", None)
+    if state is not None:
+        cfg = getattr(state, "config", None)
+        if cfg is not None and getattr(cfg, "seed", None) is not None:
+            return cfg.seed
+        seed = getattr(state, "seed", None)
+        if seed is not None:
+            return seed
+    return 0
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

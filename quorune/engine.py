@@ -3092,7 +3092,7 @@ class CommanderEngine(
             )
             if len(candidates) < choice.count:
                 return False
-            union.update(candidates)
+            union.update(candidates if choice.count > 0 else ())
             slots.extend([candidates] * choice.count)
         if len(union) < len(slots):
             return False

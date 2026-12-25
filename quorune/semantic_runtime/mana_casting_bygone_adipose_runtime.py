@@ -30,7 +30,6 @@ from ..replacement.immutable import FrozenMap
 from ..rules.p2_common import PERMANENT_TYPES, is_permanent_type_line
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -164,7 +163,18 @@ def _find_card_by_ref_or_id(state: Any, token: str) -> CardInstance | None:
 
 
 def _player_zone_list(state: Any, seat: str, zone: str) -> list[str]:
-    return shared_zone_list(state.players.get(seat), zone, create=True, default_empty_list=True)
+    pstate = state.players.get(seat)
+    if pstate is None:
+        return []
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone)
+        if isinstance(z, list):
+            return z
+        new_list: list[str] = []
+        zones[zone] = new_list
+        return new_list
+    return []
 
 
 def _player_graveyard_cards(state: Any, seat: str) -> tuple[CardInstance, ...]:

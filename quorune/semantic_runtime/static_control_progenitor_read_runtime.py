@@ -190,7 +190,19 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_bd992ab6
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba8cda9 as _ensure_card_annotations_dict
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, dict):
+        return anns
+    if anns is None:
+        created: dict[str, Any] = {}
+        setattr(card, "annotations", created)
+        return created
+    if isinstance(anns, Mapping):
+        created = dict(anns)
+        setattr(card, "annotations", created)
+        return created
+    return {}
 
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event

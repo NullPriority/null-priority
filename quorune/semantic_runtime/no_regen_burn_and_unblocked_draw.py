@@ -20,9 +20,16 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
     shared_current_turn_sequence_fc903167 as _current_turn_sequence,
     shared_draw_one_card_dcb33937 as _draw_one_card,
-    shared_is_creature_on_battlefield_4c77e470 as _is_creature_on_battlefield,
     shared_logical_incarnation_613ac2d5 as _logical_incarnation,
 )
+
+
+def _is_creature_on_battlefield(host: Any, card: Any | None) -> bool:
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return False
+    eff = host._effective_card_data(card)
+    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
+    return "creature" in types
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 
 # ---------------------------------------------------------------------------

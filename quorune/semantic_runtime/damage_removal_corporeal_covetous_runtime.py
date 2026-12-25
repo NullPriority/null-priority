@@ -132,7 +132,16 @@ from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_ensure_stats_list_f601924e as _ensure_stats_list
 
 
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 
 

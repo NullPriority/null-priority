@@ -131,7 +131,15 @@ def _extract_x_value(mapping: Mapping[str, Any]) -> int:
     return 0
 
 
-from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
+
+
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
 
 
 def _apply_temp_pt_mod(

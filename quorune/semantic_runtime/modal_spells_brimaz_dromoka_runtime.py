@@ -238,7 +238,6 @@ def phyrexian_died_under_control_this_turn(
 from .semantic_runtime_helpers_02 import shared_card_by_ref_21aea180 as _card_by_ref
 from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
-    shared_creature_effective_power,
 )
 
 
@@ -251,11 +250,30 @@ def _stack_item_by_id(sink: Any, stack_id: str) -> Any | None:
 
 def _creature_effective_power(sink: Any, card: Any) -> int:
     """Compute a creature's current power including +1/+1 and -1/-1 counters."""
-    return shared_creature_effective_power(
-        sink, card,
-        record_for_fn=lambda h, c: _lookup_card_record(h.card_db, c) if getattr(h, "card_db", None) is not None else None,
-        min_zero=True,
-    )
+    if card is None:
+        return 0
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None and getattr(sink, "card_db", None) is not None:
+        rec = _lookup_card_record(sink.card_db, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return max(0, base)
 
 
 def _apply_damage_to_creature(sink: Any, target: Any, amount: int) -> None:

@@ -154,7 +154,45 @@ def _move_card_to_battlefield_under_controller(
     return True
 
 
-from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
+from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3
+from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812
+
+def _effective_power_raw(host_or_query: Any, card: Any) -> int:
+    """Compute a creature's effective power without applying Serene Master swaps."""
+    if shared_on_battlefield_b40dc9a3(card):
+        query_fn = getattr(host_or_query, "_public_object_query_result", None)
+        if callable(query_fn):
+            try:
+                row = query_fn(card, _maximum_layer=None)
+                eff_p = getattr(row, "effective_power", None)
+                if eff_p is not None:
+                    return int(eff_p)
+            except Exception:
+                pass
+    raw = getattr(card, "power", None)
+    if raw is None:
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, Mapping):
+            raw = annotations.get("power")
+    if raw is None:
+        rec = shared_lookup_card_record_f7917812(host_or_query, card)
+        if rec is not None:
+            raw = getattr(rec, "power", None)
+    if raw is None:
+        base = 0
+    elif isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    else:
+        s = str(raw).strip()
+        base = int(s) if s.lstrip("-").isdigit() else 0
+    counters = getattr(card, "counters", None)
+    plus = 0
+    minus = 0
+    if isinstance(counters, Mapping):
+        plus = int(counters.get("+1/+1", 0) or 0)
+        minus = int(counters.get("-1/-1", 0) or 0)
+    return base + plus - minus
+
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 

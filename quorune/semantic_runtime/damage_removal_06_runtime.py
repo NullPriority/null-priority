@@ -32,9 +32,6 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .zone_move_intent import shared_move_card_to_owner_hand
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
-from .semantic_runtime_helpers_09 import (
-    shared_card_has_type,
-)
 
 
 # === p2_b5_03_runtime ===
@@ -806,10 +803,14 @@ P2_B5_26_OPS: frozenset[str] = frozenset(
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(
-        host_or_query, card, card_type, type_line_fn=_card_type_line,
-        check_is_flag=True,
-    )
+    if card is None:
+        return False
+    target = card_type.lower()
+    tl = _card_type_line(host_or_query, card)
+    if tl and target in type_parts(tl)[0]:
+        return True
+    ann = getattr(card, "annotations", None)
+    return bool(isinstance(ann, Mapping) and ann.get(f"is_{target}") is True)
 
 
 

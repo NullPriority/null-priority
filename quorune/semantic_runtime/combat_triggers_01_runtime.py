@@ -26,7 +26,6 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
 from .semantic_runtime_helpers_01 import shared_log_event_01936d56 as _log_event
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 
 # === p2_b1_w06_runtime ===
@@ -256,10 +255,22 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_keywords(host: Any, card: Any) -> set[str]:
-    return shared_card_keywords_query(
-        host, card, sources=("eff", "ann"), ann_keys=(), ann_copy_overrides=True,
-        case="casefold", return_type="set",
-    )
+    if card is None:
+        return set()
+    out: list[str] = []
+    fn = getattr(host, "_effective_card_data", None)
+    if callable(fn):
+        try:
+            data = fn(card)
+            kws = data.get("keywords") if isinstance(data, Mapping) else None
+            if isinstance(kws, (list, tuple, set, frozenset)):
+                return {str(k).strip().casefold() for k in kws if k}
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and isinstance((ov := ann.get("copy_overrides")), Mapping) and "keywords" in ov:
+        return {str(k).strip().casefold() for k in (ov.get("keywords") or ()) if k}
+    return set(out)
 
 
 def _card_is_creature(host: Any, card: Any) -> bool:

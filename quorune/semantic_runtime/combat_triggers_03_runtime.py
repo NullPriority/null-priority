@@ -39,7 +39,6 @@ from .semantic_runtime_helpers_02 import shared_move_card_276ac44c as _move_card
 from .semantic_runtime_helpers_03 import shared_draw_one_card_e484da44 as _draw_one_card
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
-from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .semantic_runtime_helpers_10 import shared_legal_hand_cards
 
 
@@ -632,11 +631,28 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _has_keyword(host_or_query: Any, card: Any, keyword: str) -> bool:
-    return shared_card_has_keyword(
-        host_or_query, card, keyword, sources=("ann", "card", "rec"),
-        record_for_fn=_lookup_card_record, ann_keys=("keywords", "granted_keywords"),
-        check_ann_self_flag=True, check_ann_has_flag=True, flag_strict_true=True,
-    )
+    if card is None:
+        return False
+    target = str(keyword).strip().lower()
+    if not target:
+        return False
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if ann.get(target) is True or ann.get(f"has_{target}") is True:
+            return True
+        for key in ("keywords", "granted_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in vals):
+                return True
+    raw = getattr(card, "keywords", None)
+    if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in raw):
+        return True
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if isinstance(rk, (list, tuple, set, frozenset)) and any(str(k).strip().lower() == target for k in rk):
+            return True
+    return False
 
 
 

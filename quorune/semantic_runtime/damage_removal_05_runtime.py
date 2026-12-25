@@ -49,9 +49,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_legal_battlefield_creature_by_fn,
     shared_player_zone_matching_refs_sorted,
 )
-from .semantic_runtime_helpers_09 import (
-    shared_card_has_type,
-)
+from ..characteristic_evaluation import type_parts
 
 
 # === p2_b4_14_runtime ===
@@ -695,10 +693,10 @@ P2_B5_25_OPS: frozenset[str] = frozenset(
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(
-        host_or_query, card, card_type, effective_data_fn=_effective_card_data,
-        lowercase=False,
-    )
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and card_type in type_parts(tl)[0]
 
 
 def _card_is_creature(host_or_query: Any, card: Any) -> bool:

@@ -28,7 +28,6 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
 from .semantic_runtime_helpers_05 import (
     shared_card_types_casefold_frozen,
-    shared_is_card_in_player_graveyard,
 )
 
 # ---------------------------------------------------------------------------
@@ -150,7 +149,11 @@ def _is_card_in_player_graveyard(
     card: Any,
     owner: str,
 ) -> bool:
-    return shared_is_card_in_player_graveyard(host_or_query, card, owner, card_owner_fn=_card_owner, in_graveyard_fn=_in_graveyard)
+    if card is None or not owner:
+        return False
+    if _card_owner(card) != owner:
+        return False
+    return _in_graveyard(card)
 
 
 def _parse_power_value(raw: Any) -> int:

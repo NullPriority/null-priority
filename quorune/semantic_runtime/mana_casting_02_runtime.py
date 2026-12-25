@@ -18,7 +18,6 @@ from .intents import IntentPlan, WinGameIntent
 from ..characteristic_evaluation import type_parts
 from .intents import IntentPlan
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
-from .semantic_runtime_helpers_05 import shared_validate_tap_replicate_fact
 
 
 # === p2_b1_25_runtime ===
@@ -972,7 +971,31 @@ def pay_exterminate_replicate_cost(
 
 def validate_exterminate_replicate_fact(fact: Any) -> dict[str, Any]:
     """Validate an Exterminate! replicate payment fact mapping."""
-    return shared_validate_tap_replicate_fact(fact, label="Exterminate!", kind="tap_untapped_dalek")
+    if not isinstance(fact, Mapping):
+        raise ValueError("Exterminate! replicate fact must be a mapping")
+    if fact.get("schema_version") != 1 or fact.get("kind") != "tap_untapped_dalek":
+        raise ValueError("Exterminate! replicate fact schema or kind mismatch")
+    count = fact.get("count")
+    if type(count) is not int or count < 0:
+        raise ValueError("Exterminate! replicate count must be a non-negative integer")
+    tapped_oids = tuple(fact.get("tapped_object_ids") or ())
+    tapped_refs = tuple(fact.get("tapped_refs") or ())
+    tapped_logical_ids = tuple(fact.get("tapped_logical_ids") or ())
+    if (
+        len(tapped_oids) != count
+        or len(tapped_refs) != count
+        or len(tapped_logical_ids) != count
+        or len(set(tapped_oids)) != count
+    ):
+        raise ValueError("Exterminate! replicate tapped identities do not match count")
+    return {
+        "schema_version": 1,
+        "kind": "tap_untapped_dalek",
+        "count": count,
+        "tapped_object_ids": tapped_oids,
+        "tapped_refs": tapped_refs,
+        "tapped_logical_ids": tapped_logical_ids,
+    }
 
 
 def exterminate_replicate_trigger_items(

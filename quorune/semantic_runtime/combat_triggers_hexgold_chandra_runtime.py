@@ -21,7 +21,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_record_for
 from ..target_predicates import battlefield_creature_refs_from_cards
 from ..characteristic_evaluation import effective_type_line, type_parts
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -94,7 +94,7 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:
-    return shared_is_battlefield_creature(
+    return is_battlefield_creature(
         host_or_query,
         card,
         is_creature_fn=_is_creature_card,

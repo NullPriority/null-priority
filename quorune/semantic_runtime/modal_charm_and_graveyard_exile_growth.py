@@ -22,8 +22,16 @@ from .semantic_runtime_helpers_01 import (
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
-    shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations,
 )
+
+
+def _ensure_card_annotations(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from ..object_query import is_battlefield_creature
 

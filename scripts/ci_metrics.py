@@ -21,6 +21,18 @@ def _duration(start: str | None, end: str | None) -> float | None:
     return round((completed - started).total_seconds(), 3)
 
 
+if __package__:
+    from scripts.tooling_io import read_json, write_json
+else:
+    from pathlib import Path as _ToolingPath
+    import sys as _tooling_sys
+
+    _tooling_dir = str(_ToolingPath(__file__).resolve().parent)
+    if _tooling_dir not in _tooling_sys.path:
+        _tooling_sys.path.insert(0, _tooling_dir)
+    from tooling_io import read_json, write_json  # type: ignore[no-redef]
+
+
 def _step_rows(job: Mapping[str, Any]) -> list[dict[str, Any]]:
     steps = job.get("steps") or []
     if not isinstance(steps, Sequence):
@@ -188,7 +200,7 @@ def load_browser_reports(directory: Path | None) -> list[tuple[str, dict]]:
     reports: list[tuple[str, dict]] = []
     for path in sorted(directory.rglob("playwright-*.json")):
         group = path.stem.removeprefix("playwright-")
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Playwright report {path} must be an object")
         reports.append((group, document))
@@ -224,7 +236,7 @@ def load_windows_reports(directory: Path | None) -> list[dict]:
             "main-broad-python-windows-",
         ),
     ):
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Windows report {path} must be an object")
         if document.get("type") not in {
@@ -247,7 +259,7 @@ def load_python_reports(directory: Path | None) -> list[dict]:
             "main-broad-python-ubuntu-",
         ),
     ):
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = read_json(path)
         if not isinstance(document, dict):
             raise ValueError(f"Python report {path} must be an object")
         if document.get("type") not in {
@@ -632,8 +644,8 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--summary")
     args = parser.parse_args()
-    run = json.loads(Path(args.run_json).read_text(encoding="utf-8"))
-    jobs = json.loads(Path(args.jobs_json).read_text(encoding="utf-8"))
+    run = read_json(args.run_json)
+    jobs = read_json(args.jobs_json)
     reports = load_browser_reports(
         Path(args.browser_report_dir) if args.browser_report_dir else None
     )
@@ -650,11 +662,7 @@ def main() -> int:
         windows_reports,
         python_reports,
     )
-    Path(args.output).write_text(
-        json.dumps(metrics, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_json(args.output, metrics, indent=2, sort_keys=True, mkdir=False)
     if args.summary:
         with Path(args.summary).open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(markdown(metrics))

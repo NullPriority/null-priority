@@ -28,10 +28,7 @@ from .context import (
     shared_resolve_state_cards,
     shared_resolve_state_player,
 )
-from .semantic_runtime_helpers_06 import (
-    shared_card_has_keyword,
-    shared_card_power_query,
-)
+from .semantic_runtime_helpers_06 import shared_card_power_query
 
 if TYPE_CHECKING:
     from ..rules.casting.additional_tap_costs import TeamworkDeclaration
@@ -162,10 +159,8 @@ def _is_targetable_by_hulk_smash(
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:
     if "indestructible" in _card_keywords(host_or_query, card):
         return True
-    return shared_card_has_keyword(
-        host_or_query, card, "indestructible", sources=("ann",), ann_keys=(),
-        check_ann_self_flag=True, flag_strict_true=True,
-    )
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and ann.get("indestructible") is True
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:

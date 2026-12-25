@@ -5,7 +5,7 @@ Bundles: p2_b1_w05_runtime, p2_b5_09_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..rules.p2_b1_w05 import (
     MOTHERLODE_ATTACK_RUNTIME_DEPS,
@@ -42,7 +42,6 @@ from .semantic_runtime_helpers_02 import shared_ensure_counters_e15ad74f as _ens
 from .semantic_runtime_helpers_02 import shared_graveyard_to_battlefield_zone_move_intent
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .event_logging import log_event_with_defaults
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 
 # === p2_b1_w05_runtime ===
@@ -692,12 +691,27 @@ P2_B5_09_OPS: frozenset[str] = frozenset(
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> set[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("card", "ann", "rec"), record_for_fn=_lookup_card_record,
-        card_attrs=("keywords", "temporary_keywords"),
-        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
-        ann_mapping_keys=True, return_type="set",
-    )
+    if card is None:
+        return set()
+    out: list[str] = []
+    for attr in ("keywords", "temporary_keywords"):
+        raw = getattr(card, attr, None)
+        if raw is not None and not isinstance(raw, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+                out.extend(str(k).strip().lower() for k in vals if k)
+            elif isinstance(vals, Mapping):
+                out.extend(str(k).strip().lower() for k in vals.keys() if k)
+    rec = _lookup_card_record(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().lower() for k in rk if k)
+    return set(out)
 
 
 def _is_targetable_by_shields_up(

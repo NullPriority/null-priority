@@ -447,30 +447,6 @@ def shared_parse_int_or_none(value: Any) -> int | None:
     return None
 
 
-def shared_apply_damage_to_permanent(
-    host_or_query: Any,
-    card: Any,
-    amount: int,
-    *,
-    card_type_parts_fn: Callable[[Any, Any], tuple[Any, Any, Any]],
-) -> None:
-    """Apply ``amount`` damage to a creature (marked damage) or planeswalker (loyalty)."""
-    if amount <= 0:
-        return
-    types, _subtypes, _supertypes = card_type_parts_fn(host_or_query, card)
-    if "creature" in types:
-        current = getattr(card, "marked_damage", 0)
-        if not isinstance(current, int) or isinstance(current, bool):
-            current = 0
-        card.marked_damage = current + amount
-    if "planeswalker" in types:
-        counters = getattr(card, "counters", None)
-        if isinstance(counters, dict):
-            loyalty = counters.get("loyalty", 0)
-            if isinstance(loyalty, int) and not isinstance(loyalty, bool):
-                counters["loyalty"] = max(0, loyalty - amount)
-
-
 def shared_effective_type_line(
     host_or_query: Any,
     card: Any,
@@ -534,22 +510,6 @@ def shared_is_land_controlled_by(
     return "land" in types
 
 
-def shared_iter_player_riders(state: Any, stats_key: str) -> list[Mapping[str, Any]]:
-    """Collect mapping entries stored under ``player.stats[stats_key]`` across all players."""
-    riders: list[Mapping[str, Any]] = []
-    players = getattr(state, "players", None) or {}
-    for pstate in players.values():
-        stats = getattr(pstate, "stats", None)
-        if not isinstance(stats, Mapping):
-            continue
-        bucket = stats.get(stats_key)
-        if isinstance(bucket, list):
-            for entry in bucket:
-                if isinstance(entry, Mapping):
-                    riders.append(entry)
-    return riders
-
-
 def shared_next_state_seq(state: Any, attr: str) -> int:
     """Increment and return a per-state integer sequence stored under ``attr``."""
     seq = int(getattr(state, attr, 0) or 0) + 1
@@ -587,40 +547,6 @@ def shared_require_source_identity_for_item(
     if type(logical) is not str or not logical:
         raise ValueError(f"{label} trigger requires a source logical identity")
     return source_oid, logical, str(ref)
-
-
-def shared_validate_tap_replicate_fact(
-    fact: Any,
-    *,
-    label: str,
-    kind: str,
-) -> dict[str, Any]:
-    """Validate a tap-untapped-permanent replicate payment fact mapping."""
-    if not isinstance(fact, Mapping):
-        raise ValueError(f"{label} replicate fact must be a mapping")
-    if fact.get("schema_version") != 1 or fact.get("kind") != kind:
-        raise ValueError(f"{label} replicate fact schema or kind mismatch")
-    count = fact.get("count")
-    if type(count) is not int or count < 0:
-        raise ValueError(f"{label} replicate count must be a non-negative integer")
-    tapped_oids = tuple(fact.get("tapped_object_ids") or ())
-    tapped_refs = tuple(fact.get("tapped_refs") or ())
-    tapped_logical_ids = tuple(fact.get("tapped_logical_ids") or ())
-    if (
-        len(tapped_oids) != count
-        or len(tapped_refs) != count
-        or len(tapped_logical_ids) != count
-        or len(set(tapped_oids)) != count
-    ):
-        raise ValueError(f"{label} replicate tapped identities do not match count")
-    return {
-        "schema_version": 1,
-        "kind": kind,
-        "count": count,
-        "tapped_object_ids": tapped_oids,
-        "tapped_refs": tapped_refs,
-        "tapped_logical_ids": tapped_logical_ids,
-    }
 
 
 def shared_resolve_target_ref_from_effect_or_item(
@@ -833,26 +759,6 @@ def shared_is_legal_battlefield_creature_by_fn(
     return card_is_creature_fn(sink, card)
 
 
-def shared_can_pay_generic_mana(
-    host_or_query: Any,
-    seat: str,
-    amount: int,
-    *,
-    resolve_state_fn: Callable[[Any], Any],
-) -> bool:
-    """Return True if ``seat`` currently has at least ``amount`` spendable mana in pool."""
-    if amount <= 0:
-        return True
-    state = resolve_state_fn(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..util import normalize_mana_bundle, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    return spendable_total(pool) >= amount
-
-
 def shared_legal_opponent_seats_sorted(
     host_or_query: Any,
     controller: str,
@@ -906,22 +812,6 @@ def shared_is_graveyard_creature_owned_by(
     if card_owner_fn(card) != owner:
         return False
     return is_creature_card_fn(host_or_query, card)
-
-
-def shared_is_card_in_player_graveyard(
-    host_or_query: Any,
-    card: Any,
-    owner: str,
-    *,
-    card_owner_fn: Callable[[Any], Any],
-    in_graveyard_fn: Callable[[Any], bool],
-) -> bool:
-    """Return True iff ``card`` is owned by ``owner`` and in the graveyard."""
-    if card is None or not owner:
-        return False
-    if card_owner_fn(card) != owner:
-        return False
-    return in_graveyard_fn(card)
 
 
 def shared_card_record_for(

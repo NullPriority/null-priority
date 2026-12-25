@@ -23,7 +23,6 @@ def _card_by_ref(host: Any, ref: str) -> Any | None:
         (card for card in host.state.cards.values() if card.ref == ref),
         None,
     )
-from .semantic_runtime_helpers_06 import shared_card_has_keyword
 from .event_logging import emit_log_event
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
@@ -607,12 +606,28 @@ def _is_nonland_permanent(card: Any, host: Any | None = None) -> bool:
 
 
 def _is_indestructible(card: Any, host: Any | None = None) -> bool:
-    return shared_card_has_keyword(
-        host, card, "indestructible", sources=("chars_of", "card", "ann"),
-        card_attrs=("keywords", "temporary_keywords"),
-        ann_keys=("keywords", "granted_keywords", "temporary_keywords"),
-        check_ann_self_flag=True, flag_strict_true=False, case="casefold",
-    )
+    if card is None:
+        return False
+    target = "indestructible"
+    if host is not None and callable(fn := getattr(host, "characteristics_of", None)):
+        try:
+            if any(str(k).strip().casefold() == target for k in (getattr(fn(card), "keywords", ()) or ())):
+                return True
+        except Exception:
+            pass
+    for attr in ("keywords", "temporary_keywords"):
+        raw = getattr(card, attr, None)
+        if isinstance(raw, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in raw):
+            return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if bool(ann.get(target)):
+            return True
+        for key in ("keywords", "granted_keywords", "temporary_keywords"):
+            vals = ann.get(key)
+            if isinstance(vals, (list, tuple, set, frozenset)) and any(str(k).strip().casefold() == target for k in vals):
+                return True
+    return False
 
 
 def _has_changeling(card: Any, host: Any | None = None) -> bool:

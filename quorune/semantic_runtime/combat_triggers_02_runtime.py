@@ -19,7 +19,6 @@ from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2 as 
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from ..target_predicates import battlefield_creature_refs_from_zone
-from .semantic_runtime_helpers_09 import shared_card_has_type
 from ..object_query import is_battlefield_creature
 from .semantic_runtime_helpers_10 import shared_numeric_power
 
@@ -829,7 +828,10 @@ P2_B5_35_OPS: frozenset[str] = frozenset(
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    return shared_card_has_type(host_or_query, card, card_type, effective_data_fn=_effective_card_data)
+    if card is None:
+        return False
+    tl = str(_effective_card_data(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    return bool(tl) and card_type.lower() in type_parts(tl)[0]
 
 
 def _card_has_subtype(host_or_query: Any, card: Any, subtype: str) -> bool:

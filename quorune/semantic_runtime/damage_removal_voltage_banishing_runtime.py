@@ -144,7 +144,16 @@ def _move_card_to_graveyard(sink: Any, card: Any, actor: str) -> None:
     )
 
 
-from .semantic_runtime_helpers_02 import shared_next_token_object_id_02d20422 as _next_token_object_id
+
+
+def _next_token_object_id(state: Any, prefix: str) -> str:
+    cards = getattr(state, "cards", None) or {}
+    idx = 1
+    while f"{prefix}_{idx}" in cards:
+        idx += 1
+    return f"{prefix}_{idx}"
+
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

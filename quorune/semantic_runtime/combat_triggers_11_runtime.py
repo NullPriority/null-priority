@@ -20,7 +20,17 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
 from .semantic_runtime_helpers_03 import shared_card_by_object_id_or_ref_457fd0d8 as _card_by_object_id_or_ref
-from .semantic_runtime_helpers_02 import shared_ensure_card_annotations_dict_ce18c6ba as _ensure_card_annotations_dict
+
+
+def _ensure_card_annotations_dict(card: Any) -> dict[str, Any]:
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, dict):
+        return ann
+    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
+    card.annotations = new_ann
+    return new_ann
+
+
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_03 import shared_build_teamwork_declaration_explicit
 from .semantic_runtime_helpers_06 import shared_card_power_query

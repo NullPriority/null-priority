@@ -21,9 +21,6 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_10 import (
-    shared_top_library_card,
-)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -239,11 +236,23 @@ def _library_zone_list(state: Any, seat: str) -> list[str] | None:
 
 def _top_library_card(state: Any, seat: str) -> Any | None:
     """Return the top card of ``seat``'s library without moving it."""
-    return shared_top_library_card(
-        state, seat, library_zone_fn=_library_zone_list,
-        card_lookup_fn=_card_by_object_id_or_ref,
-        state_cards_fallback=True, card_owner_fn=_card_owner, lowercase_zone=True,
-    )
+    if state is None:
+        return None
+    cards = getattr(state, "cards", None) or {}
+    lib = _library_zone_list(state, seat)
+    if lib is not None:
+        if not lib:
+            return None
+        return _card_by_object_id_or_ref(state, str(lib[0]))
+    lib_cards = [
+        c
+        for c in cards.values()
+        if str(getattr(c, "zone", "") or "").lower() == "library"
+        and _card_owner(c) == seat
+    ]
+    if not lib_cards:
+        return None
+    return lib_cards[0]
 
 
 def _place_revealed_card(state: Any, seat: str, card: Any, placement: str) -> str:

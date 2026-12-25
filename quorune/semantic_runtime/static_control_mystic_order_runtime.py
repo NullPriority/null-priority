@@ -113,7 +113,17 @@ from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 
 
-from .semantic_runtime_helpers_03 import shared_is_creature_card_50acf67b as _is_creature_card
+from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
+
+def _is_creature_card(host_or_query: Any, card: Any) -> bool:
+    tl = shared_card_type_line_1c3f39db(host_or_query, card)
+    if tl and "creature" in type_parts(tl)[0]:
+        return True
+    anns = getattr(card, "annotations", None)
+    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
+        return True
+    return False
+
 
 
 def _is_planeswalker_card(host_or_query: Any, card: Any) -> bool:

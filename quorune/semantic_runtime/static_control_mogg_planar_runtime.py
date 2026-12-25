@@ -23,7 +23,6 @@ from typing import Any, Mapping
 
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .context import SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from ..object_query import is_battlefield_creature
 
 # ---------------------------------------------------------------------------
@@ -163,10 +162,20 @@ def _deterministic_flip_coin(
 
 def legal_opponent_creature_refs(host: Any, actor: str) -> tuple[str, ...]:
     """Return sorted refs of all creatures on the battlefield controlled by opponents of ``actor``."""
-    return shared_legal_opponent_creature_refs(
-        host, actor, is_creature_fn=_is_creature_on_battlefield,
-        require_nonempty_ctrl=False,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in host.state.cards.values():
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if not _is_creature_on_battlefield(host, card):
+            continue
+        if getattr(card, "controller", None) == actor:
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def legal_all_creature_refs(host: Any) -> tuple[str, ...]:

@@ -134,7 +134,33 @@ def _ensure_stats_list(pstate: Any, key: str) -> list[dict[str, Any]]:
     return shared_ensure_stats_list(pstate, key)
 
 
-from .semantic_runtime_helpers_03 import shared_log_event_6423e7b1 as _log_event
+from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _log_event(
+    sink: Any,
+    actor: str,
+    code: str,
+    summary: str,
+    details: dict[str, Any],
+) -> None:
+    if hasattr(sink, "_log"):
+        sink._log(actor, code, summary, dict(details))
+        return
+    state = shared_resolve_state_87928090(sink)
+    events = getattr(state, "events", None)
+    if isinstance(events, list):
+        from ..entity_models import Event
+
+        events.append(
+            Event(
+                code=code,
+                summary=summary,
+                details=dict(details),
+                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
+            )
+        )
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 

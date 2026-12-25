@@ -924,7 +924,6 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 from .semantic_runtime_helpers_04 import shared_card_types_via_type_line
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_09 import shared_effective_int_stat_with_riders
 from ..object_query import is_battlefield_creature
 
 
@@ -976,12 +975,49 @@ def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:
 
 def _effective_int_stat(host_or_query: Any, card: Any, stat: str) -> int:
     """Compute effective power/toughness including counters and Layer 7c deltas."""
-    return shared_effective_int_stat_with_riders(
-        host_or_query, card, stat,
-        record_for_fn=_card_record_for,
-        resolve_state_fn=_resolve_state,
-        current_turn_fn=_current_turn_sequence,
-    )
+    base: int | None = None
+    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
+    oid = str(getattr(card, "object_id", "") or "")
+    if callable(eff_fn) and oid:
+        try:
+            val = eff_fn(oid)
+            if isinstance(val, int) and not isinstance(val, bool):
+                return val
+        except Exception:
+            base = None
+    if base is None:
+        for src in (card, getattr(card, "annotations", None), _card_record_for(host_or_query, card)):
+            if src is None:
+                continue
+            raw = src.get(stat) if isinstance(src, Mapping) else getattr(src, stat, None)
+            if isinstance(raw, int) and not isinstance(raw, bool):
+                base = raw
+                break
+            if isinstance(raw, str) and raw.lstrip("-").isdigit():
+                base = int(raw)
+                break
+    counters = getattr(card, "counters", None) or {}
+    cnet = 0
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        cnet = (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    total = (base if base is not None else 0) + cnet
+    state = _resolve_state(host_or_query)
+    state_ann = getattr(state, "annotations", None)
+    if isinstance(state_ann, list):
+        cur_turn = _current_turn_sequence(host_or_query)
+        target_ref = str(getattr(card, "ref", "") or "")
+        delta_key = f"{stat}_delta"
+        for entry in state_ann:
+            if not isinstance(entry, Mapping) or entry.get("target_ref") != target_ref:
+                continue
+            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
+                continue
+            d = entry.get(delta_key)
+            if isinstance(d, int) and not isinstance(d, bool):
+                total += d
+    return total
 
 
 

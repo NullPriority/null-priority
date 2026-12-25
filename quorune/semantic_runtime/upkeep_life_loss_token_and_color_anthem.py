@@ -20,7 +20,6 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_06 import shared_card_colors_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -159,15 +158,25 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
     """Return uppercase MTG color letters for ``card`` at the current moment."""
-    found = shared_card_colors_query(
-        host_or_query, card, sources=("card", "ann"), mode="union",
-        check_color_override=True,
-    )
+    if card is None:
+        return frozenset()
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and isinstance((ov := ann.get("color_override")), (list, tuple, set, frozenset)):
+        found = frozenset(n for item in ov if (n := str(item).strip().upper()))
+    else:
+        collected: list[Any] = []
+        cc = getattr(card, "colors", None)
+        if isinstance(cc, (list, tuple, set, frozenset)):
+            collected.extend(cc)
+        if isinstance(ann, Mapping) and isinstance((ac := ann.get("colors")), (list, tuple, set, frozenset)):
+            collected.extend(ac)
+        found = frozenset(n for item in collected if (n := str(item).strip().upper())) if collected else frozenset()
     if found:
         return found
-    return shared_card_colors_query(
-        host_or_query, card, sources=("rec",), mode="union", record_for_fn=_card_record_for,
-    )
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None and isinstance((rc := getattr(rec, "colors", None)), (list, tuple, set, frozenset)):
+        return frozenset(n for item in rc if (n := str(item).strip().upper()))
+    return frozenset()
 
 
 def _is_white_creature(host_or_query: Any, card: Any) -> bool:

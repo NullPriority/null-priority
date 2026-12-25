@@ -92,7 +92,27 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf as _car
 from .semantic_runtime_helpers_03 import shared_card_types_2a1d806a as _card_types
 
 
-from .semantic_runtime_helpers_02 import shared_card_mana_value_22d210e8 as _card_mana_value
+
+
+from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
+def _card_mana_value(host_or_query: Any, card: Any) -> float | None:
+    for attr in ("mana_value", "cmc"):
+        val = getattr(card, attr, None)
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return float(val)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        for key in ("mana_value", "cmc"):
+            val = ann.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    rec = shared_card_record_for_371592cf(host_or_query, card)
+    if rec is not None:
+        for attr in ("mana_value", "cmc"):
+            val = getattr(rec, attr, None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+    return None
 
 
 def _card_keywords_lower(host_or_query: Any, card: Any) -> set[str]:

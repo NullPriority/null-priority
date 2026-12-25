@@ -24,7 +24,6 @@ import re
 from typing import Any
 
 from ..entity_models import CardInstance
-from .semantic_runtime_helpers_09 import shared_effective_card_data_query
 
 SURVEILLED_GRAVEYARD_PLAY_CAPABILITY = "static.graveyard.play_cast_surveilled_this_turn_pay_life"
 SURVEILLED_GRAVEYARD_PLAY_STATS_FIELD = "surveilled_graveyard_entries"
@@ -82,7 +81,24 @@ def _is_land_type_line(type_line: str) -> bool:
 
 
 def _effective_card_data(host: Any, card: CardInstance | Any) -> Mapping[str, Any]:
-    return shared_effective_card_data_query(host, card, minimal=True)
+    getter = getattr(host, "_effective_card_data", None)
+    if callable(getter):
+        data = getter(card)
+        if isinstance(data, Mapping):
+            return dict(data)
+    if hasattr(host, "card_record"):
+        rec = host.card_record(card)
+        if rec is not None:
+            return {
+                "name": getattr(rec, "name", ""),
+                "mana_cost": getattr(rec, "mana_cost", "") or "",
+                "type_line": getattr(rec, "type_line", "") or "",
+            }
+    return {
+        "name": getattr(card, "name", ""),
+        "mana_cost": getattr(card, "mana_cost", "") or "",
+        "type_line": getattr(card, "type_line", "") or "",
+    }
 
 
 @dataclass(frozen=True, slots=True)

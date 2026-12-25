@@ -6,7 +6,7 @@ creature has a +1/+1 counter on it as it resolves).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError, shared_bind_controller_source
@@ -19,10 +19,6 @@ from .semantic_runtime_helpers_01 import (
 )
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
-)
-from .semantic_runtime_helpers_06 import (
-    shared_card_colors_query,
-    shared_card_keywords_query,
 )
 
 # ---------------------------------------------------------------------------
@@ -115,17 +111,40 @@ from .semantic_runtime_helpers_03 import shared_card_type_parts_lower_frozen as 
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("rec", "card", "ann"), record_for_fn=_card_record_for,
-        card_attrs=("temporary_keywords",), ann_keys=("keywords",), case="casefold",
-    )
+    if card is None:
+        return frozenset()
+    out: list[str] = []
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rk = getattr(rec, "keywords", None)
+        if rk is not None and not isinstance(rk, (str, bytes)):
+            out.extend(str(k).strip().casefold() for k in rk if k)
+    raw = getattr(card, "temporary_keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().casefold() for k in raw if k)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().casefold() for k in vals if k)
+    return frozenset(out)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_query(
-        host_or_query, card, sources=("rec", "ann"), mode="union",
-        record_for_fn=_card_record_for, case="casefold",
-    )
+    if card is None:
+        return frozenset()
+    collected: list[Any] = []
+    rec = _card_record_for(host_or_query, card)
+    if rec is not None:
+        rc = getattr(rec, "colors", None)
+        if isinstance(rc, (list, tuple, set, frozenset)):
+            collected.extend(rc)
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        ac = ann.get("colors")
+        if isinstance(ac, (list, tuple, set, frozenset)):
+            collected.extend(ac)
+    return frozenset(n for item in collected if (n := str(item).strip().casefold()))
 
 
 def _card_annotations(card: Any) -> Mapping[str, Any]:

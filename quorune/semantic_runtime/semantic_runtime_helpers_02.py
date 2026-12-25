@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from ..characteristic_evaluation import type_parts
-from ..rules.p2_common import apnap_order
 from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a
 from .semantic_runtime_helpers_01 import shared_card_db_b94565c3
 from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
@@ -15,7 +14,6 @@ from .semantic_runtime_helpers_01 import shared_card_record_for_53d234fe
 from .semantic_runtime_helpers_01 import shared_card_record_for_cd29ebf8
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d
 from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7
-from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1
 from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_789c30e6
 from .semantic_runtime_helpers_01 import shared_lookup_card_record_21d55f0a
@@ -50,18 +48,6 @@ def shared_ensure_stats_list_f601924e(player_state: Any, key: str) -> list[dict[
     return shared_ensure_stats_list_789c30e6(player_state, key)
 
 
-def shared_get_player_stats_5cb5fe5f(state: Any, seat: str) -> dict[str, Any] | None:
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(seat)
-    if pstate is None:
-        return None
-    stats = getattr(pstate, "stats", None)
-    if not isinstance(stats, dict):
-        stats = {}
-        pstate.stats = stats
-    return stats
-
-
 def shared_in_graveyard_4c762151(card: Any) -> bool:
     return str(getattr(card, "zone", "") or "").lower() == "graveyard"
 
@@ -91,26 +77,8 @@ def shared_card_owner_2134a8d8(card: Any) -> str:
     return str(getattr(card, "owner", None) or getattr(card, "controller", None) or "")
 
 
-def shared_active_opponent_order_319cf913(host: Any, caster: str) -> tuple[str, ...]:
-    seats = tuple(host.state.turn_order)
-    if caster not in seats:
-        raise ValueError(f"Caster {caster!r} is not in turn order")
-    ordered = apnap_order(seats, caster)
-    active = set(host.active_seats)
-    return tuple(seat for seat in ordered if seat != caster and seat in active)
-
-
 def shared_card_owner_fb9a405c(card: Any) -> str:
     return str(getattr(card, "owner", None) or getattr(card, "controller", "") or "")
-
-
-def shared_ensure_card_annotations_dict_ce18c6ba(card: Any) -> dict[str, Any]:
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, dict):
-        return ann
-    new_ann = dict(ann) if isinstance(ann, Mapping) else {}
-    card.annotations = new_ann
-    return new_ann
 
 
 def shared_ensure_counters_dict_7ffcf549(card: Any) -> dict[str, int]:
@@ -167,23 +135,7 @@ def shared_ensure_counters_e15ad74f(card: Any) -> dict[str, int]:
     return counters
 
 
-def shared_ensure_counters_dict_f50d16b0(card: Any) -> dict[str, int]:
-    counters = getattr(card, "counters", None)
-    if not isinstance(counters, dict):
-        counters = dict(counters or {})
-        card.counters = counters
-    return counters
-
-
 shared_ensure_counters_dict_a7ebb22b = shared_ensure_counters_e15ad74f
-
-
-def shared_is_creature_on_battlefield_4c77e470(host: Any, card: Any | None) -> bool:
-    if card is None or card.zone != "battlefield" or card.phased_out:
-        return False
-    eff = host._effective_card_data(card)
-    types, _, _ = host._type_parts(str(eff.get("type_line") or ""))
-    return "creature" in types
 
 
 def shared_logical_incarnation_613ac2d5(card: Any) -> str:
@@ -194,23 +146,8 @@ def shared_logical_incarnation_613ac2d5(card: Any) -> str:
     return str(oid) if oid is not None else ""
 
 
-def shared_next_token_object_id_02d20422(state: Any, prefix: str) -> str:
-    cards = getattr(state, "cards", None) or {}
-    idx = 1
-    while f"{prefix}_{idx}" in cards:
-        idx += 1
-    return f"{prefix}_{idx}"
-
-
 def shared_on_battlefield_19a2d8a1(card: Any) -> bool:
     return getattr(card, "zone", None) == "battlefield"
-
-
-def shared_find_card_by_ref_0d9f2447(state: Any, ref: str) -> Any | None:
-    for card in state.cards.values():
-        if getattr(card, "ref", None) == ref:
-            return card
-    return None
 
 
 def shared_find_resolving_stack_item_350a8a8c(sink: Any, stack_ref: str) -> Any | None:
@@ -732,26 +669,6 @@ def shared_card_record_b23eec89(host_or_query: Any, card: Any) -> Any | None:
     return None
 
 
-def shared_card_mana_value_22d210e8(host_or_query: Any, card: Any) -> float | None:
-    for attr in ("mana_value", "cmc"):
-        val = getattr(card, attr, None)
-        if isinstance(val, (int, float)) and not isinstance(val, bool):
-            return float(val)
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        for key in ("mana_value", "cmc"):
-            val = ann.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    rec = shared_card_record_for_371592cf(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            val = getattr(rec, attr, None)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                return float(val)
-    return None
-
-
 def shared_card_type_line_a6e0f76f(host_or_query: Any, card: Any) -> str:
     if card is None:
         return ""
@@ -809,36 +726,6 @@ def shared_card_type_line_e7000627(host_or_query: Any, card: Any) -> str:
         if isinstance(rec_tl, str) and rec_tl:
             return rec_tl
     return ""
-
-
-def shared_card_type_line_d4ecff37(host_or_query: Any, card: Any) -> str:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        ann_tl = annotations.get("type_line")
-        if isinstance(ann_tl, str) and ann_tl.strip():
-            return ann_tl
-    rec = shared_card_record_for_1d70c5ca(host_or_query, card)
-    if rec is not None:
-        rec_tl = getattr(rec, "type_line", None)
-        if isinstance(rec_tl, str) and rec_tl.strip():
-            return rec_tl
-    return ""
-
-
-def shared_game_seed_93ed2d1b(host_or_query: Any) -> int:
-    state = shared_resolve_state_87928090(host_or_query)
-    config = getattr(state, "config", None)
-    seed = getattr(config, "seed", 0)
-    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
-
-
-def shared_card_has_type_5b589095(host_or_query: Any, card: Any, card_type: str) -> bool:
-    if card is None:
-        return False
-    data = shared_effective_card_data_08a00de1(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return card_type.lower() in types
 
 
 def shared_bind_effect_player_and_source(

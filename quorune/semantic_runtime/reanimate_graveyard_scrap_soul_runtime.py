@@ -92,7 +92,19 @@ from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_02 import shared_card_record_b23eec89 as _card_record
 
 
-from .semantic_runtime_helpers_03 import shared_card_type_line_0bb50f46 as _card_type_line
+from .semantic_runtime_helpers_02 import shared_card_record_b23eec89
+
+def _card_type_line(host_or_query: Any, card: Any) -> str:
+    rec = shared_card_record_b23eec89(host_or_query, card)
+    if rec is not None:
+        tl = getattr(rec, "type_line", None)
+        if isinstance(tl, str) and tl:
+            return tl
+    tl = getattr(card, "type_line", None)
+    if isinstance(tl, str) and tl:
+        return tl
+    return ""
+
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
 
 
@@ -142,7 +154,15 @@ def _card_mana_value(host_or_query: Any, card: Any) -> int:
 from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by_ref
 
 
-from .semantic_runtime_helpers_03 import shared_card_by_object_id_3c16009b as _card_by_object_id
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+def _card_by_object_id(host_or_query: Any, object_id: str) -> Any | None:
+    if not object_id:
+        return None
+    state = shared_resolve_state_87928090(host_or_query)
+    cards = getattr(state, "cards", None) or {}
+    return cards.get(object_id)
+
 
 
 def _move_card(

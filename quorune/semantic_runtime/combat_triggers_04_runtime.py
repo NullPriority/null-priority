@@ -17,8 +17,6 @@ from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
-    shared_is_on_battlefield_in_state,
-    shared_creature_effective_power,
 )
 from .semantic_runtime_helpers_10 import shared_card_mana_value
 
@@ -687,7 +685,16 @@ def _is_in_zone(state: Any, card: Any, player_id: str, zone_name: str) -> bool:
 
 
 def _is_on_battlefield(state: Any, card: Any) -> bool:
-    return shared_is_on_battlefield_in_state(state, card, zone_is_sufficient=True, scan_all_players=True)
+    if card is None:
+        return False
+    if getattr(card, "zone", None) == "battlefield":
+        return True
+    oid = getattr(card, "object_id", None)
+    for player in (getattr(state, "players", None) or {}).values():
+        bf = player.zones.get("battlefield")
+        if bf is not None and oid in bf:
+            return True
+    return False
 
 
 def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
@@ -696,9 +703,37 @@ def _opponent_ids(state: Any, actor: str) -> tuple[str, ...]:
 
 
 def _card_power(host_or_sink: Any, card: Any) -> int:
-    return shared_creature_effective_power(
-        host_or_sink, card, use_effective_power=True, check_eff_attr=True,
-    )
+    if card is None:
+        return 0
+    ep_fn = getattr(host_or_sink, "effective_power", None)
+    if callable(ep_fn):
+        try:
+            val = ep_fn(card, _maximum_layer=None)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return int(val)
+        except Exception:
+            pass
+    ea = getattr(card, "effective_power", None)
+    if isinstance(ea, (int, float)) and not isinstance(ea, bool):
+        return int(ea)
+    raw = getattr(card, "power", None)
+    ann = getattr(card, "annotations", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        base = raw
+    elif isinstance(raw, str) and raw.strip().lstrip("-").isdigit():
+        base = int(raw.strip())
+    elif isinstance(raw, float):
+        base = int(raw)
+    else:
+        base = 0
+    counters = getattr(card, "counters", None) or {}
+    if isinstance(counters, Mapping):
+        plus = counters.get("+1/+1", 0)
+        minus = counters.get("-1/-1", 0)
+        base += (int(plus or 0) if not isinstance(plus, bool) else 0) - (int(minus or 0) if not isinstance(minus, bool) else 0)
+    return base
 
 
 def _is_attacking_card(state: Any, card: Any) -> bool:

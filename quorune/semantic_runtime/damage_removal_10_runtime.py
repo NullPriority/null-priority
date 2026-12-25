@@ -31,7 +31,16 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_1c056b46 as _ensure_annotations
 from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from ..rules.random_selection import flip_fixed_coin
-from .semantic_runtime_helpers_02 import shared_game_seed_93ed2d1b as _game_seed
+from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
+
+
+def _game_seed(host_or_query: Any) -> int:
+    state = shared_resolve_state_87928090(host_or_query)
+    config = getattr(state, "config", None)
+    seed = getattr(config, "seed", 0)
+    return int(seed) if isinstance(seed, int) and not isinstance(seed, bool) else 0
+
+
 from .semantic_runtime_helpers_02 import shared_require_controller_and_bind_source
 from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields

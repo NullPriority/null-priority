@@ -18,7 +18,7 @@ Cards covered:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import (
@@ -27,7 +27,6 @@ from ..rules.die_roll_occurrence import (
     publish_roll_event,
 )
 from .context import SemanticNodeError, shared_bind_actor_source, shared_require_version_flag
-from .semantic_runtime_helpers_06 import shared_card_keywords_query
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -116,10 +115,38 @@ from .semantic_runtime_helpers_02 import shared_is_creature_b91ed467 as _is_crea
 
 
 def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
-    return shared_card_keywords_query(
-        host_or_query, card, sources=("eff", "ann", "card", "public_query"),
-        flag_keys=("indestructible",), flag_strict_true=True, return_type="tuple",
-    )
+    if card is None:
+        return ()
+    out: list[str] = []
+    fn = getattr(host_or_query, "_effective_card_data", None)
+    if callable(fn):
+        try:
+            data = fn(card)
+            kws = data.get("keywords") if isinstance(data, Mapping) else None
+            if isinstance(kws, (list, tuple, set, frozenset)):
+                out.extend(str(k).strip().lower() for k in kws if k)
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        vals = ann.get("keywords")
+        if isinstance(vals, Iterable) and not isinstance(vals, (str, bytes, Mapping)):
+            out.extend(str(k).strip().lower() for k in vals if k)
+        if ann.get("indestructible") is True:
+            out.append("indestructible")
+    raw = getattr(card, "keywords", None)
+    if raw is not None and not isinstance(raw, (str, bytes)):
+        out.extend(str(k).strip().lower() for k in raw if k)
+    pfn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(pfn):
+        try:
+            row = pfn(card, _maximum_layer=None)
+            seq = getattr(row, "keywords", None) or getattr(row, "effective_keywords", None)
+            if isinstance(seq, (list, tuple, set, frozenset)):
+                out.extend(str(k).strip().lower() for k in seq if k)
+        except Exception:
+            pass
+    return tuple(out)
 
 
 def _is_indestructible(host_or_query: Any, card: Any) -> bool:

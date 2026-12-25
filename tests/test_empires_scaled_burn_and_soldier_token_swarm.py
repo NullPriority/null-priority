@@ -23,6 +23,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, StackItem
 from tests.engine_card_fixture_support import build_card_instance
 from fake_query_host_support import RecordingCardHost
+from stub_state_support import StubTurnState as FakeGameState
 from quorune.semantic_choices.empires_scaled_burn_and_soldier_token_swarm import (
     EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
     ScepterOfEmpiresBurnChoiceHandler,
@@ -97,15 +98,6 @@ class FakePlayerState:
         }
     )
     stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class FakeGameState:
-    players: dict[str, FakePlayerState]
-    cards: dict[str, CardInstance] = field(default_factory=dict)
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    turn_sequence: int = 1
 
 
 class FakeHost(RecordingCardHost):
@@ -219,7 +211,7 @@ def _build_env(
         }
     )
     players = {seat: FakePlayerState(seat=seat, life=20) for seat in seats}
-    state = FakeGameState(players=players, turn_order=seats, turn_sequence=3)
+    state = FakeGameState(players=players, cards={}, turn_order=seats, turn_sequence=3)
     host = FakeHost(state, card_db=db)
     return host, state, db
 

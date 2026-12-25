@@ -6,26 +6,14 @@ from typing import Any, Mapping as TypingMapping, Sequence as TypingSequence
 
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_01 import shared_card_controller_0e92d43a
-from .semantic_runtime_helpers_01 import shared_card_owner_b8fc6491
 from .semantic_runtime_helpers_01 import shared_card_record_for_1d70c5ca
-from .semantic_runtime_helpers_01 import shared_card_record_for_371592cf
-from .semantic_runtime_helpers_01 import shared_card_type_line_774c7385
-from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c
-from .semantic_runtime_helpers_01 import shared_effective_card_data_0d486ff2
-from .semantic_runtime_helpers_01 import shared_is_battlefield_permanent_dba5647e
-from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090
 from .semantic_runtime_helpers_02 import shared_card_by_oid_687b2761
 from .semantic_runtime_helpers_02 import shared_card_by_ref_e07b1332
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8
 from .semantic_runtime_helpers_02 import shared_card_by_ref_fb1de3e9
-from .semantic_runtime_helpers_02 import shared_card_record_b23eec89
-from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db
 from .semantic_runtime_helpers_02 import shared_card_type_line_4b00b89e
-from .semantic_runtime_helpers_02 import shared_card_type_line_57c22133
 from .semantic_runtime_helpers_02 import shared_card_type_line_e0a3a392
-from .semantic_runtime_helpers_02 import shared_card_type_line_e7000627
 from .semantic_runtime_helpers_02 import shared_card_type_line_fc3b17f2
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f
@@ -211,31 +199,6 @@ def shared_bind_actor_source_optional_ids(
     if source_oid:
         bound["_source_object_id"] = source_oid
     return bound
-
-
-def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    data = shared_effective_card_data_0d486ff2(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return "creature" in types
-
-
-def shared_card_by_object_id_3c16009b(host_or_query: Any, object_id: str) -> Any | None:
-    if not object_id:
-        return None
-    state = shared_resolve_state_87928090(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    return cards.get(object_id)
-
-
-def shared_is_creature_card_0c1c29a2(host: Any, card: Any) -> bool:
-    tl = shared_card_type_line_80ceb73c(host, card)
-    if not tl:
-        return False
-    types, _, _ = type_parts(tl)
-    return "creature" in types
 
 
 def shared_log_event_1bf4bccd(
@@ -524,79 +487,6 @@ def shared_log_event_b593ccdd(
         )
 
 
-def shared_card_printed_power_a656e297(host_or_query: Any, card: Any) -> int:
-    raw = getattr(card, "power", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, Mapping):
-            raw = annotations.get("power")
-    if raw is None:
-        rec = shared_lookup_card_record_f7917812(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
-    if raw is None:
-        return 0
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    s = str(raw).strip()
-    if s.lstrip("-").isdigit():
-        return int(s)
-    return 0
-
-
-def shared_effective_int_stat_1d33af17(host_or_query: Any, card: Any, stat: str) -> int:
-    """Compute effective power/toughness including Layer 7c deltas on annotations."""
-    base: int | None = None
-    eff_fn = getattr(host_or_query, f"effective_{stat}", None)
-    oid = str(getattr(card, "object_id", "") or "")
-    if callable(eff_fn) and oid:
-        try:
-            val = eff_fn(oid)
-            if isinstance(val, int) and not isinstance(val, bool):
-                base = val
-        except Exception:
-            base = None
-    if base is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw = ann.get(stat)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        rec = shared_card_record_for_371592cf(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, stat, None)
-            if isinstance(raw, int) and not isinstance(raw, bool):
-                base = raw
-            elif isinstance(raw, str) and raw.lstrip("-").isdigit():
-                base = int(raw)
-    if base is None:
-        base = 0
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0)
-    minus = int(counters.get("-1/-1", 0) or 0)
-    delta = plus - minus
-    state = shared_resolve_state_87928090(host_or_query)
-    state_ann = getattr(state, "annotations", None)
-    if isinstance(state_ann, list):
-        cur_turn = shared_current_turn_sequence_3606e6e2(host_or_query)
-        target_ref = str(getattr(card, "ref", "") or "")
-        delta_key = f"{stat}_delta"
-        for entry in state_ann:
-            if not isinstance(entry, Mapping):
-                continue
-            if entry.get("target_ref") != target_ref:
-                continue
-            if entry.get("expires") == "end_of_turn" and entry.get("turn_sequence") != cur_turn:
-                continue
-            d = entry.get(delta_key)
-            if isinstance(d, int) and not isinstance(d, bool):
-                delta += d
-    return base + delta
-
-
 def shared_card_types_f2200280(host_or_query: Any, card: Any) -> frozenset[str]:
     found: set[str] = set()
     tl = shared_card_type_line_e0a3a392(host_or_query, card)
@@ -673,41 +563,6 @@ def shared_card_types_f5a10b6c(host_or_query: Any, card: Any) -> frozenset[str]:
     return frozenset(t.lower() for t in types)
 
 
-def shared_log_event_6423e7b1(
-    sink: Any,
-    actor: str,
-    code: str,
-    summary: str,
-    details: dict[str, Any],
-) -> None:
-    if hasattr(sink, "_log"):
-        sink._log(actor, code, summary, dict(details))
-        return
-    state = shared_resolve_state_87928090(sink)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from ..entity_models import Event
-
-        events.append(
-            Event(
-                code=code,
-                summary=summary,
-                details=dict(details),
-                turn_sequence=shared_current_turn_sequence_d6fcaa9f(sink),
-            )
-        )
-
-
-def shared_is_creature_card_50acf67b(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_1c3f39db(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
-        return True
-    return False
-
-
 def shared_is_uncounterable_7e8d8301(host_or_query: Any, item: Any) -> bool:
     ann = getattr(item, "annotations", None)
     if isinstance(ann, Mapping) and ann.get("cant_be_countered"):
@@ -737,26 +592,6 @@ def shared_is_battlefield_creature_2713b122(host_or_query: Any, card: Any) -> bo
         return False
     types, _, _ = type_parts(tl)
     return "creature" in types
-
-
-def shared_card_types_e0011ef4(host_or_query: Any, card: Any) -> frozenset[str]:
-    tl = shared_card_type_line_57c22133(host_or_query, card)
-    if not tl:
-        return frozenset()
-    types, _, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types)
-
-
-def shared_card_type_line_0bb50f46(host_or_query: Any, card: Any) -> str:
-    rec = shared_card_record_b23eec89(host_or_query, card)
-    if rec is not None:
-        tl = getattr(rec, "type_line", None)
-        if isinstance(tl, str) and tl:
-            return tl
-    tl = getattr(card, "type_line", None)
-    if isinstance(tl, str) and tl:
-        return tl
-    return ""
 
 
 def shared_is_creature_card_ae813483(host_or_query: Any, card: Any) -> bool:
@@ -828,28 +663,6 @@ def shared_draw_one_card_e484da44(sink: Any, seat: str) -> str | None:
     return str(getattr(card, "ref", "") or top_oid)
 
 
-def shared_effective_power_raw_723e71c6(host_or_query: Any, card: Any) -> int:
-    """Compute a creature's effective power without applying Serene Master swaps."""
-    if shared_on_battlefield_b40dc9a3(card):
-        query_fn = getattr(host_or_query, "_public_object_query_result", None)
-        if callable(query_fn):
-            try:
-                row = query_fn(card, _maximum_layer=None)
-                eff_p = getattr(row, "effective_power", None)
-                if eff_p is not None:
-                    return int(eff_p)
-            except Exception:
-                pass
-    base = shared_card_printed_power_a656e297(host_or_query, card)
-    counters = getattr(card, "counters", None)
-    plus = 0
-    minus = 0
-    if isinstance(counters, Mapping):
-        plus = int(counters.get("+1/+1", 0) or 0)
-        minus = int(counters.get("-1/-1", 0) or 0)
-    return base + plus - minus
-
-
 def shared_is_artifact_312bca10(host_or_query: Any, card: Any) -> bool:
     tl = shared_card_type_line_e3629961(host_or_query, card)
     if tl:
@@ -863,17 +676,6 @@ def shared_is_artifact_312bca10(host_or_query: Any, card: Any) -> bool:
         if ann.get("token_types") and "artifact" in {
             str(t).lower() for t in ann.get("token_types") or ()
         }:
-            return True
-    return False
-
-
-def shared_card_is_creature_7c9639e3(host_or_query: Any, card: Any) -> bool:
-    tl = shared_card_type_line_53d94f30(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if annotations.get("is_creature") is True:
             return True
     return False
 

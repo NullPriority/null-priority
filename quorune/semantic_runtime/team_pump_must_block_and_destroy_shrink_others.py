@@ -22,7 +22,6 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 from .semantic_runtime_helpers_09 import (
     shared_has_keyword_local,
 )
@@ -230,11 +229,23 @@ def legal_opponent_creature_refs(
     controller: str,
 ) -> tuple[str, ...]:
     """Return sorted refs of targetable creatures controlled by opponents."""
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        controller_fn=_card_controller, is_creature_fn=is_creature_on_battlefield,
-        targetable_fn=_creature_is_targetable_by,
-    )
+    refs: list[str] = []
+    seen: set[str] = set()
+    for card in _iter_state_cards(host_or_query):
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in seen:
+            continue
+        if not is_creature_on_battlefield(host_or_query, card):
+            continue
+        card_ctrl = _card_controller(card)
+        if not card_ctrl or card_ctrl == controller:
+            continue
+        if not _creature_is_targetable_by(card, controller):
+            continue
+        seen.add(ref)
+        refs.append(ref)
+    refs.sort()
+    return tuple(refs)
 
 
 def is_legal_public_execution_target(

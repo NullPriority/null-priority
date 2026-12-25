@@ -74,13 +74,27 @@ P2_B3_58_OPS: frozenset[str] = frozenset(
 # Helpers
 # ---------------------------------------------------------------------------
 
-from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by_ref
+def _card_by_ref(host: Any, ref: str | None) -> Any | None:
+    if not ref:
+        return None
+    state = getattr(host, "state", None)
+    if state is None:
+        return None
+    return next(
+        (card for card in state.cards.values() if getattr(card, "ref", None) == ref),
+        None,
+    )
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_80ceb73c as _card_type_line
 
 
-from .semantic_runtime_helpers_01 import shared_is_on_battlefield_73fef024 as _is_on_battlefield
+def _is_on_battlefield(card: Any) -> bool:
+    return (
+        card is not None
+        and getattr(card, "zone", None) == "battlefield"
+        and not bool(getattr(card, "phased_out", False))
+    )
 
 
 def is_creature_card(host: Any, card: Any) -> bool:
@@ -104,7 +118,19 @@ def _live_players(host: Any) -> tuple[str, ...]:
     return tuple(live)
 
 
-from .semantic_runtime_helpers_01 import shared_game_seed_2e1c8756 as _game_seed
+def _game_seed(host: Any) -> Any:
+    config = getattr(host, "config", None)
+    if config is not None and getattr(config, "seed", None) is not None:
+        return config.seed
+    state = getattr(host, "state", None)
+    if state is not None:
+        cfg = getattr(state, "config", None)
+        if cfg is not None and getattr(cfg, "seed", None) is not None:
+            return cfg.seed
+        seed = getattr(state, "seed", None)
+        if seed is not None:
+            return seed
+    return 0
 
 
 def _turn_sequence(host: Any) -> int:

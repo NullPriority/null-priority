@@ -25,7 +25,6 @@ from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_06 import shared_card_power_query
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
 from ..object_query import is_battlefield_creature
-from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -328,11 +327,12 @@ def legal_opponent_creature_refs(
     """Return sorted refs of all creatures opponents control that can legally
     be targeted by Gruul Ragebeast's trigger.
     """
-    return shared_legal_opponent_creature_refs(
-        host_or_query, controller, iter_cards_fn=_iter_state_cards,
-        predicate_fn=lambda hq, c: is_legal_opponent_creature_target(hq, controller, c),
-        ref_fn=_card_ref_of, dedup=False,
-    )
+    refs: list[str] = []
+    for idx, card in enumerate(_iter_state_cards(host_or_query)):
+        if is_legal_opponent_creature_target(host_or_query, controller, card):
+            refs.append(_card_ref_of(card, idx))
+    refs.sort()
+    return tuple(refs)
 
 
 def _record_noncombat_damage_to_creature(

@@ -25,7 +25,14 @@ def _turn_seed(state: Any) -> Any:
         return config.seed
     return getattr(state, "seed", 0)
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_fc903167 as _current_turn_sequence
-from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_f50d16b0 as _ensure_counters_dict
+
+
+def _ensure_counters_dict(card: Any) -> dict[str, int]:
+    counters = getattr(card, "counters", None)
+    if not isinstance(counters, dict):
+        counters = dict(counters or {})
+        card.counters = counters
+    return counters
 
 
 # === p2_b2_30_runtime ===

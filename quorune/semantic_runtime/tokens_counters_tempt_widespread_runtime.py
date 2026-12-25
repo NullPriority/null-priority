@@ -27,7 +27,6 @@ from .semantic_runtime_helpers_05 import (
     shared_next_state_seq,
 )
 from ..rules.p2_host_helpers import active_seat
-from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -319,7 +318,14 @@ def _create_token_copy(
 
 
 def _zone_list(pstate: Any, zone_name: str) -> list[str] | None:
-    return shared_zone_list(pstate, zone_name)
+    if pstate is None:
+        return None
+    zones = getattr(pstate, "zones", None)
+    if isinstance(zones, dict):
+        z = zones.get(zone_name)
+        if isinstance(z, list):
+            return z
+    return None
 
 
 def _hand_card_refs(host_or_query: Any, player: str) -> tuple[str, ...]:

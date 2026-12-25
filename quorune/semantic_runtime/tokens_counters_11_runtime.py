@@ -21,7 +21,6 @@ from .semantic_runtime_helpers_05 import (
     shared_card_has_type_via_parts,
     shared_card_type_parts_merged,
 )
-from .semantic_runtime_helpers_06 import shared_card_colors_query
 from .event_logging import emit_log_event
 
 
@@ -119,9 +118,39 @@ def _effective_controller(host: Any, card: Any) -> str:
 
 
 def _card_colors(host: Any, card: Any) -> frozenset[str]:
-    return shared_card_colors_query(
-        host, card, sources=("eff", "chars", "ann", "db"), mode="first", skip_db_for_tokens=True,
-    )
+    if card is None:
+        return frozenset()
+    vals: Any = None
+    fn = getattr(host, "_effective_card_data", None)
+    if callable(fn):
+        try:
+            data = fn(card)
+            if isinstance(data, Mapping) and isinstance(data.get("colors"), (list, tuple, set, frozenset)):
+                vals = data["colors"]
+        except Exception:
+            pass
+    if vals is None:
+        ch = getattr(card, "characteristics", None)
+        if isinstance(ch, Mapping) and isinstance(ch.get("colors"), (list, tuple, set, frozenset)):
+            vals = ch["colors"]
+    if vals is None:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping) and isinstance(ann.get("colors"), (list, tuple, set, frozenset)):
+            vals = ann["colors"]
+    if vals is None and not getattr(card, "is_token", False):
+        db = getattr(host, "card_db", None)
+        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
+        if db is not None and name and hasattr(db, "lookup"):
+            try:
+                rec = db.lookup(str(name))
+                rc = getattr(rec, "colors", None) if rec is not None else None
+                if isinstance(rc, (list, tuple, set, frozenset)):
+                    vals = rc
+            except Exception:
+                pass
+    if vals is None:
+        return frozenset()
+    return frozenset(n for item in vals if (n := str(item).strip().upper()))
 
 
 

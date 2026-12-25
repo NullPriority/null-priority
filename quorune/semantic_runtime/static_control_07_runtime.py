@@ -10,7 +10,6 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from ..replacement import ReplacementClass, ReplacementEffect, SetField
 from .context import ReadOnlyHandlerContext, SemanticNodeError, shared_require_version_flag
-from .semantic_runtime_helpers_04 import require_non_empty_str_fields
 from .intents import IntentPlan, WinGameIntent
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by_ref
@@ -147,10 +146,8 @@ class GallifreyUpkeepPutIntent:
     reason: str
 
     def __post_init__(self) -> None:
-        require_non_empty_str_fields(
-            (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason),
-            "Gallifrey Stands put intent requires nonempty identities",
-        )
+        if any(type(v) is not str or not v for v in (self.actor, self.stack_ref, self.card_ref, self.expected_logical_object_id, self.reason)):
+            raise SemanticNodeError("Gallifrey Stands put intent requires nonempty identities")
 
 
 def execute_gallifrey_upkeep_put_intent(

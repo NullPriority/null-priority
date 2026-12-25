@@ -128,7 +128,19 @@ from .semantic_runtime_helpers_02 import shared_card_owner_2134a8d8 as _card_own
 from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1 as _effective_card_data
 
 
-from .semantic_runtime_helpers_02 import shared_card_has_type_5b589095 as _card_has_type
+from .semantic_runtime_helpers_01 import shared_effective_card_data_08a00de1
+from ..characteristic_evaluation import type_parts
+
+
+def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
+    if card is None:
+        return False
+    data = shared_effective_card_data_08a00de1(host_or_query, card)
+    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
+    types, _subtypes, _supertypes = type_parts(type_line)
+    return card_type.lower() in types
+
+
 from .semantic_runtime_helpers_02 import shared_resolve_item_controller_source_and_turn
 
 
