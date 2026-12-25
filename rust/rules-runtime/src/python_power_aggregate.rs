@@ -74,9 +74,14 @@ fn visit_creature_powers<'py>(
     mut visit: impl FnMut(usize, i64) -> Option<()>,
 ) -> Option<()> {
     let fields = InternedRowCoreFields::new(rows.py());
-    visit_creatures(rows, row_type, None, "battlefield", &fields, |index, row| {
-        visit(index, read_stat_attr(row, fields.effective_power)??)
-    })
+    visit_creatures(
+        rows,
+        row_type,
+        None,
+        "battlefield",
+        &fields,
+        |index, row| visit(index, read_stat_attr(row, fields.effective_power)??),
+    )
 }
 
 fn visit_creatures<'py>(

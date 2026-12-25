@@ -661,10 +661,7 @@ mod python_bridge {
             };
             let order_rank = match ctrl_opt {
                 None => {
-                    return Err(map_error(
-                        py,
-                        AffectedSelectionError::InvalidPublicIdentity,
-                    ));
+                    return Err(map_error(py, AffectedSelectionError::InvalidPublicIdentity));
                 }
                 Some(ctrl_obj) => {
                     let Ok(ctrl) = ctrl_obj.to_str() else {
@@ -709,10 +706,7 @@ mod python_bridge {
                 return Ok(None);
             };
             if reference.is_empty() || object_id.is_empty() || logical_id.is_empty() {
-                return Err(map_error(
-                    py,
-                    AffectedSelectionError::InvalidPublicIdentity,
-                ));
+                return Err(map_error(py, AffectedSelectionError::InvalidPublicIdentity));
             }
             views.push(SurvivorView {
                 index: obj.index,
@@ -759,8 +753,10 @@ mod python_bridge {
         }
 
         // 7. Canonical APNAP sort (UTF-8 str::cmp matches Unicode scalar-value order).
-        let mut ordered: Vec<&SurvivorView<'_>> =
-            deduplicated.into_values().map(|(_, vi)| &views[vi]).collect();
+        let mut ordered: Vec<&SurvivorView<'_>> = deduplicated
+            .into_values()
+            .map(|(_, vi)| &views[vi])
+            .collect();
         ordered.sort_unstable_by(|a, b| {
             a.order_rank
                 .cmp(&b.order_rank)
@@ -1087,7 +1083,10 @@ mod tests {
 
         let r1 = make_row("o2", "l2", "r2", Some("p2"), &["creature"], &[], 1.0);
         plan.random_survivor = Some("o1".to_owned());
-        assert_eq!(select_affected_rows(&[r0.clone(), r1.clone()], &plan), Ok(vec![1]));
+        assert_eq!(
+            select_affected_rows(&[r0.clone(), r1.clone()], &plan),
+            Ok(vec![1])
+        );
 
         plan.random_survivor = Some("missing".to_owned());
         assert_eq!(
@@ -1101,7 +1100,10 @@ mod tests {
         let plan = base_plan();
         let first = make_row("o1", "l1", "r_first", Some("p1"), &["creature"], &[], 1.0);
         let later = make_row("o1", "l1", "r_later", Some("p1"), &["creature"], &[], 1.0);
-        assert_eq!(select_affected_rows(&[first.clone(), later], &plan), Ok(vec![1]));
+        assert_eq!(
+            select_affected_rows(&[first.clone(), later], &plan),
+            Ok(vec![1])
+        );
 
         let conflict = make_row("o2", "l1", "r_other", Some("p1"), &["creature"], &[], 1.0);
         assert_eq!(

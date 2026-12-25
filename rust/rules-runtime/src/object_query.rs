@@ -569,7 +569,11 @@ mod direct_python {
                 let enchanted = read_bool_attr(self.row, self.fields.enchanted)?;
                 let equipped = read_bool_attr(self.row, self.fields.equipped)?;
                 let modified = read_bool_attr(self.row, self.fields.modified)?;
-                let monstrous = !self.row.getattr(self.fields.monstrous_value).ok()?.is_none();
+                let monstrous = !self
+                    .row
+                    .getattr(self.fields.monstrous_value)
+                    .ok()?
+                    .is_none();
                 let face_down = read_bool_attr(self.row, self.fields.face_down)?;
                 let mut flags = 0u16;
                 flags |= u16::from(entered);
@@ -670,7 +674,10 @@ mod direct_python {
         Some(true)
     }
 
-    fn has_at_least_distinct_colors<'py>(tuple: &Bound<'py, PyTuple>, minimum: usize) -> Option<bool> {
+    fn has_at_least_distinct_colors<'py>(
+        tuple: &Bound<'py, PyTuple>,
+        minimum: usize,
+    ) -> Option<bool> {
         let mut distinct = 0usize;
         for (i, item) in tuple.iter().enumerate() {
             let s = item.cast_exact::<PyString>().ok()?.to_str().ok()?;
@@ -806,7 +813,10 @@ mod direct_python {
         }
         if let Some(bound) = query.mana_value_max {
             let mv = cache.mana_value()?;
-            if !matches!(mv.partial_cmp(&bound), Some(Ordering::Less | Ordering::Equal)) {
+            if !matches!(
+                mv.partial_cmp(&bound),
+                Some(Ordering::Less | Ordering::Equal)
+            ) {
                 return Some(false);
             }
         }
@@ -932,11 +942,11 @@ mod direct_python {
 }
 
 #[cfg(feature = "python")]
-pub use direct_python::{query_count_from_rows, query_positions_from_rows};
-#[cfg(feature = "python")]
 pub(crate) use direct_python::{
     InternedQueryFields, InternedRowCoreFields, RowCache, accepts_row, all_exact_str,
     frozen_map_lookup, is_normalized_ascii_counter_name, matches_plan, query_supported_direct,
     read_bool_attr, read_opt_str_attr, read_stat_attr, read_str_attr, read_tuple_attr,
     validate_row_type,
 };
+#[cfg(feature = "python")]
+pub use direct_python::{query_count_from_rows, query_positions_from_rows};
