@@ -9,6 +9,7 @@ from ..rules.optional_life_cost_model import (
     OPTIONAL_LIFE_COST_CAPABILITY, OPTIONAL_LIFE_COST_EVENT, OPTIONAL_LIFE_COST_HANDLER,
     BlackToPhyrexianLifeSpec, OptionalLifeColorReductionSpec,
 )
+from .descriptor_template_common import descriptor_envelope
 
 _COLORS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
 _DECLARATION = re.compile(
@@ -28,14 +29,22 @@ def optional_life_color_reduction_template(text):
             return None
         spec = BlackToPhyrexianLifeSpec()
         return ('black-to-phyrexian-life-v1',
-            {'handler_id': BLACK_PHYREXIAN_LIFE_HANDLER, 'schema_version': 1, 'event': OPTIONAL_LIFE_COST_EVENT,
-                'requires_complete_card_program': True, 'cost': spec.to_dict()},
+            descriptor_envelope(
+                BLACK_PHYREXIAN_LIFE_HANDLER,
+                OPTIONAL_LIFE_COST_EVENT,
+                requires_complete_card_program=True,
+                cost=spec.to_dict(),
+            ),
             (BLACK_PHYREXIAN_LIFE_CAPABILITY, 'casting.additional_cost.fixed_life_payment'))
     match = _DECLARATION.fullmatch(normalized)
     if match is None or _COLORS[match['color'].casefold()] != match['symbol'].upper():
         return None
     spec = OptionalLifeColorReductionSpec(match['symbol'].upper())
     return ('optional-life-colored-reduction-v1',
-        {'handler_id': OPTIONAL_LIFE_COST_HANDLER, 'schema_version': 1, 'event': OPTIONAL_LIFE_COST_EVENT,
-            'requires_complete_card_program': True, 'cost': spec.to_dict()},
+        descriptor_envelope(
+            OPTIONAL_LIFE_COST_HANDLER,
+            OPTIONAL_LIFE_COST_EVENT,
+            requires_complete_card_program=True,
+            cost=spec.to_dict(),
+        ),
         (OPTIONAL_LIFE_COST_CAPABILITY, 'casting.additional_cost.fixed_life_payment'))

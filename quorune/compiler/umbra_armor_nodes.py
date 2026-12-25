@@ -9,6 +9,7 @@ from ..umbra_armor_model import (
 from ..rules.capabilities import CapabilityRegistry
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 def umbra_armor_keyword_node(
@@ -30,8 +31,11 @@ def umbra_armor_keyword_node(
         node_id=node_id, kind="static_ability", text=line, span=span,
         active_zone="battlefield", event="characteristics.evaluate", lowerable=True,
         exact=not residual_ids, template_id="umbra-armor-source-fragment-v1",
-        handlers=({"handler_id": UMBRA_ARMOR_HANDLER, "schema_version": 1,
-                   "event": "characteristics.evaluate", "fragment": ability_fragment_to_dict(UmbraArmorSpec())},),
+        handlers=(descriptor_envelope(
+            UMBRA_ARMOR_HANDLER,
+            "characteristics.evaluate",
+            fragment=ability_fragment_to_dict(UmbraArmorSpec()),
+        ),),
         mechanics=mechanics, residual_ids=residual_ids,
         runtime_coverage=("umbra_armor_source_fragment",),
         **gate.node_capabilities(closure_is_not_none=True),

@@ -10,6 +10,7 @@ from ..errors import GameRuleError
 from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_trigger_program
 
 
 OPERATION = "lose_life"
@@ -74,23 +75,19 @@ def matches_clause(text: str) -> bool:
 def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Entry pay-life-equal-power counters requires its exact creature-entry trigger")
+    deps = validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error="Entry pay-life-equal-power counters requires its exact creature-entry trigger",
+    )
     try:
         validate_child(program.effects[0]["effects"][0])
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ValueError("Entry pay-life-equal-power counters child is malformed") from exc
-    return DEPENDENCIES
+    return deps
 
 
 def apply_entry_pay_life_counters(host, effect: Mapping, *, actor: str, operation: str, reason: str):

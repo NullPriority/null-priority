@@ -11,6 +11,7 @@ from ..linked_exile_return_model import (
 from ..rules.linked_exile_owner_tokens import REQUIREMENTS, TEMPLATE, source_linked_token_effect
 from ..rules.linked_exile_return_shapes import linked_ability_exile_node_capabilities
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize as _normalized
 
 
 _ENTRY = ("when this creature enters, exile up to one target nonland, nontoken permanent you don't control "
@@ -21,10 +22,6 @@ _TARGET = {
     "zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"], "mana_value_max": 4,
     "controller_relation": "opponent", "token": False, "up_to": 1,
 }
-
-
-def _normalized(value):
-    return " ".join(value.replace("’", "'").casefold().split())
 
 
 def _with_gate(node, gate, **changes):

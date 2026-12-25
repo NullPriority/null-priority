@@ -8,6 +8,7 @@ from .dependency_gate import explicit_capabilities_gate
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, SourceSpan, append_residual
 from .oracle_source_text import material_source_lines
+from .descriptor_template_common import descriptor_envelope
 
 _SYMBOL = re.compile(r'^(?P<minimum>[1-9]\d*)\+\s*\|\s*(?P<body>.+)$')
 _CREATURE_BOX = re.compile(r"It's an artifact creature at (?P<minimum>[1-9]\d*)\+\.", re.I)
@@ -147,6 +148,9 @@ def apply_station_context(*, context, card_name, oracle_id, face_id, oracle_text
         child_semantic_keys=tuple(sorted(key for group in keys for key in group)),
         keywords=tuple(sorted({keyword for group in keywords for keyword in group}, key=str.casefold)))
     parent = replace(parent, exact=not gate.blockers, **gate.node_capabilities(), residual_ids=extra,
-        handlers=(spec.descriptor(), {'handler_id': STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID, 'schema_version': 1,
-            'event': 'characteristics.evaluate', 'fragment': ability_fragment_to_dict(scope)}))
+        handlers=(spec.descriptor(), descriptor_envelope(
+            STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+            'characteristics.evaluate',
+            fragment=ability_fragment_to_dict(scope),
+        )))
     return tuple(sorted((*annotated, parent), key=lambda node: (node.span.line, node.node_id)))

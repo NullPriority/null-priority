@@ -9,6 +9,7 @@ from ..errors import GameRuleError
 from ..reflexive_trigger_model import BOUND_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_trigger_program
 from .source_references import SourceReferenceSpec
 
 
@@ -88,19 +89,17 @@ def matches_clause(text: str, *, card_name: str) -> bool:
 def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or program.event_condition is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Self-death optional exile reflexive requires its exact dies trigger")
-    return DEPENDENCIES
+    error = "Self-death optional exile reflexive requires its exact dies trigger"
+    if program.event_condition is not None:
+        raise ValueError(error)
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition={},
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error=error,
+    )
 
 
 def apply_self_death_exile_reflexive(host, effect: Mapping, *, actor: str, operation: str, reason: str):

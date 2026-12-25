@@ -27,6 +27,7 @@ from ..standard_token_abilities import TOKEN_ABILITY_PROFILE_FIELD
 from .fixed_token_production_templates import (
     extended_fixed_token_creation_effect_template,
 )
+from .descriptor_template_common import descriptor_envelope
 
 
 _ADDITIONAL_DEFINITION = r"(?P<definition>.+?)"
@@ -463,30 +464,35 @@ def static_token_quantity_replacement_handler(text: str):
     creature = (r"If one or more creature tokens would be created under your control, "
                 r"three times that many of those tokens are created instead")
     if re.fullmatch(rf"{creature}\x2e?", text.strip(), re.IGNORECASE):
-        return "fixed-creature-token-quantity-replacement-v1", {
-            "handler_id": CREATURE_TOKEN_TRIPLING_HANDLER, "schema_version": 1, "event": "token.create",
-            "condition": {"event_controller": "source_controller", "created_types": ["creature"]},
-            "multiplier": 3,
-        }, (CREATURE_TOKEN_TRIPLING_CAPABILITY,)
+        return "fixed-creature-token-quantity-replacement-v1", descriptor_envelope(
+            CREATURE_TOKEN_TRIPLING_HANDLER,
+            "token.create",
+            condition={"event_controller": "source_controller", "created_types": ["creature"]},
+            multiplier=3,
+        ), (CREATURE_TOKEN_TRIPLING_CAPABILITY,)
     global_text = r"If one or more tokens would be created, twice that many of those tokens are created instead"
     if re.fullmatch(rf"{global_text}\x2e?", text.strip(), re.IGNORECASE):
         from ..semantic_runtime.token_replacements import GLOBAL_TOKEN_QUANTITY_CAPABILITY, GLOBAL_TOKEN_QUANTITY_HANDLER_ID
 
-        return "fixed-global-token-quantity-replacement-v1", {
-            "handler_id": GLOBAL_TOKEN_QUANTITY_HANDLER_ID, "schema_version": 1, "event": "token.create",
-            "condition": {}, "multiplier": 2,
-        }, (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
+        return "fixed-global-token-quantity-replacement-v1", descriptor_envelope(
+            GLOBAL_TOKEN_QUANTITY_HANDLER_ID,
+            "token.create",
+            condition={},
+            multiplier=2,
+        ), (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
     current = r"If one or more tokens would be created under your control, twice that many of those tokens are created instead"
     legacy = r"If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead"
     if re.fullmatch(f"(?:{current}|{legacy})\\.?", text.strip(), re.IGNORECASE) is None:
         return None
-    return 'fixed-token-quantity-replacement-v1', {
-        'handler_id':'replacement.token.quantity.v1','schema_version':1,'event':'token.create',
-        'condition': {
+    return 'fixed-token-quantity-replacement-v1', descriptor_envelope(
+        'replacement.token.quantity.v1',
+        'token.create',
+        condition={
             'event_controller': 'source_controller',
             **({'effect_generated': True} if re.fullmatch(rf"{legacy}\x2e?", text.strip(), re.I) else {}),
-        }, 'multiplier': 2,
-    }, ('token.creation.quantity_replacement',)
+        },
+        multiplier=2,
+    ), ('token.creation.quantity_replacement',)
 
 
 def _fixed_additional_token_definition(text: str) -> Mapping[str, Any] | None:
@@ -536,12 +542,12 @@ def static_creature_token_definition_replacement_handler(text: str):
 
     if "creature" not in type_parts(str(definition["type_line"]))[0]:
         return None
-    return ("controller-creature-token-definition-replacement-v1", {
-        "handler_id": "replacement.token.creature-definition.v1", "schema_version": 1,
-        "event": "token.create",
-        "condition": {"event_controller": "source_controller", "created_types": ["creature"]},
-        "definition": definition,
-    }, ("token.creation.replace_creature_definition",))
+    return ("controller-creature-token-definition-replacement-v1", descriptor_envelope(
+        "replacement.token.creature-definition.v1",
+        "token.create",
+        condition={"event_controller": "source_controller", "created_types": ["creature"]},
+        definition=definition,
+    ), ("token.creation.replace_creature_definition",))
 
 
 def static_predefined_token_set_replacement_handler(text: str):
@@ -555,10 +561,11 @@ def static_predefined_token_set_replacement_handler(text: str):
         PREDEFINED_TOKEN_SET_CAPABILITY, PREDEFINED_TOKEN_SET_HANDLER,
     )
 
-    return ("controller-predefined-artifact-token-set-replacement-v1", {
-        "handler_id": PREDEFINED_TOKEN_SET_HANDLER, "schema_version": 1,
-        "event": "token.create", "event_controller": "source_controller",
-    }, (PREDEFINED_TOKEN_SET_CAPABILITY,))
+    return ("controller-predefined-artifact-token-set-replacement-v1", descriptor_envelope(
+        PREDEFINED_TOKEN_SET_HANDLER,
+        "token.create",
+        event_controller="source_controller",
+    ), (PREDEFINED_TOKEN_SET_CAPABILITY,))
 
 
 def static_token_creation_replacement_handler(text: str):

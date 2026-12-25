@@ -118,7 +118,6 @@ def faction_trigger_node(*, node_id, line, span, capability_registry, capability
         residuals, text=line, span=span,
         reason="Faction trigger requires its entry choice and exact occurrence result",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=faction_event(choice), event_condition=faction_condition(choice),

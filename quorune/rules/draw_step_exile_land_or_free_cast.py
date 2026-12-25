@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..zone_transitions import ZoneTransitionOwner
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 from .resolving_cast_payments import commit_resolving_exile_cast
 
@@ -31,20 +32,17 @@ def instruction() -> dict:
 def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or thaw_value(FrozenMap(program.event_condition or {})) != CONDITION
-        or not isinstance(program.ability_id, str)
-        or not program.ability_id.startswith("trigger:")
-        or program.handlers
-        or program.trigger_limit is not None
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or tuple(thaw_value(FrozenMap(effect)) for effect in program.effects) != (instruction(),)
-    ):
-        raise ValueError("Draw-step exile land-or-free-cast requires its exact untargeted draw-step trigger")
-    return DEPENDENCIES
+    error = "Draw-step exile land-or-free-cast requires its exact untargeted draw-step trigger"
+    if not isinstance(program.ability_id, str) or not program.ability_id.startswith("trigger:"):
+        raise ValueError(error)
+    return validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error=error,
+    )
 
 
 def bind_draw_step_exile_land_or_free_cast(host, item, effects) -> list[dict] | None:

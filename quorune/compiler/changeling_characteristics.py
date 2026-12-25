@@ -5,6 +5,7 @@ from ..ability_fragments import (
     ability_fragment_to_dict,
 )
 from .ability_keyword_fragment_model import AbilityKeywordFragmentLowering
+from .descriptor_template_common import descriptor_envelope
 
 
 CHANGELING_MECHANIC_ID = "changeling"
@@ -31,14 +32,13 @@ def lower_changeling_characteristic_fragment(
         )
     return AbilityKeywordFragmentLowering(
         handlers=(
-            {
-                "handler_id": CHANGELING_FRAGMENT_HANDLER_ID,
-                "schema_version": 1,
-                "event": "continuous",
-                "fragment": ability_fragment_to_dict(
+            descriptor_envelope(
+                CHANGELING_FRAGMENT_HANDLER_ID,
+                "continuous",
+                fragment=ability_fragment_to_dict(
                     AllCreatureTypesCharacteristicDefinitionSpec()
                 ),
-            },
+            ),
         )
     )
 

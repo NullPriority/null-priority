@@ -26,6 +26,7 @@ from ..semantic_runtime.activated_abilities import (
 )
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import append_residual
+from .linked_exile_play_templates import _normalize as _norm
 
 _TRIGGER_TEXT = "whenever you discard a card, you may exile that card from your graveyard."
 _ACTIVATE_TEXT = (
@@ -33,10 +34,6 @@ _ACTIVATE_TEXT = (
     "if it's a land card, create a treasure token. "
     "if it's a nonland card, create a 2/2 black rogue creature token."
 )
-
-
-def _norm(value: str) -> str:
-    return " ".join(value.replace("\u2019", "'").casefold().split())
 
 
 def _apply_gate(node, gate, residuals, *, kind, reason, **changes):

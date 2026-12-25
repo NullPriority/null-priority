@@ -11,6 +11,7 @@ from ..rules.targeted_attack_die_copy import (
 from . import regex_working_set as re
 from .attached_granted_ability_nodes import attached_granted_ability_plan
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .linked_exile_play_templates import _normalize
 
 
 _HEAD = re.compile(r"Whenever (?P<source>.+?) attacks, choose target creature you control, then roll a d20\.", re.I)
@@ -20,10 +21,6 @@ _FIRST = (
 )
 _SECOND = "15—20 | Create one of those tokens. You may roll again."
 _MECHANIC = "cr-603-handling-triggered-abilities"
-
-
-def _normalize(text):
-    return " ".join(text.replace("’", "'").split()).casefold()
 
 
 def targeted_attack_die_copy_face(*, record, face_id, face_name, oracle_text, material_rows, registry, profile):

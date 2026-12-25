@@ -11,6 +11,7 @@ from .continuous_templates import (
     _attached_modifier, _attached_definition, _grant_attached_abilities,
     _attached_ability_capabilities,_attached_abilities,
 )
+from .descriptor_template_common import descriptor_envelope
 from ..creature_subtypes import canonical_creature_subtype_surface
 from .public_state_queries import fixed_characteristic_battlefield_query_subject, fixed_public_state_parts
 from ..rules.source_references import SourceReferenceSpec
@@ -288,8 +289,11 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
                 from ..semantic_runtime.fixed_characteristic_settings import (
                     ConditionalCreatureTypeRemovalHandler, CREATURE_TYPE_REMOVAL_HANDLER, CREATURE_TYPE_REMOVAL_CAPABILITY,
                 )
-                descriptor = {'handler_id': CREATURE_TYPE_REMOVAL_HANDLER, 'schema_version': 1,
-                    'event': 'characteristics.evaluate', 'source_condition': source_condition.to_dict()}
+                descriptor = descriptor_envelope(
+                    CREATURE_TYPE_REMOVAL_HANDLER,
+                    'characteristics.evaluate',
+                    source_condition=source_condition.to_dict(),
+                )
                 try:
                     ConditionalCreatureTypeRemovalHandler().validate(descriptor)
                 except (TypeError, ValueError):

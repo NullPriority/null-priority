@@ -15,11 +15,8 @@ from ..rules.linked_color_cast_exile import (
     top_exile_target_schema,
 )
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize
 from .spell_cast_predicates import FixedSpellCastCharacteristicKind, fixed_spell_cast_binding_spec
-
-
-def _normalize(text):
-    return " ".join(text.casefold().replace("’", "'").split())
 
 
 def _producer_spec(node, binding_id):

@@ -27,6 +27,7 @@ from .fixed_all_damage_prevention import (
     fixed_all_damage_prevention_specs,
 )
 from .effect_template_result import EffectTemplate
+from .descriptor_template_common import descriptor_envelope
 
 
 def off_turn_cast_damage_node(*, node_id, line, material_line, span, capability_registry, capability_profile, residuals):
@@ -1281,11 +1282,10 @@ def _static_redirect_to_source_handler(normalized):
             target_kinds.append("permanent")
         return (
             "damage-redirection-static-to-source-v1",
-            {
-                "handler_id": "replacement.damage.redirect-to-source.v1",
-                "schema_version": 1,
-                "event": "damage",
-                "condition": {
+            descriptor_envelope(
+                "replacement.damage.redirect-to-source.v1",
+                "damage",
+                condition={
                     "source_controller_relation": "any",
                     "target_controller_relation": "source_controller",
                     "target_kinds": target_kinds,
@@ -1293,8 +1293,8 @@ def _static_redirect_to_source_handler(normalized):
                     "target_types_all": [],
                     "combat": None,
                 },
-                "modification": {"destination": "source"},
-            },
+                modification={"destination": "source"},
+            ),
             "damage.redirection.static_to_source",
         )
 
@@ -1422,11 +1422,10 @@ def static_damage_handler(
     ):
         return (
             "damage-prevention-fixed-all-scopes-static-v1",
-            {
-                "handler_id": "prevention.damage.all.v1",
-                "schema_version": 1,
-                "event": "damage",
-                "condition": {
+            descriptor_envelope(
+                "prevention.damage.all.v1",
+                "damage",
+                condition={
                     "scopes": [
                         {
                             "damage_kind": spec.damage_kind,
@@ -1447,8 +1446,8 @@ def static_damage_handler(
                         for spec in all_prevention
                     ]
                 },
-                "modification": {"amount": "all"},
-            },
+                modification={"amount": "all"},
+            ),
             "damage.prevention.persistent_amount",
         )
     match = _DAMAGE_QUANTITY_REPLACEMENT.fullmatch(normalized)
@@ -1486,11 +1485,10 @@ def static_damage_handler(
     damage_kind = match.group("damage_kind")
     return (
         template_id,
-        {
-            "handler_id": handler_id,
-            "schema_version": 1,
-            "event": "damage",
-            "condition": {
+        descriptor_envelope(
+            handler_id,
+            "damage",
+            condition={
                 "source_controller_relation": source_relation,
                 "target_controller_relation": target_relation,
                 "target_kinds": target_kinds,
@@ -1504,7 +1502,7 @@ def static_damage_handler(
                     else None
                 ),
             },
-            "modification": modification,
-        },
+            modification=modification,
+        ),
         capability,
     )

@@ -291,7 +291,6 @@ def _additional_cost_result_node(
         if gate.blockers
         else ()
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id,
         kind="spell_ability",

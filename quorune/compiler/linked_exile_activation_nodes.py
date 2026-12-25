@@ -15,15 +15,12 @@ from ..rules.linked_exile_activations import (
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..semantic_runtime.linked_exile_activations import LinkedExileActivatedGrantHandler
 from .dependency_gate import explicit_capabilities_gate
+from .linked_exile_play_templates import _normalize as _normalized
 
 
 _TRIGGER = "exile up to one target card from a graveyard and create a food token."
 _STATIC = "foods you control have all activated abilities of all creature cards exiled with "
 _SELF_STATIC = " has all activated abilities of all creature cards exiled with "
-
-
-def _normalized(text):
-    return " ".join(text.replace("’", "'").casefold().split())
 
 
 def _source_matches(sources, text):

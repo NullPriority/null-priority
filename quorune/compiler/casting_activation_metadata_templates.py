@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for casting and activation runtime metadata."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
@@ -78,13 +79,12 @@ def static_self_zone_cast_permission_handler(
         return _public_self_zone_permission(condition)
     return (
         "self-graveyard-cast-controlled-subtype-v1",
-        {
-            "handler_id": SELF_ZONE_CAST_PERMISSION_HANDLER_ID,
-            "schema_version": 1,
-            "event": SELF_ZONE_CAST_PERMISSION_EVENT,
-            "source_zone": "graveyard",
-            "controlled_subtypes_any": [subtype],
-        },
+        descriptor_envelope(
+            SELF_ZONE_CAST_PERMISSION_HANDLER_ID,
+            SELF_ZONE_CAST_PERMISSION_EVENT,
+            source_zone="graveyard",
+            controlled_subtypes_any=[subtype],
+        ),
         "casting.zone.self_graveyard.controlled_subtype",
     )
 
@@ -118,14 +118,13 @@ def static_loyalty_cost_modifier_handler(
         adjustment_kind = "loyalty_increase"
     return (
         "loyalty-cost-modifier-marker-v1",
-        {
-            "handler_id": LOYALTY_COST_MODIFIER_HANDLER_ID,
-            "schema_version": 1,
-            "event": LOYALTY_COST_MODIFIER_EVENT,
-            "affected_controller": affected_controller,
-            "adjustment_kind": adjustment_kind,
-            "amount": int(match.group("amount")),
-        },
+        descriptor_envelope(
+            LOYALTY_COST_MODIFIER_HANDLER_ID,
+            LOYALTY_COST_MODIFIER_EVENT,
+            affected_controller=affected_controller,
+            adjustment_kind=adjustment_kind,
+            amount=int(match.group("amount")),
+        ),
         "activation.loyalty_cost.modifier_detection",
     )
 

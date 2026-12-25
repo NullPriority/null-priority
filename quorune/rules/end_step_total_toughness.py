@@ -16,6 +16,7 @@ from ..public_characteristic_aggregate_model import PublicCharacteristicAggregat
 from ..public_characteristic_aggregates import current_public_characteristic_aggregate
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import validate_trigger_program
 from .rdup_4_common import validate_bound_trigger_program
 
 
@@ -115,20 +116,21 @@ def current_total_toughness_holds(host, source, raw_condition) -> bool:
 def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
+    error = "End-step total toughness thresholds require their exact own end-step trigger"
+    deps = validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=event_condition(10),
+        expected_effects=(instruction(),),
+        dependencies=CAPABILITIES,
+        error=error,
+    )
     if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
-        or thaw_value(FrozenMap(program.event_condition or {})) != event_condition(10)
-        or len(program.effects) != 1
+        not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
         or type(program.effects[0].get(FIELD)) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
     ):
-        raise ValueError("End-step total toughness thresholds require their exact own end-step trigger")
-    return CAPABILITIES
+        raise ValueError(error)
+    return deps
 
 
 def bind_end_step_total_toughness(host, item, effects):

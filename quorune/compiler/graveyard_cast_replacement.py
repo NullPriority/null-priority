@@ -25,6 +25,7 @@ from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CO
 from . import regex_working_set as re
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .library_search_templates import fixed_counted_library_search_effect_template
+from .procedure_variants import _regex_compile
 
 
 MAIN_PHASE_CAST_TEMPLATE = "fixed-main-phase-cast-replacement-v1"
@@ -32,10 +33,6 @@ MAIN_PHASE_CAST_ADDITIVE_TEMPLATE = "fixed-main-phase-cast-addendum-v1"
 MAIN_PHASE_CAST_PREPARATION_TEMPLATE = "fixed-main-phase-cast-preparation-v1"
 MAIN_PHASE_CAST_UNTAP_TEMPLATE = "fixed-main-phase-cast-target-untap-v1"
 MAIN_PHASE_CAST_DISCARD_TEMPLATE = "fixed-main-phase-cast-target-discard-v1"
-
-
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
 
 
 def _regex_escape(text):

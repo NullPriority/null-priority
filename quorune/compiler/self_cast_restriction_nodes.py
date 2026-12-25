@@ -17,7 +17,7 @@ from ..rules.combat_window import combat_condition
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
 from ..semantic_runtime.context import SemanticNodeError
-from .descriptor_template_common import history_count_condition
+from .descriptor_template_common import descriptor_envelope, history_count_condition
 from .public_state_queries import fixed_public_state_condition
 from .oracle_source_text import without_ability_word_label
 from .static_runtime_nodes import runtime_handler_node
@@ -46,8 +46,11 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
         from ..declare_attack_cast_model import DeclareAttackCastSpec
         from ..semantic_runtime.declare_attack_cast import DeclareAttackCastRestrictionHandler
         handler = DeclareAttackCastRestrictionHandler()
-        descriptor = {'handler_id': handler.handler_id, 'schema_version': 1,
-            'event': handler.event, 'restriction': DeclareAttackCastSpec(bool(combat['attacked'])).to_dict()}
+        descriptor = descriptor_envelope(
+            handler.handler_id,
+            handler.event,
+            restriction=DeclareAttackCastSpec(bool(combat['attacked'])).to_dict(),
+        )
         handler.validate(descriptor)
         return (runtime_handler_node(node_id=node_id, line=line, span=span,
             compiled=('declare-attackers-cast-restriction-v1', descriptor, handler.capability_dependencies),

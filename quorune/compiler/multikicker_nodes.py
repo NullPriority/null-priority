@@ -12,6 +12,7 @@ from ..multikicker_model import (
 from ..util import mana_cost_to_vector
 from .ir_model import OracleNode, append_residual
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 _COST = re.compile(r'^Multikicker (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)\.?$', re.I)
@@ -56,8 +57,11 @@ def multikicker_static_node(*, record, node_id, line, material_line, span,
             'event': 'cast.cost', REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True, 'multikicker': spec.to_dict()}
         capability = MULTIKICKER_CAPABILITY
     else:
-        descriptor = {'handler_id': MULTIKICKER_ENTRY_HANDLER, 'schema_version': 1,
-            'event': 'zone.change', 'entry': MultikickerEntrySpec(spec, entry['counter'].casefold()).to_dict()}
+        descriptor = descriptor_envelope(
+            MULTIKICKER_ENTRY_HANDLER,
+            'zone.change',
+            entry=MultikickerEntrySpec(spec, entry['counter'].casefold()).to_dict(),
+        )
         capability = MULTIKICKER_ENTRY_CAPABILITY
     return runtime_handler_node(node_id=node_id, line=line, span=span,
         compiled=('fixed-mana-multikicker-v1' if cost_line else 'multikicker-named-entry-counters-v1', descriptor, (capability,)),

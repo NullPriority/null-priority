@@ -58,7 +58,6 @@ def end_combat_counterpart_node(
         residuals, text=line, span=span,
         reason="End-of-combat counterparts require the live combat query and simultaneous result owners",
     )
-    closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone=binding.active_zone, event=binding.event, event_condition=binding.condition,

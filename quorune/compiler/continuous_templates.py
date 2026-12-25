@@ -42,6 +42,7 @@ from .attached_ability_templates import (
     _ATTACHED_SUPPORTED_ABILITIES, _attached_abilities,
     _attached_granted_abilities, _attached_ability_capabilities, _toxic_ability_fragments, _fixed_query_granted_abilities,
 )
+from .descriptor_template_common import descriptor_envelope
 from ..rules.source_references import SourceReferenceSpec
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
@@ -140,13 +141,12 @@ def fixed_query_quoted_ability_handler(
         return None
     return (
         "continuous-fixed-query-granted-ability-v1",
-        {
-            "handler_id": "continuous.ability.fixed-query-grant.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": dict(condition),
-            "modifier": {"add_ability_fragments": [dict(fragment)]},
-        },
+        descriptor_envelope(
+            "continuous.ability.fixed-query-grant.v1",
+            "characteristics.evaluate",
+            condition=dict(condition),
+            modifier={"add_ability_fragments": [dict(fragment)]},
+        ),
         tuple(
             sorted(
                 {
@@ -490,12 +490,11 @@ def conditional_self_keyword_handler(
     )
     return (
         "continuous-self-conditional-keyword-v1",
-        {
-            "handler_id": "ability.static.conditional-keyword.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(fragment),
-        },
+        descriptor_envelope(
+            "ability.static.conditional-keyword.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         "continuous.characteristics.conditional_keyword",
     )
 
@@ -540,12 +539,11 @@ def dynamic_self_power_toughness_handler(
         )
     return (
         "continuous-self-dynamic-power-toughness-v1",
-        {
-            "handler_id": "ability.static.dynamic-power-toughness.v1",
-            "schema_version": 1,
-            "event": "continuous",
-            "fragment": ability_fragment_to_dict(fragment),
-        },
+        descriptor_envelope(
+            "ability.static.dynamic-power-toughness.v1",
+            "continuous",
+            fragment=ability_fragment_to_dict(fragment),
+        ),
         "continuous.characteristics.dynamic_power_toughness",
     )
 
@@ -1006,18 +1004,17 @@ def _attached_characteristics_descriptor(subject_types_all, modifier):
 
     descriptor = (
         "continuous-attached-fixed-characteristics-v1",
-        {
-            "handler_id": "continuous.attached.fixed-characteristics.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": {
+        descriptor_envelope(
+            "continuous.attached.fixed-characteristics.v1",
+            "characteristics.evaluate",
+            condition={
                 "relation": "source_attached_object",
                 "types_all": subject_types_all,
             },
-            "modifier": {
+            modifier={
                 **modifier,
             },
-        },
+        ),
         tuple(
             sorted(
                 {
@@ -1605,12 +1602,11 @@ def basic_land_type_addition_handler(
     subtype = match.group("subtype").casefold()
     return (
         "continuous-add-basic-land-type-all-lands-v1",
-        {
-            "handler_id": "continuous.basic_land_type.add_all_lands.v1",
-            "schema_version": 1,
-            "event": "characteristics.evaluate",
-            "condition": {"target_types_all": ["land"]},
-            "modifier": {"basic_land_type": subtype},
-        },
+        descriptor_envelope(
+            "continuous.basic_land_type.add_all_lands.v1",
+            "characteristics.evaluate",
+            condition={"target_types_all": ["land"]},
+            modifier={"basic_land_type": subtype},
+        ),
         "continuous.basic_land_type.add_all_lands",
     )

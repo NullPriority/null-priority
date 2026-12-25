@@ -23,6 +23,7 @@ from ..characteristic_evaluation import type_parts
 from ..rules.random_selection import sample_identity_rows
 from ..turn_history import current_turn_history_events
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -435,12 +436,6 @@ def bind_p2_b4_05_effect(
         raise SemanticNodeError(f"Invalid p2_b4_05_version for op {op!r}")
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
-    source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound)
 
     return bound

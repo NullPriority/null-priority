@@ -58,8 +58,11 @@ def static_life_gain_prohibition_handler(text):
         return None
     relation = 'any' if match['players'].casefold() == 'players' else 'opponent'
     return (f'static-life-gain-prohibition-{relation}-v1',
-        {'handler_id':LIFE_GAIN_PROHIBITION_HANDLER,'schema_version':1,'event':LIFE_GAIN_PROHIBITION_EVENT,
-         'condition':FixedLifeGainProhibitionSpec(relation).to_dict()},LIFE_GAIN_PROHIBITION_CAPABILITY)
+        descriptor_envelope(
+            LIFE_GAIN_PROHIBITION_HANDLER,
+            LIFE_GAIN_PROHIBITION_EVENT,
+            condition=FixedLifeGainProhibitionSpec(relation).to_dict(),
+        ),LIFE_GAIN_PROHIBITION_CAPABILITY)
 
 
 def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[str, Any], str] | None:
@@ -73,7 +76,7 @@ def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[s
 
     return (
         "life-gain-to-equal-loss-opponent-static-v1",
-        {"handler_id": OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, "schema_version": 1, "event": "life.change"},
+        descriptor_envelope(OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, "life.change"),
         OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY,
     )
 
@@ -104,7 +107,7 @@ def static_life_handler(
         )
 
         return ("own-turn-opponent-life-loss-multiplier-v1",
-                {"handler_id": OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID, "schema_version": 1, "event": "life.change"},
+                descriptor_envelope(OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID, "life.change"),
                 OPPONENT_LIFE_LOSS_MULTIPLIER_CAPABILITY)
 
     addition = _PLUS_CONTROLLER_LIFE_GAIN.fullmatch(text)
@@ -114,13 +117,12 @@ def static_life_handler(
             return None
         return (
             "life-gain-fixed-addition-controller-static-v1",
-            {
-                "handler_id": "replacement.life.gain.addition.v1",
-                "schema_version": 1,
-                "event": "life.change",
-                "condition": {"affected_player_relation": "source_controller"},
-                "modification": {"addition": amount},
-            },
+            descriptor_envelope(
+                "replacement.life.gain.addition.v1",
+                "life.change",
+                condition={"affected_player_relation": "source_controller"},
+                modification={"addition": amount},
+            ),
             "life.gain.replacement.static_addition",
         )
     if _DOUBLE_CONTROLLER_LOW_LIFE_GAIN.fullmatch(text) is not None:

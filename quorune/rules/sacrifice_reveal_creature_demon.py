@@ -11,6 +11,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..sacrifice_prohibition_model import sacrifice_is_prohibited
 from ..zone_trigger_events import ZoneTransitionKind
 from .effect_shape_walkers import nested_effects
+from .rdup_2_common import clean_effect, validate_resolving_trigger, validate_trigger_program
 from .source_references import SourceReferenceSpec
 
 
@@ -64,48 +65,40 @@ def matches_clause(text: str, *, card_name: str) -> bool:
 def program_dependencies(program) -> tuple[str, ...]:
     if not any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
         return ()
-    if (
-        (program.event, program.active_zone) != (EVENT, "battlefield")
-        or FrozenMap(program.event_condition or {}) != FrozenMap(EVENT_CONDITION)
-        or program.target_schema is not None
-        or program.cost_schema is not None
-        or program.handlers
-        or program.trigger_limit is not None
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(program.effects) != 1
-        or type(program.effects[0].get(FIELD)) is not int
-        or thaw_value(FrozenMap(program.effects[0])) != instruction()
-    ):
-        raise ValueError("Sacrifice reveal creature Demon damage requires its exact combat damage trigger")
-    return DEPENDENCIES
+    error = "Sacrifice reveal creature Demon damage requires its exact combat damage trigger"
+    deps = validate_trigger_program(
+        program,
+        event=EVENT,
+        event_condition=EVENT_CONDITION,
+        expected_effects=(instruction(),),
+        dependencies=DEPENDENCIES,
+        error=error,
+    )
+    if type(program.effects[0].get(FIELD)) is not int:
+        raise ValueError(error)
+    return deps
 
 
 def apply_sacrifice_reveal_creature_demon(host, effect: Mapping, *, actor: str, operation: str, reason: str):
-    from .scope_store_common import resolving_stack_item
     from ..zone_transitions import ZoneTransitionOwner
 
     del operation
-    clean = {k: v for k, v in effect.items() if k not in ("_runtime_source", "reason", "_replacement_selections")}
+    clean = clean_effect(effect)
     try:
         if type(clean.get(FIELD)) is not int or thaw_value(FrozenMap(clean)) != instruction():
             raise ValueError("Sacrifice reveal creature Demon instruction is malformed")
-        source_meta, item = resolving_stack_item(host, effect)
-        program = host.semantics.get(item.semantic_key) if item is not None else None
-        if (
-            item is None
-            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
-            or item.controller != actor
-            or actor not in host.active_seats
-            or item.context.get("currently_resolving") is not True
-            or item.context.get("event") != "damage.dealt.self"
-            or item.context.get("combat") is not True
-            or item.context.get("target_kind") != "player"
-            or program is None
-            or not host.semantic_program_is_current_trusted(program)
-            or not program_dependencies(program)
-            or not set(DEPENDENCIES).issubset(program.capability_dependencies)
-        ):
-            raise ValueError("Sacrifice reveal creature Demon lost its trusted resolving trigger")
+        error = "Sacrifice reveal creature Demon lost its trusted resolving trigger"
+        item = validate_resolving_trigger(
+            host,
+            effect,
+            actor=actor,
+            event=EVENT,
+            program_dependencies=program_dependencies,
+            dependencies=DEPENDENCIES,
+            error=error,
+        )
+        if item.context.get("combat") is not True or item.context.get("target_kind") != "player":
+            raise ValueError(error)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
 

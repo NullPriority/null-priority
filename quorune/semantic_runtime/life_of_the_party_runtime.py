@@ -24,6 +24,7 @@ from typing import Any
 from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .permanent_goad_control import _apply_permanent_goad
+from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"
@@ -112,13 +113,8 @@ def bind_life_of_the_party_effect(
         raise SemanticNodeError(f"Invalid version for op {op!r}")
 
     bound = dict(raw_effect)
-    actor = getattr(item, "controller", None) or bound.get("_actor")
-    if isinstance(actor, str) and actor:
-        bound["_actor"] = actor
-
     source_ref = getattr(item, "source_ref", None) or getattr(item, "ref", None)
-    if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
-        bound["_source_ref"] = source_ref
+    shared_bind_item_controller_first_actor_source(item, bound, source_ref)
 
     stack_ref = getattr(item, "ref", None) or getattr(item, "stack_ref", None)
     if isinstance(stack_ref, str) and stack_ref and not bound.get("_stack_ref"):

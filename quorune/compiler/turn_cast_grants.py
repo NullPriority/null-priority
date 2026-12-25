@@ -10,6 +10,7 @@ from ..rules.turn_cast_grant_model import (
     once_graveyard_mv3_death_exile_life_grant, permanent_type_graveyard_grant,
     own_turn_graveyard_retrace_grant,
 )
+from .descriptor_template_common import descriptor_envelope
 
 _CLAUSE = re.compile(r'^Once during each of your turns, you may cast (?P<subject>.+?) spell '
     r'from (?P<origin>your hand or the top of your library|your hand|your graveyard)'
@@ -53,10 +54,12 @@ def command_graveyard_cast_grant_handler(text):
     )
     return (
         "command-graveyard-cast-grant-v1",
-        {
-            "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
-            "requires_complete_card_program": True, "grant": spec.to_dict(),
-        },
+        descriptor_envelope(
+            spec.handler_id,
+            TURN_CAST_GRANT_EVENT,
+            requires_complete_card_program=True,
+            grant=spec.to_dict(),
+        ),
         spec.capability_dependencies,
     )
 
@@ -80,20 +83,24 @@ def turn_cast_grant_handler(text):
         return "source-granted-escape-v1", descriptor, (GRANTED_ESCAPE_CAPABILITY,)
     if _GRANTED_RETRACE.fullmatch(material):
         spec = own_turn_graveyard_retrace_grant()
-        return ("source-granted-own-turn-retrace-v1", {
-            "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
-            "requires_complete_card_program": True, "grant": spec.to_dict(),
-        }, spec.capability_dependencies)
+        return ("source-granted-own-turn-retrace-v1", descriptor_envelope(
+            spec.handler_id,
+            TURN_CAST_GRANT_EVENT,
+            requires_complete_card_program=True,
+            grant=spec.to_dict(),
+        ), spec.capability_dependencies)
     if _SERRA_PARAGON_CLAUSE.fullmatch(material):
         from ..rules.capabilities import load_default_capability_registry
 
         if load_default_capability_registry().capability(TURN_CAST_SERRA_CAPABILITY) is None:
             return None
         spec = once_graveyard_mv3_death_exile_life_grant()
-        return ("once-own-turn-graveyard-mv3-death-exile-life-v1", {
-            "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
-            "requires_complete_card_program": True, "grant": spec.to_dict(),
-        }, spec.capability_dependencies)
+        return ("once-own-turn-graveyard-mv3-death-exile-life-v1", descriptor_envelope(
+            spec.handler_id,
+            TURN_CAST_GRANT_EVENT,
+            requires_complete_card_program=True,
+            grant=spec.to_dict(),
+        ), spec.capability_dependencies)
     material=re.sub(r"^[A-Z][A-Za-z' ]{0,80} — (?=Once during each of your turns,)",'',material)
     if re.fullmatch(
         r"During each of your turns, you may play a land and cast a permanent spell of each "
@@ -101,14 +108,20 @@ def turn_cast_grant_handler(text):
         r"as you play it\.\))?", material, re.I,
     ):
         spec = permanent_type_graveyard_grant()
-        return ("permanent-types-own-turn-graveyard-grant-v1", {
-            "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
-            "requires_complete_card_program": True, "grant": spec.to_dict(),
-        }, spec.capability_dependencies)
+        return ("permanent-types-own-turn-graveyard-grant-v1", descriptor_envelope(
+            spec.handler_id,
+            TURN_CAST_GRANT_EVENT,
+            requires_complete_card_program=True,
+            grant=spec.to_dict(),
+        ), spec.capability_dependencies)
     qualified = _qualified_graveyard_grant(material)
     if qualified is not None:
-        return ('once-own-turn-qualified-grant-v1',{'handler_id':qualified.handler_id,'schema_version':1,
-            'event':TURN_CAST_GRANT_EVENT,'requires_complete_card_program':True,'grant':qualified.to_dict()},qualified.capability_dependencies)
+        return ('once-own-turn-qualified-grant-v1',descriptor_envelope(
+            qualified.handler_id,
+            TURN_CAST_GRANT_EVENT,
+            requires_complete_card_program=True,
+            grant=qualified.to_dict(),
+        ),qualified.capability_dependencies)
     rider = 'none'
     for suffix, kind in (
             (' If a spell cast this way would be put into your graveyard, exile it instead.', 'graveyard_exile'),
@@ -135,8 +148,12 @@ def turn_cast_grant_handler(text):
         spec = TurnCastGrantSpec(origins, predicates, match['free'] is not None, rider)
     except (TypeError, ValueError):
         return None
-    return ('once-own-turn-cast-grant-v1', {'handler_id': TURN_CAST_RIDER_HANDLERS[spec.cast_rider],
-        'schema_version': 1, 'event': TURN_CAST_GRANT_EVENT, 'requires_complete_card_program': True, 'grant': spec.to_dict()},
+    return ('once-own-turn-cast-grant-v1', descriptor_envelope(
+        TURN_CAST_RIDER_HANDLERS[spec.cast_rider],
+        TURN_CAST_GRANT_EVENT,
+        requires_complete_card_program=True,
+        grant=spec.to_dict(),
+    ),
         spec.capability_dependencies)
 
 

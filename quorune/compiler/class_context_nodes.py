@@ -28,6 +28,7 @@ from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
 from .dependency_gate import explicit_capabilities_gate
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
+from .descriptor_template_common import descriptor_envelope
 
 
 CLASS_REMINDER_TEMPLATE_ID = "class-lifecycle-reminder-v1"
@@ -304,11 +305,10 @@ def _scope_descriptor(
     keywords: tuple[str, ...],
     minimum_level: int,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(
+    return descriptor_envelope(
+        STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(
             StaticComponentScopeSpec(
                 parent_semantic_key=parent_semantic_key,
                 child_semantic_keys=child_semantic_keys,
@@ -320,7 +320,7 @@ def _scope_descriptor(
                 ),
             )
         ),
-    }
+    )
 
 
 def _reminder_node(

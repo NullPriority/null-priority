@@ -27,6 +27,7 @@ from .class_context_nodes import (
     _uses_cycle_sensitive_fragment,
 )
 from .dependency_gate import explicit_capabilities_gate
+from .descriptor_template_common import descriptor_envelope
 from .ir_model import (
     OracleFaceIR,
     OracleNode,
@@ -289,18 +290,17 @@ def _component_scope_descriptor(
     child_semantic_keys: tuple[str, ...],
     keywords: tuple[str, ...],
 ) -> dict[str, Any]:
-    return {
-        "handler_id": STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
-        "schema_version": 1,
-        "event": "characteristics.evaluate",
-        "fragment": ability_fragment_to_dict(
+    return descriptor_envelope(
+        STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
+        "characteristics.evaluate",
+        fragment=ability_fragment_to_dict(
             StaticComponentScopeSpec(
                 parent_semantic_key=parent_semantic_key,
                 child_semantic_keys=child_semantic_keys,
                 keywords=keywords,
             )
         ),
-    }
+    )
 
 
 def _band_node(

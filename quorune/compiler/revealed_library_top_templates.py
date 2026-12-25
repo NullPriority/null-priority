@@ -8,11 +8,8 @@ from ..rules.revealed_library_top import RevealedLibraryTopSpec
 from ..rules.revealed_creature_statistics import REVEALED_CREATURE_MECHANIC, revealed_creature_effect
 from . import regex_working_set as re
 from .oracle_source_text import without_ability_word_label
+from .qualified_zone_event_bindings import _regex_fullmatch
 from .scry_templates import fixed_scry_effect_template
-
-
-def _regex_fullmatch(pattern, text, flags):
-    return re.fullmatch(pattern, text, flags)
 
 
 def _regex_sub(pattern, replacement, text, *, flags):

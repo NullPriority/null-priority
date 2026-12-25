@@ -10,13 +10,10 @@ from . import regex_working_set as re
 from .direct_target import direct_permanent_target_spec
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .live_battlefield_quantities import resolution_quantity
+from .procedure_variants import _regex_compile
 
 
 EARTHBEND_GROUP_TARGETS = _native.EARTHBEND_GROUP_TARGETS
-
-
-def _regex_compile(pattern, flags):
-    return re.compile(pattern, flags)
 
 
 def _regex_escape(text):

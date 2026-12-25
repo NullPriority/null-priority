@@ -10,6 +10,7 @@ from ..designated_construction import (
     CAPABILITY, HANDLER, TEMPLATE, ConstructionGrant, DesignatedConstructionSpec,
 )
 from .deck_copy_limits import exact_construction_node
+from .descriptor_template_common import descriptor_envelope
 from .oracle_source_text import material_source_lines
 from .static_runtime_nodes import runtime_handler_node
 
@@ -58,10 +59,11 @@ def designated_construction_node(*, record, node_id, line, span, capability_regi
     grant = _grant(record, line)
     if grant is None or _declaration(record) != (line, span):
         return None
-    descriptor = {
-        "handler_id": HANDLER, "schema_version": 1, "event": DECK_COPY_LIMIT_EVENT,
-        "fragment": ability_fragment_to_dict(DesignatedConstructionSpec(grant)),
-    }
+    descriptor = descriptor_envelope(
+        HANDLER,
+        DECK_COPY_LIMIT_EVENT,
+        fragment=ability_fragment_to_dict(DesignatedConstructionSpec(grant)),
+    )
     return runtime_handler_node(
         node_id=node_id, line=line, span=span, compiled=(TEMPLATE, descriptor, CAPABILITY),
         kind="static_ability", event=DECK_COPY_LIMIT_EVENT, active_zone="deck",

@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for fixed controller spell-cost reductions."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
@@ -797,12 +798,11 @@ def self_spell_cost_reduction_handler(
         counted_dependencies = (*counted_dependencies, RECEIVER_UNION_CAPABILITY)
     return (
         "self-spell-cost-public-reduction-v1",
-        {
-            "handler_id": SELF_SPELL_COST_REDUCTION_HANDLER_ID,
-            "schema_version": 1,
-            "event": FIXED_SPELL_COST_REDUCTION_EVENT,
-            "reduction": specification.to_dict(),
-        },
+        descriptor_envelope(
+            SELF_SPELL_COST_REDUCTION_HANDLER_ID,
+            FIXED_SPELL_COST_REDUCTION_EVENT,
+            reduction=specification.to_dict(),
+        ),
         ((SELF_SPELL_COST_REDUCTION_CAPABILITY_ID, *counted_dependencies)
          if counted_dependencies else SELF_SPELL_COST_REDUCTION_CAPABILITY_ID),
     )

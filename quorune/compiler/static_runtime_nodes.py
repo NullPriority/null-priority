@@ -17,6 +17,7 @@ from ..characteristic_fragments import characteristic_quantity_capabilities
 from .dependency_gate import dependency_gate, explicit_capabilities_gate
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 from .runtime_templates import static_runtime_template
+from .descriptor_template_common import descriptor_envelope
 
 
 _DAMAGEABLE_CARD_TYPES = frozenset({"battle", "creature", "planeswalker"})
@@ -104,7 +105,7 @@ def _current_static_rule_fragment(material_line):
     from ..triggered_token_movement_model import CAPABILITY, HANDLER, TriggeredTokenMoveProhibitionSpec
 
     fragment = ability_fragment_to_dict(TriggeredTokenMoveProhibitionSpec())
-    descriptor = {"handler_id": HANDLER, "schema_version": 1, "event": "continuous", "fragment": fragment}
+    descriptor = descriptor_envelope(HANDLER, "continuous", fragment=fragment)
     compiled = "static-triggered-creature-token-movement-prohibition-v1", descriptor, CAPABILITY
     return compiled, "Triggered token moves require their exact static protection source"
 

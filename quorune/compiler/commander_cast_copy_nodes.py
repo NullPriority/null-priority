@@ -7,6 +7,7 @@ from ..ability_fragments import SpellCastKeywordTriggerKind, SpellCastKeywordTri
 from ..commander_cast_count_model import COMMANDER_CAST_COUNT_CAPABILITY
 from ..semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COPY_HANDLER
 from .static_runtime_nodes import runtime_handler_node
+from .descriptor_template_common import descriptor_envelope
 
 
 def commander_cast_copy_node(*, node_id, line, material_line, span,
@@ -18,8 +19,7 @@ def commander_cast_copy_node(*, node_id, line, material_line, span,
         return None
     kind = (SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY_NEW_TARGETS if match['retarget']
         else SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY)
-    descriptor = {'handler_id': COMMANDER_CAST_COPY_HANDLER, 'schema_version': 1, 'event': 'spell.cast',
-        'fragment': ability_fragment_to_dict(SpellCastKeywordTriggerSpec(kind))}
+    descriptor = descriptor_envelope(COMMANDER_CAST_COPY_HANDLER, 'spell.cast', fragment=ability_fragment_to_dict(SpellCastKeywordTriggerSpec(kind)))
     return runtime_handler_node(node_id=node_id, line=line, span=span,
         compiled=('commander-cast-scaled-spell-copy-v1', descriptor,
             (COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COUNT_CAPABILITY)),
