@@ -1,4 +1,5 @@
 import {Sculpt, brass, gold, metal, shine, sides, tau, type Paint, type V} from "../characters/sculpt";
+import { clamp, ease as smooth } from "./motionMath";
 
 const {sin,cos,PI,abs,max,min}=Math;
 const teal=metal("#328883"), navy=metal("#102a39"), bronze=metal("#854526");
@@ -6,8 +7,6 @@ const ice=shine("#98ffed");
 const flat:V=[PI/2,0,0],up:V=[0,1,0];
 const half=169, radius=26, straight=half*2, arc=radius*PI, loop=2*(straight+arc);
 const pitch=loop/3;
-const clamp=(n:number)=>max(0,min(1,n));
-const smooth=(n:number)=>clamp(n)**2*(3-2*clamp(n));
 const wrap=(x:number,n:number)=>x-n*Math.floor(x/n);
 
 // Along the right rail beads fall past two sprung chimes and the

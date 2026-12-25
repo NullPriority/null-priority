@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from .condition_schema_common import controller_step_condition
+
 _NATIVE_VALUE_ERRORS = (ValueError, TypeError, KeyError)
 
 
@@ -48,12 +50,7 @@ def is_closed_node_capabilities_program(
 
 
 def controller_upkeep_condition() -> dict[str, Any]:
-    return {
-        "all": [
-            {"field": "player", "op": "eq", "value": "$source.controller"},
-            {"field": "step", "op": "eq", "value": "upkeep"},
-        ]
-    }
+    return controller_step_condition("upkeep")
 
 
 def single_effect_node_capabilities(

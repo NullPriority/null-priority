@@ -36,6 +36,7 @@ from pathlib import Path
 import atexit
 from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
+from runtime_assertion_support import legal_refs as _legal_refs
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -274,18 +275,6 @@ def _add_synthetic(
     )
     engine._p2_sb06_synth[rec.oracle_id] = rec  # type: ignore[attr-defined]
     return _attach_card(engine, rec, seat, zone, is_token=is_token)
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
 
 
 def _legal_values(session: CommanderSession, seat: str = "A") -> list[str]:

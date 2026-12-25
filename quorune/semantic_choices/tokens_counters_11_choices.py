@@ -96,6 +96,7 @@ from ..semantic_runtime.tokens_counters_15_runtime import (
     legal_searing_blood_targets,
     total_available_loyalty_counters,
 )
+from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
 
 
 # === p2_b2_32_choices ===
@@ -114,7 +115,9 @@ def _eligible_vault_87_ch2_targets(query: Any, controller: str) -> FrozenMap:
 
 from .semantic_choice_helpers_01 import (
     shared_eligible_graveyard_creature_candidates as _eligible_concoct_candidates,
-    shared_extract_single_for_keys, shared_extract_strict_ref_tuple_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_for_keys,
+    shared_extract_strict_ref_tuple_for_keys,
 )
 
 
@@ -320,34 +323,13 @@ P2_B2_32_CHOICE_HANDLERS = (
 
 # === p2_b6_08_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return "" if response.lower() in ("", "decline", "none") else response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return ""
-        if len(response) == 1 and isinstance(response[0], str):
-            return "" if response[0].lower() in ("", "decline", "none") else response[0]
-        raise SemanticChoiceError(
-            f"Expected at most 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "selected_card_ref",
-            "selected_ref",
-            "selected_refs",
-            "card_ref",
-            "target_ref",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_optional_single_ref(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Unsupported optional single-ref response: {type(response).__name__}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("selected_card_ref", "selected_ref", "selected_refs", "card_ref", "target_ref", "refs", "value", "choice"),
+        empty_value="",
+        decline_tokens=("", "decline", "none"),
+        list_error="Expected at most 1 ref for {field}, got {length}",
     )
 
 
@@ -971,14 +953,12 @@ from .model import choice_source_binding
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "target"):
-            if key in response:
-                return _extract_scalar_str(response[key], field_name)
-    raise SemanticChoiceError(
-        f"Expected scalar value for '{field_name}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("value", "choice", "target"),
+        recursive=True,
+        error_template="Expected scalar value for '{field}', got {response!r}",
     )
 
 

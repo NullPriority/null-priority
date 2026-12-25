@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from .condition_schema_common import opponent_player_target_schema
 from .damage_capability_shapes import damageable_target_schema
 from _quorune_rules_native import (
     native_combat_dealer_condition as combat_dealer_toughness_condition,
@@ -479,7 +480,7 @@ def paired_receiving_damage_effect():
 
 
 def paired_receiving_damage_target():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def paired_receiving_damage_capabilities(effects, target_schema, mechanic_ids):

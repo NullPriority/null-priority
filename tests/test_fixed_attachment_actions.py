@@ -39,6 +39,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.rules.attachment_action_capability_shapes import is_closed_fixed_source_equipment_activation_program
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from common import assert_saved_fixture_replay
 
 
@@ -312,16 +313,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-attachment-actions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json",
-            FIXTURE,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-attachment-actions.sqlite3", ('scryfall-exact-lists.json', 'fixed-token-production-cards.json', FIXTURE))
 
 
 EXPECTED_ATTACHMENT_BEHAVIOR = (

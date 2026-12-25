@@ -23,6 +23,10 @@ from typing import Any, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
+from .semantic_runtime_helpers_05 import (
+    shared_can_pay_generic_mana,
+    shared_resolve_target_ref_from_effect_or_item,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -121,32 +125,11 @@ def _resolve_mode(effect: Mapping[str, Any], item: Any) -> str:
 
 
 def _resolve_target_ref(effect: Mapping[str, Any], item: Any) -> str:
-    for key in ("target_ref", "target_spell_ref", "target"):
-        raw = effect.get(key)
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    targets = effect.get("targets")
-    if isinstance(targets, (list, tuple)) and targets:
-        first = targets[0]
-        if isinstance(first, str) and first.strip():
-            return first.strip()
-        if isinstance(first, Mapping):
-            for key in ("ref", "target_ref", "stack_ref", "object_id"):
-                val = first.get(key)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    context = getattr(item, "context", None)
-    if isinstance(context, Mapping):
-        for key in ("target_ref", "target_spell_ref", "target"):
-            raw = context.get(key)
-            if isinstance(raw, str) and raw.strip():
-                return raw.strip()
-        ctx_targets = context.get("targets")
-        if isinstance(ctx_targets, (list, tuple)) and ctx_targets:
-            first = ctx_targets[0]
-            if isinstance(first, str) and first.strip():
-                return first.strip()
-    return ""
+    return shared_resolve_target_ref_from_effect_or_item(
+        effect, item,
+        top_keys=("target_ref", "target_spell_ref", "target"),
+        target_map_keys=("ref", "target_ref", "stack_ref", "object_id"),
+    )
 
 
 from .semantic_runtime_helpers_02 import shared_top_library_refs_d623cc8d as _top_library_refs
@@ -162,16 +145,7 @@ from .semantic_runtime_helpers_03 import shared_is_uncounterable_7e8d8301 as _is
 
 
 def _can_pay_generic_mana(host_or_query: Any, seat: str, amount: int) -> bool:
-    if amount <= 0:
-        return True
-    state = _resolve_state(host_or_query)
-    player = (getattr(state, "players", None) or {}).get(seat)
-    if player is None:
-        return False
-    from ..util import normalize_mana_bundle, spendable_total
-
-    pool = normalize_mana_bundle(getattr(player, "mana_pool", None) or {})
-    return spendable_total(pool) >= amount
+    return shared_can_pay_generic_mana(host_or_query, seat, amount, resolve_state_fn=_resolve_state)
 
 
 from .semantic_runtime_helpers_02 import shared_spend_generic_mana_e0f61c0e as _spend_generic_mana

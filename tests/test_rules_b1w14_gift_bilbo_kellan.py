@@ -42,6 +42,7 @@ from quorune.rules.kellan_the_kid import (
 )
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
+from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -102,27 +103,14 @@ def _make_deck(name: str, *, include_kellan=True) -> DeckDefinition:
 
 
 def _make_session(db: CardDatabase, seed: int, *, include_kellan=True) -> CommanderSession:
-    session = CommanderSession.create(
+    session = _make_duel_session(
         db,
         {seat: _make_deck("B1w14-" + seat, include_kellan=include_kellan) for seat in "AB"},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            profile="commander_duel",
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    _install_pinned_db_lookup(engine, db)
+    _install_pinned_db_lookup(session.engine, db)
     return session
 
 
@@ -162,20 +150,6 @@ def _place_card(
 
 def _empty_costs() -> _AdditionalCostCommit:
     return _AdditionalCostCommit([], [], {}, {}, [], [])
-
-
-def _enqueued_triggers(engine: CommanderEngine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
 
 
 class B1w14GiftBilboKellanTests(unittest.TestCase):

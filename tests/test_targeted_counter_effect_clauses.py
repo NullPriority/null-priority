@@ -31,19 +31,12 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "targeted-counter.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "targeted-counter.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackControllerPaymentCompilerTests(unittest.TestCase):

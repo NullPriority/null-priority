@@ -39,19 +39,12 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "return-to-owner-hand.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-return-to-hand-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "return-to-owner-hand.sqlite3", ('scryfall-exact-lists.json', 'targeted-return-to-hand-cards.json'))
 
 
 class ReturnToOwnerHandRuleTests(unittest.TestCase):

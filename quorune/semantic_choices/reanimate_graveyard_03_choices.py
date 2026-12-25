@@ -90,6 +90,10 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
     GruesomeMenagerieIntent,
     gruesome_menagerie_candidates,
 )
+from .semantic_choice_helpers_02 import (
+    shared_extract_optional_single_ref_recursive,
+    shared_extract_strict_choice_value,
+)
 
 
 # === p2_b3_18_choices ===
@@ -107,14 +111,13 @@ def _eligible_opponent_creatures(query: Any, controller: str) -> FrozenMap[str, 
 
 
 def _extract_voted_ref(response: Mapping[str, Any]) -> str:
-    raw = response.get("creature")
-    if isinstance(raw, (list, tuple)):
-        if len(raw) != 1 or type(raw[0]) is not str or not raw[0]:
-            raise SemanticChoiceError("Secret council vote must select exactly one creature ref")
-        return raw[0]
-    if type(raw) is str and raw:
-        return raw
-    raise SemanticChoiceError("Secret council vote must select a creature ref")
+    return shared_extract_strict_choice_value(
+        response,
+        "creature",
+        require_mapping=True,
+        len_error="Secret council vote must select exactly one creature ref",
+        invalid_error="Secret council vote must select a creature ref",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1148,20 +1151,14 @@ P2_B7_30_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_32_choices ===
 def _extract_selected_ref(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and len(response) == 1 and isinstance(response[0], str):
-        return response[0]
-    if isinstance(response, Mapping):
-        for key in ("selected_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_selected_ref(response[key])
-        for key in ("selected_refs", "refs", "values"):
-            val = response.get(key)
-            if isinstance(val, (list, tuple)) and len(val) == 1 and isinstance(val[0], str):
-                return val[0]
-    raise SemanticChoiceError(
-        f"Expected single creature card ref for '{GRUESOME_MENAGERIE_NAME}', got {response!r}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        "selected_ref",
+        ("ref", "value", "choice"),
+        secondary_list_keys=("selected_refs", "refs", "values"),
+        allow_none=False,
+        allow_empty_list=False,
+        error_template=f"Expected single creature card ref for '{GRUESOME_MENAGERIE_NAME}', got {{response!r}}",
     )
 
 

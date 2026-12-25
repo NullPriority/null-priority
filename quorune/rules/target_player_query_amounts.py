@@ -7,6 +7,10 @@ from ..target_player_query_amount_model import (
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import (
+    controller_step_condition,
+    opponent_player_target_schema,
+)
 from .rdup_5_common import is_closed_typed_program
 
 
@@ -21,14 +25,11 @@ _BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "fore
 
 
 def main_phase_opponent_mana_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "main"},
-    ]}
+    return controller_step_condition("main")
 
 
 def main_phase_opponent_mana_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def main_phase_opponent_mana_effect(subtype):
@@ -126,7 +127,7 @@ def _target_player_creature_token_capabilities(effect, schema):
 
 
 def creature_loss_wipe_target_schema():
-    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    return opponent_player_target_schema()
 
 
 def creature_loss_wipe_effects():

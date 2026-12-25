@@ -49,6 +49,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
+from runtime_assertion_support import enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -82,27 +83,14 @@ def _make_five_color_deck(name: str, extra_cards: tuple[str, ...] = ()) -> DeckD
 def _make_session(
     db: CardDatabase, seed: int, *, seats: str = "AB", extra_cards: tuple[str, ...] = (),
 ) -> CommanderSession:
-    session = CommanderSession.create(
+    return _make_duel_session(
         db,
         {seat: _make_five_color_deck(f"P115-{seat}", extra_cards) for seat in seats},
-        first_player="A",
-        seed=seed,
-        config=GameConfig(
-            seed=seed,
-            **({"profile": "commander_duel"} if len(seats) == 2 else {}),
-            auto_pass_empty_priority=False,
-        ),
+        seed,
+        profile="commander_duel" if len(seats) == 2 else None,
+        main_phase=True,
+        clear_stack=True,
     )
-    keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.active_player = "A"
-    engine.state.priority_player = "A"
-    engine.state.phase = "precombat_main"
-    engine.state.step = "main"
-    engine.state.stack.clear()
-    return session
 
 
 def _place_card(
@@ -176,20 +164,6 @@ def _quote_cast_options(engine, seat: str, card: CardInstance, *, submission=Non
     if initial is None:
         return []
     return list(initial[0])
-
-
-def _enqueued_triggers(engine, semantic_key: str) -> list[dict]:
-    found: list[dict] = []
-    for item in engine.state.stack:
-        if item.semantic_key == semantic_key:
-            found.append(item.to_dict())
-    for batch in getattr(engine.state, "pending_trigger_batches", ()):
-        for group in getattr(batch, "groups", ()):
-            for row in getattr(group, "items", ()):
-                tpl = thaw_json(getattr(row, "payload", None) or getattr(row, "stack_template", None) or {})
-                if tpl.get("semantic_key") == semantic_key:
-                    found.append(tpl)
-    return found
 
 
 def _all_enqueued_unbound_triggers(engine) -> list[dict]:

@@ -26,7 +26,11 @@ from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f a
 from .semantic_runtime_helpers_01 import shared_extract_target_ref_8673c423 as _extract_target_ref
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
-from .semantic_runtime_helpers_05 import shared_is_land_controlled_by
+from .semantic_runtime_helpers_05 import (
+    shared_is_land_controlled_by,
+    shared_is_zone_card_matching_type,
+    shared_legal_battlefield_creatures_for_relation,
+)
 
 
 # === p2_b6_47_runtime ===
@@ -246,16 +250,7 @@ def legal_controlled_artifacts(host_or_query: Any, controller: str) -> tuple[str
 
 
 def legal_controlled_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) == controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=True, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def pending_blessed_defiance_riders(
@@ -1023,10 +1018,7 @@ P2_B7_24_OPS: frozenset[str] = frozenset(
 
 def is_target_creature(host_or_query: Any, card: Any | None) -> bool:
     """Return True iff ``card`` is currently a creature on the battlefield."""
-    if card is None or getattr(card, "zone", None) != "battlefield":
-        return False
-    types, _ = _card_types_and_subtypes(host_or_query, card)
-    return "creature" in types
+    return shared_is_zone_card_matching_type(host_or_query, card, "battlefield", "creature", card_types_and_subtypes_fn=_card_types_and_subtypes)
 
 
 def is_creature_attacking(

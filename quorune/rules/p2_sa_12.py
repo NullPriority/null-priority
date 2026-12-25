@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from .condition_schema_common import controller_contains_any_condition
 from .p2_common import has_subtype, is_creature
 
 FAMILY_CARDS: tuple[str, ...] = (
@@ -360,10 +361,7 @@ from ..colored_hand_reveal_model import OptionalBeholdTreasure
 
 
 def form_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "subtypes", "op": "contains_any", "value": ["dragon"]},
-    ]}
+    return controller_contains_any_condition("subtypes", ["dragon"])
 
 
 def form_effects():

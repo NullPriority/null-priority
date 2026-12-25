@@ -23,6 +23,10 @@ from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
+from .semantic_runtime_helpers_05 import (
+    shared_is_card_type_or_annotation_flag,
+    shared_next_state_seq,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -166,13 +170,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _is_creature_card(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "creature" in type_parts(tl)[0]:
-        return True
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping) and anns.get("is_creature") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "creature", "is_creature", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
@@ -243,12 +241,7 @@ def _ordered_opponents(state: Any, controller: str) -> tuple[str, ...]:
 
 
 def _next_token_seq(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_56_token_seq", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_56_token_seq", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_56_token_seq")
 
 
 def _build_token_copy_profile(host_or_query: Any, target: Any) -> dict[str, Any]:

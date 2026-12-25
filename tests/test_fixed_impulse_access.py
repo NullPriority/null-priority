@@ -44,21 +44,14 @@ from quorune.semantic_runtime import ImpulseAccessIntent
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-impulse-access.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "fixed-impulse-access.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-impulse-access.sqlite3", ('scryfall-exact-lists.json', 'fixed-impulse-access.json'))
 
 
 class FixedImpulseAccessCompilerTests(unittest.TestCase):

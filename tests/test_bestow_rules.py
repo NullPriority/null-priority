@@ -23,21 +23,13 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "bestow.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "bestow-cards.json",
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "bestow.sqlite3", ('scryfall-exact-lists.json', 'bestow-cards.json'))
 
 
 class FixedManaBestowCompilerTests(unittest.TestCase):

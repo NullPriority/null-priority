@@ -36,6 +36,7 @@ from quorune.semantic_runtime.tokens_counters_15_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 BLOOD_FOR_BONES_OID = "fc7439ec-32e3-47db-9ff4-6eb84cb33d89"
 COMBINE_GUILDMAGE_OID = "90abb55d-5c05-453f-b4a6-c0741dc36694"
@@ -65,21 +66,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 333,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-333",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-p2-sb-333", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(

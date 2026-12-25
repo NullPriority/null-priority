@@ -90,6 +90,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import legal_refs_choice_context
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_bool_strict
 
 
 # === p2_b3_37_choices ===
@@ -297,20 +298,14 @@ P2_B3_37_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_20_choices ===
 def _extract_bool(response: Any, field_name: str, *, default: bool = False) -> bool:
-    if isinstance(response, Mapping):
-        if field_name in response:
-            val = response[field_name]
-            if isinstance(val, bool):
-                return val
-            raise SemanticChoiceError(
-                f"Expected bool for {field_name}; got {type(val).__name__}"
-            )
-        if "confirm" in response and isinstance(response["confirm"], bool):
-            return response["confirm"]
-        return default
-    if isinstance(response, bool):
-        return response
-    return default
+    return shared_extract_bool_strict(
+        response,
+        (field_name,),
+        default=default,
+        confirm_fallback=True,
+        bad_value_error="Expected bool for {field}; got {type}",
+        field_name=field_name,
+    )
 
 
 # ---------------------------------------------------------------------------

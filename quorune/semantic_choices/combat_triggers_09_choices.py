@@ -34,7 +34,10 @@ from .model import (
     ScalarChoice,
 )
 from .token_destination_plans import legal_attacking_destinations
-from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
+from .semantic_choice_helpers_01 import (
+    shared_extract_scalar_for_keys,
+    shared_row_mana_value_01e1a63a as _row_mana_value,
+)
 from ..semantic_runtime.combat_triggers_14_runtime import (
     OPEN_INTO_WONDER_CAPABILITY,
     OPEN_INTO_WONDER_HANDLER_ID,
@@ -1117,14 +1120,12 @@ P2_B5_10_CHOICE_HANDLERS = (
 
 # === p2_b7_35_choices ===
 def _extract_target_choice(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("target", "value", "choice"):
-            if key in response:
-                return _extract_target_choice(response[key])
-    raise SemanticChoiceError(
-        f"Expected target string for '{DEMONFIRE_NAME}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        "target",
+        ("value", "choice"),
+        recursive=True,
+        error_template=f"Expected target string for '{DEMONFIRE_NAME}', got {{response!r}}",
     )
 
 

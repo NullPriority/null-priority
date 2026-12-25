@@ -41,7 +41,7 @@ from quorune.semantic_runtime.ability_fragments import (
     default_ability_fragment_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -56,15 +56,7 @@ DEVOID_FRAGMENT = ability_fragment_to_dict(
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "devoid-characteristics.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "devoid-characteristics-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "devoid-characteristics.sqlite3", ('scryfall-exact-lists.json', 'devoid-characteristics-cards.json'))
 
 
 def colored_devoid_base() -> dict[str, object]:

@@ -80,6 +80,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .model import capability_choice_context
+from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_19_choices ===
@@ -932,34 +933,15 @@ P2_B4_13_CHOICE_HANDLERS = (
 
 # === p2_b6_15_choices ===
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        if response == CAPAROCTI_OPTION_DECLINE:
-            return ()
-        return (response,)
-    if isinstance(response, (list, tuple)):
-        out: list[str] = []
-        for elem in response:
-            if not isinstance(elem, str):
-                raise SemanticChoiceError(f"Expected string ref in list, got {type(elem).__name__}")
-            if elem != CAPAROCTI_OPTION_DECLINE:
-                out.append(elem)
-        return tuple(out)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "tap_refs",
-            "discard_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported ref selection response: {type(response).__name__}")
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("tap_refs", "discard_ref", "selected_refs", "target_refs", "refs", "value", "choice"),
+        allow_none=True,
+        allow_str=True,
+        decline_token=CAPAROCTI_OPTION_DECLINE,
+        error_template="Unsupported ref selection response: {type}",
+    )
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:

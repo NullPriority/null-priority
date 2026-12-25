@@ -90,26 +90,14 @@ from ..semantic_runtime.modal_spells_gandalf_gix_runtime import (
     legal_graveyard_creature_cards,
     tied_greatest_power_creatures,
 )
+from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 
 # === p2_b4_34_choices ===
 def _extract_selected_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_ref", "object_ref", "selected_ref"):
-            if key in response and response[key]:
-                return str(response[key])
-        for key in ("selected_refs", "target_refs", "refs"):
-            raw = response.get(key)
-            if isinstance(raw, (list, tuple)) and raw:
-                return str(raw[0])
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)) and response:
-        return str(response[0])
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_coerced_single_ref(
+        response, (field_name, "target_ref", "object_ref", "selected_ref"), require_nonempty_top_list=True
+    )
 
 
 

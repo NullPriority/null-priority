@@ -83,6 +83,10 @@ from ..semantic_runtime.static_control_06_runtime import (
     legal_target_spells_on_stack,
     we_say_thee_nay_tax,
 )
+from .semantic_choice_helpers_02 import (
+    shared_extract_optional_str_recursive_tm,
+    shared_extract_strict_choice_value,
+)
 
 
 # === p2_b1_16_choices ===
@@ -252,14 +256,13 @@ P2_B3_29_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 # === p2_b4_41_choices ===
 def _extract_single_ref(response: Mapping[str, Any], field_name: str) -> str:
-    raw = response.get(field_name)
-    if isinstance(raw, (list, tuple)):
-        if len(raw) != 1:
-            raise SemanticChoiceError(f"{field_name} must contain exactly one ref")
-        raw = raw[0]
-    if type(raw) is not str or not raw:
-        raise SemanticChoiceError(f"{field_name} must be a non-empty string ref")
-    return raw
+    return shared_extract_strict_choice_value(
+        response,
+        field_name,
+        require_mapping=True,
+        len_error="{field} must contain exactly one ref",
+        invalid_error="{field} must be a non-empty string ref",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -697,21 +700,9 @@ P2_B4_41_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_18_choices ===
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response or None
-    if isinstance(response, (list, tuple)):
-        for item in response:
-            if item is not None and str(item):
-                return str(item)
-        return None
-    if isinstance(response, Mapping):
-        for key in (*field_names, "value", "choice", "selected", "selected_refs", "target_refs", "refs"):
-            if key in response:
-                return _extract_optional_str(response[key], *field_names)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response, field_names, fallback_keys=("value", "choice", "selected", "selected_refs", "target_refs", "refs")
+    )
 
 
 def _extract_bool(response: Any, *field_names: str) -> bool:

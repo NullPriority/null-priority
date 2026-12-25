@@ -21,6 +21,7 @@ from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
+from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -151,11 +152,7 @@ def _card_keywords(host_or_query: Any, card: Any) -> tuple[str, ...]:
 
 
 def _is_land(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return False
-    types, _subtypes, _supertypes = type_parts(tl)
-    return "land" in types
+    return shared_card_has_type_via_parts(host_or_query, card, "land", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _is_battlefield_creature(host_or_query: Any, card: Any) -> bool:

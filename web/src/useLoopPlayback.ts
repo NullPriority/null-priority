@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DetectedLoop, LoopResult } from "./api";
+import { prefersReducedMotion, reducedMotionQuery } from "./reducedMotion";
 
 export type Volley = {
   id: string; source: string; feeder: string; start: number;
@@ -51,7 +52,7 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
   const steps = plan && plan.scope === scope && plan.id === id ? plan.steps : undefined;
   // A repeated lifecycle packet for the same result must not restart the clock.
   const start = useMemo(() => performance.now(), [id]);
-  const volley = useMemo(() => id && result && meridian && motion && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  const volley = useMemo(() => id && result && meridian && motion && !prefersReducedMotion(window)
     ? planVolley(result, start) : undefined, [id, start, meridian, motion]);
   const count = volley ? 1 : steps?.length || 1;
   const done = played > total;
@@ -95,7 +96,7 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
   }, [id, done, start, total, volley, count, meridian, terminal]);
   useEffect(() => {
     if (!id || !meridian) return;
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(window);
     const stop = () => { if (!motion || media.matches || document.hidden) setCursor({id, played: total + 1}); };
     stop();
     media.addEventListener("change", stop);
@@ -116,7 +117,7 @@ export function useLoopPlayback(result: LoopResult | null | undefined, meridian 
   }, [departure, played, total, terminal]);
   const leaving = departure && departure !== retired ? lastHit?.seat : undefined;
   if (!id || !result || done || (meridian && (!motion || document.hidden
-    || window.matchMedia("(prefers-reduced-motion: reduce)").matches))) return null;
+    || prefersReducedMotion(window)))) return null;
   const lives = new Map<string, number>();
   let remaining = played;
   for (const segment of result.playback ?? []) {

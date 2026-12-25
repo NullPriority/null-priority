@@ -7,6 +7,7 @@ from ..native_rules import native
 from ..object_predicate import ObjectQuerySpec
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import combat_player_damage_condition
 
 
 GRANT_VERSION = 34
@@ -60,11 +61,7 @@ def damage_window(actor="$controller", amount=DAMAGE_REFERENCE):
 def damage_condition():
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
 
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        source_damage_incarnation_condition(),
-    ]}
+    return combat_player_damage_condition(source_damage_incarnation_condition())
 
 
 def represents_grant(effect):

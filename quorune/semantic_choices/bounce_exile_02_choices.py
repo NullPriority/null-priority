@@ -63,6 +63,7 @@ from .model import (
     ObjectChoice,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_02 import shared_extract_bool_strict
 
 
 # === p2_b3_04_choices ===
@@ -609,14 +610,7 @@ from .model import legal_refs_choice_context
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, Mapping) and field_name in response:
-        val = response[field_name]
-        if isinstance(val, bool):
-            return val
-        raise SemanticChoiceError(f"{field_name} must be a bool")
-    raise SemanticChoiceError(f"Unsupported boolean response: {type(response).__name__}")
+    return shared_extract_bool_strict(response, (field_name,), field_name=field_name)
 
 
 # ---------------------------------------------------------------------------

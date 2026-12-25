@@ -57,7 +57,7 @@ from quorune.semantic_runtime.counter_keyword_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -71,16 +71,7 @@ SOURCE_COST_CAPABILITY = "activation.source_zone_change.fixed"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-counter-keyword-activations.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-counter-keyword-activations.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', FIXTURE_PATH))
 
 
 class FixedCounterKeywordModelTests(unittest.TestCase):

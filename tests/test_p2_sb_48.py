@@ -85,6 +85,7 @@ from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import refresh_priority as _refresh_priority
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -233,15 +234,6 @@ def _grant_mana(engine: CommanderEngine, seat: str, mana: dict[str, int]) -> Non
     pool = engine.state.players[seat].mana_pool
     for color, amt in mana.items():
         pool[color] = pool.get(color, 0) + amt
-
-
-def _refresh_priority(session: CommanderSession, seat: str) -> None:
-    eng = session.engine
-    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
-        eng.permissions.close_decision()
-        eng.state.pending_decision = None
-    eng.state.priority_player = seat
-    eng._issue_priority(seat)
 
 
 def _pass_priority_until_decision(session: CommanderSession, max_steps: int = 80) -> None:

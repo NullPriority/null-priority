@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Outcome } from "./outcomes";
+import { prefersReducedMotion, reducedMotionQuery } from "./reducedMotion";
 import "./outcome-tray.css";
 
 interface Props {
@@ -211,9 +212,9 @@ export function OutcomeTray({ results, decisionPending, reducedMotion, catchUp }
   const newest = history.at(-1)?.at(-1)?.event_id;
   const observed = useRef<number | undefined>(undefined);
   useEffect(() => { observed.current = newest; }, [newest]);
-  const [quiet, setQuiet] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [quiet, setQuiet] = useState(() => prefersReducedMotion(window));
   useEffect(() => {
-    const query = matchMedia("(prefers-reduced-motion: reduce)");
+    const query = reducedMotionQuery(window);
     const update = () => setQuiet(query.matches);
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);

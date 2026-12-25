@@ -41,7 +41,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -52,16 +52,7 @@ SOURCE_SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_source"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-source-sequences.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "exhaust-source-sequences.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-source-sequences.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'exhaust-source-sequences.json'))
 
 
 class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):

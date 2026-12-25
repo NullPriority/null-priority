@@ -2,6 +2,7 @@ import {gutter,limit} from "./gutter.ts";
 import {BufferGeometry, Float32BufferAttribute} from "three";
 import type {World} from "../worlds";
 import {beds} from "./substrate.ts";
+import { clamp, ease as smooth } from "./motionMath.ts";
 
 // The manufactured surfaces have an actual lip, bevel, cut side and bed.
 // Design coordinates are millimetres on a 1600 x 1000 worktop. Negative
@@ -9,8 +10,6 @@ import {beds} from "./substrate.ts";
 export type XY=[x:number,y:number];
 const {cos,sin,PI,abs,min,max,sqrt}=Math;
 const tau=PI*2;
-const clamp=(x:number)=>min(1,max(0,x));
-const smooth=(x:number)=>{const k=clamp(x);return k*k*(3-2*k);};
 const chip=(x:number,y:number)=>{const v=sin(31.41*x+41.54*y)*1394.12;return v-Math.floor(v);};
 function field(x:number,y:number){
   const a=Math.floor(x),b=Math.floor(y),s=smooth(x-a),t=smooth(y-b);

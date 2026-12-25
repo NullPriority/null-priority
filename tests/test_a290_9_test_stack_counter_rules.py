@@ -9,20 +9,12 @@ from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "stack-counter-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "targeted-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "stack-counter-rules.sqlite3", ('scryfall-exact-lists.json', 'targeted-counter-cards.json'))
 
 
 class StackCounterRuleTests(unittest.TestCase):

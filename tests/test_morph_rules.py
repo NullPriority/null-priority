@@ -59,7 +59,7 @@ from quorune.semantic_runtime import SemanticNodeError
 from quorune.semantic_runtime.morph import default_fixed_mana_morph_registry
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import collect_ward_occurrences
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -73,19 +73,7 @@ METHOD_FIXTURE_PATH = (
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "morph-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-            PARTIAL_FIXTURE_PATH,
-            METHOD_FIXTURE_PATH,
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT / "tests" / "fixtures" / "targeted-destruction-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "morph-rules.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH, PARTIAL_FIXTURE_PATH, METHOD_FIXTURE_PATH, 'counter-replacement-cards.json', 'targeted-destruction-cards.json'))
 
 
 class FixedManaMorphModelTests(unittest.TestCase):

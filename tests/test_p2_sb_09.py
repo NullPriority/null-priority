@@ -68,6 +68,7 @@ from quorune.semantic_runtime.tokens_counters_03_runtime import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
+from runtime_assertion_support import legal_refs as _legal_refs
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -295,18 +296,6 @@ def _push_targeted_spell(
     )
     engine.state.stack.append(item)
     return item
-
-
-def _legal_refs(session: CommanderSession, seat: str = "A") -> list[str]:
-    dec = session.state.pending_decision
-    payload = dec.payload_by_actor[seat]
-    if "choice_schema" in payload:
-        return list(payload["choice_schema"]["legal_refs"])
-    if "legal_actions" in payload and payload["legal_actions"]:
-        return list(payload["legal_actions"][0]["choice_schema"]["legal_refs"])
-    if "choice" in payload and "legal_refs" in payload["choice"]:
-        return list(payload["choice"]["legal_refs"])
-    raise AssertionError(f"Unexpected semantic.choice payload keys: {sorted(payload.keys())}")
 
 
 def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 50):

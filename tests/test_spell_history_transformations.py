@@ -67,7 +67,7 @@ from quorune.spell_history_transform import (
     SPELL_HISTORY_TRANSFORM_CAPABILITY_ID,
     SPELL_HISTORY_TRANSFORM_COVERAGE,
 )
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "spell-history-transformations-cards.json"
@@ -75,15 +75,7 @@ REGISTRY = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "spell-history-transformations.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE,
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "spell-history-transformations.sqlite3", ('scryfall-exact-lists.json', FIXTURE))
 
 
 class DayboundSpellEntryTests(InheritedNativeFixture, unittest.TestCase):

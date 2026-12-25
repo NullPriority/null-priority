@@ -56,21 +56,14 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import shared_extract_flat_str_choice
 
 
 # === p2_b4_28_choices ===
 def _extract_player(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "target_opponent", "opponent", "player", "value"):
-            val = response.get(key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-        return ""
-    if isinstance(response, str):
-        return response.strip()
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported player choice response: {type(response).__name__}")
+    return shared_extract_flat_str_choice(
+        response, (field_name, "target_opponent", "opponent", "player", "value"), strip=True
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -47,21 +47,13 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:
-    if response is None:
-        return ""
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response else ""
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_single_ref(response[key], *field_names)
-        return ""
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response, field_names, empty_value="", first_elem_only=True, coerce_first_elem=True
+    ) or ""
 
 
 def _metamorphose_put_followup(

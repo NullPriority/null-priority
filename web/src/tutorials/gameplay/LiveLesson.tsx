@@ -3,6 +3,7 @@ import type {LegalAction} from "../../generated/protocol";
 import type {ProjectedView} from "../../protocol";
 import {record} from "../../choices";
 import {ManaText} from "../../ManaText";
+import { prefersReducedMotion } from "../../reducedMotion";
 import {complete} from "../courseProgress";
 import {startPosition,preparePosition} from "../board/positions";
 import {instructions, type LessonCue} from "./guideText";
@@ -191,7 +192,7 @@ export function LiveLesson({lesson,onGame,blocked,assigned,assignedCount,choosin
   const [watchingCombat, watch] = useState(false);
   useLayoutEffect(() => {
     if (!cue || !["C5","C8","C9","D9"].includes(cue) || document.hidden ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        prefersReducedMotion(window)) return;
     const field = document.querySelector('[data-field-renderer="webgl"]');
     if (!field) return;
     let frame = 0;

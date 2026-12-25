@@ -82,6 +82,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
 from .model import legal_refs_choice_context
+from .semantic_choice_helpers_02 import shared_extract_optional_str_recursive_tm
 
 
 # === p2_b2_04_choices ===
@@ -745,22 +746,9 @@ P2_B3_01_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_33_choices ===
 def _extract_optional_ref(response: Any, *field_names: str) -> str | None:
-    if response is None:
-        return None
-    if isinstance(response, str):
-        return response if response else None
-    if isinstance(response, (list, tuple)):
-        if len(response) > 1:
-            raise SemanticChoiceError(
-                f"Expected at most 1 target ref, got {len(response)}"
-            )
-        return str(response[0]) if response and response[0] else None
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                return _extract_optional_ref(response[key], *field_names)
-        return None
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    return shared_extract_optional_str_recursive_tm(
+        response, field_names, first_elem_only=True, max_one_error="Expected at most 1 target ref, got {length}"
+    )
 
 
 

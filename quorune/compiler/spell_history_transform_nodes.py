@@ -15,6 +15,7 @@ from ..spell_history_transform_model import (
     SpellHistoryTransformSpec,
 )
 from .dependency_gate import explicit_capabilities_gate, explicit_capability_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan
 
 
@@ -40,15 +41,15 @@ def previous_turn_transform_trigger_node(
         )
         if gate.blockers:
             return None
-        return OracleNode(
-            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-            event="step.begin", lowerable=True, exact=True, template_id="upkeep-all-life-threshold-transform-v1",
+        return build_gated_triggered_node(
+            node_id=node_id, line=line, span=span, gate=gate, residuals=residuals,
+            event="step.begin", reason="Upkeep life threshold transform requires trusted capabilities",
+            template_id="upkeep-all-life-threshold-transform-v1",
             effects=({"op": "transform", "card": "$source.zone_object",
                       "expected_transform_count": "$source.transform_count"},),
             event_condition={"field": "controller_upkeep_each_life_at_most_ten", "op": "eq", "value": True},
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SPELL_HISTORY_TRANSFORM_COVERAGE),
             mechanics=("cr-603-handling-triggered-abilities", "upkeep-all-life-threshold-transform"),
-            residual_ids=(), **gate.node_capabilities(),
         )
     source_name = SourceReferenceSpec(card_name).regex_pattern
     match = re.fullmatch(
@@ -72,26 +73,17 @@ def previous_turn_transform_trigger_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=(
-                "Previous-turn self-transform requires its typed history "
-                "and transform owners"
-            ),
-        )
-    )
-    return OracleNode(
+    return build_gated_triggered_node(
         node_id=node_id,
-        kind="triggered_ability",
-        text=line,
+        line=line,
         span=span,
-        active_zone="battlefield",
+        gate=gate,
+        residuals=residuals,
         event="step.begin",
-        lowerable=True,
-        exact=not residual_ids,
+        reason=(
+            "Previous-turn self-transform requires its typed history "
+            "and transform owners"
+        ),
         template_id=spec.template_id,
         effects=(spec.effect(),),
         event_condition=spec.event_condition(),
@@ -104,8 +96,7 @@ def previous_turn_transform_trigger_node(
             "cr-603-handling-triggered-abilities",
             SPELL_HISTORY_TRANSFORM_MECHANIC_ID,
         ),
-        residual_ids=residual_ids,
-        **gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
 
 

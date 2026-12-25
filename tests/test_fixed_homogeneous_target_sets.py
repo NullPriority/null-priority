@@ -46,6 +46,7 @@ from quorune.semantic_runtime.fixed_target_set_handlers import (
 )
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -53,18 +54,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-homogeneous-target-sets.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-homogeneous-target-set-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-homogeneous-target-sets.sqlite3", ('scryfall-exact-lists.json', 'fixed-homogeneous-target-set-cards.json'))
 
 
 class FixedHomogeneousTargetSetCompilerTests(unittest.TestCase):

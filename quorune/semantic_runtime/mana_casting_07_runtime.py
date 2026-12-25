@@ -24,6 +24,7 @@ from .semantic_runtime_helpers_01 import shared_on_battlefield_b40dc9a3 as _on_b
 from .semantic_runtime_helpers_01 import shared_resolve_card_db_d6935d21 as _resolve_card_db
 from .semantic_runtime_helpers_02 import shared_lookup_card_record_f7917812 as _lookup_card_record
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
+from .semantic_runtime_helpers_05 import shared_is_card_type_or_annotation_flag
 
 
 # === p2_b2_20_runtime ===
@@ -826,13 +827,7 @@ def _is_creature(host_or_query: Any, card: Any) -> bool:
 
 
 def _is_artifact(host_or_query: Any, card: Any) -> bool:
-    tl = _card_type_line(host_or_query, card)
-    if tl and "artifact" in type_parts(tl)[0]:
-        return True
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and annotations.get("is_artifact") is True:
-        return True
-    return False
+    return shared_is_card_type_or_annotation_flag(host_or_query, card, "artifact", "is_artifact", card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 def _log_event(sink: Any, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:

@@ -37,6 +37,7 @@ from quorune.semantic_runtime.entry_state import (
     FixedEntryConditionReplacementHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -66,16 +67,7 @@ def _record(
 
 
 def focused_database(directory: str) -> CardDatabase:
-    path = Path(directory) / "fixed-entry-conditions.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "typed-land-entry-cards.json",
-            ROOT / "tests" / "fixtures" / "external-entry-tapped-cards.json",
-        ],
-        path,
-    )
-    return CardDatabase(path)
+    return build_fixture_card_database(directory, "fixed-entry-conditions.sqlite3", ('scryfall-exact-lists.json', 'typed-land-entry-cards.json', 'external-entry-tapped-cards.json'))
 
 
 class FixedEntryConditionCompilerTests(unittest.TestCase):

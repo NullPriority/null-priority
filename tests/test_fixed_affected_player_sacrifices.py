@@ -36,6 +36,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 
 
@@ -49,15 +50,7 @@ FIXTURE = (
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "affected-player-sacrifice.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "affected-player-sacrifice.sqlite3", ('scryfall-exact-lists.json', FIXTURE))
 
 
 def current_capabilities() -> CapabilityRegistry:

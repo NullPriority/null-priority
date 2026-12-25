@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..event_card_return import event_battlefield_return_effect
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import other_controlled_card_condition
 from .effect_shape_walkers import contains_nested_key
 
 
@@ -22,10 +23,7 @@ DEATH_ENCHANTMENT_RETURN_VARIANT = "source_creature_death_enchantment_return"
 
 
 def creature_entry_pump_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "card", "op": "ne", "value": "$source.ref"},
-    ]}
+    return other_controlled_card_condition()
 
 
 def creature_entry_pump_self_or_other_condition():

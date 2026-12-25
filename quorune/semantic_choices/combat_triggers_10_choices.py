@@ -149,7 +149,9 @@ def _build_intent(effect: Mapping[str, Any], selected: list[tuple[str, str, str]
 
 
 from .semantic_choice_helpers_01 import (
-    shared_extract_flat_str_for_keys, shared_extract_single_ref_for_keys,
+    shared_extract_flat_str_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_for_keys,
     shared_parse_selected_triples as _parse_selected,
 )
 
@@ -1061,14 +1063,12 @@ P2_B6_56_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_24_choices ===
 def _extract_destination(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("destination", "value", "choice"):
-            if key in response:
-                return _extract_destination(response[key])
-    raise SemanticChoiceError(
-        f"Expected destination string for '{SWEEP_AWAY_NAME}', got {response!r}"
+    return shared_extract_scalar_for_keys(
+        response,
+        "destination",
+        ("value", "choice"),
+        recursive=True,
+        error_template=f"Expected destination string for '{SWEEP_AWAY_NAME}', got {{response!r}}",
     )
 
 

@@ -1,4 +1,5 @@
 import type { JsonValue, ManaColor, ManaRetentionWindow, PublicManaLot } from "./generated/protocol";
+import { asRecord } from "./CardSurface";
 
 export const MANA_COLOR_ORDER: readonly ManaColor[] = ["W", "U", "B", "R", "G", "C"];
 
@@ -59,10 +60,6 @@ export interface SeatManaPoolSummary {
   colors: readonly ManaPoolColorGroup[];
   hasIndicator: boolean;
   ariaLabel: string;
-}
-
-function asRecord(value: JsonValue | undefined): Record<string, JsonValue> {
-  return value && !Array.isArray(value) && typeof value === "object" ? value : {};
 }
 
 function normalizeRetention(value: unknown): ManaRetentionWindow {

@@ -82,6 +82,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import refresh_priority as _refresh_priority
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -234,15 +235,6 @@ def _resolve_until_choice_or_empty(session: CommanderSession, max_steps: int = 4
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             raise AssertionError(f"pass failed for {principals[0]}: {res.summary}")
-
-
-def _refresh_priority(session: CommanderSession, seat: str) -> None:
-    eng = session.engine
-    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
-        eng.permissions.close_decision()
-        eng.state.pending_decision = None
-    eng.state.priority_player = seat
-    eng._issue_priority(seat)
 
 
 def _cast_from_graveyard(

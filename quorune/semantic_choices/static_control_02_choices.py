@@ -92,22 +92,19 @@ from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .model import require_choice_version
+from .semantic_choice_helpers_02 import (
+    shared_extract_normalized_mode_for_keys,
+    shared_extract_optional_single_ref_recursive,
+)
 
 
 # === p2_b4_53_choices ===
 def _extract_direction(response: Any) -> str:
-    if isinstance(response, str):
-        norm = normalize_direction(response)
-        if norm is not None:
-            return norm
-    elif isinstance(response, Mapping):
-        for key in ("direction", "value", "choice"):
-            if key in response:
-                norm = normalize_direction(response[key])
-                if norm is not None:
-                    return norm
-    raise SemanticChoiceError(
-        f"Direction choice must be 'left' or 'right', got: {response!r}"
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        ("direction", "value", "choice"),
+        normalize_direction,
+        error_template="Direction choice must be 'left' or 'right', got: {response!r}",
     )
 
 
@@ -1130,16 +1127,14 @@ P2_B7_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_31_choices ===
 def _extract_target_ref_response(response: Any) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in ("target_ref", "ref", "value", "choice"):
-            if key in response:
-                return _extract_target_ref_response(response[key])
-    if isinstance(response, (list, tuple)) and len(response) == 1:
-        return _extract_target_ref_response(response[0])
-    raise SemanticChoiceError(
-        f"Expected target land ref for '{WAKEROOT_ELEMENTAL_NAME}', got {response!r}"
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        "target_ref",
+        ("ref", "value", "choice"),
+        allow_none=False,
+        allow_empty_list=False,
+        recurse_single_list=True,
+        error_template=f"Expected target land ref for '{WAKEROOT_ELEMENTAL_NAME}', got {{response!r}}",
     )
 
 

@@ -18,35 +18,8 @@ from ..madness import (
     madness_trigger_handler_descriptor,
 )
 from ..rules.capabilities import CapabilityRegistry
-from .dependency_gate import explicit_capabilities_gate
-from .gated_node import build_gated_keyword_node
+from .gated_node import build_gated_keyword_node, build_gated_triggered_node
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
-
-
-def _madness_dependency_gate(
-    dependencies: tuple[str, ...],
-    *,
-    line: str,
-    span: SourceSpan,
-    reason: str,
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-    residuals: list[OracleResidual],
-) -> tuple[Any, tuple[str, ...]]:
-    gate = explicit_capabilities_gate(
-        dependencies,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    residual_ids = (
-        gate.blocked_residuals(
-            residuals,
-            text=line,
-            span=span,
-            reason=reason,
-        )
-    )
-    return gate, residual_ids
 
 
 def _madness_dependencies(spec):
@@ -116,13 +89,6 @@ def madness_keyword_nodes(
 
     replacement_dependencies, trigger_dependencies = _madness_dependencies(spec)
 
-    gate_context = {
-        "line": line,
-        "span": span,
-        "capability_registry": capability_registry,
-        "capability_profile": capability_profile,
-        "residuals": residuals,
-    }
     replacement = build_gated_keyword_node(
         node_id=f"{node_id}:replacement",
         line=line,
@@ -143,20 +109,17 @@ def madness_keyword_nodes(
         mechanics=("madness", "typed-discard-cause"),
         closure_is_not_none=True,
     )
-    trigger_gate, trigger_residuals = _madness_dependency_gate(
-        trigger_dependencies,
-        reason="Madness cast trigger lacks trusted capability closure",
-        **gate_context,
-    )
-    trigger = OracleNode(
+    trigger = build_gated_triggered_node(
         node_id=f"{node_id}:trigger",
-        kind="triggered_ability",
-        text=line,
+        line=line,
         span=span,
+        dependencies=trigger_dependencies,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
         active_zone="exile",
         event=MADNESS_TRIGGER_EVENT,
-        lowerable=True,
-        exact=not trigger_residuals,
+        reason="Madness cast trigger lacks trusted capability closure",
         template_id=MADNESS_TRIGGER_TEMPLATE_ID,
         effects=({"op": MADNESS_CHOICE_OPERATION, "madness": spec.to_dict()},),
         handlers=(madness_trigger_handler_descriptor(spec),),
@@ -171,8 +134,7 @@ def madness_keyword_nodes(
             "trigger-event-normalized-zone-change",
             "cr-603-handling-triggered-abilities",
         ),
-        residual_ids=trigger_residuals,
-        **trigger_gate.node_capabilities(closure_is_not_none=True),
+        closure_is_not_none=True,
     )
     return replacement, trigger
 

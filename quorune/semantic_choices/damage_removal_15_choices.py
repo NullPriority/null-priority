@@ -111,6 +111,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import shared_extract_single_for_keys
+from .semantic_choice_helpers_02 import shared_extract_optional_single_ref_recursive
 
 
 # === p2_b3_54_choices ===
@@ -765,25 +766,16 @@ P2_B4_50_CHOICE_HANDLERS = (
 
 # === p2_b6_44_choices ===
 def _extract_single_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, int) and not isinstance(response, bool):
-        return str(response)
-    if isinstance(response, (list, tuple)) and len(response) == 1:
-        return _extract_single_value(response[0], field_name)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target",
-            "target_ref",
-            "value",
-            "choice",
-            "x_value",
-            "x",
-        ):
-            if key in response:
-                return _extract_single_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported single-value response: {type(response).__name__}")
+    return shared_extract_optional_single_ref_recursive(
+        response,
+        field_name,
+        ("target", "target_ref", "value", "choice", "x_value", "x"),
+        allow_none=False,
+        allow_empty_list=False,
+        allow_int=True,
+        recurse_single_list=True,
+        error_template="Unsupported single-value response: {type}",
+    )
 
 
 @dataclass(frozen=True)

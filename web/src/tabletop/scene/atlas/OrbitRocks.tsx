@@ -8,14 +8,11 @@ import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size }
 import type { World } from "../worlds";
 import { obstructions } from "./visitPath";
 import { useReducedMotionQuery } from "../../../reducedMotion";
+import { ease as smooth } from "./ease";
 
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const tau = Math.PI * 2;
 const { sin, cos, max, min, sqrt } = Math;
-const smooth = (v: number) => {
-  const t = max(0, min(1, v));
-  return t * t * (3 - 2 * t);
-};
 
 function randomSource(seed: number) {
   let state = seed;

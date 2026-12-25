@@ -8,6 +8,7 @@ from ..event_spell_copy_model import (
     event_spell_copy_effect,
 )
 from ..replacement.immutable import thaw_value
+from .condition_schema_common import controller_spell_number_condition
 from .effect_shape_walkers import nested_effects
 from .spell_closure_common import is_unconditional_direct_spell_program
 import _quorune_rules_native as _native_codecs
@@ -43,10 +44,7 @@ REQUIRED = (
 
 
 def second_controller_cast_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "caster_spell_number", "op": "eq", "value": 2},
-    ]}
+    return controller_spell_number_condition(2)
 
 
 def cast_copy_then_suspend_effects():

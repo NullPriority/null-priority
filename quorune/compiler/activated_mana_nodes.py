@@ -64,6 +64,7 @@ from .dependency_gate import (
     dependency_gate,
     explicit_capabilities_gate,
 )
+from .gated_node import build_gated_mana_node
 from .whole_hand_discard_templates import ordered_opponents_whole_hand_discard_template
 from .creature_power_damage_templates import (
     fixed_creature_power_damage_effect_template,
@@ -191,32 +192,19 @@ def fixed_activated_mana_node(
         capabilities.append("activation.exhaust.once_per_object")
     capabilities.extend(activated_ability_cost_capabilities(ability))
     capabilities = list(dict.fromkeys(capabilities))
-    gate = explicit_capabilities_gate(
-        capabilities,
+    return ability, build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=capabilities,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = _blocker_residuals(
-        residuals,
-        kind="dependency_contract",
-        text=line,
-        span=span,
+        residuals=residuals,
+        active_zone=ability.zones[0],
         reason=(
             "fixed-output activated mana ability lacks a trusted "
             "capability closure"
         ),
-        blockers=gate.blockers,
-    )
-    closure, profile, fingerprint = _dependency_metadata(gate)
-    return ability, OracleNode(
-        node_id=node_id,
-        kind="mana_ability",
-        text=line,
-        span=span,
-        active_zone=ability.zones[0],
-        event="activate",
-        lowerable=True,
-        exact=not gate.blockers,
         template_id=(
             "activated-mana-hand-exile-source-v6" if spec.exile_source_from_hand else
             'activated-mana-luck-counter-color-v5' if spec.luck_counter_color_choice else
@@ -232,11 +220,8 @@ def fixed_activated_mana_node(
             if ability.activation_limit is ActivationLimit.EXHAUST_ONCE
             else ()
         ),
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure,
-        capability_profile=profile,
-        capability_fingerprint=fingerprint,
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 
@@ -273,32 +258,18 @@ def color_set_activated_mana_node(
         capabilities.append("activation.exhaust.once_per_object")
     capabilities.extend(activated_ability_cost_capabilities(ability))
     capabilities = list(dict.fromkeys(capabilities))
-    gate = explicit_capabilities_gate(
-        capabilities,
+    return build_gated_mana_node(
+        node_id=node_id,
+        line=line,
+        span=span,
+        dependencies=capabilities,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    residual_ids = _blocker_residuals(
-        residuals,
-        kind="dependency_contract",
-        text=line,
-        span=span,
+        residuals=residuals,
         reason=(
             "color-set activated mana ability lacks a trusted "
             "capability closure"
         ),
-        blockers=gate.blockers,
-    )
-    closure, profile, fingerprint = _dependency_metadata(gate)
-    return OracleNode(
-        node_id=node_id,
-        kind="mana_ability",
-        text=line,
-        span=span,
-        active_zone="battlefield",
-        event="activate",
-        lowerable=True,
-        exact=not gate.blockers,
         template_id="activated-mana-color-set-v1",
         cost=activated_ability_cost(ability),
         handlers=(color_set_mana_handler_descriptor(spec),),
@@ -307,11 +278,8 @@ def color_set_activated_mana_node(
             if ability.activation_limit is ActivationLimit.EXHAUST_ONCE
             else ()
         ),
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure,
-        capability_profile=profile,
-        capability_fingerprint=fingerprint,
+        closure_is_not_none=True,
+        exact_uses_blockers=True,
     )
 
 

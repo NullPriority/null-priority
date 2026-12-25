@@ -75,6 +75,7 @@ from quorune.semantic_runtime.regeneration_handlers import (
     CreateRegenerationShieldHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -83,15 +84,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "regeneration-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "regeneration-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "regeneration-rules.sqlite3", ('scryfall-exact-lists.json', 'regeneration-cards.json'))
 
 
 class RegenerationCompilerTests(unittest.TestCase):

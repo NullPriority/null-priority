@@ -40,29 +40,13 @@ from .semantic_choice_helpers_01 import (
     shared_extract_scalar_choice_value as _extract_choice_value,
     shared_optional_int as _optional_int,
 )
+from .semantic_choice_helpers_02 import shared_extract_target_ref_from_item_and_effect
 
 
 def _extract_target_ref(item: Any, effect: Mapping[str, Any]) -> str:
-    for key in ("target_ref", "target", "target_player"):
-        val = effect.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-        if isinstance(val, Mapping):
-            ref = val.get("ref") or val.get("object_id") or val.get("seat")
-            if ref:
-                return str(ref).strip()
-    targets = getattr(item, "targets", ()) or ()
-    for target in targets:
-        if isinstance(target, str) and target.strip():
-            return target.strip()
-        if isinstance(target, Mapping):
-            ref = target.get("ref") or target.get("object_id") or target.get("seat")
-            if ref:
-                return str(ref).strip()
-        ref = getattr(target, "ref", None) or getattr(target, "object_id", None)
-        if ref:
-            return str(ref).strip()
-    return ""
+    return shared_extract_target_ref_from_item_and_effect(
+        item, effect, ("target_ref", "target", "target_player"), ("ref", "object_id", "seat")
+    )
 
 
 # ---------------------------------------------------------------------------

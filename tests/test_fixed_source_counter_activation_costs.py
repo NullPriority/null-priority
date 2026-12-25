@@ -25,7 +25,7 @@ from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
@@ -60,20 +60,7 @@ def fixture_card(name: str, oracle_text: str) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "source-counter-costs.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-counter-keyword-activations.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "source-counter-costs.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-counter-keyword-activations.json', FIXTURE_PATH))
 
 
 class FixedSourceCounterCostCompilerTests(unittest.TestCase):

@@ -47,24 +47,16 @@ from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
 from .model import choice_source_binding
+from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 
 
 def _extract_ref_tuple(payload: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
-    raw = payload.get(field_name)
-    if raw is None:
-        return ()
-    if isinstance(raw, str):
-        val = raw.strip()
-        return (val,) if val else ()
-    if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
-        out: list[str] = []
-        for entry in raw:
-            s = str(entry).strip() if entry is not None else ""
-            if s:
-                out.append(s)
-        return tuple(out)
-    raise SemanticChoiceError(
-        f"Expected list or tuple of refs for {field_name!r}, got {type(raw).__name__}"
+    return shared_extract_validated_ref_list(
+        payload,
+        field_name,
+        seq_mode="sequence_strip",
+        strip=True,
+        bad_payload_error="Expected list or tuple of refs for {field!r}, got {type}",
     )
 
 

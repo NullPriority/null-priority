@@ -35,7 +35,7 @@ from quorune.rules.capabilities import (
 from quorune.storm import STORM_SEMANTIC_KEY
 from quorune.selection.copy_targets import prepare_copy_targets
 from quorune.selection.targeting import TargetSelectionOwnerMixin
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -110,17 +110,7 @@ class CopyTargetModelTests(unittest.TestCase):
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "storm.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "prowess-cards.json",
-            STORM_FIXTURE,
-            PARTIAL_COPY_FIXTURE,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "storm.sqlite3", ('scryfall-exact-lists.json', 'prowess-cards.json', STORM_FIXTURE, PARTIAL_COPY_FIXTURE))
 
 
 class StormCompilerTests(unittest.TestCase):

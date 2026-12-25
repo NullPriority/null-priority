@@ -109,6 +109,7 @@ from .model import (
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_02 import shared_extract_normalized_mode_for_keys
 
 
 # === p2_b3_59_choices ===
@@ -987,24 +988,22 @@ def _extract_optional_ref(response: Any, field_name: str) -> str:
 
 
 def _extract_mode(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        norm = response.strip().lower()
-        if norm in (ORZHOV_PONTIFF_MODE_PUMP_OWN, "pump", "plus", "0", "mode_0"):
+    def _norm(v: Any) -> str | None:
+        if isinstance(v, int):
+            return ORZHOV_PONTIFF_MODE_PUMP_OWN if v == 0 else (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS if v == 1 else None)
+        n = v.strip().lower()
+        if n in (ORZHOV_PONTIFF_MODE_PUMP_OWN, "pump", "plus", "0", "mode_0"):
             return ORZHOV_PONTIFF_MODE_PUMP_OWN
-        if norm in (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS, "debuff", "minus", "1", "mode_1"):
+        if n in (ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS, "debuff", "minus", "1", "mode_1"):
             return ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS
-    if isinstance(response, int) and not isinstance(response, bool):
-        if response == 0:
-            return ORZHOV_PONTIFF_MODE_PUMP_OWN
-        if response == 1:
-            return ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "selected"):
-            if key in response:
-                return _extract_mode(response.get(key), field_name)
-    raise SemanticChoiceError(
-        f"Expected '{ORZHOV_PONTIFF_MODE_PUMP_OWN}' or '{ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS}' "
-        f"for '{field_name}', got {response!r}"
+        return None
+    return shared_extract_normalized_mode_for_keys(
+        response,
+        (field_name, "value", "choice", "selected"),
+        _norm,
+        recursive=True,
+        allow_int=True,
+        error_template=f"Expected '{ORZHOV_PONTIFF_MODE_PUMP_OWN}' or '{ORZHOV_PONTIFF_MODE_DEBUFF_OTHERS}' for '{field_name}', got {{response!r}}",
     )
 
 

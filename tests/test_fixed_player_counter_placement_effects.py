@@ -43,7 +43,7 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 )
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -68,12 +68,7 @@ def _projected_string_values(value: object) -> set[str]:
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-player-counter-placement.sqlite3"
-    build_fixture_database(
-        [ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json"],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-player-counter-placement.sqlite3", ('scryfall-exact-lists.json',))
 
 
 class FixedPlayerCounterPlacementCompilerTests(unittest.TestCase):

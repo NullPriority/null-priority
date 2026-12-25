@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {Visit} from "../atlas/visitPath";
+import { noHit } from "../atlas/motionMath";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, RGBADepthPacking, type Material } from "three";
 import { isFigure, roster, type Figure } from "../../motion/figureCatalog";
@@ -106,8 +107,6 @@ function dispose(root:Group){
     material.dispose();
   }
 }
-const noHit=()=>undefined;
-
 export function RosterAvatar({model,anchor,size,motion,illuminated,register,observation,sample,displayWidth,gaze}:Props){
   const id=isFigure(model)?model:"keeper";
   const width=anchor.avatar.width;

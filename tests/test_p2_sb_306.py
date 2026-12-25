@@ -37,6 +37,7 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from session_fixture_support import add_state_card as _add_card
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 AEGAR_OID = "592d847e-e3f3-425d-89f9-01ab533ad581"
 ARCANE_INVESTIGATOR_OID = "19b229c4-1c21-4c7c-a25e-4e8c1cd4ed4b"
@@ -66,21 +67,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 42,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-306",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-p2-sb-306", seats=seats, active_player=active_player, seed=seed)
 
 
 def _make_stack_item(

@@ -8,6 +8,7 @@ from ..additional_end_step_model import (
 )
 from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec
 from ..replacement.immutable import thaw_value
+from .condition_schema_common import controller_step_condition
 from .effect_shape_walkers import nested_effects
 from .linked_exile_return_shapes import linked_exile_return_node_capabilities
 from .rdup_5_common import is_closed_typed_program
@@ -22,10 +23,7 @@ def additional_end_step_instruction():
 
 
 def controller_end_step_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "end_step"},
-    ]}
+    return controller_step_condition("end_step")
 
 
 def end_step_blink_target_schema():

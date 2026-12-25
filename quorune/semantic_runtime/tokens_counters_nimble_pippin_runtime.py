@@ -25,6 +25,10 @@ from .semantic_runtime_helpers_04 import (
     shared_card_type_line_ann_rec_card,
     shared_ensure_annotations_list_bucket,
 )
+from .semantic_runtime_helpers_05 import (
+    shared_card_types_and_subtypes_lower_frozen,
+    shared_legal_battlefield_creatures_for_relation,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -90,11 +94,7 @@ def _card_type_line(host_or_query: Any, card: Any) -> str:
 
 
 def _card_types_and_subtypes(host_or_query: Any, card: Any) -> tuple[frozenset[str], frozenset[str]]:
-    tl = _card_type_line(host_or_query, card)
-    if not tl:
-        return frozenset(), frozenset()
-    types, subtypes, _ = type_parts(tl)
-    return frozenset(t.lower() for t in types), frozenset(s.lower() for s in subtypes)
+    return shared_card_types_and_subtypes_lower_frozen(host_or_query, card, card_type_line_fn=_card_type_line, type_parts_fn=type_parts)
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_09d7b894 as _ensure_stats_list
@@ -223,16 +223,7 @@ def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
 
 def legal_opponent_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of battlefield creatures controlled by opponents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs = [
-        str(card.ref)
-        for card in cards.values()
-        if getattr(card, "controller", None) != controller
-        and getattr(card, "ref", None)
-        and _is_battlefield_creature(host_or_query, card)
-    ]
-    return tuple(sorted(set(refs)))
+    return shared_legal_battlefield_creatures_for_relation(host_or_query, controller, match_controller=False, resolve_state_fn=_resolve_state, is_battlefield_creature_fn=_is_battlefield_creature)
 
 
 def legal_nimble_hobbit_options(host_or_query: Any, controller: str) -> tuple[str, ...]:

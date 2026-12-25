@@ -82,29 +82,16 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion
 from .model import capability_choice_context
+from .semantic_choice_helpers_02 import shared_extract_validated_ref_list
 
 
 # === p2_b5_54_choices ===
 def _extract_refs(response: Any, *field_names: str) -> tuple[str, ...]:
-    if response is None:
-        return ()
-    if isinstance(response, str):
-        return (response,) if response else ()
-    if isinstance(response, (list, tuple)):
-        return tuple(str(x) for x in response if x)
-    if isinstance(response, Mapping):
-        for key in field_names:
-            if key in response:
-                val = response[key]
-                if val is None:
-                    return ()
-                if isinstance(val, str):
-                    return (val,) if val else ()
-                if isinstance(val, (list, tuple)):
-                    return tuple(str(x) for x in val if x)
-                return (str(val),)
-        return ()
-    raise SemanticChoiceError(f"Unsupported choice response: {type(response).__name__}")
+    if not field_names:
+        return shared_extract_validated_ref_list(response, "", source_mode="mapping_keys", allow_scalar_fallback=True)
+    return shared_extract_validated_ref_list(
+        response, field_names[0], fallback_keys=field_names[1:], source_mode="mapping_keys", allow_scalar_fallback=True
+    )
 
 
 def _parse_int(value: Any, *, label: str, default: int = 0) -> int:

@@ -25,6 +25,7 @@ from typing import Any
 
 from ..errors import GameRuleError
 from ..zone_transitions import ZoneTransitionOwner
+from .condition_schema_common import source_logical_id_combat_damage_condition
 from .collect_evidence import (
     EvidenceCost,
     EvidenceSelection,
@@ -99,11 +100,7 @@ def combat_damage_dependencies(effect, program=None):
 
 
 def combat_damage_condition():
-    return {"all": [
-        {"field": "target_kind", "op": "eq", "value": "player"},
-        {"field": "combat", "op": "truthy", "value": True},
-        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
-    ]}
+    return source_logical_id_combat_damage_condition()
 
 
 def is_memory_vampire_nonland_card(host: Any, card: Any) -> bool:

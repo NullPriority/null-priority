@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { JsonValue } from "../generated/protocol";
 import { record } from "../choices";
 import { CardArtworkThumbnail, cardName } from "../CardSurface";
+import { reducedMotionQuery } from "../reducedMotion";
 import styles from "./sleeves.module.css";
 
 // Counts are public. Render a bounded illustration without making an element
@@ -19,7 +20,7 @@ export const OpponentHand = memo(function OpponentHand({ count, image, motion, s
     const field=node?.closest<HTMLElement>("#meridian-battlefield");
     if (!node || !field || aiming || !canRead) {show(null);return;}
     const doc=field.ownerDocument,win=doc.defaultView!;
-    const reduced=win.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced=reducedMotionQuery(win);
     let timeout=0,frame=0,x=-1,y=-1,open=false,near=false;
     const close=()=>{
       win.clearTimeout(timeout);

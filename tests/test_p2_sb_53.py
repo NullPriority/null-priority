@@ -65,6 +65,7 @@ from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
+from runtime_assertion_support import find_program_key as _find_program_key
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -167,13 +168,6 @@ def _add_card(
 ) -> CardInstance:
     record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token)
-
-
-def _find_program_key(engine: CommanderEngine, oracle_id: str, op: str) -> str:
-    for prog in engine.semantics.programs_for_oracle(oracle_id):
-        if any(hasattr(e, "get") and e.get("op") == op for e in (prog.effects or ())):
-            return prog.key
-    raise AssertionError(f"Missing semantic program for {oracle_id} op={op}")
 
 
 def _push_and_resolve_item(

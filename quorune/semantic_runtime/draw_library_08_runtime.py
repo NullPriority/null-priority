@@ -11,7 +11,10 @@ from ..characteristic_evaluation import type_parts
 from ..rules.die_roll_occurrence import plan_fixed_die_roll
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_card_actor_source_ref
-from .semantic_runtime_helpers_05 import shared_top_n_library_cards
+from .semantic_runtime_helpers_05 import (
+    shared_roll_fixed_die_result,
+    shared_top_n_library_cards,
+)
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_card_by_ref_ed11a9b8 as _card_by_ref
 from .semantic_runtime_helpers_01 import shared_card_type_line_7f5749e7 as _card_type_line
@@ -130,16 +133,11 @@ def roll_netherese_d4(
     ordinal: int = 1,
 ) -> int:
     """Return a deterministic d4 roll using ``plan_fixed_die_roll``."""
-    state = _resolve_state(host_or_query)
-    turn_seq = _current_turn_sequence(state)
-    instruction_key = f"p2_b4_15:netherese:{source_ref}:t{turn_seq}:r{ordinal}"
-    occurrence = plan_fixed_die_roll(
-        4,
-        seed=_turn_seed(state),
-        instruction_key=instruction_key,
-        seat=seat,
+    return shared_roll_fixed_die_result(
+        host_or_query, 4, seat=seat, source_ref=source_ref, ordinal=ordinal,
+        key_prefix="p2_b4_15:netherese", resolve_state_fn=_resolve_state,
+        turn_sequence_fn=_current_turn_sequence, turn_seed_fn=_turn_seed, plan_die_roll_fn=plan_fixed_die_roll,
     )
-    return occurrence.single_result
 
 
 def top_n_library_cards(

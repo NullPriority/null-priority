@@ -98,6 +98,7 @@ from ..semantic_runtime.tokens_counters_keral_liliana_runtime import (
 )
 from .model import capability_choice_context
 from .model import choice_source_binding
+from .semantic_choice_helpers_02 import shared_extract_bool_strict
 
 
 # === p2_b3_36_choices ===
@@ -382,22 +383,14 @@ P2_B3_36_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_48_choices ===
 def _extract_bool(response: Any) -> bool:
-    if isinstance(response, Mapping):
-        for key in ("pay_mana", "pay", "value", "choice"):
-            if key in response:
-                val = response[key]
-                if isinstance(val, bool):
-                    return val
-                if isinstance(val, str):
-                    return val.strip().lower() in ("yes", "true", "1", "pay")
-        return False
-    if isinstance(response, bool):
-        return response
-    if isinstance(response, str):
-        return response.strip().lower() in ("yes", "true", "1", "pay")
-    if response is None:
-        return False
-    raise SemanticChoiceError(f"Unsupported boolean response: {type(response).__name__}")
+    return shared_extract_bool_strict(
+        response,
+        ("pay_mana", "pay", "value", "choice"),
+        default=False,
+        default_on_non_mapping=False,
+        true_tokens=("yes", "true", "1", "pay"),
+        allow_none_false=True,
+    )
 
 
 def _extract_ref_tuple(response: Any, legal_set: set[str]) -> tuple[str, ...]:

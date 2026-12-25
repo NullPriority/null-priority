@@ -22,6 +22,7 @@ from typing import Any, Iterable, Mapping
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_card_colors
+from .semantic_runtime_helpers_05 import shared_next_state_seq
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -217,12 +218,7 @@ def _move_card(
 
 
 def _next_token_id(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_59_token_seq", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_59_token_seq", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_59_token_seq")
 
 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line

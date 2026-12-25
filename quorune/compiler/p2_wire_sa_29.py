@@ -18,7 +18,7 @@ from ..rules.p2_sa_29 import (
     CAPABILITY_TYPHOID_MARY,
     CAPABILITY_VISION_SYNTHEZOID_AVENGER,
 )
-from .dependency_gate import explicit_capabilities_gate
+from .gated_node import build_gated_triggered_node
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import normalize_line
@@ -75,34 +75,23 @@ def _make_wired_node(
     capability_registry: Any,
     capability_profile: str,
 ) -> OracleNode:
-    gate = explicit_capabilities_gate(
-        required_capabilities,
+    text = face.oracle_text[span.start : span.end]
+    return build_gated_triggered_node(
+        node_id=node_id,
+        line=text,
+        span=span,
+        dependencies=required_capabilities,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
-    )
-    text = face.oracle_text[span.start : span.end]
-    blocked = (
-        gate.blocked_residuals(
-            residuals,
-            text=text,
-            span=span,
-            reason=reason,
-        )
-    )
-    return OracleNode(
-        node_id=node_id,
-        kind=kind,
-        text=text,
-        span=span,
+        residuals=residuals,
         active_zone=active_zone,
         event=event,
         lowerable=False,
-        exact=not blocked,
+        reason=reason,
         template_id=template_id,
         effects=({"op": operation, _MARKER_FIELD: 1},),
         mechanics=mechanics,
-        residual_ids=blocked,
-        **gate.node_capabilities(),
+        runtime_coverage=(),
     )
 
 

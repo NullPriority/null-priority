@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec
 from ..replacement.immutable import FrozenMap, thaw_value
+from .condition_schema_common import controller_step_condition
 from ..temporary_attack_requirement_model import (
     CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE,
     TEMPORARY_ATTACK_REQUIREMENT_KIND, TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY, TemporaryAttackRequirementSpec,
@@ -140,10 +141,7 @@ def temporary_attack_requirement_runtime_dependencies(program):
 
 
 def created_token_combat_attack_condition():
-    return {"all": [
-        {"field": "player", "op": "eq", "value": "$source.controller"},
-        {"field": "step", "op": "eq", "value": "beginning_combat"},
-    ]}
+    return controller_step_condition("beginning_combat")
 
 
 def created_token_combat_attack_program_dependencies(program):

@@ -60,7 +60,7 @@ from quorune.semantic_runtime.self_entry_counters import (
     DynamicSelfEntryCounterHandler,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -78,23 +78,7 @@ ALL_ENTRY_TEMPLATE_IDS = TEMPLATE_IDS | {
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "fixed-keyword-entry.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            ROOT / "tests" / "fixtures" / "counter-replacement-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-keyword-entry-counter-cards.json",
-            ROOT
-            / "tests"
-            / "fixtures"
-            / "fixed-self-entry-counter-cards.json",
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "fixed-keyword-entry.sqlite3", ('scryfall-exact-lists.json', 'counter-replacement-cards.json', 'fixed-keyword-entry-counter-cards.json', 'fixed-self-entry-counter-cards.json'))
 
 
 class FixedKeywordEntryCompilerTests(unittest.TestCase):

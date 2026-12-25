@@ -9,6 +9,7 @@ from ..reflexive_trigger_model import (
     ReflexiveTriggerProgram,
 )
 from ..replacement.immutable import FrozenMap
+from .condition_schema_common import other_controlled_card_condition
 
 
 ENTRANT_X_PAYMENT_VERSION = 19
@@ -24,10 +25,7 @@ ENTRANT_X_DEPENDENCIES = (
 
 
 def entrant_x_condition():
-    return {"all": [
-        {"field": "controller", "op": "eq", "value": "$source.controller"},
-        {"field": "card", "op": "ne", "value": "$source.ref"},
-    ]}
+    return other_controlled_card_condition()
 
 
 def entrant_x_child():

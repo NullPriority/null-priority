@@ -46,7 +46,7 @@ from quorune.rules.activation.model import (
 )
 from quorune.rules.activation.proposal import build_activation_proposal
 from quorune.rules.capabilities import CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 from capability_registry_support import load_trusted_registry
@@ -80,15 +80,7 @@ def mana_record(text: str, *, suffix: int) -> CardRecord:
 
 
 def focused_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "complex-activation-mana.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "complex-activation-mana.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class ComplexActivationManaCompilerTests(unittest.TestCase):

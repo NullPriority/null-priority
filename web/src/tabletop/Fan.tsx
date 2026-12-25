@@ -1,4 +1,5 @@
 import { interfaceSound } from "./audio/interfaceSound";
+import { prefersReducedMotion, reducedMotionQuery } from "../reducedMotion";
 import {
   useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
@@ -420,7 +421,7 @@ export function Fan<Entry extends FanEntry>({
   useLayoutEffect(() => {
     const view = root.current?.ownerDocument.defaultView;
     if (!view) return;
-    const media = view.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = reducedMotionQuery(view);
     const cancel = () => {
       if (media.matches) for (const button of buttons.current.values()) {
         button.firstElementChild?.getAnimations().forEach(animation => animation.cancel());
@@ -431,7 +432,8 @@ export function Fan<Entry extends FanEntry>({
   }, []);
 
   useLayoutEffect(() => {
-    const mediaMotion = root.current?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motionView = root.current?.ownerDocument.defaultView;
+    const mediaMotion = motionView ? prefersReducedMotion(motionView) : undefined;
     const field = root.current;
     if (!field || field.clientWidth !== size.width || field.clientHeight !== size.height) return;
     // The command strip can move the hand's containing block even when

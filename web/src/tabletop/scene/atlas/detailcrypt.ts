@@ -1,13 +1,10 @@
 import {Group, Mesh} from "three";
 import {Sculpt, brass, enamel, gold, ink, metal, shine, sides, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
+import { ease } from "./ease";
 
 const flat:[number,number,number]=[Math.PI/2,0,0];
 const jade=metal("#396866"), basalt=metal("#45435a"), bone="#c0ad97";
-const ease=(t:number)=>{
-  const x=Math.min(1,Math.max(0,t));
-  return x*x*(3-2*x);
-};
 
 export function enrich(set:LivingSet):void {
   const root=new Group();

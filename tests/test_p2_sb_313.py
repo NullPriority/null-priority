@@ -37,6 +37,7 @@ from quorune.semantic_runtime.modal_spells_lorehold_meteor_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
+from runtime_assertion_support import make_basic_state as _make_basic_state
 
 LOREHOLD_COMMAND_OID = "107becb1-f8a3-4777-b39f-a0456c2d580e"
 METEOR_SWARM_OID = "3e7bd846-7295-4590-a419-c97cd2526bc1"
@@ -72,21 +73,7 @@ def _make_state(
     active_player: str = "p1",
     seed: int = 17,
 ) -> GameState:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    state = GameState(
-        game_id="test-p2-sb-313",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=list(seats),
-        cards={},
-        deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: [] for seat in seats},
-        current_turn=None,
-        last_normal_turn_player=None,
-    )
-    state.active_player = active_player
-    state.turn_sequence = 1
-    return state
+    return _make_basic_state("test-p2-sb-313", seats=seats, active_player=active_player, seed=seed)
 
 
 def _add_card(

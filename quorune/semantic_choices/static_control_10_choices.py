@@ -68,6 +68,7 @@ from .model import automatic_preparation, intent_completion
 from .model import choice_source_binding
 from .model import require_choice_version
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_strict_for_keys
+from .semantic_choice_helpers_02 import shared_extract_coerced_single_ref
 
 
 # === p2_b4_33_choices ===
@@ -82,22 +83,11 @@ def _extract_color(response: Any) -> str | None:
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
-    if isinstance(response, Mapping):
-        for key in (field_name, "selected_ref", "object_ref", "creature_ref", "ref"):
-            if key in response and response[key]:
-                return str(response[key])
-        for key in ("selected_refs", "target_refs", "refs"):
-            val = response.get(key)
-            if isinstance(val, (list, tuple)) and val:
-                return str(val[0])
-        return ""
-    if isinstance(response, (list, tuple)):
-        return str(response[0]) if response else ""
-    if isinstance(response, str):
-        return response
-    if response is None:
-        return ""
-    raise SemanticChoiceError(f"Unsupported object response: {type(response).__name__}")
+    return shared_extract_coerced_single_ref(
+        response,
+        (field_name, "selected_ref", "object_ref", "creature_ref", "ref"),
+        unsupported_label="object",
+    )
 
 
 # ---------------------------------------------------------------------------

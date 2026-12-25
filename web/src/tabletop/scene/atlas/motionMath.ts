@@ -5,3 +5,4 @@ export const hash = (n: number) => {
   const t = Math.sin(n * 77.39 + 7.1) * 21361.6;
   return t - Math.floor(t);
 };
+export const noHit = () => undefined;

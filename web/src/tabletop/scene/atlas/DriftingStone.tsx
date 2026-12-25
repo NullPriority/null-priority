@@ -14,12 +14,11 @@ import type { World } from "../worlds";
 import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size } from "../boardLayout";
 import { obstructions } from "./visitPath";
 import { useReducedMotionQuery } from "../../../reducedMotion";
+import { clamp, ease as smooth, noHit } from "./motionMath";
 
 type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const { sin, cos, abs, pow, PI } = Math,
   tau = PI * 2;
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
-const smooth = (v: number) => clamp(v) ** 2 * (3 - 2 * clamp(v));
 const fract = (x: number) => x - Math.floor(x);
 function hash(seed: number) {
   let state = (seed ^ 0x9e3779b9) >>> 0;
@@ -275,7 +274,6 @@ function garden(m: Relief, rnd: () => number, origin: Vertex, factor: number, cr
   }
 }
 
-const noHit = () => undefined;
 type Cluster = {
   group: Group;
   edge: number;

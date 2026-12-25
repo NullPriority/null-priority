@@ -43,7 +43,7 @@ from quorune.semantic_runtime.kicker import (
 )
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -54,16 +54,7 @@ PARTIAL_FIXTURE_PATH = ROOT / "tests" / "fixtures" / "kicker-partial-card.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "kicker-rules.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-            PARTIAL_FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "kicker-rules.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH, PARTIAL_FIXTURE_PATH))
 
 
 class FixedKickerModelTests(unittest.TestCase):

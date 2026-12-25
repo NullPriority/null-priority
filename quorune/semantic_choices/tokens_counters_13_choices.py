@@ -114,8 +114,12 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
 from .model import capability_choice_context
 from .model import choice_source_binding
 from .semantic_choice_helpers_01 import (
-    shared_extract_flat_single_ref_for_keys, shared_extract_scalar_for_keys, shared_extract_single_for_keys,
+    shared_extract_flat_single_ref_for_keys,
+    shared_extract_optional_ref_strict_for_keys,
+    shared_extract_scalar_for_keys,
+    shared_extract_single_for_keys,
 )
+from .semantic_choice_helpers_02 import shared_extract_recursive_strict_refs
 
 
 # === p2_b1_17_choices ===
@@ -231,33 +235,15 @@ SemanticNodeChoiceError = SemanticChoiceError
 
 # === p2_b5_32_choices ===
 def _extract_optional_single_ref(response: Any, field_name: str) -> str | None:
-    if response is None or response == "" or response == [] or response == ():
-        return None
-    if isinstance(response, str):
-        return response
-    if isinstance(response, (list, tuple)):
-        if len(response) == 0:
-            return None
-        if len(response) == 1 and isinstance(response[0], str):
-            return response[0] if response[0] else None
-        raise SemanticChoiceError(
-            f"Expected at most 1 ref for {field_name}, got {len(response)}"
-        )
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "target_ref",
-            "object_ref",
-            "selected_ref",
-            "selected_refs",
-            "target_refs",
-            "refs",
-        ):
-            if key in response:
-                return _extract_optional_single_ref(response[key], field_name)
-        return None
-    raise SemanticChoiceError(
-        f"Unsupported optional single-ref response: {type(response).__name__}"
+    return shared_extract_optional_ref_strict_for_keys(
+        response,
+        field_name,
+        ("target_ref", "object_ref", "selected_ref", "selected_refs", "target_refs", "refs"),
+        empty_seq_and_str_as_empty=True,
+        return_empty_on_miss=True,
+        raise_on_bad_list=True,
+        list_error="Expected at most 1 ref for {field}, got {length}",
+        error_template="Unsupported optional single-ref response: {type}",
     )
 
 
@@ -567,32 +553,22 @@ P2_B5_32_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b6_09_choices ===
 def _extract_choice_value(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "value", "choice", "option", "mode"):
-            if key in response:
-                return _extract_choice_value(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported scalar choice response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("value", "choice", "option", "mode"),
+        recursive=True,
+        error_template="Unsupported scalar choice response: {type}",
+    )
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
-    if isinstance(response, (list, tuple)) and all(isinstance(x, str) for x in response):
-        return tuple(response)
-    if isinstance(response, Mapping):
-        for key in (
-            field_name,
-            "sacrifice_food_refs",
-            "food_refs",
-            "selected_refs",
-            "target_refs",
-            "refs",
-            "value",
-            "choice",
-        ):
-            if key in response:
-                return _extract_refs(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported multi-ref response: {type(response).__name__}")
+    return shared_extract_recursive_strict_refs(
+        response,
+        field_name,
+        ("sacrifice_food_refs", "food_refs", "selected_refs", "target_refs", "refs", "value", "choice"),
+        elem_error="Unsupported multi-ref response: list",
+    )
 
 
 @dataclass(frozen=True)

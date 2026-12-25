@@ -26,6 +26,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_4c4
 from .semantic_runtime_helpers_04 import shared_card_type_line_copied_ann_card_rec
 from .semantic_runtime_helpers_04 import shared_card_colors
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_05 import shared_next_state_seq
 
 
 # === p2_b3_09_runtime ===
@@ -754,12 +755,7 @@ def _move_card(sink: Any, object_id: str, dest: str, *, controller: str | None =
 
 
 def _next_timestamp(state: Any) -> int:
-    seq = int(getattr(state, "_p2_b4_46_ts", 0) or 0) + 1
-    try:
-        setattr(state, "_p2_b4_46_ts", seq)
-    except Exception:
-        pass
-    return seq
+    return shared_next_state_seq(state, "_p2_b4_46_ts")
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:

@@ -47,18 +47,21 @@ from .model import (
 from .model import automatic_preparation, intent_completion, requested_preparation
 
 
-from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .semantic_choice_helpers_01 import (
+    shared_extract_scalar_for_keys,
+    shared_extract_single_ref_target_aliases as _extract_single_ref,
+)
 from .model import choice_source_binding
 
 
 def _extract_option(response: Any, field_name: str) -> str:
-    if isinstance(response, str):
-        return response
-    if isinstance(response, Mapping):
-        for key in (field_name, "option", "value", "choice"):
-            if key in response:
-                return _extract_option(response[key], field_name)
-    raise SemanticChoiceError(f"Unsupported option response: {type(response).__name__}")
+    return shared_extract_scalar_for_keys(
+        response,
+        field_name,
+        ("option", "value", "choice"),
+        recursive=True,
+        error_template="Unsupported option response: {type}",
+    )
 
 
 @dataclass(frozen=True)

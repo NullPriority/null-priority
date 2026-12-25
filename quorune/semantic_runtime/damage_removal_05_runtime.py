@@ -26,7 +26,10 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_290c0436
 from .semantic_runtime_helpers_01 import shared_log_event_94dfe0c7 as _log_event
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_zone
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_05 import shared_player_zone_matching_refs_sorted
+from .semantic_runtime_helpers_05 import (
+    shared_is_legal_battlefield_creature_by_fn,
+    shared_player_zone_matching_refs_sorted,
+)
 
 
 # === p2_b4_14_runtime ===
@@ -959,11 +962,7 @@ def bind_p2_b5_25_effect(
 # ---------------------------------------------------------------------------
 
 def _is_legal_battlefield_creature(sink: Any, card: Any) -> bool:
-    if card is None:
-        return False
-    if getattr(card, "zone", None) != "battlefield":
-        return False
-    return _card_is_creature(sink, card)
+    return shared_is_legal_battlefield_creature_by_fn(sink, card, card_is_creature_fn=_card_is_creature)
 
 
 def _pay_teamwork_if_needed(

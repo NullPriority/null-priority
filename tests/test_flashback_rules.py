@@ -35,6 +35,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from fixture_db_support import build_fixture_card_database
 from native_database_fixture import native_database_teardown
 from common import assert_saved_fixture_replay
 
@@ -44,15 +45,7 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "flashback-cards.json"
 
 
 def focused_card_database(directory: str) -> CardDatabase:
-    database = Path(directory) / "flashback.sqlite3"
-    build_fixture_database(
-        [
-            ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
-            FIXTURE_PATH,
-        ],
-        database,
-    )
-    return CardDatabase(database)
+    return build_fixture_card_database(directory, "flashback.sqlite3", ('scryfall-exact-lists.json', FIXTURE_PATH))
 
 
 class FixedManaFlashbackModelTests(unittest.TestCase):

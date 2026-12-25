@@ -42,8 +42,8 @@ from ..rules.partner_references import (
     PartnerReferenceSpec,
 )
 from .dependency_gate import explicit_capabilities_gate
-from .gated_node import build_gated_keyword_node, build_gated_static_node
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
+from .gated_node import build_gated_keyword_node, build_gated_static_node, build_gated_triggered_node
+from .ir_model import OracleFaceIR, OracleNode, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .untap_step_templates import static_untap_step_handler
 from .descriptor_template_common import descriptor_envelope
@@ -378,49 +378,35 @@ def _compile_akroma_faces(
                 new_nodes.append(node)
                 continue
             changed = True
-            residual_ids: tuple[str, ...] = ()
-            if gate.blockers:
-                residual_ids = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=node.text,
-                        span=node.span,
-                        reason=(
-                            "Akroma combat trigger requires trusted "
-                            f"{PARTNER_CAP!r} and {AKROMA_COMBAT_PUMP_CAPABILITY_ID!r}."
-                        ),
-                        blockers=gate.blockers,
+            built = build_gated_triggered_node(
+                node_id=node.node_id,
+                line=node.text,
+                span=node.span,
+                gate=gate,
+                residuals=residuals,
+                event="step.beginning_of_combat",
+                lowerable=False,
+                reason=(
+                    "Akroma combat trigger requires trusted "
+                    f"{PARTNER_CAP!r} and {AKROMA_COMBAT_PUMP_CAPABILITY_ID!r}."
+                ),
+                template_id=AKROMA_COMBAT_PUMP_TEMPLATE_ID,
+                mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
+                handlers=(
+                    akroma_pump_descriptor(),
+                    descriptor_envelope(
+                        PARTNER_REFERENCE_TEMPLATE_ID,
+                        "step.beginning_of_combat",
+                        partner_reference=ref_spec.to_dict(),
+                        fingerprint=ref_spec.fingerprint,
                     ),
-                )
-            else:
-                lowered_texts.add(node.text)
-            new_nodes.append(
-                OracleNode(
-                    node_id=node.node_id,
-                    kind="triggered_ability",
-                    text=node.text,
-                    span=node.span,
-                    active_zone="battlefield",
-                    event="step.beginning_of_combat",
-                    lowerable=False,
-                    exact=not residual_ids,
-                    template_id=AKROMA_COMBAT_PUMP_TEMPLATE_ID,
-                    mechanics=("cr-603-handling-triggered-abilities", "partner-reference"),
-                    handlers=(
-                        akroma_pump_descriptor(),
-                        descriptor_envelope(
-                            PARTNER_REFERENCE_TEMPLATE_ID,
-                            "step.beginning_of_combat",
-                            partner_reference=ref_spec.to_dict(),
-                            fingerprint=ref_spec.fingerprint,
-                        ),
-                    ),
-                    residual_ids=residual_ids,
-                    runtime_coverage=("requires_effect_lowering", "partner_ability_reference", "akroma_multi_keyword_combat_pump"),
-                    **gate.node_capabilities(closure_is_not_none=True),
-                )
+                ),
+                runtime_coverage=("requires_effect_lowering", "partner_ability_reference", "akroma_multi_keyword_combat_pump"),
+                closure_is_not_none=True,
             )
+            if not gate.blockers:
+                lowered_texts.add(node.text)
+            new_nodes.append(built)
         if not changed:
             updated.append(face)
             continue

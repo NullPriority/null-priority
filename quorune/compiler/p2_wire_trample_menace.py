@@ -21,8 +21,8 @@ from ..rules.p2_trample_menace import (
     UMARO_NAME,
     UMARO_POWER_BUFF,
 )
-from .dependency_gate import explicit_capabilities_gate
-from .ir_model import OracleFaceIR, OracleNode, SourceSpan
+from .gated_node import build_gated_triggered_node
+from .ir_model import OracleFaceIR, SourceSpan
 from .p2_face_registry import P2FaceHandler
 from .p2_wire_helpers import normalize_line
 
@@ -74,11 +74,6 @@ def compile_umaro_faces(
             continue
 
         residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            UMARO_DEPS,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
         span = SourceSpan(
             target_slice[0].span.start,
             target_slice[-1].span.end,
@@ -90,25 +85,20 @@ def compile_umaro_faces(
             "one eligible mode at random when placed on the stack (excluding burn if "
             "no legal target exists)."
         )
-        blocked = (
-            gate.blocked_residuals(
-                residuals,
-                text=text,
-                span=span,
-                reason=reason,
-            )
-        )
-        new_node = OracleNode(
+        new_node = build_gated_triggered_node(
             node_id=target_slice[0].node_id,
-            kind="triggered_ability",
-            text=text,
+            line=text,
             span=span,
-            active_zone="battlefield",
+            dependencies=UMARO_DEPS,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
             event="step.combat_begin.controller",
             event_condition={"turn": "controller"},
             lowerable=False,
-            exact=not blocked,
+            reason=reason,
             template_id=UMARO_TEMPLATE,
+            runtime_coverage=(),
             effects=(
                 {
                     "op": "p2_umaro_random_modal",
@@ -142,8 +132,6 @@ def compile_umaro_faces(
                 "cr-603-3c-modal-trigger-selection",
                 "cr-700-2a-modal-spells-and-abilities",
             ),
-            residual_ids=blocked,
-            **gate.node_capabilities(),
         )
         updated.append(
             OracleFaceIR(
