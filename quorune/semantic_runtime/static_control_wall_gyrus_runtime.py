@@ -124,23 +124,10 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 def _card_printed_power(host_or_query: Any, card: Any) -> int | None:
     """Parse a card's printed power (works in graveyard and other non-battlefield zones)."""
-    raw = getattr(card, "power", None)
-    if raw is None:
-        annotations = getattr(card, "annotations", None)
-        if isinstance(annotations, dict):
-            raw = annotations.get("power")
-    if raw is None:
-        rec = _lookup_card_record(host_or_query, card)
-        if rec is not None:
-            raw = getattr(rec, "power", None)
-    if raw is None:
-        return None
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw
-    s = str(raw).strip()
-    if s.lstrip("-").isdigit():
-        return int(s)
-    return 0
+    return shared_card_printed_power(
+        host_or_query, card, record_for_fn=_lookup_card_record,
+        missing_value=None, mapping_only=False,
+    )
 
 
 def _card_effective_power(host_or_query: Any, card: Any) -> int:
@@ -197,7 +184,11 @@ from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_5ba
 
 from .semantic_runtime_helpers_03 import shared_log_event_70ad093b as _log_event
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_09 import shared_card_type_line_query, shared_is_creature_predicate
+from .semantic_runtime_helpers_09 import (
+    shared_card_type_line_query,
+    shared_is_creature_predicate,
+    shared_card_printed_power,
+)
 
 
 def _extract_copiable_profile(host_or_query: Any, card: Any) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -93,20 +93,13 @@ def _make_state(
     turn_sequence: int = 1,
     combat: SimpleNamespace | None = None,
 ) -> SimpleNamespace:
-    players = {
-        "P1": PlayerState(seat="P1", name="P1", in_game=True),
-        "P2": PlayerState(seat="P2", name="P2", in_game=True),
-    }
-    players["P1"].life = 40
-    players["P2"].life = 40
-    return SimpleNamespace(
+    return make_namespace_state(
+        seats=("P1", "P2"),
         cards=cards,
-        players=players,
-        events=[],
-        annotations=[],
-        turn_order=["P1", "P2"],
+        lives={"P1": 40, "P2": 40},
         turn_sequence=turn_sequence,
         combat=combat,
+        include_combat=True,
     )
 
 

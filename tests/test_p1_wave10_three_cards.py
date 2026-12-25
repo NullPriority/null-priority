@@ -1,7 +1,7 @@
 """Wave 10 P1 card tests: Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
-from capability_registry_support import build_cap_entry
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -50,33 +50,33 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(entries: list[tuple[str, list[str], tuple[str, ...], str]]) -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    existing = {row["id"] for row in raw["capabilities"]}
-    for cap_id, rules, deps, module in entries:
-        if cap_id in existing:
-            continue
-        raw["capabilities"].append(build_cap_entry(
+    return build_registry_from_entries(
+        [
+            build_cap_entry(
             cap_id=cap_id,
             official_rules=rules,
             dependencies=[d for d in deps if d != cap_id],
             implementation_components=[module],
-            summary=f"Isolated Wave 10 verification capability for {cap_id}.",
-            inputs=["compiled trigger event"],
-            outputs=["closed effect sequence"],
-            exclusions=["uncompiled variants"],
-            positive_tests=["test_p1_wave10_three_cards"],
-            negative_tests=["test_p1_wave10_three_cards"],
-            interaction_tests=["test_p1_wave10_three_cards"],
-            multiplayer_tests=["test_p1_wave10_three_cards"],
-            privacy_tests=["test_p1_wave10_three_cards"],
-            replay_tests=["test_p1_wave10_three_cards"],
-            dependency_fail_closed_rationale="Fails closed when absent from the active registry.",
-            implementation_mutation_rationale="Removing predicate or option validation alters observed outcomes.",
-            required_evidence=["positive", "negative", "interaction", "multiplayer", "replay"],
-        ))
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+            summary=f'Isolated Wave 10 verification capability for {cap_id}.',
+            inputs=['compiled trigger event'],
+            outputs=['closed effect sequence'],
+            exclusions=['uncompiled variants'],
+            positive_tests=['test_p1_wave10_three_cards'],
+            negative_tests=['test_p1_wave10_three_cards'],
+            interaction_tests=['test_p1_wave10_three_cards'],
+            multiplayer_tests=['test_p1_wave10_three_cards'],
+            privacy_tests=['test_p1_wave10_three_cards'],
+            replay_tests=['test_p1_wave10_three_cards'],
+            dependency_fail_closed_rationale='Fails closed when absent from the active registry.',
+            implementation_mutation_rationale='Removing predicate or option validation alters observed outcomes.',
+            required_evidence=['positive', 'negative', 'interaction', 'multiplayer', 'replay'],
+            )
+            for (cap_id, rules, deps, module) in entries
+        ],
+        registry_path=Path(DEFAULT_CAPABILITY_REGISTRY),
+        replace_existing=False,
+        evidence_fingerprint="0" * 64,
+    )
 
 
 def _obj(ref: str, logical_id: str, controller: str, *, types=("creature",), colors=()):

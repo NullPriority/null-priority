@@ -39,6 +39,7 @@ from quorune.semantic_runtime.damage_removal_talon_coalborn_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
+from fake_runtime_support import IndexedStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_44.json"
@@ -48,25 +49,7 @@ TALON_OID = "0e4d2fbc-1b34-4501-9022-8ea800cb2d24"
 COALBORN_OID = "49f1dd11-aa10-442d-aaca-dd94d1ca108a"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = IndexedStateEventSink
 
 
 def _make_state(card_db: CardDatabase) -> tuple[_FakeSink, GameState]:

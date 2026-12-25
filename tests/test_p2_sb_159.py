@@ -16,7 +16,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from tests.common import resolve_pinned_card_db
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import ObjectChoice, SemanticChoiceError
@@ -85,39 +85,18 @@ def _make_state(
     mana_p1: dict[str, int] | None = None,
     mana_p2: dict[str, int] | None = None,
 ) -> SimpleNamespace:
-    p1_zones: dict[str, list[str]] = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    p2_zones: dict[str, list[str]] = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    card_map: dict[str, CardInstance] = {}
-    for card in cards:
-        card_map[card.object_id] = card
-        target_zones = p1_zones if card.controller == "P1" else p2_zones
-        target_zones.setdefault(card.zone, []).append(card.object_id)
-
-    p1 = PlayerState(
-        seat="P1",
-        name="P1",
-        life=40,
-        in_game=True,
-        zones=p1_zones,
-        mana_pool=dict(mana_p1 or {}),
-        stats={},
-    )
-    p2 = PlayerState(
-        seat="P2",
-        name="P2",
-        life=40,
-        in_game=True,
-        zones=p2_zones,
-        mana_pool=dict(mana_p2 or {}),
-        stats={},
-    )
-    return SimpleNamespace(
-        players={"P1": p1, "P2": p2},
-        cards=card_map,
-        events=[],
+    return make_namespace_state(
+        seats=("P1", "P2"),
+        cards=cards,
+        lives={"P1": 40, "P2": 40},
+        mana_pools={"P1": mana_p1 or {}, "P2": mana_p2 or {}},
+        zone_names=("battlefield", "graveyard", "hand", "library"),
+        replace_zones=True,
+        init_stats=True,
+        zone_owner_mode="controller",
         active_player=active_player,
         turn_number=turn_number,
-        turn_order=["P1", "P2"],
+        include_annotations=False,
     )
 
 

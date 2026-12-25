@@ -3,7 +3,6 @@ and wire specs.
 """
 from __future__ import annotations
 
-from fixture_event_log import append_mapping_fixture_event
 import json
 import unittest
 from pathlib import Path
@@ -55,28 +54,7 @@ from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from stack_item_support import make_stack_item as _build_stack_item
-
-
-class _FakeHost:
-    def __init__(
-        self,
-        state: GameState,
-        active_seats: tuple[str, ...] | None = None,
-    ) -> None:
-        self.state = state
-        self.active_seats = (
-            active_seats if active_seats is not None else tuple(state.turn_order)
-        )
-        self.events: list[dict[str, Any]] = []
-
-    def _log(
-        self,
-        actor: str,
-        code: str,
-        summary: str,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        append_mapping_fixture_event(self, actor, code, summary, details)
+from stub_state_support import MappingFixtureHost as _FakeHost
 
 
 def _make_state(

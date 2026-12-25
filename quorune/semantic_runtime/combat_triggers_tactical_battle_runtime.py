@@ -84,7 +84,12 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
     shared_log_event_with_defaults,
 )
-from .semantic_runtime_helpers_09 import shared_card_toughness_query, shared_is_creature_predicate, shared_lookup_card_record
+from .semantic_runtime_helpers_09 import (
+    shared_card_toughness_query,
+    shared_is_creature_predicate,
+    shared_lookup_card_record,
+    shared_total_controlled_creature_power,
+)
 
 
 def _card_record(host_or_query: Any, card: Any) -> Any | None:
@@ -213,20 +218,11 @@ def total_controlled_creature_power(host_or_query: Any, controller: str) -> int:
     """Return the total effective power (Layer 7c) of creatures controlled by
     ``controller`` on the battlefield.
     """
-    if not controller:
-        return 0
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller:
-            continue
-        if not _is_creature(host_or_query, card):
-            continue
-        total += _card_power(host_or_query, card)
-    return total
+    return shared_total_controlled_creature_power(
+        host_or_query, controller, resolve_state_fn=_resolve_state,
+        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
+        is_creature_fn=_is_creature, power_fn=_card_power,
+    )
 
 
 def should_trigger_tactical_officer(

@@ -69,6 +69,7 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_semantics, create_uniform_commander_session
+from tests.session_fixture_support import build_promoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,22 +91,14 @@ def _build_session(db: CardDatabase, seed: int = 7301) -> tuple[CommanderSession
     default_reg = load_default_capability_registry()
     trusted_reg = _integrated_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=_is_sb73_program,
-    )
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB73 Test",
         fillers=(("Forest", 40),),
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        promote_predicate=_is_sb73_program,
         opening_mode="first_action",
     )
     return session, trusted_reg

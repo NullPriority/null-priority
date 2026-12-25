@@ -33,6 +33,7 @@ from quorune.semantic_runtime.graveyard_named_copy_exile_and_soulbond_attack_blo
     surgical_extraction_mana_value,
     validate_phyrexian_payment_mode,
 )
+from stub_state_support import NameTypePartsLogHost
 
 
 @dataclass
@@ -79,24 +80,13 @@ class _StubState:
     soulbond_pairs: list[Any] = field(default_factory=list)
 
 
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
+class _StubHost(NameTypePartsLogHost):
     def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
         return {
             "name": card.printed_name,
             "type_line": card.type_line,
             "keywords": list(card.keywords) + list(card.granted_keywords),
         }
-
-    def _type_parts(self, type_line: str) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
-        t, s, sup = type_parts(type_line)
-        return frozenset(t), frozenset(s), frozenset(sup)
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, details))
 
 
 def _make_card(

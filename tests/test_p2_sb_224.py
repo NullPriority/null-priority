@@ -31,32 +31,14 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import StateRevisionEventSink
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_44.json"
 FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_224.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=self.state.revision,
-                turn_sequence=self.state.turn_sequence,
-                active_player=self.state.active_player,
-                phase=self.state.phase,
-                step=self.state.step,
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+_FakeSink = StateRevisionEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:

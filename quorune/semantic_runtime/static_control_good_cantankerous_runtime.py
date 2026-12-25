@@ -22,6 +22,9 @@ from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_controlled_creature_refs_unsorted
 from .semantic_runtime_helpers_04 import shared_legal_battlefield_creature_refs_unsorted
+from .semantic_runtime_helpers_09 import (
+    shared_total_controlled_creature_power,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -263,20 +266,12 @@ def total_controlled_creature_power(
     turn_sequence: int | None = None,
 ) -> int:
     """Return the total effective power of creatures controlled by ``controller_seat``."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    total = 0
-    for card in cards.values():
-        if not _on_battlefield(card):
-            continue
-        if _card_controller(card) != controller_seat:
-            continue
-        if not _is_creature_card(host_or_query, card):
-            continue
-        total += p2_b5_05_effective_power(
-            host_or_query, card, turn_sequence=turn_sequence
-        )
-    return total
+    return shared_total_controlled_creature_power(
+        host_or_query, controller_seat, resolve_state_fn=_resolve_state,
+        on_battlefield_fn=_on_battlefield, controller_fn=_card_controller,
+        is_creature_fn=_is_creature_card,
+        power_fn=lambda h, c: p2_b5_05_effective_power(h, c, turn_sequence=turn_sequence),
+    )
 
 
 def legal_creatures_for_a_good_day_to_die(host_or_query: Any) -> tuple[str, ...]:

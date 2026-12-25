@@ -991,21 +991,58 @@ def shared_is_battlefield_creature(
     return False
 
 
-def shared_has_keyword_local(card: Any, keyword: str) -> bool:
-    """Return True iff ``card`` has ``keyword`` on its annotations or attributes."""
+def shared_has_keyword_local(
+    card: Any, keyword: str, *, host_or_query: Any = None,
+    record_for_fn: Callable[[Any, Any], Any] | None = None, db: Any = None,
+    check_card_flag: bool = False, check_granted_attr: bool = False,
+    check_effective_data: bool = False, check_effective_keywords: bool = False,
+    check_state_granted: bool = False, resolve_state_fn: Callable[[Any], Any] | None = None,
+    strip: bool = False, ann_truthy: bool = False, ann_first: bool = True,
+) -> bool:
+    """Return True iff ``card`` has ``keyword`` across configured metadata sources."""
     needle = keyword.casefold()
+    norm = (lambda k: str(k).strip().casefold()) if strip else (lambda k: str(k).casefold())
+    _seq = lambda s: isinstance(s, (list, tuple, set, frozenset)) and any(norm(k) == needle for k in s)
+    if check_effective_keywords and host_or_query is not None:
+        kw_fn = getattr(host_or_query, "_effective_keywords", None)
+        if callable(kw_fn):
+            try:
+                if _seq(kw_fn(card)):
+                    return True
+            except Exception:
+                pass
+    if check_card_flag and bool(getattr(card, needle, False)):
+        return True
     anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        if anns.get(needle) is True:
+    ann_hit = isinstance(anns, Mapping) and (
+        (bool(anns.get(needle)) if ann_truthy else (anns.get(needle) is True)) or _seq(anns.get("keywords"))
+    )
+    attrs = ("keywords", "granted_keywords") if check_granted_attr else ("keywords",)
+    attr_hit = any(_seq(getattr(card, a, None)) for a in attrs)
+    if (ann_first and ann_hit) or attr_hit or (not ann_first and ann_hit):
+        return True
+    if check_effective_data and host_or_query is not None and callable(getattr(host_or_query, "_effective_card_data", None)):
+        data = host_or_query._effective_card_data(card)
+        if isinstance(data, Mapping) and _seq(data.get("keywords")):
             return True
-        kws = anns.get("keywords")
-        if isinstance(kws, (list, tuple, set, frozenset)):
-            if any(str(k).casefold() == needle for k in kws):
-                return True
-    kws_attr = getattr(card, "keywords", None)
-    if isinstance(kws_attr, (list, tuple, set, frozenset)):
-        if any(str(k).casefold() == needle for k in kws_attr):
+    if record_for_fn is not None and host_or_query is not None:
+        rec = record_for_fn(host_or_query, card)
+        if rec is not None and _seq(getattr(rec, "keywords", None)):
             return True
+    if db is not None and (name := getattr(card, "printed_name", None) or getattr(card, "name", None)):
+        if callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                if rec is not None and _seq(getattr(rec, "keywords", None)):
+                    return True
+            except Exception:
+                pass
+    if check_state_granted and resolve_state_fn is not None and host_or_query is not None:
+        oid, ref = str(getattr(card, "object_id", "") or ""), str(getattr(card, "ref", "") or "")
+        for ann in getattr(resolve_state_fn(host_or_query), "annotations", None) or ():
+            if isinstance(ann, Mapping) and (ann.get("target_object_id") == oid or ann.get("target_ref") == ref):
+                if _seq(ann.get("granted_keywords")):
+                    return True
     return False
 
 
@@ -1071,3 +1108,345 @@ def shared_card_type_parts_query(
     if drop_supertypes:
         return t_out, s_out
     return t_out, s_out, factory(norm(x) for x in raw_sup)
+
+
+def shared_card_has_type(
+    host_or_query: Any, card: Any, card_type: str, *,
+    effective_data_fn: Callable[[Any, Any], Mapping[str, Any]] | None = None,
+    type_line_fn: Callable[[Any, Any], str] | None = None,
+    check_earthbent: bool = False, check_added_types: bool = False,
+    check_is_flag: bool = False, lowercase: bool = True,
+) -> bool:
+    """Return True iff ``card`` has ``card_type`` using configured sources."""
+    if card is None:
+        return False
+    target = card_type.lower() if lowercase else card_type
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping):
+        if check_earthbent and target in ("creature", "land") and ann.get("earthbent"):
+            return True
+        if check_added_types and isinstance(ann.get("added_types"), (list, tuple, set, frozenset)):
+            if target in {str(t).lower() for t in ann["added_types"]}:
+                return True
+    if type_line_fn is not None:
+        tl = type_line_fn(host_or_query, card)
+    elif effective_data_fn is not None:
+        tl = str(effective_data_fn(host_or_query, card).get("type_line") or getattr(card, "type_line", "") or "")
+    else:
+        tl = str(getattr(card, "type_line", "") or "")
+    if tl and target in type_parts(tl)[0]:
+        return True
+    return bool(check_is_flag and isinstance(ann, Mapping) and ann.get(f"is_{target.lower()}") is True)
+
+
+def shared_card_printed_power(
+    host_or_query: Any, card: Any, *,
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    missing_value: int | None = 0, non_numeric_value: int = 0, mapping_only: bool = True,
+) -> int | None:
+    """Parse a card's printed power from card, annotations, or database record."""
+    raw = getattr(card, "power", None)
+    if raw is None and isinstance(ann := getattr(card, "annotations", None), Mapping if mapping_only else dict):
+        raw = ann.get("power")
+    if raw is None and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    if raw is None:
+        return missing_value
+    parsed = _parse_int_stat(raw, strip_str=True)
+    return parsed if parsed is not None else non_numeric_value
+
+
+def shared_creature_effective_power(
+    host_or_query: Any, card: Any, *,
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    use_effective_power: bool = False, use_engine_effective: bool = False,
+    use_public_query: bool = False, use_chars: bool = False, check_eff_attr: bool = False,
+    bonus_keys: tuple[str, ...] = (), include_ueot_delta: bool = False, min_zero: bool = False,
+) -> int:
+    """Compute a creature's effective power across configured layer/fallback sources."""
+    if card is None:
+        return 0
+    _clamp = (lambda v: max(0, int(v))) if min_zero else int
+    if use_effective_power:
+        owners = (host_or_query, getattr(host_or_query, "engine", None)) if use_engine_effective else (host_or_query,)
+        arg = getattr(card, "object_id", None) if use_engine_effective else card
+        for owner in owners:
+            ep_fn = getattr(owner, "effective_power", None) if owner is not None else None
+            if callable(ep_fn) and arg is not None:
+                try:
+                    val = ep_fn(arg, _maximum_layer=None)
+                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                        return _clamp(val)
+                except Exception:
+                    pass
+    if check_eff_attr and isinstance(ea := getattr(card, "effective_power", None), (int, float)) and not isinstance(ea, bool):
+        return _clamp(ea)
+    if use_public_query and callable(pq := getattr(host_or_query, "_public_object_query_result", None)):
+        try:
+            if (val := getattr(pq(card), "power", None)) is not None:
+                return _clamp(val)
+        except Exception:
+            pass
+    ann = getattr(card, "annotations", None)
+    chars = getattr(card, "characteristics", None) if use_chars else None
+    raw = chars.get("power") if isinstance(chars, Mapping) else getattr(card, "power", None)
+    if raw is None and isinstance(ann, Mapping):
+        raw = ann.get("power")
+    if raw is None and record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
+        raw = getattr(rec, "power", None)
+    base = _parse_int_stat(raw, strip_str=True)
+    if base is None and isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        base = int(raw)
+    total = (base if base is not None else 0) + _counter_net(card)
+    if isinstance(ann, Mapping):
+        total += sum(v for k in bonus_keys if isinstance(v := ann.get(k), int) and not isinstance(v, bool))
+        if include_ueot_delta and isinstance(ann.get("until_end_of_turn"), Mapping):
+            total += int(ann["until_end_of_turn"].get("power_delta") or 0)
+    return _clamp(total)
+
+
+def shared_card_mana_cost(
+    host_or_query: Any, card: Any, *,
+    sources: tuple[str, ...] = ("card", "ann", "rec"),
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    db: Any = None, default: str | None = "",
+) -> str | None:
+    """Resolve a card's mana cost string across ordered metadata sources."""
+    if card is None:
+        return default
+    for source in sources:
+        mc: Any = None
+        if source == "card":
+            mc = getattr(card, "mana_cost", None)
+        elif source == "ann" and isinstance(ann := getattr(card, "annotations", None), Mapping):
+            mc = ann.get("mana_cost")
+        elif source == "eff" and callable(eff := getattr(host_or_query, "_effective_card_data", None)):
+            try:
+                data = eff(card)
+                mc = data.get("mana_cost") if isinstance(data, Mapping) else None
+            except Exception:
+                mc = None
+        elif source == "rec" and record_for_fn is not None:
+            rec = record_for_fn(host_or_query, card)
+            mc = getattr(rec, "mana_cost", None) if rec is not None else None
+        elif source == "db" and db is not None and (name := getattr(card, "printed_name", None)) and callable(getattr(db, "lookup", None)):
+            try:
+                rec = db.lookup(name)
+                mc = getattr(rec, "mana_cost", None) if rec is not None else None
+            except Exception:
+                mc = None
+        if isinstance(mc, str) and mc:
+            return mc
+    return default
+
+
+def shared_card_keywords(
+    host_or_query: Any, card: Any, *,
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    effective_data_fn: Callable[[Any, Any], Mapping[str, Any]] | None = None,
+    flag_keys: tuple[str, ...] = (), replace_underscores: bool = False,
+    normalize: bool = True, return_type: str = "set",
+) -> set[str] | frozenset[str] | tuple[str, ...]:
+    """Collect keywords from attributes, effective data, annotations, and record."""
+    if card is None:
+        return () if return_type == "tuple" else (frozenset() if return_type == "frozenset" else set())
+    out: list[str] = []
+    def _extend(raw: Any) -> None:
+        if isinstance(raw, (list, tuple, set, frozenset)):
+            for k in raw:
+                if k is None or (not normalize and not k):
+                    continue
+                s = str(k).strip().casefold() if normalize else str(k)
+                if not normalize or s:
+                    out.append(s)
+    if effective_data_fn is not None:
+        _extend(effective_data_fn(host_or_query, card).get("keywords"))
+    elif normalize:
+        _extend(getattr(card, "keywords", None))
+    if isinstance(ann := getattr(card, "annotations", None), Mapping):
+        _extend(ann.get("keywords"))
+        out.extend(f.replace("_", " ") if replace_underscores else f for f in flag_keys if ann.get(f) is True)
+    if record_for_fn is not None and (normalize or not out) and (rec := record_for_fn(host_or_query, card)) is not None:
+        _extend(getattr(rec, "keywords", None))
+    return tuple(out) if return_type == "tuple" else (frozenset(out) if return_type == "frozenset" else set(out))
+
+
+def shared_card_mana_value_query(
+    host_or_query: Any, card: Any, *,
+    record_for_fn: Callable[[Any, Any], Any] | None = None,
+    mana_value_from_cost_fn: Callable[[str], Any] | None = None,
+    check_ann: bool = False, check_chars: bool = False,
+    check_card_attr: bool = True, as_float: bool = False, clamp_nonneg: bool = False,
+) -> int | float:
+    """Resolve a card's mana value from annotations, characteristics, record, or cost."""
+    _fin = (lambda v: float(v)) if as_float else ((lambda v: max(0, int(v))) if clamp_nonneg else int)
+    if card is None:
+        return 0.0 if as_float else 0
+    ann = getattr(card, "annotations", None)
+    if check_ann and isinstance(ann, Mapping) and isinstance(raw := ann.get("mana_value"), (int, float)) and not isinstance(raw, bool):
+        return _fin(raw)
+    if check_chars and isinstance(chars := getattr(card, "characteristics", None), Mapping) and chars.get("mana_value") is not None:
+        return _fin(chars["mana_value"])
+    if check_card_attr and (mv := getattr(card, "mana_value", None)) is not None:
+        return _fin(mv)
+    if record_for_fn is not None and (rec := record_for_fn(host_or_query, card)) is not None:
+        for attr in ("mana_value", "cmc"):
+            raw = getattr(rec, attr, None)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                return _fin(raw)
+        if mana_value_from_cost_fn is not None and isinstance(mc := getattr(rec, "mana_cost", None), str) and mc.strip():
+            return _fin(mana_value_from_cost_fn(mc))
+    if mana_value_from_cost_fn is not None:
+        for mc in ((ann.get("mana_cost") if check_ann and isinstance(ann, Mapping) else None), getattr(card, "mana_cost", None)):
+            if isinstance(mc, str) and mc.strip():
+                return _fin(mana_value_from_cost_fn(mc))
+    return 0.0 if as_float else 0
+
+
+def shared_legal_battlefield_creatures(
+    host_or_query: Any, *,
+    resolve_state_fn: Callable[[Any], Any], is_creature_fn: Callable[[Any, Any], bool],
+    on_battlefield_fn: Callable[[Any], bool] | None = None,
+    check_phased_out: bool = False, return_refs: bool = False, dedupe: bool = False,
+) -> tuple[Any, ...]:
+    """Return sorted battlefield creatures (or their refs)."""
+    cards = getattr(resolve_state_fn(host_or_query), "cards", None) or {}
+    out: list[Any] = []
+    seen: set[str] = set()
+    for card in cards.values():
+        if not (on_battlefield_fn(card) if on_battlefield_fn is not None else getattr(card, "zone", None) == "battlefield"):
+            continue
+        if (check_phased_out and bool(getattr(card, "phased_out", False))) or not is_creature_fn(host_or_query, card):
+            continue
+        if return_refs:
+            ref = str(getattr(card, "ref", "") or "")
+            if ref and (not dedupe or ref not in seen):
+                seen.add(ref)
+                out.append(ref)
+        else:
+            out.append(card)
+    out.sort(key=(lambda r: r) if return_refs else (lambda c: str(getattr(c, "ref", ""))))
+    return tuple(out)
+
+
+def shared_legal_zone_card_refs(
+    host_or_query: Any, seat: str, zone: str, *,
+    resolve_state_fn: Callable[[Any], Any], filter_fn: Callable[[Any, Any], bool] | None = None,
+    sort: bool = True, dedupe: bool = True, fallback_scan: bool = False,
+    require_card_zone: bool = False, excluded_refs: frozenset[str] = frozenset(),
+) -> tuple[str, ...]:
+    """Return refs of cards in ``seat``'s ``zone`` with optional filtering and fallback scan."""
+    state = resolve_state_fn(host_or_query)
+    pstate = (getattr(state, "players", None) or {}).get(seat)
+    cards = getattr(state, "cards", None) or {}
+    if pstate is None and not fallback_scan:
+        return ()
+    refs: list[str] = []
+    seen: set[str] = set()
+    def _maybe_add(card: Any) -> None:
+        if card is None or (require_card_zone and getattr(card, "zone", None) != zone):
+            return
+        ref = str(getattr(card, "ref", "") or "")
+        if not ref or ref in excluded_refs or (dedupe and ref in seen):
+            return
+        if filter_fn is None or filter_fn(host_or_query, card):
+            seen.add(ref)
+            refs.append(ref)
+    for oid in (getattr(pstate, "zones", None) or {}).get(zone) or () if pstate is not None else ():
+        _maybe_add(cards.get(oid))
+    if fallback_scan and not refs:
+        for card in cards.values():
+            if getattr(card, "zone", None) == zone and str(getattr(card, "owner", "") or "") == seat:
+                _maybe_add(card)
+    return tuple(sorted(refs)) if sort else tuple(refs)
+
+
+def shared_opponent_seats_query(
+    host_or_query: Any, actor: str, *,
+    resolve_state_fn: Callable[[Any], Any] | None = None, exclude: str | None = None,
+    order: str = "sorted", lost_check: bool = False, skip_hexproof_shroud: bool = False,
+    ordered_seats_fn: Callable[[Any, str], Iterable[str]] | None = None,
+    in_game_fn: Callable[[Any, str], bool] | None = None,
+) -> tuple[str, ...]:
+    """Return active opponent seats for ``actor`` in deterministic order."""
+    state = resolve_state_fn(host_or_query) if resolve_state_fn is not None else host_or_query
+    if state is None:
+        return ()
+    players = getattr(state, "players", None) or {}
+    if ordered_seats_fn is not None:
+        candidates = list(ordered_seats_fn(state, actor))
+    elif order in ("turn", "apnap"):
+        raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or players.keys()) if str(s))
+        if order == "apnap" and actor in raw_order:
+            idx = raw_order.index(actor)
+            candidates = list(raw_order[idx:] + raw_order[:idx])
+        else:
+            candidates = list(dict.fromkeys((*raw_order, *(str(k) for k in players.keys())))) if order == "turn" else list(raw_order)
+    else:
+        candidates = [str(k) for k in players.keys()]
+    out: list[str] = []
+    for seat in candidates:
+        pstate = players.get(seat) if seat and seat != actor and seat != exclude else None
+        if pstate is None:
+            continue
+        active = in_game_fn(host_or_query, seat) if in_game_fn is not None else (
+            not (getattr(pstate, "lost", False) or getattr(pstate, "has_lost", False)) if lost_check else bool(getattr(pstate, "in_game", True))
+        )
+        if not active:
+            continue
+        if skip_hexproof_shroud and isinstance(stats := getattr(pstate, "stats", None), Mapping):
+            if stats.get("hexproof") is True or stats.get("shroud") is True:
+                continue
+        out.append(seat)
+    return tuple(sorted(out)) if order == "sorted" else tuple(out)
+
+
+def shared_iter_state_cards(
+    host_or_query: Any, *, resolve_state_fn: Callable[[Any], Any],
+    battlefield_only: bool = False, casefold_zone: bool = False, include_objects: bool = False,
+) -> list[Any]:
+    """Return cards from ``state.cards`` (optionally filtered to battlefield)."""
+    state = resolve_state_fn(host_or_query)
+    cards = getattr(state, "cards", None) if state is not None else None
+    if isinstance(cards, Mapping):
+        items = list(cards.values())
+    elif isinstance(cards, (list, tuple)):
+        items = list(cards)
+    elif include_objects and state is not None:
+        objs = getattr(state, "objects", None)
+        items = list(objs.values()) if isinstance(objs, Mapping) else (list(objs) if isinstance(objs, (list, tuple)) else [])
+    else:
+        return []
+    if not battlefield_only:
+        return items
+    return [c for c in items if (str(getattr(c, "zone", "") or "").lower() if casefold_zone else str(getattr(c, "zone", "") or "")) == "battlefield"]
+
+
+def shared_is_targetable_by(
+    card: Any, actor: str, *, keywords: Iterable[str] | None = None,
+    check_ann_has_flags: bool = False, fallback_owner: bool = False,
+) -> bool:
+    """Return True iff ``card`` is not blocked by shroud or opponent hexproof."""
+    controller = getattr(card, "controller", None) or (getattr(card, "owner", None) if fallback_owner else None)
+    if check_ann_has_flags:
+        ann = getattr(card, "annotations", None)
+        if not isinstance(ann, Mapping):
+            return True
+        if ann.get("has_shroud") is True or (ann.get("has_hexproof") is True and controller != actor):
+            return False
+        keywords = ann.get("keywords") or ()
+    kws = {str(k).strip().casefold() for k in (keywords or ())}
+    return "shroud" not in kws and not ("hexproof" in kws and controller != actor)
+
+
+def shared_total_controlled_creature_power(
+    host_or_query: Any, controller: str, *, resolve_state_fn: Callable[[Any], Any],
+    on_battlefield_fn: Callable[[Any], bool], controller_fn: Callable[[Any], str],
+    is_creature_fn: Callable[[Any, Any], bool], power_fn: Callable[[Any, Any], int], sort_oids: bool = False,
+) -> int:
+    """Sum effective power of battlefield creatures controlled by ``controller``."""
+    if not controller:
+        return 0
+    cards = getattr(resolve_state_fn(host_or_query), "cards", None) or {}
+    seq = (cards[oid] for oid in sorted(cards.keys())) if sort_oids else cards.values()
+    return sum(power_fn(host_or_query, c) for c in seq if on_battlefield_fn(c) and controller_fn(c) == controller and is_creature_fn(host_or_query, c))

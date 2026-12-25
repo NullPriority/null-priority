@@ -30,6 +30,7 @@ from typing import Any
 from ..characteristic_evaluation import type_parts
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
+from .semantic_runtime_helpers_11 import shared_source_identity_for_item
 
 # ---------------------------------------------------------------------------
 # Card & capability metadata
@@ -93,17 +94,13 @@ P2_B3_02_ORACLE_IDS: dict[str, str] = {
 
 
 def _source_identity_for_item(host: Any, item: Any) -> tuple[str, str, str]:
-    source_oid = str(item.source_object_id or "")
-    source_logical = str(item.context.get("source_logical_object_id") or "")
-    source_ref = str(item.context.get("source_ref") or "")
-    if source_oid:
-        card = host.state.cards.get(source_oid)
-        if card is not None:
-            if not source_logical:
-                source_logical = str(card.logical_object_id or "")
-            if not source_ref:
-                source_ref = str(card.ref or "")
-    return source_oid, source_logical, source_ref
+    return shared_source_identity_for_item(
+        host,
+        item,
+        scan_by_ref=False,
+        context_ref_key="source_ref",
+        require_label=None,
+    )
 
 
 def _living_opponents(host: Any, controller: str) -> tuple[str, ...]:

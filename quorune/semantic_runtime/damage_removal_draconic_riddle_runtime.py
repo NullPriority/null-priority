@@ -135,29 +135,18 @@ def _parse_mana_cost_value(mana_cost: str) -> int:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping) and "mana_value" in annotations:
-        raw = annotations["mana_value"]
-        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-            return max(0, int(raw))
-    rec = _card_record_for(host_or_query, card)
-    if rec is not None:
-        for attr in ("mana_value", "cmc"):
-            raw = getattr(rec, attr, None)
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                return max(0, int(raw))
-        mana_cost = getattr(rec, "mana_cost", None)
-        if isinstance(mana_cost, str) and mana_cost.strip():
-            return _parse_mana_cost_value(mana_cost)
-    if isinstance(annotations, Mapping):
-        mana_cost = annotations.get("mana_cost")
-        if isinstance(mana_cost, str) and mana_cost.strip():
-            return _parse_mana_cost_value(mana_cost)
-    return 0
+    return int(shared_card_mana_value_query(
+        host_or_query, card, record_for_fn=_card_record_for,
+        mana_value_from_cost_fn=_parse_mana_cost_value,
+        check_ann=True, check_card_attr=False, clamp_nonneg=True,
+    ))
 
 
 from .semantic_runtime_helpers_01 import shared_log_event_45ea2672 as _log_event
-from .semantic_runtime_helpers_09 import shared_card_types_and_subtypes_query
+from .semantic_runtime_helpers_09 import (
+    shared_card_types_and_subtypes_query,
+    shared_card_mana_value_query,
+)
 
 
 def _deal_damage_to_permanent(

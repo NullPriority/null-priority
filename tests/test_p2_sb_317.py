@@ -26,6 +26,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
+from tests.engine_card_fixture_support import make_gamestate, place_state_card
 
 ROOKIE_MISTAKE_OID = "e51680d1-3e6c-4d1b-9705-36f73d7328cf"
 IRONSCALE_HYDRA_OID = "cef72b9b-91b1-47ff-ab6e-91d3c548e98b"
@@ -43,59 +44,28 @@ def _make_state(
     stack_cards: list[tuple[str, str, str, str]] = (),
     turn_sequence: int = 3,
 ) -> tuple[GameState, SimpleNamespace]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    for p in (p1, p2):
-        for zone in ("battlefield", "hand", "library", "graveyard", "exile", "stack"):
-            p.zones.setdefault(zone, [])
-    cards: dict[str, CardInstance] = {}
-    for oid, ref, oracle_id, controller in battlefield_cards:
-        rec = card_db.by_oracle_id(oracle_id)
-        name = rec.name if rec is not None else oracle_id
-        ci = CardInstance(
-            object_id=oid,
-            ref=ref,
-            oracle_id=oracle_id,
-            printed_name=name,
-            marked_damage=0,
-            annotations={},
-            zone="battlefield",
-            owner=controller,
-            controller=controller,
-        )
-        cards[oid] = ci
-        (p1 if controller == "p1" else p2).zones["battlefield"].append(oid)
-    for oid, ref, oracle_id, controller in stack_cards:
-        rec = card_db.by_oracle_id(oracle_id)
-        name = rec.name if rec is not None else oracle_id
-        ci = CardInstance(
-            object_id=oid,
-            ref=ref,
-            oracle_id=oracle_id,
-            printed_name=name,
-            marked_damage=0,
-            annotations={},
-            zone="stack",
-            owner=controller,
-            controller=controller,
-        )
-        cards[oid] = ci
-        (p1 if controller == "p1" else p2).zones["stack"].append(oid)
-
-    state = GameState(
+    state = make_gamestate(
         game_id="test-p2-sb-317",
-        config=GameConfig(),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards=cards,
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+        seats=("p1", "p2"),
+        zone_names=("battlefield", "hand", "library", "graveyard", "exile", "stack"),
+        turn_sequence=turn_sequence,
     )
-    state.turn_sequence = turn_sequence
-    host = SimpleNamespace(state=state, card_db=card_db)
-    return state, host
+    for zone_name, entries in (("battlefield", battlefield_cards), ("stack", stack_cards)):
+        for oid, ref, oracle_id, controller in entries:
+            rec = card_db.by_oracle_id(oracle_id)
+            place_state_card(
+                state,
+                object_id=oid,
+                ref=ref,
+                oracle_id=oracle_id,
+                printed_name=rec.name if rec is not None else oracle_id,
+                zone=zone_name,
+                owner=controller,
+                controller=controller,
+                zone_owner_mode="controller",
+                zone_storage="zones_strict",
+            )
+    return state, SimpleNamespace(state=state, card_db=card_db)
 
 
 def _make_stack_item(

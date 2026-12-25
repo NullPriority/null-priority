@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from fixture_event_log import append_fallback_state_event
 import json
 from pathlib import Path
 import unittest
@@ -58,6 +57,7 @@ from tempfile import TemporaryDirectory
 from scripts.build_test_database import build_fixture_database
 from session_fixture_support import add_state_card as _add_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FallbackStateEventSink
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -82,15 +82,7 @@ SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "escalate_stat_mod
 FRAGMENT_PATH = ROOT / "local" / "cap-fragments" / "escalate_stat_modifiers.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_fallback_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = FallbackStateEventSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2"), active_player: str = "p1") -> GameState:

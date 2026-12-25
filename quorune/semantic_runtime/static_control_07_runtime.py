@@ -19,6 +19,10 @@ from .semantic_runtime_helpers_08 import (
     shared_draw_cards_from_library,
     shared_emit_log_event,
 )
+from .semantic_runtime_helpers_09 import (
+    shared_card_types_and_subtypes_query,
+    shared_opponent_seats_query,
+)
 
 
 # === p2_b2_36_runtime ===
@@ -822,11 +826,7 @@ def _card_type_line(host: Any, card: Any) -> str:
 
 
 def _card_types_and_subtypes(host: Any, card: Any) -> tuple[set[str], set[str]]:
-    tl = _card_type_line(host, card)
-    if not tl:
-        return set(), set()
-    types, subtypes, _ = type_parts(tl)
-    return {t.lower() for t in types}, {s.lower() for s in subtypes}
+    return shared_card_types_and_subtypes_query(host, card, type_line_fn=_card_type_line)
 
 
 def _battlefield_cards(host: Any) -> list[Any]:
@@ -891,19 +891,7 @@ def _emit_event(
 
 
 def _opponent_seats(host: Any, actor: str, *, exclude: str | None = None) -> list[str]:
-    state = host.state
-    turn_order = getattr(state, "turn_order", None) or tuple(state.players.keys())
-    opponents: list[str] = []
-    for seat in turn_order:
-        if seat == actor or seat == exclude:
-            continue
-        player = state.players.get(seat)
-        if player is None:
-            continue
-        if getattr(player, "lost", False) or getattr(player, "has_lost", False):
-            continue
-        opponents.append(seat)
-    return opponents
+    return list(shared_opponent_seats_query(host.state, actor, exclude=exclude, order="turn", lost_check=True))
 
 
 def _draw_cards(sink: Any, player_seat: str, count: int) -> int:

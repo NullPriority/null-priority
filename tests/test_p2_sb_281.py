@@ -31,7 +31,7 @@ from quorune.semantic_runtime.draw_library_anoint_compleat_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import make_gamestate, place_state_card
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_41.json"
@@ -45,22 +45,14 @@ def _make_state(
     *,
     p2_poison: int = 0,
 ) -> tuple[SimpleNamespace, GameState]:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True, poison=p2_poison)
-    players = {"p1": p1, "p2": p2}
-    state = GameState(
-        game_id="test_p2_sb_281",
-        config=GameConfig(seed=42),
-        players=players,
-        turn_order=("p1", "p2"),
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": (), "p2": ()},
-        current_turn=None,
-        last_normal_turn_player=None,
+    state = make_gamestate(
+        game_id="test-p2-sb-281",
+        seats=("p1", "p2"),
+        player_poison={"p2": p2_poison},
+        seed=42,
+        turn_order_as_tuple=True,
     )
-    host = SimpleNamespace(state=state, card_db=card_db)
-    return host, state
+    return SimpleNamespace(state=state, card_db=card_db), state
 
 
 def _add_card(

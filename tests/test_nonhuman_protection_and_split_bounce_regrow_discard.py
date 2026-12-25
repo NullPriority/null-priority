@@ -69,6 +69,11 @@ from quorune.semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discar
     is_nonhuman_creature,
     spare_from_evil_blocks_source,
 )
+from stub_state_support import (
+    StubTurnState,
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -117,41 +122,8 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_order: tuple[str, ...] = ("p1", "p2")
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
+class _StubState(StubTurnState):
     seed: str = "test-seed-42"
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    card_object_id: str
-    source_object_id: str
-    kind: str = "spell"
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
 
 
 class _StubHost:

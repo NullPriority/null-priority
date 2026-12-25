@@ -48,9 +48,8 @@ from quorune.semantic_runtime.nahiri_the_lithomancer import (
     stoneforged_blade_bonus_for_creature,
 )
 from capability_registry_support import (
-    build_cap_entry,
-    promote_fragment_entries_registry,
     registry_excluding_caps,
+    promote_fragment_entries_trusted_registry,
 )
 
 _DEFAULT_DB_PATH = resolve_pinned_card_db()
@@ -80,33 +79,18 @@ def _load_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    def _entry(entry: dict) -> dict:
-        short_tests = [t.rsplit(".", 1)[-1] for t in entry.get("tests", [])]
-        pos_tests = [t for t in short_tests if "exact" in t or "plus_two" in t or "minus_" in t] or short_tests[:1]
-        neg_tests = [t for t in short_tests if "fail_closed" in t or "illegal" in t or "skips" in t] or short_tests[:1]
-        return build_cap_entry(
-            cap_id=entry["id"],
-            version=entry.get("version", 1),
-            official_rules=entry.get("official_rules", []),
-            dependencies=entry.get("dependencies", []),
-            implementation_components=entry.get("implementation_components", []),
-            summary=f"Nahiri, the Lithomancer capability {entry['id']}",
-            inputs=["Resolved Nahiri loyalty activation and canonical GameState"],
-            outputs=["Deterministic state mutation or exact OracleNode"],
-            exclusions=["Other planeswalkers outside Nahiri, the Lithomancer"],
-            positive_tests=pos_tests,
-            negative_tests=neg_tests,
-            interaction_tests=short_tests,
-            multiplayer_tests=short_tests,
-            privacy_tests=short_tests,
-            replay_tests=short_tests,
-            dependency_fail_closed_rationale="Fails closed when capability is missing or untrusted.",
-            implementation_mutation_rationale="Removing the capability blocks exact compilation.",
-            supported_profiles=entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"]),
-            required_evidence=["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
-        )
-
-    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=_DEFAULT_REGISTRY_PATH)
+    return promote_fragment_entries_trusted_registry(
+        _FRAGMENT_PATH,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        summary_prefix='Nahiri, the Lithomancer capability',
+        inputs=['Resolved Nahiri loyalty activation and canonical GameState'],
+        outputs=['Deterministic state mutation or exact OracleNode'],
+        exclusions=['Other planeswalkers outside Nahiri, the Lithomancer'],
+        positive_tokens=['exact', 'plus_two', 'minus_'],
+        negative_tokens=['fail_closed', 'illegal', 'skips'],
+        dependency_fail_closed_rationale='Fails closed when capability is missing or untrusted.',
+        implementation_mutation_rationale='Removing the capability blocks exact compilation.',
+    )
 
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:

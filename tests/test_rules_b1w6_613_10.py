@@ -46,6 +46,7 @@ from quorune.semantic_runtime.player_target_protection import (
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown, finish_bound_native_database
+from tests.engine_card_fixture_support import build_card_instance
 
 
 ABS_VIRTUE_TEXT = (
@@ -68,17 +69,16 @@ def _program(key, handlers, *, dependencies=(), active_zone="battlefield", event
 
 
 def _card(object_id, ref, controller, *, zone_timestamp=0, phased_out=False, annotations=None):
-    return CardInstance(
-        object_id=object_id,
-        ref=ref,
-        oracle_id=f"oracle:{object_id}",
-        printed_name=f"Fixture {object_id}",
-        owner=controller,
-        controller=controller,
+    return build_card_instance(
+        object_id,
+        ref,
+        f"oracle:{object_id}",
+        f"Fixture {object_id}",
+        controller,
         zone="battlefield",
         zone_timestamp=zone_timestamp,
         phased_out=phased_out,
-        annotations=dict(annotations or {}),
+        annotations=annotations,
     )
 
 

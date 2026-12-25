@@ -11,9 +11,8 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from capability_registry_support import (
-    build_cap_entry,
-    promote_fragment_entries_registry,
     registry_excluding_caps,
+    promote_fragment_entries_trusted_registry,
 )
 # Inlined from declarative spec p2_wire_specs/sb_4.json
 _WIRED_CARD_NAMES = ('Jace, Architect of Thought', 'Gideon Jura', 'Nahiri, the Harbinger', 'Nissa, Steward of Elements', 'Ral Zarek', 'Ugin, the Ineffable', 'Ajani, Strength of the Pride')
@@ -38,33 +37,18 @@ def _load_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    def _entry(entry: dict) -> dict:
-        short_tests = [t.rsplit(".", 1)[-1] for t in entry.get("tests", [])]
-        pos_tests = [t for t in short_tests if "all_eight_cards_exact" in t or "rulings" in t] or short_tests[:1]
-        neg_tests = [t for t in short_tests if "fail_closed" in t] or short_tests[:1]
-        return build_cap_entry(
-            cap_id=entry["id"],
-            version=entry.get("version", 1),
-            official_rules=entry.get("official_rules", []),
-            dependencies=entry.get("dependencies", []),
-            implementation_components=entry.get("implementation_components", []),
-            summary=f"Wired p2-pw-loyalty capability {entry['id']}",
-            inputs=["Exact planeswalker loyalty activation and canonical game state"],
-            outputs=["Deterministic state mutation or exact compiler-wired OracleNode"],
-            exclusions=["Unwired planeswalker abilities outside p2-pw-loyalty"],
-            positive_tests=pos_tests,
-            negative_tests=neg_tests,
-            interaction_tests=short_tests,
-            multiplayer_tests=short_tests,
-            privacy_tests=short_tests,
-            replay_tests=short_tests,
-            dependency_fail_closed_rationale="Fails closed via explicit_capabilities_gate when capability is missing or untrusted.",
-            implementation_mutation_rationale="Removing the capability or mutating required_capabilities blocks exact compilation.",
-            supported_profiles=entry.get("supported_profiles", ["traditional", "commander_duel", "commander_review"]),
-            required_evidence=["positive", "negative", "interaction", "replay", "multiplayer", "privacy"],
-        )
-
-    return promote_fragment_entries_registry(_FRAGMENT_PATH, _entry, registry_path=_DEFAULT_REGISTRY_PATH)
+    return promote_fragment_entries_trusted_registry(
+        _FRAGMENT_PATH,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        summary_prefix='Wired p2-pw-loyalty capability',
+        inputs=['Exact planeswalker loyalty activation and canonical game state'],
+        outputs=['Deterministic state mutation or exact compiler-wired OracleNode'],
+        exclusions=['Unwired planeswalker abilities outside p2-pw-loyalty'],
+        positive_tokens=['all_eight_cards_exact', 'rulings'],
+        negative_tokens=['fail_closed'],
+        dependency_fail_closed_rationale='Fails closed via explicit_capabilities_gate when capability is missing or untrusted.',
+        implementation_mutation_rationale='Removing the capability or mutating required_capabilities blocks exact compilation.',
+    )
 
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:

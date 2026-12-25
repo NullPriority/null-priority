@@ -46,6 +46,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
+from fake_runtime_support import FakeLogsSink
 
 KERAL_OID = "0a865453-ddc8-4403-8f1e-5752e3582458"
 SCROUNGER_OID = "595f1dee-8c3b-44a6-9e71-a4bb4334b309"
@@ -56,16 +57,7 @@ JACE_OID = "2274c7ae-5a40-4fd4-a4ac-6f56b23034e4"  # Jace, Architect of Thought
 GRIZZLY_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"  # Grizzly Bears
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(
-        self, actor: str, code: str, summary: str, details: dict[str, Any]
-    ) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(

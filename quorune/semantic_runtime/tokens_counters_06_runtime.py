@@ -25,6 +25,9 @@ from .semantic_runtime_helpers_01 import shared_card_record_9acac491 as _card_re
 from .semantic_runtime_helpers_01 import shared_emit_log_fbd20abb as _emit_log
 from .semantic_runtime_helpers_04 import shared_is_creature_via_type_line
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
+from .semantic_runtime_helpers_09 import (
+    shared_card_mana_value_query,
+)
 
 
 # === p2_b2_28_runtime ===
@@ -867,18 +870,11 @@ def _is_permanent_card(host_or_query: Any, card: Any) -> bool:
 
 
 def card_mana_value(host_or_query: Any, card: Any) -> int:
-    rec = _card_record(host_or_query, card)
-    if rec is not None:
-        mv = getattr(rec, "mana_value", None)
-        if isinstance(mv, (int, float)):
-            return max(0, int(mv))
-        mc = getattr(rec, "mana_cost", None)
-        if isinstance(mc, str) and mc:
-            return max(0, int(mana_value_from_cost(mc)))
-    mc_card = getattr(card, "mana_cost", None)
-    if isinstance(mc_card, str) and mc_card:
-        return max(0, int(mana_value_from_cost(mc_card)))
-    return 0
+    return int(shared_card_mana_value_query(
+        host_or_query, card, record_for_fn=_card_record,
+        mana_value_from_cost_fn=mana_value_from_cost,
+        check_card_attr=False, clamp_nonneg=True,
+    ))
 
 
 def battlefield_creature_refs(host_or_query: Any) -> tuple[str, ...]:

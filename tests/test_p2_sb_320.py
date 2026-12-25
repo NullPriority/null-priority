@@ -37,6 +37,7 @@ from quorune.semantic_runtime.bounce_exile_01_runtime import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 SERPENT_OID = "d31c6043-e005-4efe-9aa7-d82cb122eebe"
 REMORSE_OID = "1267dfda-eb1a-4963-9fe3-fa619d924d7a"
@@ -52,14 +53,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b7_20.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:

@@ -44,7 +44,7 @@ from quorune.semantic_runtime.static_control_02_runtime import (
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import make_namespace_state, place_state_card
 
 
 def _make_state(
@@ -53,32 +53,18 @@ def _make_state(
     active_player: str = "p1",
     turn_sequence: int = 1,
 ) -> SimpleNamespace:
-    p_map: dict[str, PlayerState] = {}
-    for seat in players:
-        pstate = PlayerState(seat=seat, name=seat, in_game=True)
-        pstate.life = 40
-        pstate.zones = {
-            "library": [],
-            "hand": [],
-            "battlefield": [],
-            "graveyard": [],
-            "exile": [],
-            "command": [],
-        }
-        pstate.stats = {}
-        p_map[seat] = pstate
-    return SimpleNamespace(
-        players=p_map,
-        turn_order=list(players),
+    return make_namespace_state(
+        seats=players,
+        lives={seat: 40 for seat in players},
+        zone_names=("library", "hand", "battlefield", "graveyard", "exile", "command"),
+        replace_zones=True,
+        init_stats=True,
         active_player=active_player,
         turn_sequence=turn_sequence,
         phase="main",
         step="main",
         revision=1,
-        cards={},
-        stack=[],
-        events=[],
-        annotations=[],
+        include_stack=True,
     )
 
 

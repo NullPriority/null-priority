@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.model import CardInstance, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import (
@@ -61,15 +61,7 @@ def _make_card(
 
 
 def _make_state(seats: tuple[str, ...] = ("p0", "p1", "p2", "p3")) -> SimpleNamespace:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    return SimpleNamespace(
-        turn_order=list(seats),
-        players=players,
-        cards={},
-        events=[],
-        annotations=[],
-        turn_number=1,
-    )
+    return make_namespace_state(seats=seats, turn_number=1)
 
 
 def _make_sink(state: SimpleNamespace, actor: str = "p0") -> SimpleNamespace:

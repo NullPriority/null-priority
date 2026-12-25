@@ -1,7 +1,7 @@
 """Wave 11: 4-player Commander E2E replay tests for Spreading Plague, Great Unclean One, Indulgent Tormentor."""
 
 from __future__ import annotations
-from capability_registry_support import build_cap_entry
+from capability_registry_support import build_cap_entry, build_registry_from_entries
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -45,39 +45,39 @@ PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    existing = {row["id"] for row in raw["capabilities"]}
     entries = [
         (SP_CAP, ["105.4", "603.6a", "701.8a", "701.19c"], SP_DEPS, "quorune.rules.spreading_plague"),
         (GUO_CAP, ["111.6", "119.3", "603.2", "608.2c"], GUO_DEPS, "quorune.rules.great_unclean_one"),
         (IT_CAP, ["119.4", "121.1", "603.2", "701.14a"], IT_DEPS, "quorune.rules.indulgent_tormentor"),
         (LA_CAP, ["400.7", "603.7", "706.2"], LA_DEPS, "quorune.rules.laezels_acrobatics"),
     ]
-    for cap_id, rules, deps, module in entries:
-        if cap_id in existing:
-            continue
-        raw["capabilities"].append(build_cap_entry(
+    return build_registry_from_entries(
+        [
+            build_cap_entry(
             cap_id=cap_id,
             official_rules=rules,
             dependencies=[d for d in deps if d != cap_id],
             implementation_components=[module],
-            summary=f"Isolated Wave 11 E2E verification capability for {cap_id}.",
-            inputs=["compiled trigger event"],
-            outputs=["closed effect sequence"],
-            exclusions=["uncompiled variants"],
-            positive_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            negative_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            interaction_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            multiplayer_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            privacy_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            replay_tests=["test_p1_wave11_e2e_and_acrobatics"],
-            dependency_fail_closed_rationale="Fails closed when absent from the active registry.",
-            implementation_mutation_rationale="Removing validation alters observed outcomes.",
-            required_evidence=["positive", "negative", "interaction", "multiplayer", "replay"],
-        ))
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified("0" * 64)
-    return reg
+            summary=f'Isolated Wave 11 E2E verification capability for {cap_id}.',
+            inputs=['compiled trigger event'],
+            outputs=['closed effect sequence'],
+            exclusions=['uncompiled variants'],
+            positive_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            negative_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            interaction_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            multiplayer_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            privacy_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            replay_tests=['test_p1_wave11_e2e_and_acrobatics'],
+            dependency_fail_closed_rationale='Fails closed when absent from the active registry.',
+            implementation_mutation_rationale='Removing validation alters observed outcomes.',
+            required_evidence=['positive', 'negative', 'interaction', 'multiplayer', 'replay'],
+            )
+            for (cap_id, rules, deps, module) in entries
+        ],
+        registry_path=Path(DEFAULT_CAPABILITY_REGISTRY),
+        replace_existing=False,
+        evidence_fingerprint="0" * 64,
+    )
 
 
 class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):

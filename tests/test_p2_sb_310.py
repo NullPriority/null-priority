@@ -35,6 +35,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 EMERGENT_SEQUENCE_OID = "dc859ce2-a267-481f-80d5-2cc38935baa0"
 EXPONENTIAL_GROWTH_OID = "18616f70-e30c-4ff7-b62a-55939a96ca1b"
@@ -54,14 +55,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(

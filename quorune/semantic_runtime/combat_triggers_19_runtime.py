@@ -33,6 +33,7 @@ from .semantic_runtime_helpers_05 import (
 )
 from .semantic_runtime_helpers_07 import shared_move_card_to_owner_zone_simple
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
+from .semantic_runtime_helpers_11 import shared_spend_generic_mana
 
 
 # === p2_b6_47_runtime ===
@@ -169,29 +170,14 @@ def _mana_pool_total(pstate: Any) -> int:
 
 def _spend_generic_mana(pstate: Any, amount: int) -> str | None:
     """Spend ``amount`` generic mana from ``pstate.mana_pool``, preferring ``"C"``."""
-    if amount <= 0:
-        return ""
-    pool = getattr(pstate, "mana_pool", None)
-    if not isinstance(pool, dict):
-        return None
-    if _mana_pool_total(pstate) < amount:
-        return None
-    remaining = amount
-    spent_keys: list[str] = []
-    ordered_keys = list(MANA_PAYMENT_ORDER) + [
-        str(k) for k in sorted(pool.keys()) if k not in MANA_PAYMENT_ORDER
-    ]
-    for key in ordered_keys:
-        if remaining <= 0:
-            break
-        avail = pool.get(key, 0)
-        if not isinstance(avail, int) or isinstance(avail, bool) or avail <= 0:
-            continue
-        take = min(avail, remaining)
-        pool[key] = avail - take
-        remaining -= take
-        spent_keys.append(key)
-    return ",".join(spent_keys) if remaining == 0 else None
+    return shared_spend_generic_mana(
+        pstate,
+        amount,
+        total_fn=_mana_pool_total,
+        key_order=MANA_PAYMENT_ORDER,
+        strict_int=True,
+        return_mode="keys",
+    )  # type: ignore[return-value]
 
 
 # ---------------------------------------------------------------------------

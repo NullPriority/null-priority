@@ -7,7 +7,11 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from capability_registry_support import registry_without_cap, build_cap_entry
+from capability_registry_support import (
+    registry_without_cap,
+    build_cap_entry,
+    upsert_capability_entries_registry,
+)
 # Constants migrated from retired quorune.compiler.p2_wire_b42 handlers to p2_wire_specs/sb_2.json.
 SHARED_TRAUMA_CAPABILITY = 'spell.join_forces.each_player_pay_mana_mill_total'
 SHARED_TRAUMA_CAPS = ('spell.join_forces.each_player_pay_mana_mill_total', 'zone.mill.fixed')
@@ -105,40 +109,35 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps(*, status: str = "trusted") -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    index_by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
-    for card_name, cap_id, deps, profiles in _WIRED_CAP_SPECS:
-        if cap_id in index_by_id:
-            idx = index_by_id[cap_id]
-            caps[idx] = {**caps[idx], "status": status}
-            continue
-        caps.append(
-            build_cap_entry(
-                cap_id=cap_id,
-                status=status,
-                official_rules=["603.2", "608.2", "613.1"],
-                supported_profiles=profiles,
-                dependencies=deps,
-                implementation_components=["quorune.compiler.p2_wire_b42", "quorune.rules.p2_b42"],
-                summary=f"Dedicated p2-b42 lowering for {card_name}.",
-                inputs=["oracle text matching canonical p2-b42 clause"],
-                outputs=["exact non-lowerable OracleNode gated on capability closure"],
-                exclusions=["non-matching oracle text or untrusted capability"],
-                positive_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
-                negative_tests=["test_p2_wire_b42_fail_closed_without_caps_or_none"],
-                interaction_tests=["test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable"],
-                multiplayer_tests=["test_p2_wire_b42_ruling_shared_trauma_and_soldier_program"],
-                privacy_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
-                replay_tests=["test_p2_wire_b42_all_cards_exact_with_caps"],
-                dependency_fail_closed_rationale="Verified by explicit_capabilities_gate in p2_wire_b42.",
-                implementation_mutation_rationale="Verified by fail-closed tests without capability.",
-            )
+    entries = [
+        build_cap_entry(
+            cap_id=cap_id,
+            status=status,
+            official_rules=['603.2', '608.2', '613.1'],
+            supported_profiles=profiles,
+            dependencies=deps,
+            implementation_components=['quorune.compiler.p2_wire_b42', 'quorune.rules.p2_b42'],
+            summary=f'Dedicated p2-b42 lowering for {card_name}.',
+            inputs=['oracle text matching canonical p2-b42 clause'],
+            outputs=['exact non-lowerable OracleNode gated on capability closure'],
+            exclusions=['non-matching oracle text or untrusted capability'],
+            positive_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            negative_tests=['test_p2_wire_b42_fail_closed_without_caps_or_none'],
+            interaction_tests=['test_p2_wire_b42_preserves_bogbonder_exact_keywords_and_marks_wired_non_lowerable'],
+            multiplayer_tests=['test_p2_wire_b42_ruling_shared_trauma_and_soldier_program'],
+            privacy_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            replay_tests=['test_p2_wire_b42_all_cards_exact_with_caps'],
+            dependency_fail_closed_rationale='Verified by explicit_capabilities_gate in p2_wire_b42.',
+            implementation_mutation_rationale='Verified by fail-closed tests without capability.',
         )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
+        for card_name, cap_id, deps, profiles in _WIRED_CAP_SPECS
+    ]
+    return upsert_capability_entries_registry(
+        entries,
+        registry_path=_DEFAULT_REGISTRY_PATH,
+        update_fields=("status",),
+        owns_document=True,
+    )
 
 
 class P2WireB42CompilerTests(unittest.TestCase):

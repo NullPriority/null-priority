@@ -28,6 +28,9 @@ from .semantic_runtime_helpers_01 import shared_is_in_game_player_22edccac as _i
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
 from .semantic_runtime_helpers_05 import shared_legal_opponent_seats_sorted
+from .semantic_runtime_helpers_09 import (
+    shared_legal_battlefield_creatures,
+)
 
 
 # === p2_b5_57_runtime ===
@@ -797,19 +800,11 @@ def legal_opponents(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[str, ...]:
     """Return sorted refs of battlefield creature permanents."""
-    state = _resolve_state(host_or_query)
-    cards = getattr(state, "cards", None) or {}
-    refs: list[str] = []
-    for card in cards.values():
-        if getattr(card, "zone", None) != "battlefield":
-            continue
-        types, _, _ = _card_type_parts_lower(host_or_query, card)
-        if "creature" in types:
-            ref = str(getattr(card, "ref", "") or "")
-            if ref:
-                refs.append(ref)
-    refs.sort()
-    return tuple(refs)
+    return shared_legal_battlefield_creatures(
+        host_or_query, resolve_state_fn=_resolve_state,
+        is_creature_fn=lambda h, c: "creature" in _card_type_parts_lower(h, c)[0],
+        return_refs=True,
+    )
 
 
 def legal_graveyard_reanimate_candidates(

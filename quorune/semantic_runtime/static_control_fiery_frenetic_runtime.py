@@ -26,6 +26,7 @@ from ..rules.random_selection import flip_fixed_coin
 from .context import card_has_semantic_capability, SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_08 import shared_draw_cards_via_move
+from .semantic_runtime_helpers_11 import shared_emit_log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -203,23 +204,7 @@ def _emit_event(
     *,
     actor: str,
 ) -> None:
-    log_fn = getattr(sink, "_log", None)
-    if callable(log_fn):
-        log_fn(actor, code, summary, dict(details))
-        return
-    state = getattr(sink, "state", None)
-    events = getattr(state, "events", None)
-    if isinstance(events, list):
-        from types import SimpleNamespace
-
-        events.append(
-            SimpleNamespace(
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
+    shared_emit_log_event(sink, actor, code, summary, details, as_namespace=True)
 
 
 def _move_card_safely(

@@ -41,6 +41,11 @@ from quorune.semantic_runtime.landfall_player_creature_burn_and_fling_smaller_al
     stone_giant_flying_evasion_applies,
     stone_giant_target_has_flying_this_turn,
 )
+from stub_state_support import (
+    StubTurnState,
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
 
 
 @dataclass
@@ -68,44 +73,9 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    eliminated: bool = False
-    lost: bool = False
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
+class _StubState(StubTurnState):
     phase: str = "main1"
     step: str = "main1"
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: Any = None
 
 
 class _StubCardDb:

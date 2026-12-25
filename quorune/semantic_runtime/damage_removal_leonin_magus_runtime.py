@@ -37,6 +37,9 @@ from typing import Any, Mapping
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_current_turn_sequence
+from .semantic_runtime_helpers_09 import (
+    shared_card_keywords,
+)
 
 
 def _type_parts(type_line: str) -> tuple[str, ...]:
@@ -154,21 +157,7 @@ def _card_type_line(state: Any, card: Any) -> str:
 
 
 def _card_keywords(card: Any) -> set[str]:
-    result: set[str] = set()
-    raw = getattr(card, "keywords", None)
-    if isinstance(raw, (list, tuple, set, frozenset)):
-        for kw in raw:
-            result.add(str(kw).strip().casefold())
-    anns = getattr(card, "annotations", None)
-    if isinstance(anns, Mapping):
-        ann_kw = anns.get("keywords")
-        if isinstance(ann_kw, (list, tuple, set, frozenset)):
-            for kw in ann_kw:
-                result.add(str(kw).strip().casefold())
-        for flag in ("hexproof", "shroud", "indestructible"):
-            if anns.get(flag) is True:
-                result.add(flag)
-    return result
+    return shared_card_keywords(None, card, flag_keys=("hexproof", "shroud", "indestructible"))
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_1e099dcd as _ensure_stats_list

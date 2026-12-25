@@ -7,7 +7,6 @@ Covers:
 
 from __future__ import annotations
 
-from fixture_event_log import append_numbered_main_phase_event
 import json
 import unittest
 from pathlib import Path
@@ -36,6 +35,7 @@ from quorune.semantic_runtime.damage_removal_druidic_faerie_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import NumberedMainPhaseEventSink
 
 DRUIDIC_RITUAL_ORACLE_ID = "79edf527-2de1-433a-9cac-c91f461b1ebf"
 FAERIE_FENCING_ORACLE_ID = "450a9b73-9024-4103-b9f9-216a2f395cff"
@@ -45,15 +45,7 @@ INSTANT_ORACLE_ID = "00000000-0000-0000-0000-000000000203"
 FAERIE_ORACLE_ID = "00000000-0000-0000-0000-000000000204"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_numbered_main_phase_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = NumberedMainPhaseEventSink
 
 
 def _make_state(cards: list[CardInstance], *, turn_sequence: int = 3) -> GameState:

@@ -25,21 +25,7 @@ from quorune.semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight 
     bind_upkeep_life_threshold_loss_and_etb_creature_fight_effect,
     execute_upkeep_life_threshold_loss_and_etb_creature_fight_intent,
 )
-
-
-@dataclass
-class _StubPlayer:
-    life: int = 20
-    lost: bool = False
-    stats: dict[str, Any] = field(default_factory=dict)
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
+from stub_state_support import StubPlayer as _StubPlayer
 
 
 @dataclass

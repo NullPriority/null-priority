@@ -41,6 +41,9 @@ from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_9b07a60a
 from .semantic_runtime_helpers_01 import shared_ensure_stats_list_8efb1da7 as _ensure_stats_list
 from .semantic_runtime_helpers_03 import shared_require_current_resolving_item as _require_current_resolving_item
 from .semantic_runtime_helpers_06 import shared_draw_one_card_via_draw_card
+from .semantic_runtime_helpers_09 import (
+    shared_legal_battlefield_creatures,
+)
 
 
 # === p2_b1_w02_runtime ===
@@ -605,14 +608,10 @@ def _combat_member_identifiers(container: Any) -> set[str]:
 
 def legal_battlefield_creatures(host_or_query: Any) -> tuple[Any, ...]:
     """Return all creature permanents currently on the battlefield."""
-    state = _resolve_state(host_or_query)
-    creatures = [
-        card
-        for card in state.cards.values()
-        if _on_battlefield(card) and _is_creature(host_or_query, card)
-    ]
-    creatures.sort(key=lambda c: str(getattr(c, "ref", "")))
-    return tuple(creatures)
+    return shared_legal_battlefield_creatures(
+        host_or_query, resolve_state_fn=_resolve_state,
+        on_battlefield_fn=_on_battlefield, is_creature_fn=_is_creature,
+    )
 
 
 def defending_player_creatures(

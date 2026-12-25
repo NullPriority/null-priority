@@ -34,6 +34,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeSeededLoggedSink
 
 RAKDOSS_RETURN_OID = "52d1d575-3e7f-4df1-8c89-aee0cac03aca"
 DOVINS_DISMISSAL_OID = "6db5f1a7-4cd8-42e2-a5d8-1603206ad0cc"
@@ -51,15 +52,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase, *, seed: int = 42) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.rng = random.Random(seed)
-        self.logged: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logged.append((actor, code, summary, dict(details)))
+_FakeSink = FakeSeededLoggedSink
 
 
 def _make_state() -> GameState:

@@ -71,6 +71,7 @@ from session_fixture_support import (
     create_uniform_commander_session,
 )
 from tests.engine_card_fixture_support import attach_engine_record_card
+from tests.session_fixture_support import build_promoted_uniform_session
 
 _ROOT = Path(__file__).resolve().parents[1]
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_18.json"
@@ -87,21 +88,13 @@ def _is_sb18_program(prog) -> bool:
 def _build_session(db: CardDatabase, seed: int = 1801) -> tuple[CommanderSession, CapabilityRegistry]:
     default_reg = load_default_capability_registry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    sem, target_keys = build_registered_semantics(
+    session = build_promoted_uniform_session(
         db,
         records,
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-        trust_level="provisional",
-        promote_predicate=_is_sb18_program,
-    )
-
-    session = create_uniform_commander_session(
-        db,
         deck_name="P2 SB18 Test",
         seed=seed,
-        semantics=sem,
-        trust_keys=target_keys,
+        capability_registry=default_reg,
+        promote_predicate=_is_sb18_program,
     )
     return session, default_reg
 

@@ -31,6 +31,7 @@ from quorune.semantic_runtime.combat_triggers_mass_cavalcade_runtime import (
 from tests.common import resolve_pinned_card_db
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 MASS_MANIPULATION_OID = "68e87559-7cae-4dcf-b7cd-a61f19bcd840"
 CAVALCADE_OF_CALAMITY_OID = "e29be33c-e5b0-428d-a057-b1cd61127557"
@@ -44,14 +45,7 @@ WIRE_SPEC_PATH = (
 )
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state() -> GameState:

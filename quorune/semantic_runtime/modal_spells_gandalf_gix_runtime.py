@@ -33,6 +33,9 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_object_fields as _bind_source_object_fields
 from .semantic_runtime_helpers_04 import shared_battlefield_creature_refs_from_cards
 from .semantic_runtime_helpers_07 import shared_move_card_to_zone_positioned
+from .semantic_runtime_helpers_09 import (
+    shared_creature_effective_power,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -152,35 +155,9 @@ def _is_creature_card(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:
-    base = 0
-    raw_power = getattr(card, "power", None)
-    if raw_power is None:
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, Mapping):
-            raw_power = ann.get("power")
-    if raw_power is None:
-        rec = _card_record_for(host_or_query, card)
-        if rec is not None:
-            raw_power = getattr(rec, "power", None)
-    if isinstance(raw_power, (int, float)) and not isinstance(raw_power, bool):
-        base = int(raw_power)
-    elif isinstance(raw_power, str):
-        try:
-            base = int(raw_power.strip())
-        except ValueError:
-            base = 0
-
-    counters = getattr(card, "counters", None) or {}
-    if isinstance(counters, Mapping):
-        base += int(counters.get("+1/+1", 0) or 0)
-        base -= int(counters.get("-1/-1", 0) or 0)
-
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        bonus = ann.get("power_bonus", 0)
-        if isinstance(bonus, int) and not isinstance(bonus, bool):
-            base += bonus
-    return base
+    return shared_creature_effective_power(
+        host_or_query, card, record_for_fn=_card_record_for, bonus_keys=("power_bonus",),
+    )
 
 
 def _has_indestructible(host_or_query: Any, card: Any) -> bool:

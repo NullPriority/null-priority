@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_ensure_annotations_list_bucket
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from .semantic_runtime_helpers_11 import shared_apply_damage_to_permanent
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -327,34 +328,17 @@ def _apply_damage_to_permanent(
     has_deathtouch: bool = False,
 ) -> dict[str, int]:
     """Apply ``amount`` noncombat damage to a creature, planeswalker, or battle."""
-    applied: dict[str, int] = {}
     if amount <= 0:
-        return applied
-    types = _card_types(host_or_query, target)
-    if "creature" in types:
-        target.marked_damage = int(getattr(target, "marked_damage", 0) or 0) + amount
-        if has_deathtouch:
-            target.deathtouch_damage = True
-        applied["marked_damage"] = amount
-    if "planeswalker" in types:
-        counters = getattr(target, "counters", None)
-        if counters is None:
-            counters = {}
-            setattr(target, "counters", counters)
-        current = int(counters.get("loyalty", 0) or 0)
-        removed = min(current, amount)
-        counters["loyalty"] = max(0, current - amount)
-        applied["loyalty_removed"] = removed
-    if "battle" in types:
-        counters = getattr(target, "counters", None)
-        if counters is None:
-            counters = {}
-            setattr(target, "counters", counters)
-        current = int(counters.get("defense", 0) or 0)
-        removed = min(current, amount)
-        counters["defense"] = max(0, current - amount)
-        applied["defense_removed"] = removed
-    return applied
+        return {}
+    return shared_apply_damage_to_permanent(
+        target,
+        amount,
+        _card_types(host_or_query, target),
+        has_deathtouch=has_deathtouch,
+        check_attr=False,
+        create_dict=True,
+        result_mode="removed",
+    )  # type: ignore[return-value]
 
 
 def _execute_tandem_takedown(

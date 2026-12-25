@@ -38,6 +38,7 @@ from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+from stub_state_support import StateEventHost as _StubSink
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_49.json"
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_229.json"
 
@@ -46,29 +47,6 @@ class _StubContext:
     def __init__(self, state: GameState, actor: str = "p1") -> None:
         self.state = state
         self.actor = actor
-
-
-class _StubSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        from quorune.model import Event
-
-        self.state.events.append(
-            Event(
-                event_id=len(self.state.events) + 1,
-                revision=int(getattr(self.state, "revision", 0) or 0),
-                turn_sequence=int(getattr(self.state, "turn_sequence", 1) or 1),
-                active_player=self.state.active_player,
-                phase=str(self.state.phase or ""),
-                step=str(self.state.step or ""),
-                actor=actor,
-                code=code,
-                summary=summary,
-                details=dict(details),
-            )
-        )
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

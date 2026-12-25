@@ -38,6 +38,7 @@ from quorune.static_player_restriction_model import (
 )
 from quorune.temporary_cast_rule_model import ResolvedCastRestriction, TemporaryCastRestrictionSpec
 from quorune.toughness_assignment_rule import ResolvedToughnessAssignmentRule
+from tests.engine_card_fixture_support import build_card_instance
 
 
 def _card(
@@ -47,19 +48,17 @@ def _card(
     annotations: dict | None = None,
     temporary_keywords: list[str] | None = None,
 ) -> CardInstance:
-    card = CardInstance(
-        object_id=object_id,
-        ref="C1",
-        oracle_id="fixture:creature",
-        printed_name="Fixture Bear",
-        owner="A",
-        controller="A",
+    return build_card_instance(
+        object_id,
+        "C1",
+        "fixture:creature",
+        "Fixture Bear",
+        "A",
         zone="battlefield",
         zone_timestamp=zone_timestamp,
-        annotations=dict(annotations or {}),
-        temporary_keywords=list(temporary_keywords or []),
+        annotations=annotations,
+        temporary_keywords=temporary_keywords or [],
     )
-    return card
 
 
 def _base_creature(type_line: str = "Creature — Bear") -> dict:

@@ -32,6 +32,11 @@ from quorune.semantic_runtime.damage_redirect_shield_and_combat_damage_exile_mil
     bind_damage_redirect_shield_and_combat_damage_exile_mill_effect,
     execute_damage_redirect_shield_and_combat_damage_exile_mill_intent,
 )
+from stub_state_support import (
+    NameTypeLogHost as _StubHost,
+    StubStackItem as _StubStackItem,
+    StubTurnState as _StubState,
+)
 
 
 @dataclass
@@ -74,42 +79,6 @@ class _StubPlayer:
         }
     )
     stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    turn_sequence: int = 1
-    annotations: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
-
-
-class _StubHost:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _effective_card_data(self, card: _StubCard) -> dict[str, Any]:
-        return {"type_line": card.type_line, "name": card.printed_name}
-
-    def _log(
-        self, actor: str, code: str, summary: str, details: dict[str, Any]
-    ) -> None:
-        self.logs.append((actor, code, summary, details))
 
 
 def _make_basic_host() -> _StubHost:

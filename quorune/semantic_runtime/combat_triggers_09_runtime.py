@@ -30,7 +30,10 @@ from .semantic_runtime_helpers_06 import (
     shared_card_power_query,
 )
 from .semantic_runtime_helpers_08 import shared_shuffle_library_in_place
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_legal_zone_card_refs,
+)
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 
 
@@ -731,27 +734,10 @@ def legal_own_creatures(host_or_query: Any, controller: str) -> tuple[str, ...]:
 
 def legal_basic_lands_in_library(host_or_query: Any, controller: str) -> tuple[str, ...]:
     """Return sorted refs of basic land cards in ``controller``'s library."""
-    state = _resolve_state(host_or_query)
-    players = getattr(state, "players", None) or {}
-    pstate = players.get(controller)
-    cards = getattr(state, "cards", None) or {}
-    lib_ids = list((getattr(pstate, "zones", None) or {}).get("library", ())) if pstate is not None else []
-    refs: list[str] = []
-    if lib_ids:
-        for oid in lib_ids:
-            card = cards.get(oid)
-            if card is not None and getattr(card, "ref", None) and _is_basic_land(host_or_query, card):
-                refs.append(str(card.ref))
-    else:
-        for card in cards.values():
-            if (
-                getattr(card, "zone", None) == "library"
-                and getattr(card, "owner", None) == controller
-                and getattr(card, "ref", None)
-                and _is_basic_land(host_or_query, card)
-            ):
-                refs.append(str(card.ref))
-    return tuple(sorted(set(refs)))
+    return shared_legal_zone_card_refs(
+        host_or_query, controller, "library", resolve_state_fn=_resolve_state,
+        filter_fn=_is_basic_land, fallback_scan=True,
+    )
 
 
 def _shuffle_library_deterministic(sink: Any, controller: str) -> bool:

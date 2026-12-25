@@ -29,6 +29,7 @@ from .semantic_runtime_helpers_07 import shared_move_card_zone_dispatch
 from .semantic_runtime_helpers_09 import (
     shared_card_type_parts_query,
     shared_effective_card_data_query,
+    shared_card_has_type,
 )
 from .semantic_runtime_helpers_10 import (
     shared_ensure_stats_list,
@@ -647,24 +648,10 @@ def _effective_card_data(host_or_query: Any, card: Any) -> dict[str, Any]:
 
 
 def _card_has_type(host_or_query: Any, card: Any, card_type: str) -> bool:
-    if card is None:
-        return False
-    target = card_type.lower()
-    annotations = getattr(card, "annotations", None)
-    if isinstance(annotations, Mapping):
-        if target == "creature" and annotations.get("earthbent"):
-            return True
-        if target == "land" and annotations.get("earthbent"):
-            return True
-        added = annotations.get("added_types") or ()
-        if isinstance(added, (list, tuple, set, frozenset)) and target in {
-            str(t).lower() for t in added
-        }:
-            return True
-    data = _effective_card_data(host_or_query, card)
-    type_line = str(data.get("type_line") or getattr(card, "type_line", "") or "")
-    types, _subtypes, _supertypes = type_parts(type_line)
-    return target in types
+    return shared_card_has_type(
+        host_or_query, card, card_type, effective_data_fn=_effective_card_data,
+        check_earthbent=True, check_added_types=True,
+    )
 
 
 def _card_is_land(host_or_query: Any, card: Any) -> bool:

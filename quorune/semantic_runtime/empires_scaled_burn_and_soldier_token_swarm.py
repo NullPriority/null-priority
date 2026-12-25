@@ -32,6 +32,9 @@ from .semantic_runtime_helpers_02 import (
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
 from .semantic_runtime_helpers_04 import shared_card_ref as _card_ref
+from .semantic_runtime_helpers_09 import (
+    shared_card_name_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -151,21 +154,7 @@ def _card_by_ref_or_id(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _effective_card_name(host_or_query: Any, card: Any) -> str:
-    eff = getattr(host_or_query, "_effective_card_data", None)
-    if callable(eff):
-        try:
-            data = eff(card)
-            if isinstance(data, Mapping):
-                name = data.get("name")
-                if isinstance(name, str) and name.strip():
-                    return name.strip()
-        except Exception:
-            pass
-    for attr in ("name", "printed_name"):
-        val = getattr(card, attr, None)
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    return ""
+    return shared_card_name_query(host_or_query, card, sources=("eff", "name", "printed"))
 
 
 def _effective_type_line(host_or_query: Any, card: Any) -> str:

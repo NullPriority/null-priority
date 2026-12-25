@@ -36,7 +36,7 @@ from tests.common import resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, PlayerState
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -96,18 +96,7 @@ def _make_state(
     seats: tuple[str, ...] = ("p1", "p2"),
     turn_sequence: int = 3,
 ) -> SimpleNamespace:
-    players = {
-        seat: PlayerState(seat=seat, name=seat, in_game=True)
-        for seat in seats
-    }
-    return SimpleNamespace(
-        players=players,
-        turn_order=list(seats),
-        turn_sequence=turn_sequence,
-        cards=cards,
-        events=[],
-        annotations=[],
-    )
+    return make_namespace_state(seats=seats, cards=cards, turn_sequence=turn_sequence)
 
 
 def _make_sink(state: SimpleNamespace) -> SimpleNamespace:

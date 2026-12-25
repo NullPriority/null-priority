@@ -76,7 +76,11 @@ from .semantic_runtime_helpers_02 import shared_card_by_ref_cbfd3851 as _card_by
 
 
 from .semantic_runtime_helpers_01 import shared_card_type_line_09ca151d as _card_type_line
-from .semantic_runtime_helpers_09 import shared_card_name_query, shared_is_creature_predicate
+from .semantic_runtime_helpers_09 import (
+    shared_card_name_query,
+    shared_is_creature_predicate,
+    shared_is_targetable_by,
+)
 
 
 def _is_creature(host_or_query: Any, card: Any) -> bool:
@@ -132,20 +136,7 @@ def _controller_has_ferocious(host_or_query: Any, controller: str) -> bool:
 
 
 def _is_targetable_by(card: Any, caster: str) -> bool:
-    annotations = getattr(card, "annotations", None) or {}
-    if not isinstance(annotations, Mapping):
-        return True
-    if annotations.get("has_shroud") is True:
-        return False
-    if annotations.get("has_hexproof") is True and getattr(card, "controller", None) != caster:
-        return False
-    keywords = annotations.get("keywords") or ()
-    kw_lower = {str(kw).strip().lower() for kw in keywords}
-    if "shroud" in kw_lower:
-        return False
-    if "hexproof" in kw_lower and getattr(card, "controller", None) != caster:
-        return False
-    return True
+    return shared_is_targetable_by(card, caster, check_ann_has_flags=True)
 
 
 def _legal_opponent_creature_refs(host_or_query: Any, controller: str) -> tuple[str, ...]:

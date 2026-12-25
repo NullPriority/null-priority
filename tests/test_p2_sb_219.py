@@ -7,7 +7,6 @@ Cards covered:
 
 from __future__ import annotations
 
-from fixture_event_log import append_current_state_event
 import json
 import unittest
 from pathlib import Path
@@ -41,20 +40,13 @@ from quorune.semantic_runtime.static_control_12_runtime import (
 )
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_history_state as _make_history_state
+from fake_runtime_support import CurrentStateEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_39.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        append_current_state_event(
-            self, actor, code, summary, details, lambda: Event,
-        )
+_FakeSink = CurrentStateEventSink
 
 
 def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) -> GameState:

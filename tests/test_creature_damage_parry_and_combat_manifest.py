@@ -30,6 +30,10 @@ from quorune.semantic_runtime.creature_damage_parry_and_combat_manifest import (
     manifested_card_owner_view,
     prevent_damage_dealt_amount,
 )
+from stub_state_support import (
+    StubTurnState,
+    TupleLogHost as _StubSink,
+)
 
 
 @dataclass
@@ -63,20 +67,8 @@ class _StubPlayer:
 
 
 @dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
+class _StubState(StubTurnState):
     turn_order: tuple[str, ...] = ("p1", "p2", "p3", "p4")
-    turn_sequence: int = 1
-
-
-class _StubSink:
-    def __init__(self, state: _StubState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict[str, Any]]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
 
 
 @dataclass

@@ -26,6 +26,7 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_05 import shared_card_types_with_added_lower_frozen
 from .semantic_runtime_helpers_10 import shared_next_token_object_id
+from .semantic_runtime_helpers_11 import shared_deal_damage_to_permanent_record
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,44 +132,12 @@ def _deal_damage_to_permanent(
     amount: int,
 ) -> dict[str, Any]:
     """Deal ``amount`` damage to a creature, planeswalker, or battle (CR 120.3)."""
-    if amount <= 0:
-        return {"ref": str(getattr(card, "ref", "")), "amount": 0, "kind": "none"}
-    types = _card_types(host_or_query, card)
-    if "planeswalker" in types:
-        counters = getattr(card, "counters", None)
-        if isinstance(counters, dict) and "loyalty" in counters:
-            before = int(counters.get("loyalty", 0) or 0)
-            after = max(0, before - amount)
-            counters["loyalty"] = after
-            return {
-                "ref": str(getattr(card, "ref", "")),
-                "amount": amount,
-                "kind": "planeswalker_loyalty",
-                "loyalty_before": before,
-                "loyalty_after": after,
-            }
-        # Fallback if loyalty is tracked in annotations.
-        ann = getattr(card, "annotations", None)
-        if isinstance(ann, dict) and "loyalty" in ann:
-            before = int(ann.get("loyalty", 0) or 0)
-            after = max(0, before - amount)
-            ann["loyalty"] = after
-            return {
-                "ref": str(getattr(card, "ref", "")),
-                "amount": amount,
-                "kind": "planeswalker_loyalty",
-                "loyalty_before": before,
-                "loyalty_after": after,
-            }
-    before_dmg = int(getattr(card, "marked_damage", 0) or 0)
-    card.marked_damage = before_dmg + amount
-    return {
-        "ref": str(getattr(card, "ref", "")),
-        "amount": amount,
-        "kind": "marked_damage",
-        "marked_damage_before": before_dmg,
-        "marked_damage_after": card.marked_damage,
-    }
+    return shared_deal_damage_to_permanent_record(
+        card,
+        amount,
+        _card_types(host_or_query, card),
+        record_mode="kind",
+    )
 
 
 def _next_token_object_id(state: Any, prefix: str = "tok_spirit") -> str:

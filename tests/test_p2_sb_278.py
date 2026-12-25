@@ -46,6 +46,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import IndexedStateEventSink
 
 TILLER_OID = "b6d2f392-5637-49ec-b6cb-603edd89e788"
 ANGELIC_OID = "3d036f68-5f3a-4182-88f0-cdd685817dd0"
@@ -58,25 +59,7 @@ GIDEON_OID = "813c19f5-3580-488d-9eee-c7a563def532"
 WIRE_SPEC_PATH = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_38.json"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = IndexedStateEventSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

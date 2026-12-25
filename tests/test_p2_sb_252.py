@@ -37,7 +37,7 @@ from quorune.semantic_runtime.mana_casting_09_runtime import (
     record_spell_cast_for_alania,
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import make_gamestate, place_state_card
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -100,26 +100,19 @@ class _TestSink:
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:
-    p1 = PlayerState(seat="p1", name="p1", in_game=True)
-    p2 = PlayerState(seat="p2", name="p2", in_game=True)
-    p1.zones = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    p2.zones = {"battlefield": [], "graveyard": [], "hand": [], "library": []}
-    state = GameState(
-        game_id="test_p2_sb_252",
-        config=GameConfig(seed=252),
-        players={"p1": p1, "p2": p2},
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "deck1", "p2": "deck2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+    return make_gamestate(
+        game_id="test-p2-sb-252",
+        seats=("p1", "p2"),
+        zone_names=("battlefield", "graveyard", "hand", "library"),
+        replace_zones=True,
+        seed=252,
+        deck_prefix="deck",
+        commander_empty=list,
+        turn_sequence=turn_sequence,
+        active_player="p1",
+        init_stack=True,
+        init_events=True,
     )
-    state.turn_sequence = turn_sequence
-    state.active_player = "p1"
-    state.stack = []
-    state.events = []
-    return state
 
 
 def _add_card(

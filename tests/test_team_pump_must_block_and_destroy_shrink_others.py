@@ -38,6 +38,10 @@ from quorune.semantic_runtime.team_pump_must_block_and_destroy_shrink_others imp
     public_execution_shrink_for_turn,
     validate_block_declaration,
 )
+from stub_state_support import (
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -59,37 +63,6 @@ class _StubCard:
     marked_damage: int = 0
     keywords: tuple[str, ...] = ()
     annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubPlayer:
-    seat: str
-    life: int = 20
-    in_game: bool = True
-    eliminated: bool = False
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
 
 
 class _StubState:

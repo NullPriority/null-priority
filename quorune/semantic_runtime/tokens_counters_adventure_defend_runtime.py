@@ -25,6 +25,10 @@ from .context import SemanticNodeError
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .p2_bind_common import make_p2_effect_binder
 from .semantic_runtime_helpers_04 import shared_legal_own_creature_refs
+from .semantic_runtime_helpers_11 import (
+    shared_deterministic_shuffle,
+    shared_top_library_refs,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -123,18 +127,7 @@ def top_library_cards(
 
     Follows the engine convention that ``library[-1]`` is the top card.
     """
-    state = _resolve_state(host_or_query)
-    lib = _player_library(state, controller)
-    if not lib or count <= 0:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    top_slice = list(reversed(lib[-count:]))
-    refs: list[str] = []
-    for oid in top_slice:
-        card = cards.get(oid)
-        if card is not None and getattr(card, "ref", None):
-            refs.append(str(card.ref))
-    return tuple(refs)
+    return shared_top_library_refs(_resolve_state(host_or_query), controller, count)
 
 
 def legal_adventure_awaits_creatures(
@@ -172,18 +165,12 @@ def _deterministic_shuffle(
     source_ref: str,
     items: list[str],
 ) -> list[str]:
-    if len(items) <= 1:
-        return list(items)
     cfg = getattr(state, "config", None)
     base_seed = getattr(cfg, "seed", 0)
     turn_seq = getattr(state, "turn_sequence", 0)
     revision = getattr(state, "revision", 0)
     material = f"{base_seed}:{turn_seq}:{revision}:{controller}:{source_ref}:{','.join(items)}"
-    digest = hashlib.sha256(material.encode("utf-8")).digest()
-    rng = random.Random(int.from_bytes(digest[:8], "big"))
-    out = list(items)
-    rng.shuffle(out)
-    return out
+    return shared_deterministic_shuffle(items, material=material)  # type: ignore[return-value]
 
 
 def _move_card_to_hand(sink: Any, card: Any, controller: str) -> None:

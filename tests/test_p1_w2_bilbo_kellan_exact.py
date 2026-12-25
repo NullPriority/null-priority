@@ -61,6 +61,7 @@ from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_teardown
 from session_fixture_support import all_blockers as _all_blockers, fetch_rulings
+from stub_state_support import ZoneTrackingFakeHost
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -107,12 +108,7 @@ def _make_card(
     )
 
 
-class _FakeHost:
-    def __init__(self, cards: list[SimpleNamespace]) -> None:
-        self.state = SimpleNamespace(cards={card.object_id: card for card in cards})
-        self.zone_removals: list[str] = []
-        self.zone_resets: list[tuple[str, str]] = []
-
+class _FakeHost(ZoneTrackingFakeHost):
     def _effective_card_data(self, card: SimpleNamespace) -> dict[str, object]:
         return {
             "name": card.name,
@@ -120,12 +116,6 @@ class _FakeHost:
             "mana_value": card.mana_value,
             "mana_cost": card.mana_cost,
         }
-
-    def _remove_from_zone(self, card: SimpleNamespace) -> None:
-        self.zone_removals.append(card.ref)
-
-    def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
-        self.zone_resets.append((card.ref, destination))
 
 
 def _apply_generic_reduction(cost: dict[str, int], generic_reduction: int) -> dict[str, int]:

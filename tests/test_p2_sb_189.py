@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import unittest
 
 from quorune.model import CardInstance, Event, PlayerState, StackItem
-from tests.engine_card_fixture_support import build_card_instance
+from tests.engine_card_fixture_support import build_card_instance, make_namespace_state
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
@@ -53,15 +53,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 
 
 def _make_state(*seats: str, turn_sequence: int = 1) -> SimpleNamespace:
-    players = {seat: PlayerState(seat=seat, name=seat, in_game=True) for seat in seats}
-    return SimpleNamespace(
-        players=players,
-        turn_order=list(seats),
-        turn_sequence=turn_sequence,
-        cards={},
-        events=[],
-        annotations=[],
-    )
+    return make_namespace_state(seats=seats, turn_sequence=turn_sequence)
 
 
 def _make_card(

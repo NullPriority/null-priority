@@ -21,6 +21,9 @@ from .semantic_runtime_helpers_03 import shared_log_event_1bf4bccd as _log_event
 from .semantic_runtime_helpers_03 import shared_card_types_and_subtypes_4639e64a as _card_types_and_subtypes
 from .semantic_runtime_helpers_01 import shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
+from .semantic_runtime_helpers_09 import (
+    shared_legal_zone_card_refs,
+)
 
 
 # === p2_b7_04_runtime ===
@@ -816,38 +819,11 @@ def legal_graveyard_creature_refs(
     excluded_refs: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Return refs of creature cards in ``controller``'s graveyard."""
-    state = _resolve_state(host_or_query)
-    pstate = (getattr(state, "players", None) or {}).get(controller)
-    if pstate is None:
-        return ()
-    cards = getattr(state, "cards", None) or {}
-    gy_ids = list((getattr(pstate, "zones", None) or {}).get("graveyard") or ())
-    seen: set[str] = set()
-    result: list[str] = []
-    for oid in gy_ids:
-        card = cards.get(oid)
-        if card is None or getattr(card, "zone", None) != "graveyard":
-            continue
-        ref = str(getattr(card, "ref", "") or "")
-        if not ref or ref in seen or ref in excluded_refs:
-            continue
-        if _is_creature_card(host_or_query, card):
-            seen.add(ref)
-            result.append(ref)
-    if not result:
-        # Fallback if test fixture populated card.zone/owner without zone list order.
-        for card in cards.values():
-            if getattr(card, "zone", None) != "graveyard":
-                continue
-            if str(getattr(card, "owner", "") or "") != controller:
-                continue
-            ref = str(getattr(card, "ref", "") or "")
-            if not ref or ref in seen or ref in excluded_refs:
-                continue
-            if _is_creature_card(host_or_query, card):
-                seen.add(ref)
-                result.append(ref)
-    return tuple(result)
+    return shared_legal_zone_card_refs(
+        host_or_query, controller, "graveyard", resolve_state_fn=_resolve_state,
+        filter_fn=_is_creature_card, sort=False, fallback_scan=True,
+        require_card_zone=True, excluded_refs=excluded_refs,
+    )
 
 
 # ---------------------------------------------------------------------------

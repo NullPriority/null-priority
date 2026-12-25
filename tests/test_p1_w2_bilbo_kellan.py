@@ -53,6 +53,7 @@ from quorune.rules.kellan_the_kid import (
 )
 from common import resolve_pinned_card_db
 from native_database_fixture import native_database_teardown
+from stub_state_support import ZoneTrackingFakeHost as _FakeHost
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -85,26 +86,6 @@ def _make_card(
         phased_out=phased_out,
         annotations={},
     )
-
-
-class _FakeHost:
-    def __init__(self, cards: list[SimpleNamespace]) -> None:
-        self.state = SimpleNamespace(cards={card.object_id: card for card in cards})
-        self.zone_removals: list[str] = []
-        self.zone_resets: list[tuple[str, str]] = []
-
-    def _effective_card_data(self, card: SimpleNamespace) -> dict[str, object]:
-        return {
-            "name": card.name,
-            "type_line": card.type_line,
-            "mana_value": card.mana_value,
-        }
-
-    def _remove_from_zone(self, card: SimpleNamespace) -> None:
-        self.zone_removals.append(card.ref)
-
-    def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
-        self.zone_resets.append((card.ref, destination))
 
 
 class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):

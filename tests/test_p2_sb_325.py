@@ -26,6 +26,7 @@ from quorune.semantic_runtime.damage_removal_flames_homing_runtime import (
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 FLAMES_OID = "da8dd2ee-0ce3-4ce6-abb9-7444cefcbe83"
 HOMING_OID = "6e7f8e25-49a9-49a0-9bf4-129439344550"
@@ -34,13 +35,7 @@ BEAST_OID = "00000000-0000-0000-0000-000000000102"
 GOBLIN_OID = "00000000-0000-0000-0000-000000000103"
 
 
-class _FakeSink:
-    def __init__(self, state: GameState) -> None:
-        self.state = state
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> GameState:

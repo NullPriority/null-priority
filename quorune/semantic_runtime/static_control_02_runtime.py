@@ -45,6 +45,9 @@ from .semantic_runtime_helpers_06 import (
     shared_card_mana_value_lookup,
     shared_shuffle_library,
 )
+from .semantic_runtime_helpers_09 import (
+    shared_creature_effective_power,
+)
 
 
 # === p2_b2_51_runtime ===
@@ -688,37 +691,10 @@ def _shuffle_library(sink: Any, seat: str) -> bool:
 
 def _creature_effective_power(host_or_query: Any, card: Any) -> int:
     """Compute a creature's effective power including Layer 7c modifiers."""
-    if hasattr(card, "object_id"):
-        for owner in (host_or_query, getattr(host_or_query, "engine", None)):
-            ep_fn = getattr(owner, "effective_power", None) if owner is not None else None
-            if callable(ep_fn):
-                try:
-                    val = ep_fn(card.object_id, _maximum_layer=None)
-                    if isinstance(val, int) and not isinstance(val, bool):
-                        return val
-                except Exception:
-                    pass
-    base = 0
-    ann = getattr(card, "annotations", None) or {}
-    raw_p = getattr(card, "power", None)
-    if raw_p is None and isinstance(ann, Mapping):
-        raw_p = ann.get("power")
-    if isinstance(raw_p, int) and not isinstance(raw_p, bool):
-        base = raw_p
-    elif isinstance(raw_p, str) and raw_p.strip().lstrip("-").isdigit():
-        base = int(raw_p.strip())
-    else:
-        rec = _lookup_card_record(host_or_query, card)
-        rec_p = getattr(rec, "power", None) if rec is not None else None
-        if isinstance(rec_p, int) and not isinstance(rec_p, bool):
-            base = rec_p
-        elif isinstance(rec_p, str) and rec_p.strip().lstrip("-").isdigit():
-            base = int(rec_p.strip())
-    counters = getattr(card, "counters", None) or {}
-    plus = int(counters.get("+1/+1", 0) or 0) if isinstance(counters, Mapping) else 0
-    minus = int(counters.get("-1/-1", 0) or 0) if isinstance(counters, Mapping) else 0
-    mod = int(ann.get("power_mod", 0) or 0) if isinstance(ann, Mapping) else 0
-    return base + plus - minus + mod
+    return shared_creature_effective_power(
+        host_or_query, card, record_for_fn=_lookup_card_record,
+        use_effective_power=True, use_engine_effective=True, bonus_keys=("power_mod",),
+    )
 
 
 def _gain_life(sink: Any, seat: str, amount: int) -> int:

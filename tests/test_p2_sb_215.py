@@ -37,7 +37,7 @@ from quorune.semantic_runtime.combat_triggers_02_runtime import (
     collect_x23_deadly_weapon_triggers,
     is_other_mutant_entered_for_x23,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import make_gamestate, place_state_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_35.json"
@@ -59,19 +59,13 @@ def _make_player(seat: str, life: int = 40) -> PlayerState:
 
 def _make_state(seats: tuple[str, ...] = ("p1", "p2")) -> GameState:
     _TEST_CARD_META.clear()
-    players = {seat: _make_player(seat) for seat in seats}
-    state = GameState(
+    return make_gamestate(
         game_id="test-p2-sb-215",
-        config=GameConfig(seed=42),
-        players=players,
-        cards={},
+        seats=seats,
+        players={seat: _make_player(seat) for seat in seats},
+        seed=42,
         deck_names={seat: f"deck-{seat}" for seat in seats},
-        commander_oracle_ids={seat: () for seat in seats},
-        turn_order=list(seats),
-        current_turn=None,
-        last_normal_turn_player=None,
     )
-    return state
 
 
 _TEST_CARD_META: dict[str, dict[str, Any]] = {}

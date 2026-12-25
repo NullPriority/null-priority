@@ -24,7 +24,10 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_04 import shared_card_type_parts_casefold
 from .semantic_runtime_helpers_06 import shared_card_power_query
-from .semantic_runtime_helpers_09 import shared_is_battlefield_creature
+from .semantic_runtime_helpers_09 import (
+    shared_is_battlefield_creature,
+    shared_has_keyword_local,
+)
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
 
 # ---------------------------------------------------------------------------
@@ -175,22 +178,9 @@ def is_creature_on_battlefield(host_or_query: Any, card: Any) -> bool:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    needle = keyword.casefold()
-    kws = getattr(card, "keywords", None)
-    if isinstance(kws, (list, tuple, set, frozenset)):
-        if any(str(k).casefold() == needle for k in kws):
-            return True
-    if bool(getattr(card, needle, False)):
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(needle, False)):
-            return True
-        ann_kws = ann.get("keywords")
-        if isinstance(ann_kws, (list, tuple, set, frozenset)):
-            if any(str(k).casefold() == needle for k in ann_kws):
-                return True
-    return False
+    return shared_has_keyword_local(
+        card, keyword, check_card_flag=True, ann_first=False, ann_truthy=True,
+    )
 
 
 def _card_power(host_or_query: Any, card: Any) -> int:

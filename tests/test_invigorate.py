@@ -42,6 +42,10 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
 )
 from tests.common import registry_without_capability, resolve_pinned_card_db
 from capability_registry_support import build_cap_entry, promote_fragment_entries_registry
+from stub_state_support import (
+    StubAnnotatedPlayer,
+    StubState as _StubState,
+)
 
 INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
 
@@ -50,11 +54,8 @@ FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "invigorate.json
 
 
 @dataclass
-class _StubPlayer:
-    seat: str
+class _StubPlayer(StubAnnotatedPlayer):
     life: int = 40
-    in_game: bool = True
-    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -71,14 +72,6 @@ class _StubCard:
     def __post_init__(self) -> None:
         if not self.owner:
             self.owner = self.controller
-
-
-@dataclass
-class _StubState:
-    players: dict[str, _StubPlayer]
-    cards: dict[str, _StubCard]
-    stats: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 class _StubHost:

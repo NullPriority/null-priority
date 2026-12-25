@@ -46,7 +46,7 @@ from quorune.semantic_runtime.damage_removal_fertilid_sunder_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import make_gamestate, place_state_card
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_39.json"
@@ -79,20 +79,12 @@ class _HostSink:
 
 
 def _make_state(seed: int = 279) -> GameState:
-    players = {
-        "p1": PlayerState(seat="p1", name="Player 1", in_game=True),
-        "p2": PlayerState(seat="p2", name="Player 2", in_game=True),
-    }
-    return GameState(
+    return make_gamestate(
         game_id="test-p2-sb-279",
-        config=GameConfig(seed=seed),
-        players=players,
-        turn_order=["p1", "p2"],
-        cards={},
-        deck_names={"p1": "d1", "p2": "d2"},
-        commander_oracle_ids={"p1": [], "p2": []},
-        current_turn=None,
-        last_normal_turn_player=None,
+        seats=("p1", "p2"),
+        player_names={"p1": "Player 1", "p2": "Player 2"},
+        seed=seed,
+        commander_empty=list,
     )
 
 

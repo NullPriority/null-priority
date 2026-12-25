@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .context import SemanticNodeError
+from .semantic_runtime_helpers_11 import shared_emit_log_event
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -107,13 +108,7 @@ def _card_by_ref(host_or_query: Any, ref: str) -> Any | None:
 
 
 def _emit_event(sink: Any, actor: str, event_type: str, summary: str, payload: dict[str, Any]) -> None:
-    logger = getattr(sink, "_log", None)
-    if callable(logger):
-        logger(actor, event_type, summary, payload, importance=1)
-        return
-    events = getattr(getattr(sink, "state", None), "events", None)
-    if isinstance(events, list):
-        events.append({"event": event_type, "actor": actor, **payload})
+    shared_emit_log_event(sink, actor, event_type, summary, payload, importance=1)
 
 
 def legal_permanent_refs(host_or_query: Any) -> tuple[str, ...]:

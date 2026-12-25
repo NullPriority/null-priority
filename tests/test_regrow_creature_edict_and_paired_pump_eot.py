@@ -53,6 +53,10 @@ from quorune.semantic_runtime.regrow_creature_edict_and_paired_pump_eot import (
 from quorune.source_continuity import SourceContinuitySnapshot
 from quorune.soulbond_model import SoulbondMember, SoulbondPair
 from quorune.continuous_effect_model import ContinuousObjectIdentity
+from stub_state_support import (
+    StubPlayer as _StubPlayer,
+    StubStackItem as _StubStackItem,
+)
 
 
 @dataclass
@@ -77,19 +81,6 @@ class _StubCard:
 
 
 @dataclass
-class _StubPlayer:
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class _StubState:
     cards: dict[str, _StubCard] = field(default_factory=dict)
     players: dict[str, _StubPlayer] = field(
@@ -98,20 +89,6 @@ class _StubState:
     annotations: list[dict[str, Any]] = field(default_factory=list)
     soulbond_pairs: tuple[Any, ...] = ()
     turn_sequence: int = 1
-
-
-@dataclass
-class _StubStackItem:
-    stack_id: str
-    ref: str
-    controller: str
-    label: str
-    kind: str = "spell"
-    card_object_id: str = ""
-    source_object_id: str = ""
-    targets: tuple[str, ...] = ()
-    context: dict[str, Any] = field(default_factory=dict)
-    mana_spent_counts: dict[str, int] | None = None
 
 
 class _StubHost:

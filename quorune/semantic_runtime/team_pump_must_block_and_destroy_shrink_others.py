@@ -25,6 +25,10 @@ from .semantic_runtime_helpers_02 import (
 from .semantic_runtime_helpers_03 import shared_bind_controller_source_fields as _bind_source_fields
 from .semantic_runtime_helpers_07 import shared_move_card_state_only
 from .semantic_runtime_helpers_10 import shared_legal_opponent_creature_refs
+from .semantic_runtime_helpers_09 import (
+    shared_has_keyword_local,
+    shared_opponent_seats_query,
+)
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -137,21 +141,9 @@ def _ensure_player_stats(pstate: Any) -> dict[str, Any]:
 
 
 def _card_has_keyword(card: Any, keyword: str) -> bool:
-    kw = keyword.casefold()
-    for attr in ("keywords", "granted_keywords"):
-        vals = getattr(card, attr, None)
-        if isinstance(vals, (list, tuple, set, frozenset)):
-            if any(str(v).casefold() == kw for v in vals):
-                return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if bool(ann.get(kw)):
-            return True
-        vals = ann.get("keywords")
-        if isinstance(vals, (list, tuple, set, frozenset)):
-            if any(str(v).casefold() == kw for v in vals):
-                return True
-    return False
+    return shared_has_keyword_local(
+        card, keyword, check_granted_attr=True, ann_first=False, ann_truthy=True,
+    )
 
 
 def _creature_is_targetable_by(card: Any, controller: str) -> bool:
@@ -166,20 +158,8 @@ from .semantic_runtime_helpers_01 import shared_player_is_active as _player_in_g
 
 
 def _opponent_seats(host_or_query: Any, controller: str) -> tuple[str, ...]:
-    state = _resolve_state(host_or_query)
-    if state is None:
-        return ()
-    players = getattr(state, "players", None) or {}
-    raw_order = tuple(str(s) for s in (getattr(state, "turn_order", None) or ()) if str(s))
-    if not raw_order:
-        raw_order = tuple(str(s) for s in players.keys() if str(s))
-    if controller and controller in raw_order:
-        idx = raw_order.index(controller)
-        ordered = raw_order[idx:] + raw_order[:idx]
-    else:
-        ordered = raw_order
-    return tuple(
-        seat for seat in ordered if seat != controller and _player_in_game(host_or_query, seat)
+    return shared_opponent_seats_query(
+        host_or_query, controller, resolve_state_fn=_resolve_state, order="apnap", in_game_fn=_player_in_game,
     )
 
 

@@ -48,6 +48,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import IndexedStateEventSink
 
 NIMBLE_HOBBIT_OID = "547da0ef-f1e1-4b04-ba83-4845552b0dc4"
 PIPPINS_BRAVERY_OID = "c7ec52b1-295a-4daa-86fd-dcbe6fb412d7"
@@ -57,27 +58,7 @@ SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_32.jso
 FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_272.json"
 
 
-class _FakeSink:
-    """Minimal GameState host supporting ``_log`` with full Event objects."""
-
-    def __init__(self, state: GameState, card_db: CardDatabase | None = None) -> None:
-        self.state = state
-        self.card_db = card_db
-
-    def _log(self, actor: str, code: str, summary: str, details: dict[str, Any]) -> None:
-        ev = Event(
-            event_id=len(self.state.events) + 1,
-            revision=len(self.state.events) + 1,
-            turn_sequence=self.state.turn_sequence,
-            active_player=self.state.active_player,
-            phase=self.state.phase,
-            step=self.state.step,
-            actor=actor,
-            code=code,
-            summary=summary,
-            details=dict(details),
-        )
-        self.state.events.append(ev)
+_FakeSink = IndexedStateEventSink
 
 
 def _make_state(turn_sequence: int = 3) -> GameState:

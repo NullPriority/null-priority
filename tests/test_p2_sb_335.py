@@ -36,6 +36,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
 from tests.engine_card_fixture_support import place_state_card
 from runtime_assertion_support import make_basic_state
+from fake_runtime_support import FakeLogsSink
 
 DEMONFIRE_OID = "314a5c76-1a68-433b-a383-1834400254a8"
 RUBBLEBELT_RAIDERS_OID = "7904dd02-f231-4538-b1bb-81bce69309b1"
@@ -43,14 +44,7 @@ GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-class _FakeSink:
-    def __init__(self, state: GameState, card_db: CardDatabase) -> None:
-        self.state = state
-        self.card_db = card_db
-        self.logs: list[tuple[str, str, str, dict]] = []
-
-    def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
-        self.logs.append((actor, code, summary, dict(details)))
+_FakeSink = FakeLogsSink
 
 
 def _make_state(turn_sequence: int = 1) -> GameState:

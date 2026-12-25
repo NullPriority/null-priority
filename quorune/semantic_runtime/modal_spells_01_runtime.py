@@ -25,6 +25,7 @@ from .semantic_runtime_helpers_08 import shared_emit_log_event
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_card_type_line_query,
+    shared_has_keyword_local,
 )
 from .semantic_runtime_helpers_10 import shared_is_permanent_card
 
@@ -705,25 +706,7 @@ def _card_colors(card: Any, db: Any | None = None) -> set[str]:
 
 
 def _card_has_indestructible(card: Any, db: Any | None = None) -> bool:
-    kws = getattr(card, "keywords", None) or ()
-    if any(str(k).lower() == "indestructible" for k in kws):
-        return True
-    ann = getattr(card, "annotations", None)
-    if isinstance(ann, Mapping):
-        if ann.get("indestructible"):
-            return True
-        akws = ann.get("keywords") or ()
-        if any(str(k).lower() == "indestructible" for k in akws):
-            return True
-    if db is not None:
-        name = getattr(card, "printed_name", None) or getattr(card, "name", None)
-        if name:
-            rec = db.lookup(name)
-            if rec is not None:
-                rkws = getattr(rec, "keywords", None) or ()
-                if any(str(k).lower() == "indestructible" for k in rkws):
-                    return True
-    return False
+    return shared_has_keyword_local(card, "indestructible", db=db, ann_first=False, ann_truthy=True)
 
 
 def _is_permanent_card(card: Any, db: Any | None = None) -> bool:

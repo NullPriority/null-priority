@@ -38,6 +38,7 @@ from quorune.semantic_runtime.swamp_combat_discard_and_attacker_blocker_burn_fre
     should_trigger_slavering_nulls,
 )
 from tests.common import resolve_pinned_card_db
+from stub_state_support import StubPlayer as _FakePlayer
 
 
 @dataclass
@@ -83,20 +84,6 @@ class _FakeCard:
     blocking: bool = False
     entered_battlefield_turn_sequence: int = 1
     annotations: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class _FakePlayer:
-    seat: str
-    zones: dict[str, list[str]] = field(
-        default_factory=lambda: {
-            "hand": [],
-            "graveyard": [],
-            "exile": [],
-            "library": [],
-        }
-    )
-    stats: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
