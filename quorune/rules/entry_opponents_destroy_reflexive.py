@@ -4,8 +4,9 @@ from ..replacement.immutable import thaw_value
 from ..util import stable_json
 CAPABILITY = 'trigger.reflexive.entry_opponent_destroy'
 
-from _quorune_rules_native import (native_entry_opponents_destroy_child_matches,
-    native_entry_opponents_destroy_parent_matches)
+from ..native_rules import native
+native_entry_opponents_destroy_child_matches = native.native_entry_opponents_destroy_child_matches
+native_entry_opponents_destroy_parent_matches = native.native_entry_opponents_destroy_parent_matches
 
 
 def entry_opponents_destroy_child_capabilities(child):

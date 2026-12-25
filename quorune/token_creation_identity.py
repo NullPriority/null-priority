@@ -331,3 +331,60 @@ def _preview_token_for_preflight(
         ),
         sealed_oracle_id,
     )
+
+
+def next_token_object_id_from_len(state: Any, prefix: str) -> str:
+    """Return the next unused ``{prefix}_{seq}`` id starting at ``len(state.cards) + 1``."""
+    cards = getattr(state, "cards", None) or {}
+    seq = len(cards) + 1
+    while f"{prefix}_{seq}" in cards:
+        seq += 1
+    return f"{prefix}_{seq}"
+
+
+def create_clue_token_instance(
+    state: Any,
+    controller: str,
+    *,
+    oid_prefix: str,
+    ref_prefix: str,
+    oracle_id: str,
+    type_line: str,
+    extra_annotations: Mapping[str, Any],
+    set_is_token_attr: bool = False,
+) -> str:
+    """Create a Clue token ``CardInstance`` directly in ``state.cards`` and controller's battlefield."""
+    cards = getattr(state, "cards", None)
+    if not isinstance(cards, dict):
+        return ""
+    pstate = (getattr(state, "players", None) or {}).get(controller)
+    if pstate is None and not set_is_token_attr:
+        return ""
+    seq = len(cards) + 1
+    while f"{oid_prefix}{seq}" in cards:
+        seq += 1
+    oid = f"{oid_prefix}{seq}"
+    ref = f"{ref_prefix}{seq}"
+    annotations: dict[str, Any] = {"is_token": True, "type_line": type_line}
+    annotations.update(extra_annotations)
+    token = CardInstance(
+        object_id=oid,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name="Clue",
+        marked_damage=0,
+        annotations=annotations,
+        zone="battlefield",
+        owner=controller,
+        controller=controller,
+    )
+    if set_is_token_attr and hasattr(token, "is_token"):
+        try:
+            token.is_token = True
+        except Exception:
+            pass
+    cards[oid] = token
+    if pstate is not None:
+        pstate.zones.setdefault("battlefield", []).append(oid)
+    return ref
+

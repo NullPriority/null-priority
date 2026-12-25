@@ -39,7 +39,7 @@ from quorune.session import CommanderSession
 from quorune.turn_priority_owner import inspection_telemetry_scope
 from scripts.build_test_database import build_fixture_database
 from native_database_fixture import native_database_teardown
-from session_fixture_support import place_card_instance
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 _FIXTURE_CARDS = [
@@ -224,11 +224,19 @@ def _put_permanent(
     tapped: bool = False,
     phased_out: bool = False,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=oid, ref=f"card:{oid}", oracle_id=record.oracle_id, printed_name=record.name,
-        owner=seat, controller=seat, zone="battlefield", tapped=tapped, phased_out=phased_out,
-        zone_owner_mode="owner", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=f"card:{oid}",
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=seat,
+        controller=seat,
+        zone="battlefield",
+        tapped=tapped,
+        phased_out=phased_out,
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 class Batch2Wave1CardTests(unittest.TestCase):

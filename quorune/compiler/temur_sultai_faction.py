@@ -1,5 +1,6 @@
 """Lower faction branches only with their complete original source choice."""
-from _quorune_rules_native import native_temur_sultai_faction_family
+from ..native_rules import native
+native_temur_sultai_faction_family = native.native_temur_sultai_faction_family
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.temur_sultai_faction import MILL_DEPS, LAND_DEPS, condition, mill, target, land
 from .dependency_gate import explicit_capabilities_gate

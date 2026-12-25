@@ -412,7 +412,8 @@ def trample_bite_program_dependencies(program):
 
 
 def _flying_bite_capabilities(effects, schema):
-    from _quorune_rules_native import native_turn_result_fields
+    from ..native_rules import native
+    native_turn_result_fields = native.native_turn_result_fields
     from ..compiler.creature_power_damage_templates import flying_bite_template
     from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 

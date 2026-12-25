@@ -44,7 +44,8 @@ def occurrence_power_damage_body(body):
 
 
 def occurrence_power_damage_result(binding, body):
-    from _quorune_rules_native import native_equipped_attacker_damage_text
+    from ..native_rules import native
+    native_equipped_attacker_damage_text = native.native_equipped_attacker_damage_text
     from ..rules.event_damage_sources import (
         EQUIPPED_ATTACK_POWER_CONDITION, EQUIPPED_ATTACK_POWER_RESULT, equipped_attack_power_effect,
     )
@@ -280,7 +281,8 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
             mechanics = (*mechanics, "cr-111-tokens", "flying")
         return (DAMAGE_DEALER_RESULT_TEMPLATE, damage_dealer_result_effects(binding.variant), None, mechanics), True
     if binding.variant == DAMAGE_PERMANENT_VARIANT:
-        from _quorune_rules_native import DestructionCompiler
+        from ..native_rules import native
+        DestructionCompiler = native.DestructionCompiler
         from ..rules.damage_permanent_recipients import (
             DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
             damaged_creature_destroy_effect, damaged_creature_exile_effect,

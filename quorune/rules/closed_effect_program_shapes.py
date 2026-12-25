@@ -126,7 +126,8 @@ def _linked_exile_suffix_dependencies(effects, target_schema, mechanics, *, suff
     if (len(effects) != 3 or not isinstance(effects[0], Mapping) or not isinstance(effects[2], Mapping)
             or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION or effects[2].get("op") != suffix_operation):
         return ()
-    from _quorune_rules_native import ZoneTransitionModel
+    from ..native_rules import native
+    ZoneTransitionModel = native.ZoneTransitionModel
 
     if not ZoneTransitionModel.linked_return_suffix(effects, target_schema):
         return ()

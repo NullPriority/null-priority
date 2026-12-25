@@ -21,7 +21,7 @@ from .semantic_runtime_helpers_06 import (
     shared_card_colors_query,
     shared_card_mana_value_lookup,
 )
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_with_annotation
 from .semantic_runtime_helpers_09 import (
     shared_card_by_ref,
     shared_has_keyword_local,
@@ -820,14 +820,13 @@ def _emit_event(
     changed_players: list[str] | None = None,
     actor: str = "",
 ) -> None:
-    shared_emit_log_event(
+    emit_log_with_annotation(
         sink,
         code,
         summary,
         details,
         actor=actor,
-        fallback_annotations=True,
-        annotation_include_summary=True,
+        include_summary=True,
     )
 
 

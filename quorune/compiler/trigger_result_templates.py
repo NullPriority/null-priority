@@ -14,6 +14,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 from .source_combat_trigger_results import _bound_source_combat_result
 
+from ..native_rules import native
 from ..rules.source_references import SourceReferenceSpec
 from .target_announcement_bindings import target_announcement_result, target_announcement_bound_result
 from .tap_state_event_bindings import tap_state_bound_result
@@ -426,7 +427,6 @@ def _bound_cast_and_library_result(binding, body, *, card_name, effect_template,
         if stats_untap := controller_subtype_stat_untap_template(body):
             return stats_untap, False
     if noncreature_cast or own_discard:
-        from ..native_rules import native
 
         subject = native.source_counter_and_opponent_damage_subject(body)
         if subject is not None and SourceReferenceSpec(card_name).matches(subject):
@@ -680,7 +680,7 @@ def _bound_public_occurrence_result(binding, body, *, card_name, effect_template
     if ((binding.event.value, binding.variant, binding.active_zone) ==
             ("permanent.sacrificed", "opponent_sacrifices_qualified_permanent", "battlefield")
             and binding.event_condition == SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION and body == binding.body):
-        from _quorune_rules_native import EventPlayerChoiceCompiler
+        EventPlayerChoiceCompiler = native.EventPlayerChoiceCompiler
 
         if EventPlayerChoiceCompiler.sacrifice_poison(body):
             return ("opponent-noncreature-token-sacrifice-poison-v1",
@@ -797,7 +797,6 @@ def _bound_battlefield_source_transition(binding, body, *, card_name):
 
 def _bound_step_blink_or_experience_result(binding, body):
     from ..controller_creature_keyword_absence import is_controller_end_step_schedule
-    from ..native_rules import native
     from ..rules.captured_counter_keyword_grant import (
         CAPTURED_COUNTER_UNTAP_MECHANICS, CAPTURED_COUNTER_UNTAP_VERSION, captured_counter_keyword_instruction,
     )
@@ -838,7 +837,7 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
 
     if ((binding.event.value, binding.active_zone) == ("creature.dies", "battlefield")
             and binding.event_condition == opponent_death_exile_counters.condition() and body == binding.body):
-        from _quorune_rules_native import GraveyardReturnChoiceCompiler
+        GraveyardReturnChoiceCompiler = native.GraveyardReturnChoiceCompiler
         from ..creature_subtypes import canonical_creature_subtype
 
         raw_subtype = GraveyardReturnChoiceCompiler.opponent_death_exile_counter_subtype(body)
@@ -1329,7 +1328,6 @@ def _bound_combat_damage_result(binding, body):
 
 
 def _end_step_counter_reward_result(binding, body):
-    from ..native_rules import native
     from ..rules.event_optional_draw_shapes import controller_end_step_condition
 
     if (binding.variant == "your end step" and binding.event_condition == controller_end_step_condition()
@@ -1345,7 +1343,6 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     if result := attack_amount_result(binding, body, card_name=card_name, effect_template=effect_template):
         return result, False
     if (binding.event.value, binding.variant, binding.active_zone) == ("land.enter", "controlled_land", "battlefield"):
-        from ..native_rules import native
 
         if native.ScopedCommittedMill.is_optional_two_rad_text(" ".join(body.split())):
             from .counter_placement_templates import FixedPlayerCounterPlacementTemplate, PlayerCounterPlacementSubject

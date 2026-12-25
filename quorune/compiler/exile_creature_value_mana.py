@@ -1,6 +1,7 @@
 """Compile a selected-creature mana activation against its typed cost owner."""
 from dataclasses import replace
-from _quorune_rules_native import native_exile_creature_mana_line
+from ..native_rules import native
+native_exile_creature_mana_line = native.native_exile_creature_mana_line
 from ..rules.exile_creature_value_mana import CAPABILITY,HANDLER,OUTPUT,RESTRICTION,cost_choice,validate_ability,ExileCreatureValueManaSpec
 from .activated_costs import activated_ability_cost
 from .descriptor_template_common import descriptor_envelope

@@ -34,7 +34,7 @@ from quorune.semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     should_trigger_aunt_may,
     validate_atlantis_attacks_teamwork,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from tests.fake_query_host_support import EventLogHost
 
 
@@ -98,15 +98,21 @@ def _add_card(
     toughness: int = 2,
     tapped: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        host.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller, tapped=tapped,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
         annotations={
             "type_line": type_line, "power": power, "toughness": toughness,
             "is_creature": "creature" in type_line.lower(), "is_land": "land" in type_line.lower(),
         },
-        zone_owner_mode="bf_controller",
+        tapped=tapped,
     )
+    return place_zone_card(host.state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb199(unittest.TestCase):

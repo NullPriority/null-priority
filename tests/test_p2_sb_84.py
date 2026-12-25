@@ -51,7 +51,7 @@ from quorune.semantic_runtime.combat_triggers_vulpine_expand_runtime import (
 )
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import create_uniform_commander_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -88,8 +88,7 @@ def _place_card(
     state = engine.state
     oid = f"obj_{len(state.cards) + 1}"
     ref = f"c{len(state.cards) + 1}"
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=oid,
         ref=ref,
         oracle_id=rec.oracle_id,
@@ -98,9 +97,10 @@ def _place_card(
         owner=owner,
         controller=controller or owner,
         counters=counters,
-        zone_owner_mode="bf_controller",
-        zone_storage="zones_strict" if zone in {"library", "graveyard", "hand", "exile", "battlefield"} else "none",
     )
+    if zone in {"library", "graveyard", "hand", "exile", "battlefield"}:
+        return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
+    return place_card_only(state, card)
 
 
 class _FakeQueryRow:

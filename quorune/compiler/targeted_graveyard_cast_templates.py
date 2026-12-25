@@ -69,7 +69,8 @@ def source_entry_paid_graveyard_cast_template(text):
 
 
 def owned_trigger_cast_template(text):
-    from _quorune_rules_native import native_owned_trigger_cast_scope
+    from ..native_rules import native
+    native_owned_trigger_cast_scope = native.native_owned_trigger_cast_scope
     from ..targeted_graveyard_cast_model import (
         OWNED_TRIGGER_CAST_FIELD, owned_trigger_cast_schema,
     )
@@ -88,7 +89,8 @@ def targeted_graveyard_cast_template(text):
         if triggered := owned_trigger_cast_template(text):
             return triggered
     if text.casefold().lstrip().startswith("you may cast target instant card from your graveyard"):
-        from _quorune_rules_native import native_owned_entry_instant_cast_text
+        from ..native_rules import native
+        native_owned_entry_instant_cast_text = native.native_owned_entry_instant_cast_text
 
         if native_owned_entry_instant_cast_text(text):
             return ("entry-owned-instant-graveyard-cast-v1", (owned_entry_instant_cast_effect(),),

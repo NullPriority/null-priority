@@ -28,7 +28,7 @@ from quorune.semantic_runtime.trench_gorger import (
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_stack_item
 from capability_registry_support import registry_appending_fragment
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from stub_state_support import StateEventHost
 
@@ -65,11 +65,17 @@ def _add_card(
     type_line: str,
     controller: str | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller or owner, annotations={'type_line': type_line},
-        assign_annotations_after=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller or owner,
     )
+    card.annotations = {'type_line': type_line}
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(source_ref: str, controller: str) -> StackItem:

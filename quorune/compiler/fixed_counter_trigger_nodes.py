@@ -817,7 +817,8 @@ def fixed_counter_trigger_binding(
     )) is not None:
         return _ordinal_draw_binding({"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()], ordinal_draw["body"])
     if material_line.casefold().startswith("whenever you draw your fifth card "):
-        from _quorune_rules_native import controller_fifth_draw_body
+        from ..native_rules import native
+        controller_fifth_draw_body = native.controller_fifth_draw_body
         if fifth_draw := controller_fifth_draw_body(material_line):
             return _ordinal_draw_binding(5, fifth_draw)
     result = _zone_change_trigger_binding(material_line, card_name=card_name) or _public_binding(

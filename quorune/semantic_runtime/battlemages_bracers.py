@@ -48,7 +48,7 @@ from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,
 )
-from .semantic_runtime_helpers_10 import shared_filtered_active_seats
+from ..rules.p2_host_helpers import filtered_active_seats
 from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ def _cards_map(state: Any) -> Mapping[str, Any]:
 
 
 def _active_seats(host_or_query: Any, state: Any) -> tuple[str, ...]:
-    return shared_filtered_active_seats(host_or_query, state, filter_in_game=True)
+    return filtered_active_seats(host_or_query, state, filter_in_game=True)
 
 
 def _mana_pool(pstate: Any) -> dict[str, int]:

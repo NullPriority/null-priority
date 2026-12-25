@@ -3,7 +3,7 @@
 export const deliverySeconds=48;
 export const pourInterval=deliverySeconds/3;
 export const firstPour=8;
-import { ease as smooth } from "./ease";
+import { ease as smooth } from "./ease.ts";
 export function crucibleCharge(time:number){
   const t=time%deliverySeconds;
   const refill=smooth((t-5.6)/1.56);

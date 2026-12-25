@@ -36,7 +36,8 @@ _COLORS = {
 
 
 def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
-    from _quorune_rules_native import native_private_hand_entry_permanent_subject
+    from ..native_rules import native
+    native_private_hand_entry_permanent_subject = native.native_private_hand_entry_permanent_subject
 
     normalized = " ".join(subject.casefold().split())
     fields: dict[str, Any] = {"zones": ("hand",)}

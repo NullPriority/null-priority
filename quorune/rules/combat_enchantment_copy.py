@@ -1,6 +1,8 @@
 """Closed combat observer and untargeted controlled enchantment model."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_combat_enchantment_copy_matches, native_combat_enchantment_copy_model
+from ..native_rules import native
+native_combat_enchantment_copy_matches = native.native_combat_enchantment_copy_matches
+native_combat_enchantment_copy_model = native.native_combat_enchantment_copy_model
 from ..replacement.immutable import thaw_value
 from .dependency_validators import require_exact_trigger_effects
 from .trigger_limits import COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION as LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND

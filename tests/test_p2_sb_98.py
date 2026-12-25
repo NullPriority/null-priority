@@ -52,7 +52,8 @@ from quorune.semantic_runtime.combat_triggers_15_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_uniform_engine, place_card_instance
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -97,13 +98,19 @@ def _place_permanent(
     type_line: str = "Creature — Test",
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    return place_card_instance(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        owner=controller, controller=controller, zone="battlefield",
-        annotations={"type_line": type_line}, counters=counters if counters else None,
-        zone_owner_mode="controller", zone_storage="setdefault",
-        dedup_zone=True, zone_entry_key="ref",
+    target = getattr(state, "state", state)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        owner=controller,
+        controller=controller,
+        zone="battlefield",
+        annotations={"type_line": type_line},
+        counters=counters if counters else None,
     )
+    return place_zone_card(target, card, seat=card.controller, dedup=True, key_by="ref")
 
 
 class TestP2SB98WireAndRegistry(unittest.TestCase):

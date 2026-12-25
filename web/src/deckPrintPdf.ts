@@ -3,7 +3,7 @@ import {
   pushGraphicsState, rectangle, rgb, StandardFonts, type PDFImage, type PDFPage,
 } from "pdf-lib";
 import { cardHeightMm, cardWidthMm } from "./printPortrait.ts";
-import { errorMessage } from "./api.ts";
+import { errorMessage } from "./browserUtils.ts";
 
 const mm = 72 / 25.4;
 const [sheetWidth, sheetHeight] = PageSizes.Letter;

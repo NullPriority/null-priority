@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import AttachmentReassignment
+from ..native_rules import native
+AttachmentReassignment = native.AttachmentReassignment
 from ..semantic_choices.model import SemanticChoiceError
 from .rdup_5_common import call_native, is_closed_native_program
 

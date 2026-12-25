@@ -1,5 +1,6 @@
 """Bind the original cast spell as damage source for its turn-count trigger."""
-from _quorune_rules_native import native_sorcerer_cast_damage
+from ..native_rules import native
+native_sorcerer_cast_damage = native.native_sorcerer_cast_damage
 from ..rules.sorcerer_class_cast_damage import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

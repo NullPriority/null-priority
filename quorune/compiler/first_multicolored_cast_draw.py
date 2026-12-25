@@ -9,7 +9,8 @@ def first_multicolored_cast_draw_node(*, node_id, line, material_line, span, cap
     normalized = " ".join(material_line.casefold().split())
     if not normalized.startswith("whenever a player casts their first multicolored "):
         return None
-    from _quorune_rules_native import native_first_multicolored_other_draw_text
+    from ..native_rules import native
+    native_first_multicolored_other_draw_text = native.native_first_multicolored_other_draw_text
 
     if not native_first_multicolored_other_draw_text(normalized):
         return None

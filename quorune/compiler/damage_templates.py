@@ -110,7 +110,8 @@ def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
 
 
 def fixed_excess_permanent_treasure_template(text, *, source_name):
-    from _quorune_rules_native import DamageEventBindings
+    from ..native_rules import native as _native_rules_mod
+    DamageEventBindings = _native_rules_mod.DamageEventBindings
     from ..excess_damage import PERMANENT_EXCESS_TREASURE_FIELD, PERMANENT_EXCESS_TREASURE_TEMPLATE
 
     material = " ".join(text.split())
@@ -961,7 +962,8 @@ def fixed_damage_effect_template(
     )
     if source is None:
         return None
-    from _quorune_rules_native import OutcomeTemplates
+    from ..native_rules import native as _native_rules_mod
+    OutcomeTemplates = _native_rules_mod.OutcomeTemplates
     from ..rules.source_references import source_self_permanent_type
 
     source_kind = OutcomeTemplates.fixed_damage_source_kind(source.group("source"))
@@ -1138,7 +1140,8 @@ def _target_condition(
 def _additive_damage_handler(
     text: str,
 ) -> tuple[str, dict[str, Any], str] | None:
-    from _quorune_rules_native import native_source_counter_damage_descriptor
+    from ..native_rules import native as _native_rules_mod
+    native_source_counter_damage_descriptor = _native_rules_mod.native_source_counter_damage_descriptor
     from ..counter_names import normalized_counter_name
 
     if counter := native_source_counter_damage_descriptor(text, re, normalized_counter_name):
@@ -1368,7 +1371,8 @@ def static_damage_handler(
 
     if qualified := _red_power_floor(normalized, card_name) or source_qualified_double_template(normalized):
         return qualified
-    from _quorune_rules_native import SourceQualifiedDamageDouble
+    from ..native_rules import native as _native_rules_mod
+    SourceQualifiedDamageDouble = _native_rules_mod.SourceQualifiedDamageDouble
 
     if SourceQualifiedDamageDouble.attached_combat_match(normalized):
         from ..semantic_runtime.damage_replacements import (

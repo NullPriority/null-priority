@@ -23,7 +23,7 @@ from ..entity_models import DelayedTrigger, Event
 from ..rules.p2_common import mana_value_from_cost
 from .context import SemanticNodeError
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
-from .semantic_runtime_helpers_08 import shared_build_and_append_event
+from .event_logging import build_and_append_event
 from ..characteristic_evaluation import effective_type_line, type_parts
 from .semantic_runtime_helpers_09 import (
     shared_is_on_battlefield_in_state,
@@ -96,7 +96,7 @@ def _emit_event(
     changed_players: list[str] | tuple[str, ...] = (),
     visibility: str = "public",
 ) -> Event:
-    return shared_build_and_append_event(
+    return build_and_append_event(
         sink,
         actor,
         code,

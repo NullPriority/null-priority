@@ -623,7 +623,7 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,
@@ -700,7 +700,7 @@ def validate_teamwork_payment(
 from .semantic_runtime_helpers_03 import shared_extract_teamwork_context as _extract_teamwork_context
 from .semantic_runtime_helpers_03 import shared_pay_teamwork_if_needed
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
-from .semantic_runtime_helpers_08 import shared_log_event_custom_id
+from .event_logging import log_event_with_id
 
 
 # ---------------------------------------------------------------------------

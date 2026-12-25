@@ -6,7 +6,7 @@ import json
 import re
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING, cast
 
-import _quorune_rules_native as _native_codecs
+from ..native_rules import native as _native_codecs
 
 from ..rules.event_subscriptions import FixedEventSubscriptionSet
 from ..rules.mana_contribution_draw import MANA_CONTRIBUTION_DRAW_OPERATION

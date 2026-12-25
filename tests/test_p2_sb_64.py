@@ -56,7 +56,8 @@ from quorune.semantic_runtime.bounce_exile_war_how_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from session_fixture_support import build_predicate_promoted_session, place_card_instance
+from session_fixture_support import build_predicate_promoted_session
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -111,13 +112,22 @@ def _place_permanent(
     assert rec is not None, f"Card not found in DB: {name!r} / {oracle_id!r}"
     oid = engine._next_ref("OBJ")
     known_to = list(engine.seats)
-    return place_card_instance(
-        engine, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=owner, controller=controller, zone="battlefield", is_token=token,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=oid,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        is_token=token,
         initial_identity=IdentitySnapshot.capture(rec),
-        zone_timestamp=engine._next_zone_timestamp(), known_to=known_to, revealed_to=list(known_to),
-        zone_owner_mode="controller", zone_storage="strict",
+        zone_timestamp=engine._next_zone_timestamp(),
+        known_to=known_to,
+        revealed_to=list(known_to),
     )
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _place_spell_on_stack(

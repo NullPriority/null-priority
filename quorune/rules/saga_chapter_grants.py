@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_saga_combat_loss_label, native_validate_saga_grant_structure
+from ..native_rules import native
+native_saga_combat_loss_label = native.native_saga_combat_loss_label
+native_validate_saga_grant_structure = native.native_validate_saga_grant_structure
 from ..ability_fragments import GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec, ability_fragment_from_dict, ability_fragment_to_dict
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects

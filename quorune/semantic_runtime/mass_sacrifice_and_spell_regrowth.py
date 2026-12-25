@@ -13,9 +13,9 @@ from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_card_owner_b8fc6491 as _card_owner,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )

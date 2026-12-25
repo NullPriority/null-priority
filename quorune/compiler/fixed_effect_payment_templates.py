@@ -8,7 +8,8 @@ import hashlib
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
-from _quorune_rules_native import FixedPaymentShapes
+from ..native_rules import native
+FixedPaymentShapes = native.FixedPaymentShapes
 
 from ..fixed_effect_payment import (
     FIXED_EFFECT_PAYMENT_MECHANIC, MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION, MANDATORY_DISCARD_PAYMENT_VERSION,
@@ -211,7 +212,8 @@ def fixed_effect_payment_template(
                         _PAYMENT, f"You may {match['cost']}. If you do, {normalized_body}",
                     ) or match
         if cost is None and not declined:
-            from _quorune_rules_native import FixedEffectPaymentModel
+            from ..native_rules import native
+            FixedEffectPaymentModel = native.FixedEffectPaymentModel
 
             mixed = FixedEffectPaymentModel.optional_mixed_price(match["cost"], match["body"])
             if mixed is not None:

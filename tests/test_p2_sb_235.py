@@ -46,7 +46,7 @@ from quorune.semantic_runtime.static_control_lo_pipsqueak_runtime import (
     validate_attack_declaration_for_pipsqueak,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state as _make_basic_state
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -81,12 +81,18 @@ def _add_card(
     ann = dict(annotations or {})
     if type_line:
         ann["type_line"] = type_line
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann,
-        counters=dict(counters or {}), str_object_id=True,
-        zone_owner_mode="owner" if zone in ("library", "hand", "graveyard") else "controller",
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
+        counters=dict(counters or {}),
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "owner" if zone in ("library", "hand", "graveyard") else "controller"))
 
 
 def _make_host(state: GameState, card_db: CardDatabase | None = None) -> SimpleNamespace:

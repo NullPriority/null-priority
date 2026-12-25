@@ -1,6 +1,8 @@
 """Count each current opponent with a qualifying creature once at resolution."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_opponent_power_treasure_text, native_opponent_power_treasure_count
+from ..native_rules import native
+native_opponent_power_treasure_text = native.native_opponent_power_treasure_text
+native_opponent_power_treasure_count = native.native_opponent_power_treasure_count
 from ..fixed_token_production import treasure_token_effect
 from ..replacement.immutable import FrozenMap
 from .committed_quantity_followups import fixed_followup_capabilities

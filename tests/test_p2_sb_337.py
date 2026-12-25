@@ -34,7 +34,7 @@ from quorune.semantic_runtime.draw_library_06_runtime import (
     is_green_creature_spell,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import FakeSeededLoggedSink
 
@@ -71,10 +71,17 @@ def _add_card(
         anns["type_line"] = type_line
     if colors is not None:
         anns["colors"] = list(colors)
-    return place_state_card(
-        state, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller or owner, annotations=anns, dedup_zone=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=object_id,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        annotations=anns,
     )
+    return place_zone_card(state, card, seat=card.owner, dedup=True)
 
 
 def _make_trigger_item(

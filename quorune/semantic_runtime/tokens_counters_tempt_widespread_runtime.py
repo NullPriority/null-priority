@@ -27,7 +27,8 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
-from .semantic_runtime_helpers_10 import shared_active_seat, shared_zone_list
+from ..rules.p2_host_helpers import active_seat
+from .semantic_runtime_helpers_10 import shared_zone_list
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -131,7 +132,7 @@ def _card_colors(host_or_query: Any, card: Any) -> tuple[str, ...]:
 
 
 def _active_seat(state: Any, fallback: str = "") -> str:
-    return shared_active_seat(state, require_str=True, fallback=fallback)
+    return active_seat(state, require_str=True, fallback=fallback)
 
 
 def _ordered_opponents(state: Any, controller: str) -> tuple[str, ...]:

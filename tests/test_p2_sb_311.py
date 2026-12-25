@@ -25,7 +25,7 @@ from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import FakeLogsSink
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _FARIDEH_OID = "927d74c4-afe0-4856-9a02-c3fca9535c2f"
 _FLUNK_OID = "5cd99378-e8e2-43fe-80fc-13d680746a4a"
@@ -54,8 +54,7 @@ def _add_card(
     controller: str | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -63,10 +62,10 @@ def _add_card(
         zone=zone,
         owner=owner,
         controller=controller or owner,
-        counters=counters,
-        copy_counters_direct=True,
-        zone_owner_mode="owner" if zone == "hand" else "controller",
     )
+    if counters is not None:
+        card.counters = dict(counters)
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'owner' if zone == 'hand' else 'controller'))
 
 
 def _make_stack_item(ref: str, controller: str, op: str, source_object_id: str) -> StackItem:

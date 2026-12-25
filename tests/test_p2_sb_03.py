@@ -47,7 +47,8 @@ from quorune.semantic_runtime.life_replacements import (
 )
 from quorune.semantics import SemanticRegistry
 from tests.common import resolve_pinned_card_db
-from session_fixture_support import build_registered_direct_engine, place_card_instance
+from session_fixture_support import build_registered_direct_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 _ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -134,13 +135,20 @@ def _put_card(
     rec = engine.card_db.lookup(card_name)
     slug = card_name.lower().replace(" ", "-").replace(":", "").replace(",", "")
     oid = f"{owner}-{zone}-{slug}-{suffix}"
-    return place_card_instance(
-        engine, object_id=oid, ref=oid, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=owner, controller=controller, zone=zone, zone_change_counter=1,
-        counters=dict(counters or {}),
-        entered_turn=engine.state.turn_sequence if zone == "battlefield" else None,
-        zone_owner_mode="bf_controller", zone_storage="setdefault",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=oid,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        zone_change_counter=1,
+        counters=counters,
+        entered_battlefield_turn_sequence=engine.state.turn_sequence if zone == "battlefield" else None,
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 def _resolve_top_stack_rad_trigger(engine: CommanderEngine) -> None:

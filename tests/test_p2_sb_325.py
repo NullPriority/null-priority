@@ -24,7 +24,7 @@ from quorune.semantic_runtime.damage_removal_flames_homing_runtime import (
     bind_p2_b7_25_effect,
 )
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state as _make_basic_state
 from fake_runtime_support import FakeLogsSink
 
@@ -71,10 +71,17 @@ def _add_card(
         annotations["toughness"] = toughness
     if extra_annotations:
         annotations.update(extra_annotations)
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=annotations,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=annotations,
     )
+    return place_zone_card(state, card, seat=card.owner)
 
 
 def _make_stack_item(

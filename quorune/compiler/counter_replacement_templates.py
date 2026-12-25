@@ -161,7 +161,8 @@ def static_counter_quantity_replacement_handler(
             return ("static-self-counter-plus-one-v2",
                     {**descriptor, ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD: True}, _CAPABILITY)
     if "on another creature you control" in normalized:
-        from _quorune_rules_native import native_other_controlled_creature_counter_increment
+        from ..native_rules import native
+        native_other_controlled_creature_counter_increment = native.native_other_controlled_creature_counter_increment
         from ..semantic_runtime.counter_replacements import EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD
 
         if native_other_controlled_creature_counter_increment(text):

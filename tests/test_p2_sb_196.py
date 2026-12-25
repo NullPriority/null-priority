@@ -50,7 +50,7 @@ from quorune.semantic_runtime.static_control_helicarrier_mister_runtime import (
     legal_creatures_with_counters,
     pay_teamwork_cost,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_history_state
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -123,12 +123,20 @@ def _add_card(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
-        owner=owner, controller=ctrl, annotations=dict(annotations or {}), tapped=tapped,
-        counters=counters, zone_owner_mode='bf_controller', zone_storage='zones_strict',
-        copy_counters_direct=True, set_tapped_after=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=dict(annotations or {}),
     )
+    if counters is not None:
+        card.counters = dict(counters)
+    card.tapped = tapped
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), strict=True)
 
 
 class TestP2Sb196(unittest.TestCase):

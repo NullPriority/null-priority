@@ -1,5 +1,6 @@
 """Quote one optional life payment from distinct committed combat-damaged opponents."""
-from _quorune_rules_native import native_distinct_damaged_opponents
+from ..native_rules import native
+native_distinct_damaged_opponents = native.native_distinct_damaged_opponents
 from .dependency_validators import require_native_closed_turn_result
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..damage_turn_history import COMBAT_DAMAGE_HISTORY_MARKER

@@ -1,5 +1,6 @@
 """Exact Sphinx declaration and its linked simultaneous Mill result."""
-from _quorune_rules_native import native_sphinx_attack_trigger
+from ..native_rules import native
+native_sphinx_attack_trigger = native.native_sphinx_attack_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.sphinx_attack_mill_cast import DEPENDENCIES,MECHANIC,batch_condition,effect
 from .gated_node import build_gated_triggered_node

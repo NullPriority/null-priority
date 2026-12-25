@@ -163,7 +163,8 @@ def departure_counter_copy_context(host, event, context, occurrence):
     if copy_counters:
         context.update({DEPARTURE_COUNTERS: dict(snapshot), DEPARTURE_HAS_COUNTERS: bool(snapshot)})
     if count_plus:
-        from _quorune_rules_native import native_departure_plus_counter_count
+        from ..native_rules import native
+        native_departure_plus_counter_count = native.native_departure_plus_counter_count
 
         context[DEPARTURE_PLUS_COUNT] = native_departure_plus_counter_count(dict(snapshot))
     return context

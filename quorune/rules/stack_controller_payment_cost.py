@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any, Mapping
-from _quorune_rules_native import native_event_target_price, native_protected_target_stack, native_validate_event_target_price
+from ..native_rules import native
+native_event_target_price = native.native_event_target_price
+native_protected_target_stack = native.native_protected_target_stack
+native_validate_event_target_price = native.native_validate_event_target_price
 
 from ..characteristic_fragments import (
     CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,

@@ -1,9 +1,16 @@
 """One chosen player's actual current-turn life change, repeated at resolution."""
-from _quorune_rules_native import native_turn_life_repeat_mode,native_player_turn_life_sum
-from _quorune_rules_native import (native_port_c10_life_target,native_port_c10_life_effect,
-    native_port_c10_life_node,native_port_c10_life_parent,native_port_c10_life_rows,
-    native_port_c10_life_selection,native_port_c10_life_history_current,native_port_c10_life_resolved,
-    native_port_c10_life_template)
+from ..native_rules import native
+native_turn_life_repeat_mode = native.native_turn_life_repeat_mode
+native_player_turn_life_sum = native.native_player_turn_life_sum
+native_port_c10_life_target = native.native_port_c10_life_target
+native_port_c10_life_effect = native.native_port_c10_life_effect
+native_port_c10_life_node = native.native_port_c10_life_node
+native_port_c10_life_parent = native.native_port_c10_life_parent
+native_port_c10_life_rows = native.native_port_c10_life_rows
+native_port_c10_life_selection = native.native_port_c10_life_selection
+native_port_c10_life_history_current = native.native_port_c10_life_history_current
+native_port_c10_life_resolved = native.native_port_c10_life_resolved
+native_port_c10_life_template = native.native_port_c10_life_template
 from ..turn_history import current_turn_history_events
 from .rdup_5_common import is_closed_typed_program
 

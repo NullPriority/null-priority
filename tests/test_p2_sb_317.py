@@ -26,7 +26,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import make_gamestate, place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, make_gamestate, place_zone_card
 
 ROOKIE_MISTAKE_OID = "e51680d1-3e6c-4d1b-9705-36f73d7328cf"
 IRONSCALE_HYDRA_OID = "cef72b9b-91b1-47ff-ab6e-91d3c548e98b"
@@ -53,8 +53,7 @@ def _make_state(
     for zone_name, entries in (("battlefield", battlefield_cards), ("stack", stack_cards)):
         for oid, ref, oracle_id, controller in entries:
             rec = card_db.by_oracle_id(oracle_id)
-            place_state_card(
-                state,
+            card = _build_card_instance(
                 object_id=oid,
                 ref=ref,
                 oracle_id=oracle_id,
@@ -62,9 +61,8 @@ def _make_state(
                 zone=zone_name,
                 owner=controller,
                 controller=controller,
-                zone_owner_mode="controller",
-                zone_storage="zones_strict",
             )
+            place_zone_card(state, card, seat=card.controller, strict=True)
     return state, SimpleNamespace(state=state, card_db=card_db)
 
 

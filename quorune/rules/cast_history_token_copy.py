@@ -30,7 +30,8 @@ def effect():
 def template(text):
     if "the number of instant and sorcery spells" not in text.casefold():
         return None
-    from _quorune_rules_native import native_cast_history_token_copy_text
+    from ..native_rules import native
+    native_cast_history_token_copy_text = native.native_cast_history_token_copy_text
 
     if not native_cast_history_token_copy_text(text):
         return None
@@ -68,7 +69,8 @@ def runtime_dependencies(program):
 
 
 def resolve(host, value, item):
-    from _quorune_rules_native import native_controller_instant_sorcery_cast_count
+    from ..native_rules import native
+    native_controller_instant_sorcery_cast_count = native.native_controller_instant_sorcery_cast_count
 
     if (FrozenMap(value) != FrozenMap(_AMOUNT) or type(value.get("schema_version")) is not int
             or item.kind not in {"triggered_ability", "triggered_ability_copy"}

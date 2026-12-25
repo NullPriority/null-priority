@@ -683,7 +683,8 @@ def self_spell_cost_reduction_handler(
 ) -> CastCostModifierTemplate | None:
     """Lower one source-pinned reduction for the spell carrying this line."""
 
-    from _quorune_rules_native import native_graveyard_type_cost_clause
+    from ..native_rules import native
+    native_graveyard_type_cost_clause = native.native_graveyard_type_cost_clause
 
     normalized = _without_ability_word(text)
     normalized = native_graveyard_type_cost_clause(normalized) or normalized

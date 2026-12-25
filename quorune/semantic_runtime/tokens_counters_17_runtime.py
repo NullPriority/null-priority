@@ -20,7 +20,7 @@ from ..entity_models import CardInstance, StackItem
 from .semantic_runtime_helpers_04 import shared_current_resolving_item as _current_resolving_item
 from .semantic_runtime_helpers_05 import shared_source_identity_for_item
 from .semantic_runtime_helpers_06 import shared_effective_card_mana_value
-from .semantic_runtime_helpers_08 import shared_log_event_minimal
+from .event_logging import log_sink_state_event
 from .semantic_runtime_helpers_10 import shared_find_card_by_ref
 
 
@@ -643,15 +643,13 @@ def _emit_event(
     summary: str,
     details: dict[str, Any],
 ) -> None:
-    shared_log_event_minimal(
+    log_sink_state_event(
         sink,
         actor,
         code,
         summary,
         details,
-        require_events_list=True,
         cast_turn_sequence=True,
-        use_sink_state=True,
         increment_event_sequence=True,
         default_turn_sequence=1,
     )

@@ -1,6 +1,7 @@
 """Closed native unique-name enchantment copy and committed Aura results."""
 
-from _quorune_rules_native import UniqueEnchantmentCopy
+from ..native_rules import native
+UniqueEnchantmentCopy = native.UniqueEnchantmentCopy
 
 
 MARKER = "committed_aura_copy_untap_scry"

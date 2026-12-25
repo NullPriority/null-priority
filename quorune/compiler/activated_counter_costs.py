@@ -127,7 +127,8 @@ def fixed_selected_counter_activation(ability):
             or ability.source_counter_removal_cost is not None or ability.choices
             or len(ability.uncompiled_costs) != 1):
         return ability
-    from _quorune_rules_native import ActivationPriceCompiler
+    from ..native_rules import native
+    ActivationPriceCompiler = native.ActivationPriceCompiler
 
     clause = ' '.join(ability.uncompiled_costs[0].strip(' .').split())
     card_type = "creature"

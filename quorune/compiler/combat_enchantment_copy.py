@@ -1,5 +1,6 @@
 """Exact combat-damage optional copy with result-use limit."""
-from _quorune_rules_native import native_combat_enchantment_copy_trigger
+from ..native_rules import native
+native_combat_enchantment_copy_trigger = native.native_combat_enchantment_copy_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.source_references import SourceReferenceSpec
 from ..rules.combat_enchantment_copy import DEPENDENCIES, EVENT, LIMIT_VERSION, OPTIONAL_RESULT_LIMIT_KIND, TEMPLATE, condition, effect

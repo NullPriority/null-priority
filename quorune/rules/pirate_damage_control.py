@@ -1,8 +1,15 @@
 """Target a current nonland controller using sealed distinct Pirate damage sources."""
-from _quorune_rules_native import native_pirate_damage_control_text,native_distinct_pirates_damaged_player
-from _quorune_rules_native import (native_port_c10_pirate_schema,native_port_c10_pirate_effect,
-    native_port_c10_pirate_node,native_port_c10_pirate_parent,native_port_c10_pirate_target,native_port_c10_pirate_rows,
-    native_port_c10_pirate_template,native_port_c10_pirate_qualifies)
+from ..native_rules import native
+native_pirate_damage_control_text = native.native_pirate_damage_control_text
+native_distinct_pirates_damaged_player = native.native_distinct_pirates_damaged_player
+native_port_c10_pirate_schema = native.native_port_c10_pirate_schema
+native_port_c10_pirate_effect = native.native_port_c10_pirate_effect
+native_port_c10_pirate_node = native.native_port_c10_pirate_node
+native_port_c10_pirate_parent = native.native_port_c10_pirate_parent
+native_port_c10_pirate_target = native.native_port_c10_pirate_target
+native_port_c10_pirate_rows = native.native_port_c10_pirate_rows
+native_port_c10_pirate_template = native.native_port_c10_pirate_template
+native_port_c10_pirate_qualifies = native.native_port_c10_pirate_qualifies
 from ..damage_turn_history import COMBAT_DAMAGE_HISTORY_MARKER
 from ..turn_history import current_turn_history_events
 

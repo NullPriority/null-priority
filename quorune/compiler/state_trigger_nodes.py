@@ -61,7 +61,8 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
     material = material_line.casefold()
     state_result = None
     if material.startswith("when ") and ("charge counters" in material or "incarnation counters" in material):
-        from _quorune_rules_native import OutcomeTemplates
+        from ..native_rules import native
+        OutcomeTemplates = native.OutcomeTemplates
 
         state_result = OutcomeTemplates.source_counter_state_result(material_line, type_line)
     if (material == "when there are four or more page counters on this artifact, exile it. if you do, you gain 4 life."

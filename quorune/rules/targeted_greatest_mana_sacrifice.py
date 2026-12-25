@@ -1,6 +1,8 @@
 """One affected opponent chooses their highest-mana creature or planeswalker."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_greatest_mana_eligible, native_targeted_greatest_mana_sacrifice_body
+from ..native_rules import native
+native_greatest_mana_eligible = native.native_greatest_mana_eligible
+native_targeted_greatest_mana_sacrifice_body = native.native_targeted_greatest_mana_sacrifice_body
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..power_sacrifice_model import (
     GREATEST_POWER_SACRIFICE_FIELD, TARGETED_GREATEST_MANA_VERSION as VERSION,

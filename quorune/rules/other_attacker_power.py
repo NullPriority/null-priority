@@ -1,5 +1,7 @@
 """A source attack with an optional, resolution-locked power bonus."""
-from _quorune_rules_native import native_other_attacker_power_body, native_other_attacker_power_snapshot
+from ..native_rules import native
+native_other_attacker_power_body = native.native_other_attacker_power_body
+native_other_attacker_power_snapshot = native.native_other_attacker_power_snapshot
 from .scope_store_common import resolving_stack_item
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
@@ -92,7 +94,8 @@ def resolve(host, effect, actor):
     if program is None or not host.semantic_program_is_current_trusted(program) or not dependencies(program):
         raise ValueError("Missing original trusted source attack")
     if DIRECT in raw:
-        from _quorune_rules_native import native_contract_attacks_opponent
+        from ..native_rules import native
+        native_contract_attacks_opponent = native.native_contract_attacks_opponent
         from .other_attacker_token_modes import _other_attacking_creatures
 
         from ..attack_transition_model import AttackTransitionEvent

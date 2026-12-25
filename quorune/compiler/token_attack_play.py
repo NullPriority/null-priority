@@ -1,5 +1,6 @@
 """Lower an exact player-grouped declared-token attack into its linked exile."""
-from _quorune_rules_native import native_token_attack_exile_trigger
+from ..native_rules import native
+native_token_attack_exile_trigger = native.native_token_attack_exile_trigger
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.token_attack_play import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node

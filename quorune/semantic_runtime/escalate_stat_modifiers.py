@@ -16,7 +16,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.p2_common import non_empty_str
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
-from .semantic_runtime_helpers_08 import shared_emit_event_with_fallback
+from .event_logging import emit_event_with_fallback
 from .semantic_runtime_helpers_10 import shared_ensure_stats_list
 from .semantic_runtime_helpers_09 import (
     shared_lookup_card_record,
@@ -389,7 +389,7 @@ def cleanup_escalate_stat_modifiers(state: Any, *, turn_sequence: int | None = N
 
 
 def _emit_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    shared_emit_event_with_fallback(sink, actor, code, summary, details, full_event=True)
+    emit_event_with_fallback(sink, actor, code, summary, details, full_event=True)
 
 
 # ---------------------------------------------------------------------------

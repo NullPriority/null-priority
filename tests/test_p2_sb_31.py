@@ -79,7 +79,8 @@ from quorune.semantic_runtime.draw_library_reverse_river_runtime import (
 )
 from quorune.session import CommanderSession
 from quorune.stack_resolution import complete_stack_resolution
-from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck, place_card_instance
+from session_fixture_support import build_registered_semantics, create_seeded_engine, make_deck
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from engine_advance_support import set_phase_step
 
 _TARGET_ORACLE_IDS = (
@@ -140,11 +141,17 @@ def _spawn_card(
     zone: str = "battlefield",
 ) -> CardInstance:
     rec = db.lookup(name)
-    return place_card_instance(
-        engine, object_id=f"obj:{engine._next_ref('C')}", ref=engine._next_ref("C"),
-        oracle_id=rec.oracle_id, printed_name=rec.name, owner=owner, controller=controller,
-        zone=zone, zone_owner_mode="private_owner", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj:{engine._next_ref('C')}",
+        ref=engine._next_ref("C"),
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "private_owner"), strict=True)
 
 
 def _push_spell(

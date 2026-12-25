@@ -30,7 +30,8 @@ def enchanted_departure_return_binding(material_line):
     from .fixed_public_event_trigger_bindings import _spec
 
     if material_line.casefold().startswith("whenever a creature with a coin counter"):
-        from _quorune_rules_native import native_coin_creature_departure_return
+        from ..native_rules import native
+        native_coin_creature_departure_return = native.native_coin_creature_departure_return
         from .qualified_zone_event_bindings import QUALIFIED_ZONE_VARIANT
 
         if native_coin_creature_departure_return(" ".join(material_line.split())):

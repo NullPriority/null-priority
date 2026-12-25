@@ -28,7 +28,8 @@ def random_graveyard_exile_cast_template(text):
 
 def random_graveyard_return_template(text):
     if text.casefold().startswith("choose a card at random"):
-        from _quorune_rules_native import GraveyardReturnChoiceCompiler
+        from ..native_rules import native
+        GraveyardReturnChoiceCompiler = native.GraveyardReturnChoiceCompiler
 
         if GraveyardReturnChoiceCompiler.random_creature_branch_text(text):
             return ("random-own-graveyard-creature-branch-v1", (random_creature_branch_instruction(),), None, (MECHANIC,))

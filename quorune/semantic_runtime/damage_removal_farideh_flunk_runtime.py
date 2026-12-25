@@ -133,7 +133,7 @@ def _active_seats_in_apnap(state: Any, active_seat: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-from .semantic_runtime_helpers_01 import shared_apply_damage_to_planeswalker_4ef69fda as _apply_damage_to_planeswalker
+from ..counter_state import remove_planeswalker_loyalty_unprevented as _apply_damage_to_planeswalker
 
 
 def _roll_d20(sink: Any, *, source_ref: str, controller: str) -> int:

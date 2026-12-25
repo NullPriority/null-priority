@@ -1,9 +1,15 @@
 """Typed command-or-battlefield Eminence discounts and their shared host read."""
 from dataclasses import dataclass
 
-from _quorune_rules_native import native_eminence_other_subtype_applies, native_eminence_subtype_descriptor
-from _quorune_rules_native import (native_port_c10_eminence_metadata,native_port_c10_eminence_descriptor,
-    native_port_c10_eminence_parent,native_port_c10_eminence_header,native_port_c10_eminence_source)
+from ..native_rules import native
+native_eminence_other_subtype_applies = native.native_eminence_other_subtype_applies
+native_eminence_subtype_descriptor = native.native_eminence_subtype_descriptor
+from ..native_rules import native
+native_port_c10_eminence_metadata = native.native_port_c10_eminence_metadata
+native_port_c10_eminence_descriptor = native.native_port_c10_eminence_descriptor
+native_port_c10_eminence_parent = native.native_port_c10_eminence_parent
+native_port_c10_eminence_header = native.native_port_c10_eminence_header
+native_port_c10_eminence_source = native.native_port_c10_eminence_source
 
 from ..ability_fragments import StaticComponentSpec
 from ..cast_cost_modifiers import CastCostAffectedController, PublicCastCostModifierSpec

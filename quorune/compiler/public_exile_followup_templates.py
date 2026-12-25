@@ -108,7 +108,8 @@ def _exile_land_search_compensation(text):
 
 
 def public_exile_followup_template(text: str, *, compile_literal):
-    from _quorune_rules_native import DestructionCompiler
+    from ..native_rules import native
+    DestructionCompiler = native.DestructionCompiler
 
     if DestructionCompiler.committed_creature_exile_incubate_text(text):
         from ..public_zone_moves import PublicZoneDestination, PublicZoneOrigin

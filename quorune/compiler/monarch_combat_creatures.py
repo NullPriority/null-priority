@@ -1,5 +1,6 @@
 """Compile the exact monarch grouped combat tap-and-stun result."""
-from _quorune_rules_native import native_monarch_combat_creatures_trigger
+from ..native_rules import native
+native_monarch_combat_creatures_trigger = native.native_monarch_combat_creatures_trigger
 from ..rules.monarch_combat_creatures import DEPENDENCIES,EVENT,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

@@ -1,7 +1,9 @@
 """Narset's optional discard creates its own mana-value damage trigger."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_narset_minus,native_narset_discard_damage
+from ..native_rules import native
+native_narset_minus = native.native_narset_minus
+native_narset_discard_damage = native.native_narset_discard_damage
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, freeze_value
 from .rdup_5_common import decode_closed_intent

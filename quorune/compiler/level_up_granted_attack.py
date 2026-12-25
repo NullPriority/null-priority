@@ -1,5 +1,6 @@
 """Lower the exact Aura-granted attack result through the attached ability owner."""
-from _quorune_rules_native import native_level_up_granted_attack
+from ..native_rules import native
+native_level_up_granted_attack = native.native_level_up_granted_attack
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.level_up_granted_attack import (
     DEPENDENCIES, MECHANIC, TEMPLATE, condition, effects,
@@ -12,7 +13,8 @@ def level_up_granted_attack_node(*,node_id,line,material_line,span,card_name,cap
     material = " ".join(material_line.split())
     quest = False
     if material.casefold().startswith("whenever a creature you control deals combat damage to a player"):
-        from _quorune_rules_native import native_combat_quest_draw
+        from ..native_rules import native
+        native_combat_quest_draw = native.native_combat_quest_draw
 
         quest = native_combat_quest_draw(material)
     if quest:

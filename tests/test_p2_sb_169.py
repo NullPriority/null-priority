@@ -40,7 +40,7 @@ from quorune.semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_opponents,
     legal_own_nonland_targets,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from session_fixture_support import create_seeded_engine
 
 
@@ -73,8 +73,7 @@ def _place_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -83,10 +82,8 @@ def _place_card(
         owner=owner,
         controller=controller or owner,
         annotations=annotations,
-        zone_owner_mode="owner",
-        zone_storage="zones_setdefault",
-        dedup_zone=True,
     )
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 class TestP2Sb169WireAndRegistration(unittest.TestCase):

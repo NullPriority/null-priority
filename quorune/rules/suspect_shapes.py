@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from _quorune_rules_native import native_harness_price_kind
+from ..native_rules import native
+native_harness_price_kind = native.native_harness_price_kind
 
 from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..suspect_model import SUSPECT_CAPABILITY, SUSPECT_MECHANIC, SUSPECT_OPERATION

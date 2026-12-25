@@ -34,7 +34,7 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
 from runtime_assertion_support import make_basic_state
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 OID_AETHER_GUST = "ecf1e378-d6bc-4ee0-800e-eb8a955d781f"
 OID_MASTERMINDS = "6aec5b1f-cea6-4ec3-9759-e4544da8c52b"
@@ -66,8 +66,7 @@ def _add_card(
     controller: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -76,9 +75,8 @@ def _add_card(
         owner=owner,
         controller=controller,
         is_token=is_token,
-        zone_owner_mode="controller" if zone in {"battlefield", "stack"} else "owner",
-        zone_storage="zones_setdefault",
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'controller' if zone in {'battlefield', 'stack'} else 'owner'))
 
 
 def _make_host(state: GameState, card_db: CardDatabase) -> SimpleNamespace:

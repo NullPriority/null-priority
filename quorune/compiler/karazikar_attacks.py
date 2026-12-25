@@ -1,5 +1,6 @@
 """Compile distinct direct-player attack occurrences into original roles."""
-from _quorune_rules_native import native_karazikar_attack_clause
+from ..native_rules import native
+native_karazikar_attack_clause = native.native_karazikar_attack_clause
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
 from ..rules.karazikar_attacks import FIRST_DEPS,SECOND_DEPS,FIRST_TEMPLATE,SECOND_TEMPLATE,first_condition,second_condition,first_effects,second_effects,first_target
 from .gated_node import build_gated_triggered_node

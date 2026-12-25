@@ -1,5 +1,6 @@
 """Compile the exact postcombat life-loss private selection."""
-from _quorune_rules_native import native_florian_look_trigger
+from ..native_rules import native
+native_florian_look_trigger = native.native_florian_look_trigger
 from ..rules.florian_top_selection import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

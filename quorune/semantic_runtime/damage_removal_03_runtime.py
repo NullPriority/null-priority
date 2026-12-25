@@ -33,9 +33,7 @@ from .semantic_runtime_helpers_03 import shared_is_land_card_8c729111 as _is_lan
 from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_06 import shared_card_mana_value_lookup
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_08 import (
-    shared_next_token_object_id_from_len,
-)
+from ..token_creation_identity import next_token_object_id_from_len
 from .semantic_runtime_helpers_09 import (
     shared_is_battlefield_creature,
     shared_opponent_seats_query,
@@ -418,7 +416,7 @@ def _execute_awaken_sky_tyrant(
         return controller, details
 
     # "If you do, create a 5/5 red Dragon creature token with flying."
-    token_oid = shared_next_token_object_id_from_len(state, "sky_tyrant_dragon")
+    token_oid = next_token_object_id_from_len(state, "sky_tyrant_dragon")
     token_ref = f"token:{token_oid}"
     token = CardInstance(
         object_id=token_oid,

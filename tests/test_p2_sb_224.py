@@ -29,7 +29,7 @@ from quorune.semantic_runtime.damage_removal_08_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import StateRevisionEventSink
 
@@ -59,12 +59,18 @@ def _add_card(
     marked_damage: int = 0,
 ) -> CardInstance:
     ctrl = controller or owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl,
-        annotations=dict(annotations) if annotations else {}, marked_damage=marked_damage,
-        zone_owner_mode='bf_controller', str_object_id=True,
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=dict(annotations) if annotations else {},
+        marked_damage=marked_damage,
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"))
 
 
 class TestP2Sb224(unittest.TestCase):

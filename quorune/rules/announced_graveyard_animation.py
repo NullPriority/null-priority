@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from _quorune_rules_native import AnnouncedGraveyardAnimation
+from ..native_rules import native
+AnnouncedGraveyardAnimation = native.AnnouncedGraveyardAnimation
 
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
 

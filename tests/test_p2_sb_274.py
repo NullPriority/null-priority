@@ -41,7 +41,7 @@ from quorune.semantic_runtime.damage_removal_lay_volcanic_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -89,11 +89,20 @@ def _add_card(
         ann["type_line"] = type_line
     if mana_value is not None:
         ann["mana_value"] = mana_value
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann, marked_damage=marked_damage,
-        counters=counters, zone_owner_mode='private_owner', copy_counters_direct=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
+        marked_damage=marked_damage,
     )
+    if counters is not None:
+        card.counters = dict(counters)
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'private_owner'))
 
 
 def _make_stack_item(ref: str, controller: str, op: str, label: str) -> StackItem:

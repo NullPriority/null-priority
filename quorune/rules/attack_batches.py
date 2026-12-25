@@ -644,7 +644,8 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
             and recipient.logical_object_id == source.logical_object_id
         )
     if field == FIRST_COMBAT_PHASE_FIELD:
-        from _quorune_rules_native import native_first_equipped_combat_condition_closed
+        from ..native_rules import native
+        native_first_equipped_combat_condition_closed = native.native_first_equipped_combat_condition_closed
 
         if not native_first_equipped_combat_condition_closed(thaw_value(condition), True):
             raise ValueError("First-combat Equipment requires the exact combat ordinal condition")

@@ -1,7 +1,11 @@
 """Reveal through the first Shrine, optionally enter it, then shuffle."""
-from _quorune_rules_native import (native_reveal_shrine_entry_shuffle_text, c10_shrine_reveal_effect,
-    c10_shrine_reveal_template, c10_single_effect_node_dependencies, c10_shrine_reveal_program_required,
-    c10_shrine_reveal_carrier_valid)
+from ..native_rules import native
+native_reveal_shrine_entry_shuffle_text = native.native_reveal_shrine_entry_shuffle_text
+c10_shrine_reveal_effect = native.c10_shrine_reveal_effect
+c10_shrine_reveal_template = native.c10_shrine_reveal_template
+c10_single_effect_node_dependencies = native.c10_single_effect_node_dependencies
+c10_shrine_reveal_program_required = native.c10_shrine_reveal_program_required
+c10_shrine_reveal_carrier_valid = native.c10_shrine_reveal_carrier_valid
 from ..replacement.immutable import FrozenMap
 CAPABILITY='library.reveal_until.optional_shrine_entry_shuffle'
 MECHANIC='reveal-until-shrine-optional-entry-shuffle'

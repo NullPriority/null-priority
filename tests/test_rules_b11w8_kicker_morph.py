@@ -67,20 +67,26 @@ from quorune.rules.paired_kicker_triggers import (
 )
 from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
 from quorune.trigger_discovery import semantic_event_matches
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _add_card(engine, record, *, seat: str, zone: str, ref: str) -> CardInstance:
     timestamp = max(engine.state.timestamp_sequence, engine.state.event_sequence) + 1
     engine.state.timestamp_sequence = timestamp
-    return place_state_card(
-        engine.state, object_id=f'b11w8:{ref}', ref=ref, oracle_id=record.oracle_id,
-        printed_name=record.name, zone=zone, owner=seat, controller=seat, zone_timestamp=timestamp,
+    card = _build_card_instance(
+        object_id=f'b11w8:{ref}',
+        ref=ref,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        zone=zone,
+        owner=seat,
+        controller=seat,
+        zone_timestamp=timestamp,
         acquired_control_turn_count=-1,
         known_to=[seat] if zone in {'hand', 'library'} else list(engine.seats),
         revealed_to=[] if zone in {'hand', 'library'} else list(engine.seats),
-        zone_storage='zones_strict',
     )
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True)
 
 
 class RulesB11w8Kicker70233fTests(unittest.TestCase):

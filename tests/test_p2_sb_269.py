@@ -38,7 +38,7 @@ from quorune.semantic_runtime.tokens_counters_12_runtime import (
     should_trigger_fairgrounds_trumpeter,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -67,12 +67,18 @@ def _add_card(
     annotations: dict | None = None,
     tapped: bool = False,
 ) -> CardInstance:
-    return place_state_card(
-        state, object_id=object_id, ref=f'ref:{object_id}', oracle_id=oracle_id,
-        printed_name=printed_name, zone=zone, owner=controller, controller=controller,
-        annotations=dict(annotations or {}), tapped=tapped, zone_owner_mode='controller',
-        zone_storage='zones_if_present',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f'ref:{object_id}',
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=controller,
+        controller=controller,
+        annotations=dict(annotations or {}),
+        tapped=tapped,
     )
+    return place_zone_card(state, card, seat=card.controller, if_present=True)
 
 
 class TestP2Sb269(unittest.TestCase):

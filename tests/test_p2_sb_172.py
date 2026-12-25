@@ -30,7 +30,7 @@ from quorune.semantic_runtime.tokens_counters_07_runtime import (
     bind_p2_b4_52_effect,
 )
 from session_fixture_support import create_deck_spec_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_52.json"
@@ -68,11 +68,17 @@ def _add_card(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        engine.state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller or owner, annotations=dict(annotations or {}),
-        dedup_zone=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        annotations=dict(annotations or {}),
     )
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 def _ctx(engine: CommanderEngine, actor: str = "p1") -> SimpleNamespace:

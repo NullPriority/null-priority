@@ -1,7 +1,8 @@
 """Announced mana-value template adapters for the existing compiler callbacks."""
 from __future__ import annotations
 
-from _quorune_rules_native import AnnouncedManaValueTargetCompiler
+from ..native_rules import native
+AnnouncedManaValueTargetCompiler = native.AnnouncedManaValueTargetCompiler
 
 
 def prepare_announced_target_spell_rows(rows, mana_cost):

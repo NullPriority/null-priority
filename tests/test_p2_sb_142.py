@@ -38,7 +38,8 @@ from quorune.semantic_runtime.combat_triggers_revival_ruxa_runtime import (
     ruxa_pt_bonus_for_creature,
     strip_reminder_text,
 )
-from session_fixture_support import create_deck_spec_engine, place_card_instance
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 
 
 class _DummyContext:
@@ -77,11 +78,18 @@ def _add_card(
     ann = {"type_line": type_line, "oracle_text": oracle_text, "keywords": list(keywords)}
     if extra_annotations:
         ann.update(extra_annotations)
-    return place_card_instance(
-        engine, object_id=str(object_id), ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        owner=owner, controller=controller, zone=zone, annotations=ann,
-        zone_owner_mode="gy_hand_lib_owner", zone_storage="non_stack", dedup_zone=True,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=str(object_id),
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        owner=owner,
+        controller=controller,
+        zone=zone,
+        annotations=ann,
     )
+    return place_zone_card(target, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "glh_owner"), strict=True, skip_stack=True, dedup=True)
 
 
 class TestP2Sb142(unittest.TestCase):

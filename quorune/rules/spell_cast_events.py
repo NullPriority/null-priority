@@ -600,7 +600,8 @@ def _uses_cast_condition_field(value, field) -> bool:
 
 def controlled_cast_shortfall(context, controller):
     """Read only a closed, normalized occurrence, including the announced X."""
-    from _quorune_rules_native import controlled_cast_shortfall_native
+    from ..native_rules import native
+    controlled_cast_shortfall_native = native.controlled_cast_shortfall_native
 
     return controlled_cast_shortfall_native(SpellCastEvent.from_context(context), controller)
 

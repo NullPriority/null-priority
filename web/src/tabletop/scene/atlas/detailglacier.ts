@@ -1,7 +1,7 @@
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, Vector3 } from "three";
 import { Sculpt, enamel, brass, shine, tau, sides, type Paint } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 // Each layer follows the same broken outline. Keep sharp faces at the
 // faults and a narrow rolled rim of snow above the blue compression bands.

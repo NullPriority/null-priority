@@ -1,5 +1,6 @@
 """Compile exact discard/paid copy event without conflating its parent card."""
-from _quorune_rules_native import native_discard_creature_paid_zombie
+from ..native_rules import native
+native_discard_creature_paid_zombie = native.native_discard_creature_paid_zombie
 from ..rules.discarded_creature_zombie_copy import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

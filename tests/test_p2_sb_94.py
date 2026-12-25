@@ -53,7 +53,8 @@ from quorune.semantic_runtime.static_control_10_runtime import (
     legal_necron_overlord_artifact_candidates,
     nexos_is_active_for_controller,
 )
-from session_fixture_support import create_deck_spec_engine, place_card_instance
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_34.json"
@@ -84,14 +85,20 @@ def _put_on_battlefield(
     tapped: bool = False,
     summoning_sick: bool = False,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=object_id, ref=f"ref:{object_id}",
-        oracle_id=oracle_id or f"oracle:{name.lower().replace(' ', '-')}", printed_name=name,
-        owner=seat, controller=seat, zone="battlefield", tapped=tapped,
-        entered_turn=int(getattr(engine.state, "turn_sequence", 1) or 1) if summoning_sick else 0,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f"ref:{object_id}",
+        oracle_id=oracle_id or f"oracle:{name.lower().replace(' ', '-')}",
+        printed_name=name,
+        owner=seat,
+        controller=seat,
+        zone="battlefield",
+        tapped=tapped,
+        entered_battlefield_turn_sequence=int(getattr(engine.state, "turn_sequence", 1) or 1) if summoning_sick else 0,
         annotations={"type_line": type_line, **({"summoning_sick": True} if summoning_sick else {})},
-        zone_owner_mode="owner", zone_storage="strict",
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 class P2Sb94WireAndRegistryTests(unittest.TestCase):

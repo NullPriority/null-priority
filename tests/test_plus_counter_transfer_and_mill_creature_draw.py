@@ -57,7 +57,7 @@ from scripts.build_test_database import build_fixture_database
 from stack_item_support import make_stack_item
 from runtime_assertion_support import make_basic_state
 from stub_state_support import MappingFixtureHost as _FakeHost
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_attr_zone_card, seat_for_zone
 
 _RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
 _RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
@@ -96,8 +96,7 @@ def _add_card(
     phased_out: bool = False,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    card = place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=ref,
         ref=ref,
         oracle_id=f"oid-{ref}",
@@ -106,11 +105,10 @@ def _add_card(
         controller=owner if controller is None else controller,
         zone=zone,
         phased_out=phased_out,
-        counters=dict(counters or {}),
+        counters=counters or {},
         annotations={"type_line": type_line},
-        zone_owner_mode="bf_controller",
-        zone_storage="zones_get_list",
     )
+    place_attr_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), use_zones_get=True)
     if hasattr(state, "oracle_cache") and isinstance(state.oracle_cache, dict):
         state.oracle_cache[ref] = {"name": name, "type_line": type_line}
     return card

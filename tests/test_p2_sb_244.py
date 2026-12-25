@@ -22,7 +22,7 @@ import pathlib
 import unittest
 
 from quorune.model import CardInstance, GameState, StackItem
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.damage_removal_dragon_pigment_runtime import (
@@ -89,8 +89,7 @@ def _add_card(
         ann["toughness"] = toughness
     if loyalty is not None:
         ann["loyalty"] = loyalty
-    return place_state_card(
-        state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -100,12 +99,10 @@ def _add_card(
         controller=controller,
         annotations=ann,
         marked_damage=marked_damage,
-        counters=counters,
-        copy_counters_direct=True,
-        zone_owner_mode="bf_controller",
-        zone_storage="zones_setdefault",
-        dedup_zone=True,
     )
+    if counters is not None:
+        card.counters = dict(counters)
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), dedup=True)
 
 
 def _make_stack_item(

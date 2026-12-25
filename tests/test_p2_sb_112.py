@@ -50,7 +50,8 @@ from quorune.semantic_runtime.draw_library_zurzoth_crooked_runtime import (
     bind_p2_b3_52_effect,
     execute_p2_b3_52_intent,
 )
-from session_fixture_support import create_uniform_commander_engine, place_card_instance
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_52.json"
@@ -92,12 +93,18 @@ def _put_card_on_battlefield(
     rec = db.lookup(card_name)
     oid = _next_oid()
     card_ref = ref or f"test-{card_name.lower().replace(' ', '-').replace(',', '')}-{oid}"
-    return place_card_instance(
-        engine, object_id=oid, ref=card_ref, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=owner, controller=owner, zone="battlefield",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=oid,
+        ref=card_ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=owner,
+        zone="battlefield",
         annotations={"type_line": rec.type_line, **(dict(annotations) if annotations else {})},
-        zone_owner_mode="owner", zone_storage="strict",
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _card_by_ref(engine: CommanderEngine, ref: str) -> CardInstance | None:

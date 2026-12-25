@@ -21,7 +21,7 @@ from ..characteristic_evaluation import effective_type_line, type_parts
 from ..entity_models import Event
 from .context import card_has_semantic_capability, SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
-from .semantic_runtime_helpers_10 import shared_host_card_record
+from ..rules.p2_host_helpers import host_card_record
 from .semantic_runtime_helpers_09 import (
     shared_card_mana_cost,
 )
@@ -81,7 +81,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_ffdf602a as _card_by
 
 
 def _card_record(host: Any, card: Any) -> Any | None:
-    return shared_host_card_record(
+    return host_card_record(
         host, card, db_attrs=("db",), lookup_order=(("lookup", "printed_name"),),
         catch_all=False, return_none_on_host_error=True,
     )

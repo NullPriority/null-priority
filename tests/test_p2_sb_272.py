@@ -42,7 +42,7 @@ from quorune.semantic_runtime.tokens_counters_nimble_pippin_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import IndexedStateEventSink
 
@@ -81,11 +81,18 @@ def _add_card(
         ann["power"] = power
     if toughness is not None:
         ann["toughness"] = toughness
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=ann, tapped=tapped,
-        zone_owner_mode='controller', set_tapped_after=True,
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=ann,
     )
+    card.tapped = tapped
+    return place_zone_card(state, card, seat=card.controller)
 
 
 def _make_stack_item(ref: str, controller: str, source_oid: str, op: str) -> StackItem:

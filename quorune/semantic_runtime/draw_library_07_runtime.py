@@ -31,7 +31,7 @@ from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 from .semantic_runtime_helpers_05 import shared_zone_seat_matching_refs
 from .library_shuffle import shuffle_library
 from .zone_move_intent import ZoneMoveRequest, dispatch_zone_move
-from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b3_05_runtime ===

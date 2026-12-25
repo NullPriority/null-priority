@@ -1,5 +1,6 @@
 """Opponent poison qualification over the canonical private library exile owner."""
-from _quorune_rules_native import native_poison_private_exile_owners
+from ..native_rules import native
+native_poison_private_exile_owners = native.native_poison_private_exile_owners
 from ..continuous_effect_state import ResolutionEffectSource
 from ..controller_creature_keyword_absence import is_controller_end_step_schedule
 from ..errors import GameRuleError

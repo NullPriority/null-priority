@@ -26,7 +26,7 @@ from .semantic_runtime_helpers_04 import shared_card_type_line_ann_rec
 from .semantic_runtime_helpers_04 import shared_card_keywords_lower
 from .semantic_runtime_helpers_04 import shared_card_type_parts_lower
 from .semantic_runtime_helpers_05 import shared_card_record_for
-from .semantic_runtime_helpers_10 import shared_active_seat
+from ..rules.p2_host_helpers import active_seat
 from .semantic_runtime_helpers_09 import (
     shared_legal_zone_card_refs,
 )
@@ -107,7 +107,7 @@ from .semantic_runtime_helpers_02 import shared_current_turn_sequence_3606e6e2 a
 
 
 def _active_seat(host_or_query: Any) -> str:
-    return shared_active_seat(host_or_query, resolve_state_fn=_resolve_state, check_current_turn=True, use_players_fallback=True)
+    return active_seat(host_or_query, resolve_state_fn=_resolve_state, check_current_turn=True, use_players_fallback=True)
 
 
 def _apnap_seats(host_or_query: Any, seats: list[str] | tuple[str, ...]) -> tuple[str, ...]:

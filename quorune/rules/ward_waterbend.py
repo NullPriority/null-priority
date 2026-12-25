@@ -1,6 +1,8 @@
 """The original fixed Waterbend Ward cost behind its versioned Ward fragment."""
 from dataclasses import dataclass
-from _quorune_rules_native import native_ward_waterbend_cost, native_ward_waterbend_can_tap
+from ..native_rules import native
+native_ward_waterbend_cost = native.native_ward_waterbend_cost
+native_ward_waterbend_can_tap = native.native_ward_waterbend_can_tap
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value
 from ..waterbend import FixedWaterbendCost

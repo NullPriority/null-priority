@@ -26,9 +26,9 @@ from .semantic_runtime_helpers_01 import (
     shared_game_seed_2e1c8756 as _game_seed,
     shared_is_in_game_player_22edccac as _is_in_game_player,
     shared_log_event_94dfe0c7 as _log_event,
-    shared_remove_from_all_zones_d4d1c28f as _remove_from_all_zones,
     shared_resolve_state_87928090 as _resolve_state,
 )
+from .zone_move_intent import remove_from_all_player_zones as _remove_from_all_zones
 from .semantic_runtime_helpers_02 import (
     shared_card_by_object_id_or_ref_8f7d3371 as _card_by_oid_or_ref,
     shared_card_type_line_e0a3a392 as _card_type_line,

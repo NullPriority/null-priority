@@ -96,7 +96,8 @@ def _current_static_rule_fragment(material_line):
     if legend := static_legend_rule_exemption_handler(material_line):
         return legend, "Legend-rule exemptions require their current static ability and state-based owner"
 
-    from _quorune_rules_native import native_triggered_token_protection_text
+    from ..native_rules import native
+    native_triggered_token_protection_text = native.native_triggered_token_protection_text
 
     if not native_triggered_token_protection_text(material_line):
         return None

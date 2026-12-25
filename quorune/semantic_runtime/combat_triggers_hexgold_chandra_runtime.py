@@ -173,7 +173,7 @@ def noncombat_damage_triggers_pyreling(
 
 
 from .semantic_runtime_helpers_01 import shared_ensure_stats_dict_c290c436 as _ensure_stats_dict
-from .semantic_runtime_helpers_08 import shared_log_event_custom_id
+from .event_logging import log_event_with_id
 
 
 def _log_event(
@@ -183,14 +183,14 @@ def _log_event(
     summary: str,
     details: Mapping[str, Any],
 ) -> None:
-    shared_log_event_custom_id(
+    log_event_with_id(
         sink,
         actor,
         code,
         summary,
         details,
         event_id_mode="code_dash",
-        revision_from_next_id=True,
+        revision_mode="next_id",
         turn_sequence_fn=_current_turn_sequence,
         turn_seq_arg="sink",
         default_phase="main",

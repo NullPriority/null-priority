@@ -42,7 +42,7 @@ from quorune.semantic_runtime.combat_triggers_16_runtime import (
     resolve_maeve_attack_draw_triggers,
 )
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -90,11 +90,17 @@ def _add_card(
     controller: str | None = None,
     annotations: dict[str, Any] | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller or owner, annotations=dict(annotations or {}),
-        zone_owner_mode='bf_controller',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller or owner,
+        annotations=dict(annotations or {}),
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 class TestP2Sb296(unittest.TestCase):

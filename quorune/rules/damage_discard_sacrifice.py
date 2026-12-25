@@ -1,5 +1,6 @@
 """Damage a mixed target, then its player discards and sacrifices in order."""
-from _quorune_rules_native import native_damage_discard_sacrifice_source
+from ..native_rules import native
+native_damage_discard_sacrifice_source = native.native_damage_discard_sacrifice_source
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .dependency_validators import has_prefixed_battlefield_activation

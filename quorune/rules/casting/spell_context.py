@@ -208,7 +208,8 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
 
 
 def cast_locked_program_dependencies(program, *, require_admission=True):
-    from _quorune_rules_native import cast_locked_program_frame_native
+    from ...native_rules import native
+    cast_locked_program_frame_native = native.cast_locked_program_frame_native
 
     from ...card_programs.admission import program_has_declared_complete_source_admission
     from ...cast_event_amounts import cast_locked_node_dependencies
@@ -225,7 +226,9 @@ def cast_locked_program_dependencies(program, *, require_admission=True):
 
 
 def capture_cast_locked_amount(host, program, item, card):
-    from _quorune_rules_native import cast_locked_amount_receipt, check_new_cast_locked_amount_native
+    from ...native_rules import native
+    cast_locked_amount_receipt = native.cast_locked_amount_receipt
+    check_new_cast_locked_amount_native = native.check_new_cast_locked_amount_native
 
     from ...cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD, CAST_LOCKED_TEMPLATE, decode_cast_locked_result
     from ...public_characteristic_aggregates import current_public_characteristic_aggregate
@@ -242,7 +245,9 @@ def capture_cast_locked_amount(host, program, item, card):
 
 
 def bind_cast_locked_result(host, item, effect):
-    from _quorune_rules_native import bind_cast_locked_amount_native, check_resolving_cast_locked_amount_native
+    from ...native_rules import native
+    bind_cast_locked_amount_native = native.bind_cast_locked_amount_native
+    check_resolving_cast_locked_amount_native = native.check_resolving_cast_locked_amount_native
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     trusted = bool(program is not None and host.semantic_program_is_current_trusted(program)

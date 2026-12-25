@@ -1,6 +1,8 @@
 """A copied controlled token is doubled only when its current subtype is Squirrel."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_squirrel_token_copy_text,native_squirrel_token_copy_count
+from ..native_rules import native
+native_squirrel_token_copy_text = native.native_squirrel_token_copy_text
+native_squirrel_token_copy_count = native.native_squirrel_token_copy_count
 from ..replacement.immutable import FrozenMap
 from ..token_copy_recipes import TokenCopyRecipeSpec,TokenCopyExceptionSpec
 CAPABILITY='token.copy.target_squirrel_doubled'

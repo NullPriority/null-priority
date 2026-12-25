@@ -1,5 +1,5 @@
 """Move the selected original public object through the canonical zone owner."""
-from _quorune_rules_native import native_library_move_choice
+from ..native_rules import native
 from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from ..rules.mixed_owner_library_choice import has_choice_source, runtime_dependencies
@@ -7,7 +7,7 @@ from ..zone_trigger_events import ZoneTransitionKind
 from .linked_zone_movement import commit_resolved_zone_movement
 
 def apply(host,effect,*,actor,operation,reason):
-    if not native_library_move_choice(effect, operation):
+    if not native.native_library_move_choice(effect, operation):
         raise GameRuleError('Mixed owner library movement has a malformed choice')
     source=ResolutionEffectSource.from_effect(effect)
     item=next((s for s in host.state.stack if s.ref==source.stack_ref),None)

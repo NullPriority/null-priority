@@ -34,7 +34,7 @@ from ..errors import GameRuleError
 from ..rules.p2_common import mana_value_from_cost
 from .semantic_runtime_helpers_06 import shared_resolve_mana_value
 from ..characteristic_evaluation import type_parts
-from .semantic_runtime_helpers_10 import shared_find_card_by_ref
+from ..rules.p2_host_helpers import lookup_card_by_ref
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -160,7 +160,7 @@ def greatest_artifact_mana_value(host: Any, controller: str) -> int:
 
 
 def _find_card_by_ref(state: Any, ref: str) -> Any | None:
-    return shared_find_card_by_ref(state, ref, guard_empty_ref=False)
+    return lookup_card_by_ref(state, ref, guard_empty_ref=False)
 
 
 def _current_turn(state: Any) -> int:

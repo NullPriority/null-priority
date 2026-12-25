@@ -74,7 +74,8 @@ def infinity_upkeep_reanimation_node(*, node_id, line, material_line, span,
 
 def infinity_end_step_blink_node(*, node_id, line, material_line, span, capability_registry,
                                  capability_profile, residuals, card_name):
-    from _quorune_rules_native import native_infinity_end_step_blink_matches
+    from ..native_rules import native
+    native_infinity_end_step_blink_matches = native.native_infinity_end_step_blink_matches
     from ..permanent_designations import INFINITY_END_STEP_BLINK_MECHANIC
     from ..rules.suspect_shapes import infinity_end_step_blink_capabilities, infinity_end_step_condition
     from .linked_exile_return_templates import linked_exile_return_effect_template

@@ -30,7 +30,7 @@ from quorune.semantic_runtime.combat_triggers_12_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from tests.fake_query_host_support import EventLogHost
 
 
@@ -89,11 +89,17 @@ def _add_card(
     type_line: str = "",
 ) -> CardInstance:
     ctrl = controller or owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name, zone=zone,
-        owner=owner, controller=ctrl, annotations={'type_line': type_line} if type_line else {},
-        zone_owner_mode='private_owner', zone_storage='zones_strict',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations={'type_line': type_line} if type_line else {},
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'private_owner'), strict=True)
 
 
 def _make_trigger_item(stack_id: str, ref: str, controller: str, source_object_id: str, op: str) -> StackItem:

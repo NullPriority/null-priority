@@ -36,7 +36,7 @@ from quorune.semantic_runtime.reanimate_graveyard_scrap_soul_runtime import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from runtime_assertion_support import make_basic_state
 from fake_runtime_support import ConfigurableEventSink
 
@@ -88,11 +88,16 @@ def _add_card(
     rec = db.by_oracle_id(oracle_id)
     assert rec is not None, f"Missing oracle_id in DB: {oracle_id}"
     ctrl = controller or owner
-    return place_state_card(
-        state, object_id=object_id, ref=f'obj:{object_id}', oracle_id=oracle_id,
-        printed_name=rec.name, zone=zone, owner=owner, controller=ctrl,
-        zone_owner_mode='bf_controller',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f'obj:{object_id}',
+        oracle_id=oracle_id,
+        printed_name=rec.name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, 'bf_controller'))
 
 
 def _make_stack_item(

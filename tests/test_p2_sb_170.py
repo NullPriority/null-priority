@@ -68,7 +68,8 @@ from quorune.semantic_runtime.damage_removal_fiery_fireball_runtime import (
 from quorune.semantic_runtime.stack_effect_binding import (
     _bind_original_occurrence_result,
 )
-from session_fixture_support import create_seeded_engine, place_card_instance
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -97,12 +98,19 @@ def _place_permanent(
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
     rec = db.lookup(name)
-    return place_card_instance(
-        engine, object_id=object_id, ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=controller, controller=controller, zone=zone,
-        annotations={"type_line": rec.type_line}, counters=counters if counters else None,
-        zone_owner_mode="controller", zone_storage="setdefault", dedup_zone=True,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=controller,
+        controller=controller,
+        zone=zone,
+        annotations={"type_line": rec.type_line},
+        counters=counters if counters else None,
     )
+    return place_zone_card(target, card, seat=card.controller, dedup=True)
 
 
 class TestP2SB170(unittest.TestCase):

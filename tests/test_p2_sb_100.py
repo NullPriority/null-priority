@@ -63,7 +63,8 @@ from quorune.semantic_runtime.static_control_03_runtime import (
     haunted_one_active_for_owner,
     spend_blue_as_any_color,
 )
-from session_fixture_support import create_uniform_commander_engine, place_card_instance
+from session_fixture_support import create_uniform_commander_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from capability_registry_support import extend_registry_with_templates
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -122,11 +123,19 @@ def _put_on_battlefield(
     annotations: dict[str, object] = {"type_line": type_line, "oracle_text": oracle_text, "copy_overrides": copy_overrides}
     if is_commander:
         annotations["is_commander"] = True
-    return place_card_instance(
-        engine, object_id=f"obj-{ref}", ref=ref, oracle_id=resolved_oracle_id, printed_name=name,
-        owner=owner, controller=controller, zone="battlefield", is_commander=is_commander,
-        annotations=annotations, zone_owner_mode="controller", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"obj-{ref}",
+        ref=ref,
+        oracle_id=resolved_oracle_id,
+        printed_name=name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        is_commander=is_commander,
+        annotations=annotations,
     )
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 class _SimpleQuery:

@@ -48,7 +48,7 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from native_database_fixture import native_database_teardown
 from runtime_assertion_support import assert_fixture_replay_matches_state_hash, enqueued_triggers as _enqueued_triggers, make_duel_session as _make_duel_session
-from session_fixture_support import place_card_instance
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -105,14 +105,22 @@ def _place_card(
     rec = db.lookup(name, fuzzy=False)
     assert rec is not None, f"Card not found in pinned DB: {name}"
     is_pub = zone in ("battlefield", "graveyard", "stack", "exile")
-    return place_card_instance(
-        engine, object_id=f"p115:{ref}", ref=ref, oracle_id=rec.oracle_id, printed_name=rec.name,
-        owner=seat, controller=seat, zone=zone, active_face=(rec.faces[0]["name"] if rec.faces else None),
-        zone_timestamp=engine._next_zone_timestamp(), phased_out=phased_out,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=f"p115:{ref}",
+        ref=ref,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=seat,
+        controller=seat,
+        zone=zone,
+        active_face=rec.faces[0]["name"] if rec.faces else None,
+        zone_timestamp=engine._next_zone_timestamp(),
+        phased_out=phased_out,
         known_to=list(engine.seats) if is_pub else [seat],
         revealed_to=list(engine.seats) if is_pub else [seat],
-        zone_owner_mode="owner", zone_storage="strict",
     )
+    return place_zone_card(target, card, seat=card.owner, strict=True)
 
 
 def _move_card_zone(engine, card: CardInstance, new_zone: str) -> None:

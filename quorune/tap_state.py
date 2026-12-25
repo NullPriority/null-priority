@@ -655,3 +655,13 @@ def untap_all_creatures(
             changed_objects=changed,
         )
     return [host.state.cards[object_id].ref for object_id in changed]
+
+
+def shared_is_tapped(card: Any) -> bool:
+    """Return True if ``card`` is tapped via attribute or ``annotations``."""
+    if card is None:
+        return False
+    if bool(getattr(card, "tapped", False)):
+        return True
+    ann = getattr(card, "annotations", None)
+    return isinstance(ann, Mapping) and bool(ann.get("tapped", False))

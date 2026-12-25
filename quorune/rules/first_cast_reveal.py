@@ -1,7 +1,8 @@
 """First-spell top reveal and exact linked free-cast permission."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_revealed_card_is_less
+from ..native_rules import native
+native_revealed_card_is_less = native.native_revealed_card_is_less
 from ..errors import GameRuleError
 from .dependency_validators import require_exact_trigger_effects
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value

@@ -1,5 +1,6 @@
 """Host adapter for native opponent defensive-ability removal."""
-from _quorune_rules_native import C10Defensive
+from ..native_rules import native
+C10Defensive = native.C10Defensive
 
 CAPABILITY = 'continuous.resolution.opponent_defensive_ability_removal'
 MECHANIC = 'opponent-defensive-ability-removal'

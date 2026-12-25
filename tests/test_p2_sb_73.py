@@ -24,7 +24,7 @@ from pathlib import Path
 import unittest
 
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
@@ -105,8 +105,7 @@ def _attach_card(
     top_of_library: bool = False,
 ) -> CardInstance:
     oid = object_id or f"obj_{len(engine.state.cards) + 1}_{record.name.replace(' ', '_').lower()}"
-    return place_state_card(
-        engine.state,
+    card = _build_card_instance(
         object_id=oid,
         ref=ref or oid,
         oracle_id=record.oracle_id,
@@ -116,9 +115,8 @@ def _attach_card(
         controller=seat,
         known_to=(),
         revealed_to=(),
-        zone_owner_mode="owner",
-        zone_storage="non_stack_strict",
     )
+    return place_zone_card(engine.state, card, seat=card.owner, strict=True, skip_stack=True)
 
 
 def _answer_scry(session: CommanderSession, seat: str, top_refs: list[str], bottom_refs: list[str]) -> None:

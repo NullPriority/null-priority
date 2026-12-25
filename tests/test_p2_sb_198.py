@@ -48,7 +48,7 @@ from quorune.semantic_runtime.static_control_06_runtime import (
     we_say_thee_nay_tax,
 )
 from runtime_assertion_support import make_history_state as _make_history_state
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card, seat_for_zone
 from fake_runtime_support import StateRevisionEventSink
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -75,11 +75,17 @@ def _add_card(
     annotations: dict | None = None,
 ) -> CardInstance:
     ctrl = controller or owner
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=ctrl, annotations=dict(annotations or {}),
-        zone_owner_mode='bf_controller', zone_storage='zones_if_present',
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=dict(annotations or {}),
     )
+    return place_zone_card(state, card, seat=seat_for_zone(card.owner, card.controller, card.zone, "bf_controller"), if_present=True)
 
 
 class TestP2Sb198(unittest.TestCase):

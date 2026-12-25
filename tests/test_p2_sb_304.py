@@ -41,7 +41,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 )
 from tests.common import resolve_pinned_card_db
 from stack_item_support import make_effect_stack_item as _build_effect_stack_item
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from fake_runtime_support import FakeLoggedSink
 
 LIGHT_UP_OID = "4669926b-93f9-4d80-aee3-492fbf8e0a0a"
@@ -101,8 +101,7 @@ def _add_card(
     controller: str | None = None,
     counters: dict[str, int] | None = None,
 ) -> CardInstance:
-    return place_state_card(
-        host.state,
+    card = _build_card_instance(
         object_id=object_id,
         ref=ref,
         oracle_id=oracle_id,
@@ -110,9 +109,11 @@ def _add_card(
         zone=zone,
         owner=owner,
         controller=controller,
-        counters=counters,
-        copy_counters_direct=bool(counters),
+        counters=None if bool(counters) else counters,
     )
+    if bool(counters) and counters is not None:
+        card.counters = dict(counters)
+    return place_zone_card(host.state, card, seat=card.owner)
 
 
 def _make_stack_item(

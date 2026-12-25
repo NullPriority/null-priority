@@ -20,7 +20,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_b9c5f501 as _card_by
 from .semantic_runtime_helpers_05 import shared_card_has_type_via_parts
 from .semantic_runtime_helpers_01 import shared_card_type_line_f231ae35 as _card_type_line
 from .semantic_runtime_helpers_01 import shared_emit_event_2a9fd694 as _emit_event
-from .semantic_runtime_helpers_11 import shared_is_historic_type_line
+from ..characteristic_evaluation import shared_is_historic_type_line
 
 
 # === p2_b2_22_runtime ===

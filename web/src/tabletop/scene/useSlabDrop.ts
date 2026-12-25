@@ -2,7 +2,7 @@ import { useFrame,useThree } from "@react-three/fiber";
 import { useLayoutEffect,useRef } from "react";
 import { Matrix4, Vector3, type Group, type Camera } from "three";
 import { captionMask } from "./captionMask";
-import { clamp } from "./atlas/motionMath";
+import { clamp } from "./atlas/motionMath.ts";
 import { registerInbound, type Inbound } from "../motion/inbound";
 import { type BoardLayout, type Size, type CardPlacement, pitch, perspectiveDistance, screenToWorld,
   unprojectPoint, placementFace, rectCenter, sceneArtworkKey } from "./boardLayout";

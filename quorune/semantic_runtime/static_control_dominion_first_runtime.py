@@ -28,7 +28,7 @@ from .context import (
 )
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .semantic_runtime_helpers_10 import shared_ensure_annotations_list, shared_ensure_stats_list, shared_is_permanent_card
-from .semantic_runtime_helpers_11 import shared_top_library_refs
+from .revealed_library_top import shared_top_library_refs
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

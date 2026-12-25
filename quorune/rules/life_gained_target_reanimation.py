@@ -1,7 +1,9 @@
 """One original end-step creature target bounded by committed life gain."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_life_gain_for_mana_value, native_positive_life_gain_for_mana_value
+from ..native_rules import native
+native_life_gain_for_mana_value = native.native_life_gain_for_mana_value
+native_positive_life_gain_for_mana_value = native.native_positive_life_gain_for_mana_value
 
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,

@@ -22,7 +22,7 @@ from typing import Any, Mapping
 
 from .context import SemanticNodeError, shared_require_version_flag
 from .semantic_runtime_helpers_11 import shared_log_or_append_state_event
-from .semantic_runtime_helpers_11 import shared_deduct_generic_mana_pool
+from ..mana import shared_deduct_generic_mana_pool
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants

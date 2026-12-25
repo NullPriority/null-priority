@@ -34,7 +34,7 @@ from quorune.semantic_runtime.combat_triggers_08_runtime import (
     dathon_temba_has_trample,
     dathon_temba_pt_bonus,
 )
-from tests.engine_card_fixture_support import make_namespace_state, place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, make_namespace_state, place_zone_card
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_06.json"
@@ -66,11 +66,17 @@ def _add_card(
         annotations["toughness"] = toughness
     if is_token:
         annotations["is_token"] = True
-    return place_state_card(
-        state, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        zone=zone, owner=owner, controller=controller, annotations=annotations,
-        zone_owner_mode="controller",
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=annotations,
     )
+    return place_zone_card(state, card, seat=card.controller)
 
 
 class TestP2SB186(unittest.TestCase):

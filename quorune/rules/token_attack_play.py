@@ -1,6 +1,7 @@
 """Declared-token attack history and exact exiled-card conditional play."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_has_token_attack
+from ..native_rules import native
+native_has_token_attack = native.native_has_token_attack
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_batch_model import ATTACK_BATCH_CONDITION,QualifiedAttackBatchSpec
 from ..object_predicate import ObjectQuerySpec

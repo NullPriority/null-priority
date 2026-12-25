@@ -1,5 +1,6 @@
 """Narset's restricted three-color loyalty mana choice."""
-from _quorune_rules_native import native_narset_plus
+from ..native_rules import native
+native_narset_plus = native.native_narset_plus
 from ..mana_restriction_model import canonical_mana_spend_restriction
 from ..replacement.immutable import FrozenMap
 from .dependency_validators import has_prefixed_battlefield_activation

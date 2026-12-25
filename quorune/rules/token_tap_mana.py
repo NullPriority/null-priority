@@ -1,7 +1,10 @@
 """Closed source-tap, two-life, variable-token-tap colored mana payment."""
 from collections.abc import Mapping
 from dataclasses import dataclass,replace
-from _quorune_rules_native import native_hazel_mana_line,native_hazel_payment,native_hazel_token_candidates
+from ..native_rules import native
+native_hazel_mana_line = native.native_hazel_mana_line
+native_hazel_payment = native.native_hazel_payment
+native_hazel_token_candidates = native.native_hazel_token_candidates
 from ..fixed_mana_abilities import FixedActivatedManaAbilitySpec,FixedManaMode
 from ..replacement.immutable import FrozenMap
 from ..errors import GameRuleError

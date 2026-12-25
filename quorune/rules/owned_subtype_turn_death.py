@@ -1,6 +1,7 @@
 """Native sealed power and identity checks for a controlled subtype's death."""
 
-from _quorune_rules_native import OwnedSubtypeTurnDeath
+from ..native_rules import native
+OwnedSubtypeTurnDeath = native.OwnedSubtypeTurnDeath
 
 
 CAPABILITY = "trigger.event.own_turn_controlled_subtype_death_power_draw"

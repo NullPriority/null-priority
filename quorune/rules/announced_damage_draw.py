@@ -1,5 +1,7 @@
 """One announced X, one damage target and one independent player draw target."""
-from _quorune_rules_native import native_explosion_two_targets, native_turn_result_fields
+from ..native_rules import native
+native_explosion_two_targets = native.native_explosion_two_targets
+native_turn_result_fields = native.native_turn_result_fields
 from .dependency_validators import require_native_closed_turn_result
 from ..query_effect_amount_model import CastXAmountSpec
 from ..replacement.immutable import FrozenMap

@@ -1,7 +1,8 @@
 """Fixed creature-token definitions scaled by a revalidated original removal target."""
 
 from collections.abc import Mapping
-from _quorune_rules_native import native_target_mana_value_token_definition
+from ..native_rules import native
+native_target_mana_value_token_definition = native.native_target_mana_value_token_definition
 
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, SCALAR_AMOUNT_KIND, ScalarAmountOrigin, ScalarEffectAmountSpec

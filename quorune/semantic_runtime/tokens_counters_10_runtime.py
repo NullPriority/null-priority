@@ -29,7 +29,7 @@ from .semantic_runtime_helpers_05 import (
     shared_is_card_type_or_annotation_flag,
     shared_next_state_seq,
 )
-from .semantic_runtime_helpers_08 import shared_emit_event_safe_log_or_event
+from .event_logging import emit_event_safe_log_or_event
 from .semantic_runtime_helpers_10 import (
     shared_card_mana_value,
     shared_find_card_by_ref,
@@ -688,7 +688,7 @@ def _next_token_seq(state: Any) -> int:
 
 
 def _emit_event(sink: Any, event_type: str, payload: dict[str, Any]) -> None:
-    shared_emit_event_safe_log_or_event(
+    emit_event_safe_log_or_event(
         sink,
         event_type,
         event_type,

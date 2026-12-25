@@ -1,4 +1,4 @@
-import { triggerBlobDownload } from "./api";
+import { triggerBlobDownload } from "./browserUtils.ts";
 
 export const cardWidthMm = 63;
 export const cardHeightMm = 88;

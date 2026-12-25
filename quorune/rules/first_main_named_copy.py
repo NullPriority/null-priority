@@ -1,6 +1,7 @@
 """Optional first-main copy with its printed name/type exception and next-turn expiry."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_first_main_copy_shape
+from ..native_rules import native
+native_first_main_copy_shape = native.native_first_main_copy_shape
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
 

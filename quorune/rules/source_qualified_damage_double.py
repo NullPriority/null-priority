@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import SourceQualifiedDamageDouble
+from ..native_rules import native
+SourceQualifiedDamageDouble = native.SourceQualifiedDamageDouble
 
 
 HANDLER = "replacement.damage.source_qualified_double.v1"

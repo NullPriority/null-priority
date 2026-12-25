@@ -1,6 +1,8 @@
 """Temporary opponent blocking requirement and delegated chooser identity."""
 from collections.abc import Mapping
-from _quorune_rules_native import native_opponent_block_control,native_latest_block_controller
+from ..native_rules import native
+native_opponent_block_control = native.native_opponent_block_control
+native_latest_block_controller = native.native_latest_block_controller
 from ..combat_constraints import DeclarationRequirement
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap, immutable_fingerprint

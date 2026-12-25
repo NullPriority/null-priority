@@ -1,5 +1,6 @@
 """First-spell reveal with immediate free cast or hand fallback."""
-from _quorune_rules_native import native_first_cast_reveal
+from ..native_rules import native
+native_first_cast_reveal = native.native_first_cast_reveal
 from ..rules.first_cast_reveal import DEPENDENCIES,TEMPLATE,condition,effect
 from .gated_node import build_gated_triggered_node
 

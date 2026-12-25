@@ -39,7 +39,8 @@ def _limited_life_gain_counter_node(line, material_line, arguments):
     normalized = " ".join(material_line.casefold().split())
     if not normalized.startswith("whenever you gain life, you may put that many "):
         return None
-    from _quorune_rules_native import native_optional_life_gain_counter_set_text
+    from ..native_rules import native
+    native_optional_life_gain_counter_set_text = native.native_optional_life_gain_counter_set_text
     from ..rules.optional_life_counters import CONDITION, optional_life_counters_effect
     from ..rules.trigger_limits import LIFE_GAIN_COUNTER_SET_LIMIT_VERSION
 
@@ -223,7 +224,8 @@ def _graveyard_entry_copy_trigger(line, body, arguments):
 
 
 def _graveyard_departure_draw_node(line, body, arguments):
-    from _quorune_rules_native import native_own_turn_graveyard_departure_draw
+    from ..native_rules import native
+    native_own_turn_graveyard_departure_draw = native.native_own_turn_graveyard_departure_draw
     from ..rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     from ..rules.grouped_graveyard_departure import DEPARTURE_DRAW_COVERAGE, DEPARTURE_DRAW_DEPENDENCIES, DEPARTURE_DRAW_TEMPLATE
 

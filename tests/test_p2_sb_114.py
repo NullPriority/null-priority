@@ -50,7 +50,8 @@ from quorune.semantic_runtime.damage_removal_goblin_runtime import (
     GoblinKaboomistUpkeepIntent,
     bind_p2_b3_54_effect,
 )
-from session_fixture_support import create_seeded_engine, place_card_instance
+from session_fixture_support import create_seeded_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 
 def _make_decks(db: CardDatabase) -> dict[str, DeckDefinition]:
@@ -97,12 +98,19 @@ def _place_permanent(
 ) -> CardInstance:
     rec = db.lookup(card_name)
     object_id = oid or f"test:{card_name.lower().replace(' ', '_')}:{len(engine.state.cards) + 1}"
-    return place_card_instance(
-        engine, object_id=object_id, ref=f"ref:{object_id}", oracle_id=rec.oracle_id,
-        printed_name=rec.name, owner=owner, controller=controller, zone="battlefield",
-        tapped=tapped, annotations=annotations,
-        zone_owner_mode="controller", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=f"ref:{object_id}",
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        tapped=tapped,
+        annotations=annotations,
     )
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _find_seed(instruction_key: str, seat: str, want_win: bool) -> int:

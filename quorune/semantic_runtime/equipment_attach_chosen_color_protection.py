@@ -17,7 +17,7 @@ from typing import Any, Mapping
 
 from ..entity_models import Event
 from .context import SemanticNodeError
-from .semantic_runtime_helpers_08 import shared_append_state_event
+from .event_logging import append_state_event
 from .semantic_runtime_helpers_01 import (
     shared_card_controller_0e92d43a as _card_controller,
     shared_ensure_stats_list_789c30e6 as _ensure_stats_list,
@@ -172,7 +172,7 @@ def _append_event(state: Any, code: str, payload: Mapping[str, Any]) -> None:
         )
         if isinstance(ref, str) and ref
     ]
-    shared_append_state_event(
+    append_state_event(
         state,
         code=code,
         summary=code,

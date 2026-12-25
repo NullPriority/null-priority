@@ -64,7 +64,8 @@ from quorune.semantic_runtime.static_control_sigardian_undead_runtime import (
     sigardian_zealot_eligible_creatures,
 )
 from quorune.semantics import SemanticRegistry
-from session_fixture_support import create_deck_spec_engine, place_card_instance
+from session_fixture_support import create_deck_spec_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -139,11 +140,18 @@ def _place_on_battlefield(
     controller: str | None = None,
     annotations: dict | None = None,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=object_id, ref=ref, oracle_id=oracle_id, printed_name=name,
-        owner=owner, controller=controller, zone="battlefield", annotations=annotations,
-        zone_owner_mode="controller", zone_storage="strict", dedup_zone=True,
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=ref,
+        oracle_id=oracle_id,
+        printed_name=name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        annotations=annotations,
     )
+    return place_zone_card(target, card, seat=card.controller, strict=True, dedup=True)
 
 
 def _place_in_zone(

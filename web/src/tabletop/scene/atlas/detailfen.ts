@@ -1,7 +1,7 @@
 import {InstancedMesh, MeshBasicMaterial, Object3D, SphereGeometry} from "three";
 import {Sculpt, enamel, gold, ink, joint, metal, shine, sides, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-import {easeRange as ease} from "./ease";
+import {easeRange as ease} from "./ease.ts";
 
 const {sin, cos, PI} = Math;
 function puffballs(set:LivingSet){

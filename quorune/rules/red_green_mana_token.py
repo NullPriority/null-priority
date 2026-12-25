@@ -1,5 +1,7 @@
 """Typed red-green mana artifact token, shared by fixed creation consumers."""
-from _quorune_rules_native import native_red_green_mana_token_creation, native_red_green_mana_token_outputs
+from ..native_rules import native
+native_red_green_mana_token_creation = native.native_red_green_mana_token_creation
+native_red_green_mana_token_outputs = native.native_red_green_mana_token_outputs
 from ..abilities import ActivatedAbility
 from ..fixed_mana_abilities import FixedManaMode
 from ..fixed_token_production import FixedTokenCreationTemplate

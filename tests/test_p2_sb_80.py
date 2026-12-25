@@ -53,7 +53,7 @@ from quorune.semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
 from quorune.semantics import SemanticProgram
 from tests.capability_registry_support import integrated_registry as _integrated_registry
 from session_fixture_support import build_registered_uniform_engine
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -94,10 +94,16 @@ def _add_card(
 ) -> CardInstance:
     rec = db.lookup(name)
     obj_id = ref or f"test:{seat}:{name.replace(' ', '_').lower()}:{len(engine.state.cards) + 1}"
-    return place_state_card(
-        engine.state, object_id=obj_id, ref=obj_id, oracle_id=rec.oracle_id, printed_name=rec.name,
-        zone=zone, owner=seat, controller=seat, dedup_zone=True,
+    card = _build_card_instance(
+        object_id=obj_id,
+        ref=obj_id,
+        oracle_id=rec.oracle_id,
+        printed_name=rec.name,
+        zone=zone,
+        owner=seat,
+        controller=seat,
     )
+    return place_zone_card(engine.state, card, seat=card.owner, dedup=True)
 
 
 class P2Sb80WireAndFragmentTests(unittest.TestCase):

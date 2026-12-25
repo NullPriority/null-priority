@@ -34,7 +34,7 @@ from quorune.semantic_runtime.draw_library_graven_karfell_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 from tests.common import resolve_pinned_card_db
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 from runtime_assertion_support import make_basic_state
 from tests.fake_query_host_support import TupleLogHost
 
@@ -68,10 +68,17 @@ def _add_card(
     entered_turn: int = 1,
     annotations: dict | None = None,
 ) -> CardInstance:
-    card = place_state_card(
-        state, object_id=oid, ref=f'ref-{oid}', oracle_id=oracle_id, printed_name=printed_name,
-        zone=zone, owner=owner, controller=controller, annotations=dict(annotations or {}),
+    card = _build_card_instance(
+        object_id=oid,
+        ref=f'ref-{oid}',
+        oracle_id=oracle_id,
+        printed_name=printed_name,
+        zone=zone,
+        owner=owner,
+        controller=controller,
+        annotations=dict(annotations or {}),
     )
+    card = place_zone_card(state, card, seat=card.owner)
     card.entered_battlefield_turn_sequence = entered_turn
     return card
 

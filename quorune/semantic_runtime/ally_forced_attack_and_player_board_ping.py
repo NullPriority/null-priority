@@ -41,7 +41,7 @@ from .semantic_runtime_helpers_02 import (
 )
 from .semantic_runtime_helpers_05 import shared_card_type_parts_resolved
 from .semantic_runtime_helpers_09 import shared_has_keyword_local
-from .semantic_runtime_helpers_11 import shared_is_tapped
+from ..tap_state import shared_is_tapped
 
 # ---------------------------------------------------------------------------
 # Reckless Cohort constants

@@ -1,6 +1,7 @@
 """Compile the printed token-tap mana ability with an explicit native owner."""
 from dataclasses import replace
-from _quorune_rules_native import native_hazel_mana_line
+from ..native_rules import native
+native_hazel_mana_line = native.native_hazel_mana_line
 from ..fixed_mana_abilities import FixedManaMode
 from ..public_quantity_mana_abilities import compile_mana_activation_costs
 from ..rules.token_tap_mana import CAPABILITY,HANDLER,TokenTapManaSpec

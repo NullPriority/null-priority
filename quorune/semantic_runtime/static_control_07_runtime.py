@@ -17,7 +17,7 @@ from .semantic_runtime_helpers_01 import shared_card_by_ref_974c62ad as _card_by
 from .semantic_runtime_helpers_03 import shared_bind_item_controller_first_actor_source
 from .semantic_runtime_helpers_05 import shared_card_type_line_ordered
 from .draw_replacements import draw_cards_batch
-from .semantic_runtime_helpers_08 import shared_emit_log_event
+from .event_logging import emit_log_event
 from .semantic_runtime_helpers_09 import (
     shared_card_types_and_subtypes_query,
     shared_opponent_seats_query,
@@ -863,7 +863,7 @@ def _emit_event(
     changed_objects: list[str] | None = None,
     changed_players: list[str] | None = None,
 ) -> None:
-    shared_emit_log_event(
+    emit_log_event(
         sink,
         code,
         summary,
@@ -871,9 +871,7 @@ def _emit_event(
         actor=actor,
         changed_objects=changed_objects,
         changed_players=changed_players,
-        pass_changed_objects=True,
-        pass_changed_players=True,
-        omit_none_changed_kwargs=True,
+        omit_none_changed=True,
         fallback_on_type_error=True,
     )
 

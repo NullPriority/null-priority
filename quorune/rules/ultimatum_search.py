@@ -1,7 +1,9 @@
 """Original monocolored search receipts and resolving exile casts."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from _quorune_rules_native import native_ultimatum_search_body,native_distinct_monocolored_candidates
+from ..native_rules import native
+native_ultimatum_search_body = native.native_ultimatum_search_body
+native_distinct_monocolored_candidates = native.native_distinct_monocolored_candidates
 from ..discover_model import discover_zone_counter
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap,freeze_value,thaw_value

@@ -1,7 +1,7 @@
 import {Group, Mesh} from "three";
 import {Sculpt, brass, enamel, gold, ink, metal, shine, sides, tau} from "../characters/sculpt";
 import type {LivingSet} from "./livingTypes";
-import { ease } from "./ease";
+import { ease } from "./ease.ts";
 
 const flat:[number,number,number]=[Math.PI/2,0,0];
 const jade=metal("#396866"), basalt=metal("#45435a"), bone="#c0ad97";

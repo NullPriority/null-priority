@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-from _quorune_rules_native import CurrentBasePowerCounters
+from ..native_rules import native
+CurrentBasePowerCounters = native.CurrentBasePowerCounters
 from ..semantic_choices.model import SemanticChoiceError
 from .rdup_5_common import is_closed_native_program
 

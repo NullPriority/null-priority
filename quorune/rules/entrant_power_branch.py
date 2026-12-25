@@ -361,7 +361,8 @@ def _bind_entrant_stat_gap_life(host, effect, item, *, resolve):
 
 
 def _bind_source_power_counter(host, effect, item):
-    from _quorune_rules_native import native_entry_counter_selects_entrant
+    from ..native_rules import native
+    native_entry_counter_selects_entrant = native.native_entry_counter_selects_entrant
 
     _source_counter_parts(effect)
     source = item.context.get(STARTING_SOURCE_POWER_CONTEXT)
@@ -395,7 +396,8 @@ def _bind_source_power_counter(host, effect, item):
 
 
 def _bind_current_power_counters(host, effect, item, *, resolve):
-    from _quorune_rules_native import native_entrant_current_power_counter_amount
+    from ..native_rules import native
+    native_entrant_current_power_counter_amount = native.native_entrant_current_power_counter_amount
 
     _current_power_counter_parts(effect)
     if item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets:

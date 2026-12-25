@@ -38,7 +38,8 @@ _LOWERED_PAIRS = {
 def khans_dragons_face_compiler(fallback, source):
     if not source or source[0] != _ENTRY:
         return fallback
-    from _quorune_rules_native import native_matches_khans_dragons_pair
+    from ..native_rules import native
+    native_matches_khans_dragons_pair = native.native_matches_khans_dragons_pair
 
     if not native_matches_khans_dragons_pair(source):
         return fallback

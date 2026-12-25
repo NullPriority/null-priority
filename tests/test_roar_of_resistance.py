@@ -48,7 +48,7 @@ from capability_registry_support import (
     promote_fragment_entries_registry,
     registry_excluding_caps,
 )
-from tests.engine_card_fixture_support import place_state_card
+from tests.engine_card_fixture_support import _build_card_instance, place_card_only
 from runtime_assertion_support import make_basic_state
 from stub_state_support import MappingFixtureHost as _FakeHost
 
@@ -87,11 +87,18 @@ def _add_card(
     ctrl = controller if controller is not None else owner
     ann = dict(annotations or {})
     ann.setdefault("type_line", type_line)
-    return place_state_card(
-        state, object_id=ref, ref=ref, oracle_id=f'oid-{ref}', printed_name=name, zone=zone,
-        owner=owner, controller=ctrl, annotations=ann, phased_out=phased_out, key_by='ref',
-        zone_storage='none',
+    card = _build_card_instance(
+        object_id=ref,
+        ref=ref,
+        oracle_id=f'oid-{ref}',
+        printed_name=name,
+        zone=zone,
+        owner=owner,
+        controller=ctrl,
+        annotations=ann,
+        phased_out=phased_out,
     )
+    return place_card_only(state, card, key_by='ref')
 
 
 def _make_stack_item(

@@ -47,7 +47,8 @@ from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind
 from quorune.zone_transition_model import sacrifice_transition_is_prohibited
 from tests.capability_registry_support import integrated_registry as _integrated_registry
-from session_fixture_support import build_registered_uniform_engine, place_card_instance
+from session_fixture_support import build_registered_uniform_engine
+from tests.engine_card_fixture_support import _build_card_instance, place_zone_card
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -87,12 +88,20 @@ def _put_card_on_battlefield(
     controller: str | None = None,
     is_token: bool = False,
 ) -> CardInstance:
-    return place_card_instance(
-        engine, object_id=object_id, ref=object_id, oracle_id=oracle_id, printed_name=name,
-        owner=owner, controller=controller, zone="battlefield", is_token=is_token,
-        known_to=list(engine.state.turn_order), revealed_to=list(engine.state.turn_order),
-        zone_owner_mode="controller", zone_storage="strict",
+    target = getattr(engine, "state", engine)
+    card = _build_card_instance(
+        object_id=object_id,
+        ref=object_id,
+        oracle_id=oracle_id,
+        printed_name=name,
+        owner=owner,
+        controller=controller,
+        zone="battlefield",
+        is_token=is_token,
+        known_to=list(engine.state.turn_order),
+        revealed_to=list(engine.state.turn_order),
     )
+    return place_zone_card(target, card, seat=card.controller, strict=True)
 
 
 def _put_card_in_library(

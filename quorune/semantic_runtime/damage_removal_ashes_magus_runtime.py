@@ -133,7 +133,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_e1f1ea9e as _e
 
 
 def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> None:
-    shared_emit_event_safe_log_or_event(
+    emit_event_safe_log_or_event(
         sink,
         code,
         summary,
@@ -147,9 +147,7 @@ def _emit_event(sink: Any, code: str, summary: str, details: dict[str, Any]) -> 
 from .semantic_runtime_helpers_02 import shared_card_type_line_1c3f39db as _card_type_line
 from .semantic_runtime_helpers_02 import shared_bind_effect_player_and_source
 from .library_shuffle import shuffle_library_in_place
-from .semantic_runtime_helpers_08 import (
-    shared_emit_event_safe_log_or_event,
-)
+from .event_logging import emit_event_safe_log_or_event
 
 
 def _is_land_card(host_or_query: Any, card: Any) -> bool:

@@ -2,7 +2,7 @@ import {discharge} from "./discharge";
 import { Group, Mesh, Vector3 } from "three";
 import { Sculpt, brass, enamel, gold, metal, shine, tau, type V } from "../characters/sculpt";
 import type { LivingSet } from "./livingTypes";
-import { clamp } from "./motionMath";
+import { clamp } from "./motionMath.ts";
 
 const flat: V = [Math.PI / 2,0,0];
 const iron = metal("#2b3a50"), copper = metal("#c57753"), patina = metal("#407c81");

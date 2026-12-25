@@ -1,6 +1,7 @@
 """Compile the exact printed source-entry-or-attack Assimilate ability."""
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from _quorune_rules_native import native_borg_assimilation_line
+from ..native_rules import native
+native_borg_assimilation_line = native.native_borg_assimilation_line
 from ..rules.borg_assimilation import DEPENDENCIES, TEMPLATE, pair, condition, effect, target_schema
 from .gated_node import build_gated_triggered_node
 

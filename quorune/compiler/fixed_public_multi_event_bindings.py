@@ -120,7 +120,8 @@ def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
 
 def controlled_commander_proliferate_node(*, node_id, line, material_line, span, card_name,
                                           capability_registry, capability_profile, residuals):
-    from _quorune_rules_native import native_controlled_commander_proliferate_text
+    from ..native_rules import native
+    native_controlled_commander_proliferate_text = native.native_controlled_commander_proliferate_text
     from ..rules.owned_commander_occurrences import (
         CONTROLLED_MECHANICS, CONTROLLED_TEMPLATE, controlled_commander_event_condition,
         controlled_commander_proliferate_capabilities, controlled_commander_proliferate_effects,
